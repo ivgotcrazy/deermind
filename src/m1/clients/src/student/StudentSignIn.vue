@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
+import Input from './components/ui/Input.vue';
 import { Button } from './components/ui/button';
 
 const props = defineProps<{
@@ -12,7 +13,7 @@ const props = defineProps<{
 const login = ref('');
 const password = ref('');
 const showPassword = ref(false);
-const passwordInput = ref<HTMLInputElement>();
+const passwordInput = ref<InstanceType<typeof Input>>();
 const submitted = ref(false);
 
 async function submit() {
@@ -30,7 +31,7 @@ watch(
     if (!submitted.value || phase !== 'anonymous' || busy || !error) return;
     submitted.value = false;
     await nextTick();
-    passwordInput.value?.focus();
+    passwordInput.value?.$el.focus();
   },
 );
 </script>
@@ -55,7 +56,7 @@ watch(
           @submit.prevent="submit"
         >
           <label for="student-login">账号</label>
-          <input
+          <Input
             id="student-login"
             v-model="login"
             name="username"
@@ -67,7 +68,7 @@ watch(
           />
           <label for="student-password">密码</label>
           <div class="password-field">
-            <input
+            <Input
               id="student-password"
               ref="passwordInput"
               v-model="password"
@@ -78,7 +79,9 @@ watch(
               :disabled="busy"
               required
             />
-            <button
+            <Button
+              variant="ghost"
+              size="sm"
               type="button"
               class="password-visibility"
               :disabled="busy"
@@ -86,7 +89,7 @@ watch(
               @click="showPassword = !showPassword"
             >
               {{ showPassword ? '隐藏' : '显示' }}
-            </button>
+            </Button>
           </div>
           <Button type="submit" size="lg" class="w-full" :disabled="busy">
             {{ busy ? '正在登录…' : '登录' }}
@@ -115,7 +118,7 @@ watch(
   min-height: 36rem;
   margin: 1rem 0 1rem 1rem;
   border-radius: 0.375rem;
-  background: #35412d url('./assets/reading-desk.webp') center / cover no-repeat;
+  background: var(--primary) url('./assets/reading-desk.webp') center / cover no-repeat;
 }
 
 .sign-in-panel {
@@ -132,7 +135,7 @@ watch(
 }
 
 .wordmark {
-  color: #243a29;
+  color: var(--study-selected-ink);
   font-family: Georgia, 'Times New Roman', serif;
   font-size: clamp(1.65rem, 2.3vw, 2.125rem);
   font-weight: 700;
@@ -155,7 +158,7 @@ watch(
 
 .sign-in-content h1 {
   margin: 0;
-  color: #28362b;
+  color: var(--foreground);
   font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
   font-size: clamp(2rem, 3.25vw, 3.25rem);
   font-weight: 700;
@@ -184,9 +187,9 @@ input {
   width: 100%;
   min-height: 3.125rem;
   padding: 0.625rem 0.875rem;
-  border: 1px solid #b9bdb0;
+  border: 1px solid var(--input);
   border-radius: 0.375rem;
-  background: #fffefb;
+  background: var(--study-raised);
   color: var(--foreground);
   font: inherit;
 }
@@ -241,9 +244,9 @@ form > button {
 .sign-in-error {
   margin: -1rem 0 1.25rem;
   padding: 0.625rem 0.875rem;
-  border-inline-start: 2px solid #a94734;
-  background: #f9eee7;
-  color: #832f25;
+  border-inline-start: 2px solid var(--destructive);
+  background: var(--study-error-surface);
+  color: var(--destructive);
   font-size: 0.875rem;
 }
 

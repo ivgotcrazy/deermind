@@ -82,7 +82,7 @@ type Action = Literal[
 
 type RunState = Literal["active", "waiting_child", "paused", "completed", "cancelled", "blocked"]
 type ControlAction = Literal["pause", "resume", "finish"]
-type DirectoryView = Literal["current", "activity_tree", "messages"]
+type DirectoryView = Literal["current", "activity_tree", "activity_path", "messages"]
 
 
 class ActivityRef(FactModel):
@@ -105,6 +105,7 @@ class ActivityView(FactModel):
     run_state: RunState
     first_message_ref: UUID
     has_children: bool
+    topic: str | None = None
 
 
 class TextPart(FactModel):
@@ -200,6 +201,12 @@ class CurrentView(FactModel):
 class ActivityPage(FactModel):
     items: list[ActivityView]
     next_cursor: str | None
+
+
+class ActivitySearchPage(ActivityPage):
+    """本页匹配的活动及其祖先；祖先不占分页名额。"""
+
+    match_ids: list[UUID]
 
 
 class MessagePage(FactModel):
@@ -366,6 +373,17 @@ class PresentationReceipt(FactModel):
 
 class ConversationService(Protocol):
     """按获准空间查询和变更活动。"""
+
+    async def search_history(
+        self,
+        account: AccountView,
+        scope: UUID,
+        kind: ActivityType | None,
+        state: RunState | None,
+        since: datetime | None,
+        cursor: str | None,
+        limit: int,
+    ) -> ActivitySearchPage: ...
 
     async def read(
         self,

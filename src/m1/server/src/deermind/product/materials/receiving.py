@@ -85,6 +85,10 @@ def cursor_position(cursor: str | None, token: str) -> UUID | None:
 
 
 async def require_empty_domain(db: AsyncConnection, domain_id: UUID) -> None:
+    if await db.scalar(
+        text("SELECT 1 FROM product.course WHERE domain_id=:id AND NOT deleted"), {"id": domain_id}
+    ):
+        raise RequestError(409, "domain_has_courses", "领域下仍有课程，不能删除。")
     title = await db.scalar(
         text(
             "SELECT t.metadata->>'title' FROM product.textbook t JOIN product.material_import i "
@@ -289,6 +293,7 @@ class MaterialReceiving:
             if isinstance(body, NewMaterial):
                 book = TextbookRow(
                     textbook_id=imported.textbook_id,
+                    course_id=body.course_id,
                     domain_id=body.domain_ref.object_id,
                     import_id=import_id,
                     metadata_revision=1,
@@ -339,6 +344,22 @@ class MaterialReceiving:
             elif reference is None:
                 if isinstance(body, NewMaterial):
                     await self.domain.lock_active_domain(connection, body.domain_ref.object_id)
+                    if not await connection.scalar(
+                        text(
+                            "SELECT 1 FROM product.course WHERE course_id=:id AND "
+                            "domain_id=:domain AND NOT deleted FOR UPDATE"
+                        ),
+                        {"id": body.course_id, "domain": body.domain_ref.object_id},
+                    ):
+                        raise RequestError(409, "course_domain", "请选择本领域的有效课程。")
+                    if await connection.scalar(
+                        text(
+                            "SELECT 1 FROM product.textbook t JOIN product.material_import i "
+                            "USING(import_id) WHERE t.course_id=:id AND i.status='active'"
+                        ),
+                        {"id": body.course_id},
+                    ):
+                        raise RequestError(409, "course_has_book", "该课程已绑定教材。")
                 if isinstance(body, AppendMaterial):
                     locked = await self.read_import(connection, import_id, lock=True)
                     if await connection.scalar(

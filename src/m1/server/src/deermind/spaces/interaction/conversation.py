@@ -41,6 +41,7 @@ from deermind.spaces.interaction.public import (
     ActivityNotice,
     ActivityPage,
     ActivityRef,
+    ActivitySearchPage,
     ActivityType,
     ActivityView,
     CurrentView,
@@ -82,7 +83,11 @@ def draft(
 
 
 def activity_change(
-    identity: facts.ActivityFact, position: facts.RevisionFact, request_id: str | None
+    identity: facts.ActivityFact,
+    position: facts.RevisionFact,
+    request_id: str | None,
+    *,
+    round_change: facts.RoundRevision | None = None,
 ) -> EventDraft:
     """第一版写入活动身份，后续只追加运行修订。"""
     owner = ref("activity", identity.activity_id)
@@ -92,7 +97,14 @@ def activity_change(
     if position.revision == 1:
         # 首版同时写入活动身份记录。
         records.insert(0, facts.record(facts.ACTIVITY, identity.activity_id, identity))
+    round_ref = None
+    if round_change:
+        round_ref = ref("round", round_change.round_id, round_change.revision)
+        records.append(
+            facts.record(facts.ROUND_REVISION, f"{round_ref.id}:{round_ref.revision}", round_change)
+        )
     change = facts.ActivityChanged(
+        round_revision_ref=round_ref,
         records=records,
         activity_ref=owner,
         revision_ref=ref("activity", position.activity_id, position.revision),
@@ -250,7 +262,11 @@ class Conversation:
             # 按事件类型路由到对应事实投影，通用记录走 conversation 投影。
             if item.draft.event_type == detection_plans.PREPARED:
                 await detection_plans.project(db, item)
-            elif item.draft.event_type in {round_facts.STARTED, round_facts.CLOSED}:
+            elif item.draft.event_type in {
+                round_facts.STARTED,
+                round_facts.CLOSED,
+                round_facts.CANCELLED_PLAN,
+            }:
                 await round_facts.project(db, item)
             elif item.draft.event_type == help_facts.HANDLED:
                 await help_facts.project(db, item)
@@ -266,6 +282,22 @@ class Conversation:
                 await task_facts.project(db, item)
             else:
                 await facts.project(db, item)
+
+    async def search_history(
+        self,
+        account: AccountView,
+        scope: UUID,
+        kind: ActivityType | None,
+        state: RunState | None,
+        since: datetime | None,
+        cursor: str | None,
+        limit: int,
+    ) -> ActivitySearchPage:
+        async with self.engine.connect() as db:
+            await self.authorize(db, account, scope, False)
+            return await history.search(
+                db, account.account_id, scope, kind, state, since, cursor, limit
+            )
 
     async def read(
         self,
@@ -290,6 +322,13 @@ class Conversation:
                 return await history.directory(
                     db, account.account_id, scope, activity, cursor, limit
                 )
+            if view == "activity_path":
+                if activity is None:
+                    raise RequestError(400, "invalid_request", "请选择要回看的活动。")
+                path = await history.lineage(db, scope, activity)
+                if not path:
+                    raise RequestError(404, "not_found", "找不到这个活动。")
+                return ActivityPage(items=[state.view() for state in path], next_cursor=None)
             return await history.messages(
                 db, account.account_id, scope, activity, anchor, after, cursor, limit
             )
@@ -454,7 +493,7 @@ class Conversation:
                 if before.current_activity
                 else None
             )
-            changes, current_leaf, wording = await _control_changes(db, command, path, before_id)
+            changes, current_leaf, wording = await control_changes(db, command, path, before_id)
             return await self._save_control(
                 db, account, scope, adoption, command, saved, changes, current_leaf, leaf, wording
             )
@@ -606,6 +645,38 @@ class Conversation:
         await lock_position(db, scope)
         before = await history.current(db, scope)
         leaf = before.current_activity
+        if (
+            leaf
+            and config.type == "activity_guide"
+            and leaf.type == "free_chat"
+            and not leaf.parent_id
+            and activity_type != "free_chat"
+        ):
+            # 自由交谈只占空闲时段，正式活动始终从新根开始。
+            previous = await history.activity_at(db, scope, leaf.activity_ref.activity_id)
+            finished = revise(
+                previous.position,
+                "completed",
+                "end",
+                "enter_activity",
+                datetime.now(UTC),
+                input_id=input_id,
+                trigger=None if input_id else trigger_event_id,
+            )
+            await self.append(
+                db,
+                scope,
+                principal,
+                request_ref or trigger_event_id,
+                [
+                    replace(
+                        activity_change(previous.identity, finished, None),
+                        causation_event_id=trigger_event_id,
+                    )
+                ],
+                source_events=frozenset({trigger_event_id}),
+            )
+            leaf, parent_id = None, None
         if parent_id != (leaf.activity_ref.activity_id if leaf else None):
             # 父活动须与当前叶活动一致，否则视为已变更。
             raise RequestError(409, "revision_conflict", "当前活动已变化。")
@@ -623,7 +694,8 @@ class Conversation:
             parent_id=parent_id,
             type=activity_type,
             name=name,
-            config_ref=UUID(config.id),
+            config_ref=UUID(config.id) if config.type == "activity_config" else None,
+            guide_ref=UUID(config.id) if config.type == "activity_guide" else None,
             adoption_ref=UUID(adoption.id),
             started_at=now,
             first_message_ref=message,
@@ -762,7 +834,7 @@ def revise(
     )
 
 
-async def _control_changes(
+async def control_changes(
     db: AsyncConnection,
     command: ActivityCommand,
     path: list[history.ActivityState],

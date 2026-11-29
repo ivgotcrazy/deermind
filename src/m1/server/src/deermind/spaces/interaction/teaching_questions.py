@@ -220,7 +220,7 @@ async def request_question(
             return None
         state = await history.activity_at(db, work.scope_id, active.activity_ref.activity_id)
     config, course = await activity_config(
-        work.scope_id, state.identity.adoption_ref, active.type, state.identity.config_ref
+        work.scope_id, state.identity.adoption_ref, active.type, state.identity.settings_id
     )
     # 当前蓝图节点须授权 reply，才允许出题。
     if config is None or not any(

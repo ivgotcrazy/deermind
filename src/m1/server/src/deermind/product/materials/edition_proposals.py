@@ -99,7 +99,7 @@ def assemble(
         seen = {key}
         while parent is not None:
             if parent in seen or parent not in nodes:
-                raise ValueError("内容树有环或缺少父节点。")
+                raise ValueError("教材内容有环或缺少父节点。")
             coverage[parent].update(node.covered_page_ids)
             seen.add(parent)
             parent = nodes[parent].parent_id

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, post, postAccepted } from '../../../shared/api/http';
@@ -28,7 +29,7 @@ const previousItems = ref<ReviewItem[]>();
 type Focus = { candidate_id: string; body: { title: string } };
 const focus = ref<Focus>();
 const part = ref('');
-const composer = ref<HTMLTextAreaElement>();
+const composer = ref<InstanceType<typeof ElInput>>();
 const tab = ref<'review' | 'adopted'>('review');
 const concerns = ref<string[]>([]);
 let lastSeenBatch = '';
@@ -380,44 +381,45 @@ onBeforeUnmount(() => {
         >
           <b>{{ entry.role === 'user' ? '你' : '教材助手' }}</b>
           <p v-for="messagePart in entry.body" :key="messagePart.part_id">{{ messagePart.text }}</p>
-          <button
+          <ElButton
             v-for="item in entry.explicit_refs.filter((ref) => ref.type === 'candidate_batch')"
             :key="item.id"
-            type="button"
             @click="read(item.id).catch(showError)"
           >
             核对候选
-          </button>
+          </ElButton>
         </li>
       </ol>
       <form class="assistant-compose" @submit.prevent="send()">
         <div v-if="reference">
           引用 · {{ focus?.body.title ?? '这批候选' }} {{ part }}
-          <button type="button" @click="clearReference()">移除引用</button>
+          <ElButton @click="clearReference()">移除引用</ElButton>
         </div>
         <label>
           引用原件
-          <select v-model="file" :disabled="!!focus">
-            <option value="">选择要核对的文件</option>
-            <option
+          <ElSelect v-model="file" :disabled="!!focus">
+            <ElOption value="" label="选择要核对的文件" />
+            <ElOption
               v-for="source in material.sources"
               :key="source.source_ref.id"
               :value="source.source_ref.id"
-            >
-              {{ source.original_name }}
-            </option>
-          </select>
+              :label="source.original_name"
+            />
+          </ElSelect>
         </label>
         <div v-if="file">
-          <label>开始页 <input v-model.number="first" type="number" min="1" required /></label>
-          <label>结束页 <input v-model.number="last" type="number" :min="first" required /></label>
+          <label>开始页 <ElInputNumber v-model="first" :min="1" required /></label>
+          <label>结束页 <ElInputNumber v-model="last" :min="first" required /></label>
         </div>
         <label
-          >给教材助手发消息 <textarea ref="composer" v-model="draft" maxlength="4096" rows="3" />
+          >给教材助手发消息
+          <ElInput ref="composer" v-model="draft" type="textarea" maxlength="4096" :rows="3" />
         </label>
         <div>
-          <button type="submit" :disabled="busy || !draft.trim()">发送</button>
-          <button type="button" :disabled="busy" @click="send(true)">解析整本</button>
+          <ElButton type="primary" native-type="submit" :disabled="busy || !draft.trim()"
+            >发送</ElButton
+          >
+          <ElButton :disabled="busy" @click="send(true)">解析整本</ElButton>
         </div>
       </form>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -426,12 +428,8 @@ onBeforeUnmount(() => {
     </div>
     <div class="chapter-work">
       <nav class="editor-tabs" aria-label="章节核对">
-        <button type="button" :aria-pressed="tab === 'review'" @click="tab = 'review'">
-          核对候选
-        </button>
-        <button type="button" :aria-pressed="tab === 'adopted'" @click="tab = 'adopted'">
-          教材已采用
-        </button>
+        <ElButton :aria-pressed="tab === 'review'" @click="tab = 'review'"> 核对候选 </ElButton>
+        <ElButton :aria-pressed="tab === 'adopted'" @click="tab = 'adopted'"> 教材已采用 </ElButton>
       </nav>
       <section v-if="tab === 'review' && candidateBatch" aria-label="待核对候选">
         <h3>
@@ -448,9 +446,8 @@ onBeforeUnmount(() => {
         <ul v-if="concerns.length">
           <li v-for="(c, i) in concerns" :key="i">{{ c }}</li>
         </ul>
-        <button
+        <ElButton
           v-if="['pending', 'adopted'].includes(decisionState)"
-          type="button"
           :disabled="busy"
           @click="
             clearReference();
@@ -459,7 +456,7 @@ onBeforeUnmount(() => {
           "
         >
           引用这批候选继续修正
-        </button>
+        </ElButton>
         <ChapterReview
           :items="proposed"
           :chapters="chapters"
@@ -473,15 +470,14 @@ onBeforeUnmount(() => {
           <li v-for="title in retirements" :key="title">拟从教材解析结果撤下：{{ title }}</li>
         </ul>
         <div v-if="decisionState === 'pending'" class="editor-footer">
-          <button
-            type="button"
-            class="primary"
+          <ElButton
+            type="primary"
             :disabled="deciding || !completeCandidate"
             @click="decide('adopt')"
           >
             采用
-          </button>
-          <button type="button" :disabled="deciding" @click="decide('decline')">不采用</button>
+          </ElButton>
+          <ElButton :disabled="deciding" @click="decide('decline')">不采用</ElButton>
         </div>
       </section>
       <p v-else-if="tab === 'review'">解析完成后，在这里按章节核对候选。</p>

@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElCheckbox,
+  ElCheckboxGroup,
+  ElDialog,
+  ElOption,
+  ElSelect,
+  ElTable,
+  ElTableColumn,
+} from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get, post } from '../../../shared/api/http';
@@ -22,7 +32,7 @@ const methods = ref<Schema['SolutionRef'][]>([]);
 const methodNames = ref<Record<string, string>>({});
 const associations = ref<Schema['ChapterAssociationView'][]>([]);
 const editing = ref<Schema['ChapterAssociationView']>();
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const error = ref('');
 const busy = ref(false);
 let reading = 0;
@@ -102,7 +112,7 @@ function open(current?: Schema['ChapterAssociationView']) {
   selectedTask.value = current?.task_ref.object_id ?? '';
   selectedMethods.value = current?.method_refs.map(solutionKey) ?? [];
   void refreshMethods();
-  dialog.value?.showModal();
+  dialog.value = true;
 }
 
 async function save(remove?: Schema['ChapterAssociationView']) {
@@ -137,7 +147,7 @@ async function save(remove?: Schema['ChapterAssociationView']) {
       });
       if (receipt.receipt_state !== 'completed') throw cause;
     }
-    dialog.value?.close();
+    dialog.value = false;
     await readAssociations();
   } catch (cause) {
     displayError(cause);
@@ -164,58 +174,70 @@ onBeforeUnmount(() => lifecycle.abort());
       <div class="association-heading">
         <label
           >章节
-          <select v-model="selectedChapter">
-            <option
+          <ElSelect v-model="selectedChapter">
+            <ElOption
               v-for="chapter in sections"
               :key="chapter.chapter_id"
               :value="chapter.chapter_id"
-            >
-              {{ chapter.title }}
-            </option>
-          </select></label
-        >
-        <button type="button" class="primary" :disabled="busy" @click="open()">添加关联</button>
+              :label="chapter.title"
+            /> </ElSelect
+        ></label>
+        <ElButton type="primary" :disabled="busy" @click="open()">添加关联</ElButton>
       </div>
-      <table v-if="associations.length" class="admin-data-table">
-        <thead>
-          <tr>
-            <th scope="col">任务</th>
-            <th scope="col">本章采用的方法</th>
-            <th scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in associations" :key="row.association_ref.id">
-            <th scope="row">{{ taskName(row.task_ref) }}</th>
-            <td>
-              {{
-                row.method_refs
-                  .map((method) => methodNames[solutionKey(method)] ?? method.object_id)
-                  .join('、')
-              }}
-            </td>
-            <td>
-              <div class="admin-row-actions">
-                <button type="button" class="secondary" :disabled="busy" @click="open(row)">
-                  编辑
-                </button>
-                <button type="button" class="destructive" :disabled="busy" @click="save(row)">
-                  取消关联
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ElTable
+        v-if="associations.length"
+        class="admin-list-table"
+        :data="associations"
+        row-key="association_ref.id"
+      >
+        <ElTableColumn label="任务" min-width="126"
+          ><template #default="{ row }">{{ taskName(row.task_ref) }}</template></ElTableColumn
+        >
+        <ElTableColumn label="本章采用的方法" min-width="126"
+          ><template #default="{ row }">{{
+            (row as Schema['ChapterAssociationView']).method_refs
+              .map((method) => methodNames[solutionKey(method)] ?? method.object_id)
+              .join('、')
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="操作" min-width="168"
+          ><template #default="{ row }"
+            ><div class="admin-row-actions">
+              <ElButton
+                link
+                type="primary"
+                :disabled="busy"
+                @click="open(row as Schema['ChapterAssociationView'])"
+              >
+                编辑
+              </ElButton>
+              <ElButton
+                link
+                type="danger"
+                :disabled="busy"
+                @click="save(row as Schema['ChapterAssociationView'])"
+              >
+                取消关联
+              </ElButton>
+            </div></template
+          ></ElTableColumn
+        ></ElTable
+      >
       <p v-else>本章还没有关联任务。</p>
     </template>
-    <p v-if="error && !dialog?.open" role="alert">{{ error }}</p>
-    <dialog ref="dialog" aria-label="配置章节关联">
+    <p v-if="error && !dialog" role="alert">{{ error }}</p>
+    <ElDialog
+      v-model="dialog"
+      class="admin-form-dialog"
+      :title="editing ? '编辑关联' : '添加关联'"
+      :show-close="false"
+      :close-on-click-modal="false"
+      width="min(560px, 94vw)"
+    >
       <form @submit.prevent="save()">
-        <h3>{{ editing ? '编辑关联' : '添加关联' }}</h3>
         <label v-if="!editing"
           >任务
-          <select
+          <ElSelect
             v-model="selectedTask"
             aria-label="任务"
             required
@@ -224,32 +246,36 @@ onBeforeUnmount(() => lifecycle.abort());
               refreshMethods();
             "
           >
-            <option value="">请选择任务</option>
-            <option
+            <ElOption value="" label="请选择任务" />
+            <ElOption
               v-for="task in tasks"
               :key="task.object_ref.object_id"
               :value="task.object_ref.object_id"
-            >
-              {{ task.name }}
-            </option>
-          </select>
+              :label="task.name"
+            />
+          </ElSelect>
         </label>
         <fieldset :disabled="busy">
           <legend>本章采用的方法</legend>
           <p v-if="taskRef && !methods.length">此任务还没有可选方法。</p>
-          <label v-for="method in methods" :key="solutionKey(method)">
-            <input v-model="selectedMethods" type="checkbox" :value="solutionKey(method)" />
-            {{ methodNames[solutionKey(method)] ?? method.object_id }}
-          </label>
+          <ElCheckboxGroup v-model="selectedMethods" :disabled="busy"
+            ><ElCheckbox
+              v-for="method in methods"
+              :key="solutionKey(method)"
+              :value="solutionKey(method)"
+              >{{ methodNames[solutionKey(method)] ?? method.object_id }}</ElCheckbox
+            ></ElCheckboxGroup
+          >
         </fieldset>
         <p v-if="error" role="alert">{{ error }}</p>
         <footer class="editor-footer">
-          <button type="button" class="secondary" :disabled="busy" @click="dialog?.close()">
-            取消</button
-          ><button type="submit" :disabled="busy || !selectedMethods.length">保存</button>
+          <ElButton :disabled="busy" @click="dialog = false"> 取消</ElButton
+          ><ElButton type="primary" native-type="submit" :disabled="busy || !selectedMethods.length"
+            >保存</ElButton
+          >
         </footer>
       </form>
-    </dialog>
+    </ElDialog>
   </section>
 </template>
 

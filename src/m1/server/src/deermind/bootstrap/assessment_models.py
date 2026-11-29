@@ -57,7 +57,7 @@ class AssessmentAuthoring:
                 (m for m in await read_models(db, extraction) if m.model_id == model), None
             )
             if saved is None or source.status != "published" or source.kind != "extraction":
-                raise RequestError(404, "not_found", "找不到该提炼版本的评估标准。")
+                raise RequestError(404, "not_found", "找不到该领域模型版本的评估标准。")
             if receipt.result_ref:
                 event_id = UUID(receipt.result_ref.id)
                 facts = await self.materials.reader.read_facts(

@@ -1,11 +1,11 @@
 # M1 工程设计
 
-> **版本**：v0.116<br>
+> **版本**：v0.117<br>
 > **状态**：已进入小增量工程实现；进度及待确认项见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-28<br>
-> **修订说明**：v0.115 → v0.116，同步教材领域模型 v1.8 及提炼工作台入口<br>
+> **更新日期**：2026-11-29<br>
+> **修订说明**：登记聊天暂停与恢复检测轮、结束未完成题单的事件<br>
 
 E01-16 的配置、范围及复核见[载荷交付记录](../../../../src/m1/deploy/environments/local-wsl/E01-16-payload-codec.md)，进度见[实施计划](Delivery_Plan.md)。
 
@@ -194,6 +194,7 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | `DomainKCTestPathConfirmed` | Domain确认已有版本的KC直接检验路径 | 查询内容就绪依据；不产生个人评价、不自动改章节关联 | [Domain§4.3](Domain_Space_Design.md#43-kc直接检验路径的准备与确认)、[§6.6](Domain_Space_Design.md#66-http请求响应与分页) |
 | `DomainKCTestPathNotReady` | Domain记录有效引用组合的检验依据不足 | 查询固定版本的问题和不足示例 | [事件正文](contracts/Event_Messages.md#domainkctestpathnotready) |
 | `ActivityConfigSaved` | Interaction保存活动配置 | 查询蓝图、规则及推荐策略的实际依据 | [Interaction§1.1](Interaction_Space_Design.md#11-manage_activity_config维护活动配置) |
+| `DetectionPlanCancelled` | Interaction 在开轮前或两轮之间结束检测 | 保存取消的题目与原因 | [事件字段](contracts/Event_Messages.md#detectionplancancelled) |
 | `DetectionPlanPrepared` | Interaction保存可确认题单 | 查询计划、覆盖及反馈安排；不是开测或作答事件 | [Interaction§4.1](Interaction_Space_Design.md#41-prepare_detection准备本次检测) |
 | `TaskUseCreated` | Interaction固定并正式提供本次题面 | Evaluation沿作答读取当时题面、条件和采用引用；不代表浏览器已阅读 | [Interaction§4.3、§6.5](Interaction_Space_Design.md#43-计划题目使用与提交记录) |
 | `PresentationRecorded` | Interaction保存客户端显示报告 | 只供显示追溯；缺失或迟到不影响评价 | [Interaction§3.4](Interaction_Space_Design.md#34-record_presentation记录内容呈现) |
@@ -363,3 +364,4 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.114 | 2026-11-27 | 登记整本教材版本事件及目标、空间的固定引用。 |
 | v0.115 | 2026-11-28 | 登记移除教材原件、保存整套评价标准及教材提炼版本所有权 |
 | v0.116 | 2026-11-28 | 同步教材领域模型 v1.8 及提炼工作台入口 |
+| v0.117 | 2026-11-29 | 登记聊天暂停与恢复检测轮、结束未完成题单的事件 |

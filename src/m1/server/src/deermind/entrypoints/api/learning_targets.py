@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/m1/learning-targets", tags=["learning-targets"])
 async def list_targets(
     request: Request,
     response: Response,
-    textbook_id: UUID,
+    textbook_id: UUID | None = None,
     cursor: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     expected: ExpectedSession = None,

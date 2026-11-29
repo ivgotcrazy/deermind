@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN" data-design="book">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeerMind · 学生工作台整屏视觉校样</title>
+<script>function chooseDesign(){document.documentElement.dataset.design=location.hash==='#journal'?'journal':'book'}chooseDesign();addEventListener('hashchange',chooseDesign);</script>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#1f302b;--quiet:#576861;--line:#dbe1d9;--paper:#fffefa;--rail:#f0f3ee;--notes:#f8f8f1;--green:#225f4d;--pale:#e3eee5;--gold:#85571f;--reading:"Songti SC","STSong","SimSun",serif;font:16px/1.55 "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+body,h1,h2,h3,h4,p,figure,blockquote{margin:0}
+body{height:100dvh;min-width:760px}
+.top{height:54px;display:flex;align-items:center;gap:18px;padding:0 25px;border-bottom:1px solid var(--line);background:#f5f6f1;font-size:14px}
+.brand{font-family:Georgia,serif;font-size:27px;font-weight:700;letter-spacing:-1.3px;line-height:1}.context{display:flex;align-items:center;gap:11px;border-left:1px solid #c9d1c7;padding-left:20px}.right{margin-left:auto}.account{font-size:14px}.account i{display:inline-grid;place-items:center;width:26px;height:26px;font-style:normal;border-radius:50%;background:#dfe8de;color:#2d4d3d;margin-right:7px;font-size:13px}
+.bookicon{position:relative;width:17px;height:13px;border:1.5px solid currentColor;border-radius:3px 3px 1px 1px;display:inline-block}.bookicon:after{content:"";position:absolute;left:47%;top:0;bottom:0;border-left:1px solid currentColor}
+.cols{height:calc(100dvh - 54px);display:grid;grid-template-columns:clamp(205px,15.6vw,298px) minmax(0,1fr) clamp(356px,33.6vw,680px)}
+.pane{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
+.left{background:var(--rail);border-right:1px solid var(--line)}.reader{background:var(--notes);border-left:1px solid var(--line)}
+.pane-bar{height:56px;flex:none;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:0 23px;font-size:15px;font-weight:600}
+.pane-bar small{color:var(--quiet);font-size:13px;font-weight:400}
+.handle{position:absolute;top:51%;width:3px;height:23px;z-index:1;border-radius:2px;background:#9daca1}.left .handle{right:-2px}.reader .handle{left:-2px}
+.sideicon{margin-left:auto;position:relative;border:1.4px solid #63756c;width:15px;height:13px;border-radius:2px}.sideicon:before{content:"";height:100%;position:absolute;left:4px;border-left:1px solid #63756c}
+.nav-body{padding:23px 12px}.day{font-size:13px;color:var(--quiet);margin:0 11px 12px}
+.activity{display:grid;gap:4px;position:relative;padding:13px 12px 13px 17px;border-radius:7px;margin-bottom:3px}.activity strong{font-size:15px;font-weight:600}.activity small{color:var(--quiet);font-size:13px}.activity.sel{background:#dfeade}.activity.sel:before{content:"";position:absolute;left:0;top:15px;bottom:15px;width:3px;background:var(--green);border-radius:2px}.activity .stat{position:absolute;right:12px;top:16px;color:var(--green);font-size:12px}
+.chat .pane-bar{padding-inline:clamp(22px,2.5vw,54px)}.chat{background:var(--paper)}.chat-scroll,.book-scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:#c9d1c8 transparent;min-height:0}.chat-scroll{flex:1}
+.page,.input-shell{width:min(100%,872px);margin:auto;padding-inline:clamp(22px,2.5vw,55px)}
+.page{padding-top:22px;padding-bottom:22px}.event-time,.caption,.stamp{font-size:13px;color:var(--quiet)}
+.first{display:flex;justify-content:flex-end}.bubble{background:#e9efe8;border-radius:12px 12px 3px 12px;padding:9px 15px;max-width:92%;font-size:15px}
+.preface{margin:16px 0 19px;padding-bottom:15px;border-bottom:1px solid var(--line);font-size:15px}.preface .ticket{display:inline-flex;gap:5px;align-items:center;font-size:13px;color:var(--quiet);margin-left:8px}.ticket:before{content:"";display:inline-block;width:9px;height:11px;border:1px solid #819185;border-radius:1px}
+.subject{margin-bottom:17px}.subject .meta{display:flex;align-items:center;gap:10px;color:var(--green);font-size:13px;margin-bottom:5px}.subject .meta:before{content:"";width:19px;height:2px;background:var(--green)}h1{font:700 clamp(24px,1.85vw,36px)/1.3 var(--reading);letter-spacing:.01em;margin-bottom:10px}
+.problem{font-size:17px;line-height:1.8;max-width:42em}.answer{margin:9px 0 15px;display:flex;align-items:baseline;gap:15px}.answer p{font-size:15px}.caption{flex:none}
+.feedback{padding:16px 0 12px;border-top:1px solid var(--line)}.sectionname{color:var(--green);font-size:14px;font-weight:650;margin-bottom:5px}
+.figbody{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(165px,1fr);align-items:center;gap:clamp(12px,1.4vw,28px);padding:15px 19px;background:#eff4ec;margin-top:9px;border-radius:5px}.bars{min-width:0}.measure{font-size:13px;margin:0 0 4px 42px;text-align:center;color:#385a48}.barrow{display:grid;grid-template-columns:33px 1fr;align-items:center;gap:9px;font-size:14px;margin:5px 0}.segments{display:grid;grid-template-columns:repeat(4,1fr);height:16px}.segments i{border:1px solid #698774;background:#dce8da}.segments i+i{border-left:none}.part i{background:#38745a;border-color:#38745a}.math p{font-size:14px;line-height:1.6}.equation{font:600 22px/1.4 Georgia,serif;color:var(--green);margin-top:5px}.equation span{font:14px/1.5 "Microsoft YaHei UI",sans-serif}
+.input-shell{margin-top:auto;padding-bottom:16px;padding-top:8px}.composer{background:white;border:1px solid #899e90;border-radius:13px;display:flex;align-items:center;gap:10px;padding:12px 13px 12px 18px;box-shadow:0 2px 6px #263a2a0a;min-height:59px}.placeholder{color:#56675e}.shortcut{margin-left:auto;color:var(--quiet);white-space:nowrap;font-size:12px}.send{display:grid;place-items:center;width:34px;height:34px;flex:none;background:#356c56;color:#fff;border-radius:50%;font-size:21px}
+.book-scroll{padding:0 clamp(18px,1.8vw,38px) 20px}.tabs{display:flex;gap:23px;align-items:center;height:49px;border-bottom:1px solid var(--line);font-size:14px;color:var(--quiet)}.tabs b{align-self:stretch;display:flex;align-items:center;border-bottom:2px solid var(--green);color:var(--green)}
+.crumb{font-size:13px;color:var(--quiet);margin:19px 0 5px}.reader h2{font:700 clamp(19px,1.4vw,26px)/1.4 var(--reading)}.methods{display:inline-flex;gap:3px;padding:3px;border:1px solid #d3dbd0;border-radius:7px;margin:12px 0 8px;font-size:14px}.methods span,.methods b{padding:3px 12px;border-radius:4px;font-weight:500}.methods b{background:#dce9dc;color:#214c38}
+.methoddesc{font-size:15px;line-height:1.65}.requirement{border-top:1px solid var(--line);margin-top:18px;padding-top:15px}.requirement h3{font-size:17px}.policy{margin:4px 0 12px;color:var(--quiet);font-size:14px}
+.result{display:flex;align-items:center;gap:12px;border-block:1px solid var(--line);padding:9px 0;font-size:15px}.status{color:var(--gold);font-size:14px;display:inline-flex;align-items:center;gap:6px}.status:before{content:"";width:7px;height:7px;background:#ae7123;border-radius:100%}.fold{margin-left:auto;font-size:13px;color:var(--green)}.evidence{padding:12px 0 0}.reason,.evidence blockquote{font-size:15px;line-height:1.7}.reason{margin-top:5px}.evidence blockquote{border-left:2px solid #9fb4a2;padding-left:12px;margin:8px 0;color:#344a3e;overflow-wrap:anywhere}.link{color:var(--green);font-size:14px;font-weight:550}.source{border-top:1px solid var(--line);padding-top:11px;margin-top:13px;display:flex;gap:12px;align-items:baseline;font-size:14px}.source .link{margin-left:auto;white-space:nowrap}
+.journal-only{display:none}
+[data-design=journal]{--ink:#1a3430;--paper:#fff;--rail:#eff5f2;--notes:#fbf9f4;--reading:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+[data-design=journal] .book-only{display:none}[data-design=journal] .journal-only{display:inline}
+[data-design=journal] .brand{font:700 23px/1 "Segoe UI",sans-serif;letter-spacing:-1px}
+[data-design=journal] .cols{grid-template-columns:clamp(196px,14vw,270px) minmax(0,1fr) clamp(372px,34vw,690px)}
+[data-design=journal] .top{background:#f5f8f6}[data-design=journal] .activity.sel{background:#dcece6}
+[data-design=journal] .page{position:relative;padding-left:clamp(39px,3.5vw,67px)}
+[data-design=journal] .page:before{content:"";position:absolute;top:34px;bottom:40px;left:clamp(21px,1.98vw,38px);width:1px;background:#d3e1dc}
+[data-design=journal] .subject,[data-design=journal] .feedback,[data-design=journal] .preface{position:relative}
+[data-design=journal] .subject:before,[data-design=journal] .feedback:before,[data-design=journal] .preface:before{content:"";position:absolute;left:calc(clamp(21px,1.98vw,38px) - clamp(39px,3.5vw,67px) - 4px);top:7px;width:7px;height:7px;border:1px solid #6b9686;background:var(--paper);border-radius:50%}
+[data-design=journal] .subject:before{background:#39775e}
+[data-design=journal] .preface{border:0;margin:12px 0 20px;padding:0}
+[data-design=journal] h1{font-size:clamp(25px,1.85vw,35px);font-weight:700;letter-spacing:-.025em}
+[data-design=journal] .subject .meta:before{display:none}
+[data-design=journal] .answer{flex-direction:column;align-items:flex-end;gap:4px;margin-block:12px}
+[data-design=journal] .answer p{padding:7px 14px;border-radius:12px 12px 3px 12px;background:#e6f0e9}
+[data-design=journal] .feedback{border:0;padding-top:0}
+[data-design=journal] .figbody{background:#f3f6f3;border-radius:10px}
+[data-design=journal] .evidence{padding:12px 16px 14px;background:#f3efe6;border-radius:7px;margin-top:10px}
+[data-design=journal] .evidence blockquote{border-color:#b5a586}
+[data-design=journal] .methods b{background:#316551;color:white}
+[data-design=journal] .result{border-bottom:0;padding-bottom:0}
+@media(max-height:810px){.preface{margin-block:10px}.page{padding-top:14px}.subject{margin-bottom:9px}.input-shell{padding-bottom:9px}.crumb{margin-top:12px}.requirement{margin-top:12px}}
+.problem{text-wrap:pretty}.problem .last-words,.source-links span{white-space:nowrap}
+.source{flex-wrap:wrap}.source-links{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin-left:auto}
+.chat .pane-bar{padding-inline-start:max(clamp(22px,2.5vw,55px),calc((100% - 872px)/2 + clamp(22px,2.5vw,55px)))}
+[data-design=journal] .chat .pane-bar,[data-design=journal] .input-shell{padding-inline-start:clamp(39px,3.5vw,67px)}
+[data-design=journal] .chat .pane-bar{padding-inline-start:max(clamp(39px,3.5vw,67px),calc((100% - 872px)/2 + clamp(39px,3.5vw,67px)))}
+[data-design=book] .feedback{display:flex;flex-direction:column}
+[data-design=book] .feedback .figbody{order:1;border-radius:0;margin:4px 0 10px;padding:17px 10px 17px 5px;background:transparent;gap:36px;grid-template-columns:minmax(0,1.5fr) minmax(140px,1fr)}
+[data-design=book] .feedback>.problem{order:2;font-size:16px}
+[data-design=book] .segments{height:22px}
+[data-design=book] .measure{display:flex;align-items:center;justify-content:center;gap:8px}
+[data-design=book] .measure:before,[data-design=book] .measure:after{content:"";height:1px;background:#9bab98;flex:1}
+[data-design=book] .equation{font-size:28px}
+[data-design=book] .methods{padding:0;border:0;border-bottom:1px solid var(--line);border-radius:0;gap:20px}
+[data-design=book] .methods span,[data-design=book] .methods b{padding:4px 0;border-radius:0}
+[data-design=book] .methods b{border-bottom:2px solid var(--green);background:transparent}
+@media(min-height:850px){.page{padding-top:29px}.subject{margin-bottom:20px}.preface{margin-bottom:25px}.composer{min-height:68px}.book-scroll .crumb{margin-top:25px}.requirement{margin-top:24px;padding-top:20px}.reason,.evidence blockquote{font-size:16px}}
+</style>
+<header class="top"><span class="brand">DeerMind</span><span class="context"><i class="bookicon"></i>学习空间验收 · 线段图与分率　⌄</span><span class="account right"><i>学</i>测试学生　⌄</span></header>
+<main class="cols">
+  <aside class="pane left"><header class="pane-bar">活动历史<i class="sideicon"></i></header><div class="nav-body"><p class="day">今天</p><div class="activity sel"><strong>蓝花数量</strong><small>准备检测 · 08:20</small><span class="stat">当前</span></div><div class="activity"><strong>红花数量</strong><small>准备检测 · 08:14</small><span class="stat">已完成</span></div></div><span class="handle"></span></aside>
+  <section class="pane chat"><header class="pane-bar">学习对话 <small>／ 准备检测</small></header>
+    <div class="chat-scroll"><div class="page">
+      <div class="first"><span class="bubble">按当前学习目标准备检测。</span></div>
+      <div class="preface">题单已准备好，确认后开始。<span class="ticket">检测题单 · 1 题</span></div>
+      <section class="subject"><div class="meta">08:14　检测回顾</div><h1>用线段图解释红花数量</h1><p class="problem">花坛有白花20朵，红花是白花的四分之一。请用线段图解释单位量和比较量，<span class="last-words">并求红花有多少朵。</span></p></section>
+      <div class="answer"><span class="caption">我的作答节选</span><p>白花是单位量，红花是比较量。</p></div>
+      <section class="feedback"><div class="sectionname">作答反馈</div><p class="problem">作答正确。你正确指出白花是单位量、红花是比较量，并把白花线段平均分成4份，红花取其中1份，用20÷4=5求出红花5朵，与参考答案一致。</p>
+        <div class="figbody"><figure class="bars" aria-label="白花用四段等长线段表示，红花用其中一段表示"><div class="measure">20 朵</div><div class="barrow">白花<div class="segments"><i></i><i></i><i></i><i></i></div></div><div class="barrow">红花<div class="segments part"><i></i></div></div></figure><div class="math"><p>平均分成 4 份，红花占 1 份。</p><div class="equation">20 ÷ 4 = 5 <span>（朵）</span></div></div></div>
+      </section><p class="event-time">已结束「准备检测」。</p>
+    </div></div>
+    <div class="input-shell"><div class="composer"><span class="placeholder">输入你的问题或想法…</span><span class="shortcut">Shift + Enter 换行</span><span class="send">↑</span></div></div>
+  </section>
+  <aside class="pane reader"><header class="pane-bar"><i class="bookicon"></i>教材<i class="sideicon"></i></header><span class="handle"></span><div class="book-scroll">
+    <div class="tabs"><b>任务列表</b><span>章节目录</span><span>原始教材</span></div><p class="crumb">第四单元　›　分数的应用（一）</p><h2>解释分率表示的数量关系</h2>
+    <div class="methods"><b>画线段图</b><span>用语言说明</span></div><p class="methoddesc">用两条线段表示数量，在图上标明分率。</p>
+    <section class="requirement"><h3>本方法的达标要求</h3><p class="policy">线段图与分率 · 每一种指定方法都需达标</p><div class="result"><strong>独立完成</strong><span class="status">待加强</span><span class="fold">收起依据（1） ⌃</span></div>
+      <div class="evidence"><p class="stamp">评价依据　·　11 月 29 日　·　准备检测</p><p class="reason">学生独立展示了画线段图的方法，用两条线段表示数量并标明分率。</p><blockquote>白花是单位量，红花是比较量。我把白花画作一条线段，平均分成4份：[—][—][—][—] 合计20朵；红花画其中1份：[—]。</blockquote><blockquote>我把白花画作一条线段，平均分成4份：[—][—][—][—] 合计20朵；红花画其中1份：[—]。</blockquote><span class="link">回看活动 →</span></div>
+    </section><div class="source"><strong>教材出处</strong><span>分数的应用（一）</span><div class="source-links link"><span>看教材第 49 页 ↗</span><span>在对话中问这项任务</span></div></div>
+  </div></aside>
+</main>
+</html>

@@ -115,7 +115,7 @@ def prepare_item(
         (method.method_ref.object_id, method.method_ref.version) for method in item.methods
     }
     if len(identities) != len(item.methods) or (
-        item.method_mode == "specified" and len(identities) != 1
+        item.method_mode == "specified" and len(identities) > 1
     ):
         # 方法不得重复；指定模式只允许一种方法。
         raise RequestError(400, "invalid_reference", "指定方式需恰好一种方法，方法不能重复。")

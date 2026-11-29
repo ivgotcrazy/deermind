@@ -1,11 +1,11 @@
 # M1 Interaction API
 
-> **版本**：v0.7<br>
+> **版本**：v0.9<br>
 > **状态**：已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-23<br>
-> **修订说明**：v0.6 → v0.7，登记题单准备、开轮、正式作答、呈现及教材引用<br>
+> **更新日期**：2026-11-30<br>
+> **修订说明**：补充全空间活动筛选和祖先路径。<br>
 
 学生推进交流的入口按空间串行。查询、教材浏览和呈现回执不占聊天入口；stop_reply是忙时唯一学生控制例外。所有入口共用[总册](../API_and_Message_Design.md)认证、回执和错误。运行配置、消息与活动的业务语义仍由Interaction维护。
 
@@ -307,8 +307,8 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
-| `view` | current/activity_tree/messages | 是 | 三种视图 |
-| `activity_ref` | UUID | 树展开或消息筛选可选 | 同空间活动身份 |
+| `view` | current/activity_tree/activity_path/messages | 是 | 当前交流、子目录、祖先路径或消息 |
+| `activity_ref` | UUID | activity_path 必填，树展开或消息筛选可选 | 同空间活动身份 |
 | `anchor_message_id` | ID | messages可选 | 定位历史锚点 |
 | `after_seq` | int，各可选 | messages可选 | 首屏上界服务端确定 |
 | `cursor` | string | 否；首次省略 | 不透明游标，绑定筛选、身份及读取范围。消息续页沿用首屏上界 |
@@ -319,8 +319,8 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
 | `current` | CurrentView | current是 | 当前路径独立读取 |
-| `items` | ActivityView[]或MessageView[] | 目录/消息是 | 对应请求视图 |
-| `next_cursor` | string或null | 目录/消息是 | 续页 |
+| `items` | ActivityView[]或MessageView[] | 目录/路径/消息是 | 路径按根到所选活动排列 |
+| `next_cursor` | string或null | 目录/路径/消息是 | 路径返回 null，其余按游标续页 |
 | `last_seq` | int，各一 | 消息是 | 范围固定 |
 | `upper_seq` | int，各一 | 消息是 | 范围固定 |
 
@@ -337,6 +337,8 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
   "limit": 20
 }
 ```
+
+**筛选活动历史**　`GET /learning-spaces/{scope_id}/activity-history` 沿用 I07 的空间读取授权。可组合 `activity_type`、`state`、`since`（带时区的开始时间下界），按命中活动从新到旧分页，`limit` 与游标规则同上。`active` 包含等待子活动的父项。响应 `match_ids` 仅列匹配项，`items` 包含它们与完整祖先，`next_cursor` 仅续读匹配项；同一祖先可跨页出现。目录和筛选条目可带 `topic`，取检测中第一道正式题的标题。
 
 <a id="i08"></a>
 ## I08 响应主动任务
@@ -425,3 +427,5 @@ I05接受作答后返回本次提交引用；Evaluation自行按原始事件处�
 | v0.5 | 2026-11-23 | 登记活动目录、历史锚点与暂停、恢复、结束的实现 |
 | v0.6 | 2026-11-23 | 登记学生输入、停止、收据补读及历史分页边界 |
 | v0.7 | 2026-11-23 | 登记题单准备、开轮、正式作答、呈现和教材引用 |
+| v0.8 | 2026-11-29 | 补充同空间活动路径读取 |
+| v0.9 | 2026-11-30 | 补充活动筛选范围、分页、匹配身份及祖先 |

@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from deermind.abstractions.command_receipts import CommandReceipt
 from deermind.abstractions.encoding import canonical_json
@@ -14,6 +14,7 @@ from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.learning import target_facts as facts
 from deermind.product.learning.book_chapters import association, published
+from deermind.product.learning.catalog import check_guides
 from deermind.product.learning.requirements import ConditionResolver, prepare_item
 from deermind.product.materials.chapter_associations import AssociationFact
 from deermind.product.materials.receiving import MaterialReceiving, cursor_position
@@ -25,7 +26,10 @@ from deermind.product.persistence.receipts import (
 from deermind.product.public.chapter_associations import ChapterAssociationView
 from deermind.product.public.learning_targets import (
     SAVE_TARGET,
+    CreateTarget,
+    DeleteTarget,
     GoalItem,
+    GoalItemDraft,
     GoalItemFields,
     ReviseTarget,
     TargetCommand,
@@ -108,7 +112,7 @@ class TargetDefinitions:
     async def _build(
         self,
         db: AsyncConnection,
-        body: TargetCommand,
+        body: CreateTarget | ReviseTarget,
         claims: Mapping[ClaimRef, ClaimView],
         prior: set[UUID],
     ) -> tuple[list[GoalItem], list[Issue], list[Ref]]:
@@ -117,6 +121,7 @@ class TargetDefinitions:
         refs: dict[str, Ref] = {}
         seen: set[UUID] = set()
         for index, draft in enumerate(body.items):
+            assert body.textbook_id is not None
             if draft.item_id in seen:
                 # 同一批内目标项标识不得重复。
                 raise RequestError(400, "invalid_reference", "目标项不能重复。")
@@ -138,9 +143,12 @@ class TargetDefinitions:
             row = (
                 await db.execute(
                     text(
-                        "SELECT h.textbook_id,v.source_event_id FROM product.learning_target h "
+                        "SELECT v.textbook_id,v.domain_id,v.source_event_id, EXISTS (SELECT 1 FROM "
+                        "product.application_head a WHERE a.target_id=h.target_id) AS published "
+                        "FROM product.learning_target h "
                         "JOIN product.learning_target_version v USING(target_id) "
-                        "WHERE h.target_id=:id AND v.revision=COALESCE(:revision,h.head_revision)"
+                        "WHERE h.target_id=:id AND (NOT h.deleted OR CAST(:revision AS bigint) IS NOT NULL) "
+                        "AND v.revision=COALESCE(:revision,h.head_revision)"
                     ),
                     {"id": target_id, "revision": revision},
                 )
@@ -158,20 +166,23 @@ class TargetDefinitions:
         parts = result["items"]
         assert isinstance(parts, list) and isinstance(parts[0], dict)
         snapshot = facts.TargetVersion.model_validate_json(canonical_json(parts[0]["content"]))
-        return TargetDetail(target=snapshot.as_view(row.textbook_id))
+        return TargetDetail(
+            target=snapshot.as_view(row.textbook_id, row.domain_id, published=row.published)
+        )
 
     async def list_targets(
-        self, principal: UUID, textbook_id: UUID, cursor: str | None, limit: int
+        self, principal: UUID, textbook_id: UUID | None, cursor: str | None, limit: int
     ) -> TargetList:
         token = sha256(f"{principal}:{textbook_id}:targets".encode()).hexdigest()
         after = cursor_position(cursor, token)
         async with self.engine.connect() as db:
-            await self._book(db, textbook_id)
+            if textbook_id is not None:
+                await self._book(db, textbook_id)
             rows = (
                 await db.execute(
                     text(
                         "SELECT target_id,head_revision FROM product.learning_target "
-                        "WHERE textbook_id=:book AND "
+                        "WHERE NOT deleted AND (CAST(:book AS uuid) IS NULL OR textbook_id=:book) AND "
                         "(CAST(:after AS uuid) IS NULL OR target_id>:after) "
                         "ORDER BY target_id LIMIT :limit"
                     ),
@@ -209,26 +220,53 @@ class TargetDefinitions:
 
     async def save(self, principal: UUID, body: TargetCommand) -> TargetReceipt:
         normalized = body.model_dump(mode="json")
+        deleting = isinstance(body, DeleteTarget)
+        existing = isinstance(body, (ReviseTarget, DeleteTarget))
+        target_id = body.target_id if existing else uuid4()
+        expected = body.expected_revision if existing else None
+        previous = (await self.detail(target_id, expected)).target if existing else None
+        if isinstance(body, DeleteTarget):
+            assert previous is not None
+            body = ReviseTarget(
+                action="update",
+                target_id=target_id,
+                expected_revision=body.expected_revision,
+                request_id=body.request_id,
+                textbook_id=previous.textbook_id,
+                domain_id=previous.domain_id,
+                title=previous.title,
+                activity_guides=previous.activity_guides,
+                extraction_id=previous.extraction_id,
+                assessment_id=previous.assessment_id,
+                items=[GoalItemDraft(**i.model_dump()) for i in previous.items],
+            )
         book = body.textbook_id
+        receipt_scope = book or (target_id if existing else uuid5(NAMESPACE_URL, body.request_id))
         async with self.engine.connect() as db:
             saved = await find_completed_request(
-                db, principal, SAVE_TARGET, book, body.request_id, normalized
+                db, principal, SAVE_TARGET, receipt_scope, body.request_id, normalized
             )
-            domain = await self._book(db, book)
+            domain = (
+                await self._book(db, book)
+                if book and not deleting and not saved
+                else body.domain_id
+            )
         if saved is not None:
-            # 幂等重放：同一请求键已完成，直接回放原结果。
             return await self._replay(saved)
-        target_id = body.target_id if isinstance(body, ReviseTarget) else uuid4()
-        expected = body.expected_revision if isinstance(body, ReviseTarget) else None
-        prior_items: set[UUID] = set()
-        if expected is not None:
-            # 修订路径：载入基线版本，核对其归属教材。
-            previous = (await self.detail(target_id, expected)).target
-            if previous.textbook_id != book:
-                raise RequestError(404, "not_found", "找不到此教材的学习目标。")
-            prior_items = {item.item_id for item in previous.items}
+        if body.domain_id and body.domain_id != domain:
+            raise RequestError(409, "invalid_reference", "所选课程不属于此领域。")
+        if (
+            body.extraction_id
+            and not book
+            or body.assessment_id
+            and not body.extraction_id
+            or body.items
+            and not body.assessment_id
+        ):
+            raise RequestError(409, "invalid_reference", "请按课程、领域模型、评估标准选择任务。")
+        prior_items: set[UUID] = {item.item_id for item in previous.items} if previous else set()
         claims: dict[ClaimRef, ClaimView] = {}
-        for item in body.items:
+        for item in [] if deleting else body.items:
             ref = item.claim_ref
             if ref not in claims:
                 # 同一 Claim 引用只读取一次，结果缓存复用。
@@ -237,7 +275,14 @@ class TargetDefinitions:
                     raise RequestError(409, "invalid_reference", "Claim 不属于该教材领域。")
                 claims[ref] = claim
         async with self.engine.connect() as db:
-            items, gaps, chapter_refs = await self._build(db, body, claims, prior_items)
+            if deleting and previous:
+                items, gaps, chapter_refs = (
+                    previous.items,
+                    previous.gaps,
+                    previous.chapter_basis_refs,
+                )
+            else:
+                items, gaps, chapter_refs = await self._build(db, body, claims, prior_items)
         now = datetime.now(UTC)
         revision = (expected or 0) + 1
         actor = Ref(owner="product", type="account", id=str(principal))
@@ -249,9 +294,16 @@ class TargetDefinitions:
         access = ProducerAccess("product", actor, frozenset({scope}))
         request = uuid4()
         head = facts.TargetHead(
-            target_id=target_id, textbook_id=book, head_revision=revision, created_at=now
+            target_id=target_id,
+            textbook_id=book,
+            deleted=deleting,
+            head_revision=revision,
+            created_at=now,
         )
         snapshot = facts.TargetVersion(
+            textbook_id=book,
+            domain_id=domain,
+            activity_guides=body.activity_guides,
             extraction_id=body.extraction_id,
             assessment_id=body.assessment_id,
             target_id=target_id,
@@ -295,19 +347,29 @@ class TargetDefinitions:
                 db,
                 principal_id=str(principal),
                 action=SAVE_TARGET,
-                scope_id=str(book),
+                scope_id=str(receipt_scope),
                 request_id=body.request_id,
                 normalized_input=normalized,
                 reserved_ref=request,
             )
             if receipt.result_ref is None:
                 # 本事务抢到收据身份，进入持锁校验与落事件流程。
-                await self._book(db, book, lock=True)
-                await self.require_members(db, body.extraction_id, body.assessment_id, set(claims))
+                if book:
+                    await self._book(db, book, lock=True)
+                elif domain and not deleting:
+                    await self.materials.domain.lock_active_domain(db, domain)
+                if not deleting:
+                    await check_guides(db, body.activity_guides)
+                    if book and body.extraction_id:
+                        await published(db, book, body.extraction_id)
+                    if body.extraction_id and body.assessment_id:
+                        await self.require_members(
+                            db, body.extraction_id, body.assessment_id, set(claims)
+                        )
                 current = (
                     await db.execute(
                         text(
-                            "SELECT head_revision FROM product.learning_target "
+                            "SELECT head_revision,deleted FROM product.learning_target "
                             "WHERE target_id=:id FOR UPDATE"
                         ),
                         {"id": target_id},
@@ -316,7 +378,23 @@ class TargetDefinitions:
                 if expected != (current.head_revision if current else None):
                     # 持锁后复核基线修订号，防止并发覆盖。
                     raise RequestError(409, "revision_conflict", "学习目标已变化，请重新读取。")
-                for item in items:
+                if current and current.deleted:
+                    raise RequestError(404, "not_found", "学习目标已删除。")
+                if deleting:
+                    if await db.scalar(
+                        text("SELECT 1 FROM product.learning_space WHERE target_id=:id LIMIT 1"),
+                        {"id": target_id},
+                    ):
+                        raise RequestError(
+                            409, "target_in_use", "已有学习空间使用此目标，无法删除。"
+                        )
+                elif current and await db.scalar(
+                    text("SELECT 1 FROM product.application_head WHERE target_id=:id"),
+                    {"id": target_id},
+                ):
+                    raise RequestError(409, "target_published", "已发布的学习目标只能查看。")
+                for item in [] if deleting else items:
+                    assert book is not None
                     chapters = await self.chapter_basis(
                         db, book, item, claims[item.claim_ref], body.extraction_id
                     )

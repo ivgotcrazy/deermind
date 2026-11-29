@@ -106,7 +106,7 @@ class MaterialDeletion:
                     {"book": row["textbook_id"]},
                 ):
                     raise RequestError(
-                        409, "original_in_use", "原件正在解析或已有内容树版本，无法删除。"
+                        409, "original_in_use", "原件正在解析或已有教材内容版本，无法删除。"
                     )
                 sources = list(
                     await db.scalars(
@@ -228,7 +228,7 @@ class MaterialDeletion:
             if applied is not None:
                 # 教材已被课程应用，导入不可删除。
                 raise RequestError(
-                    409, "already_applied", "教材已有已发布内容树或关联学习空间，无法删除。"
+                    409, "already_applied", "教材已有已发布教材内容或关联学习空间，无法删除。"
                 )
             sources = (
                 await connection.scalars(

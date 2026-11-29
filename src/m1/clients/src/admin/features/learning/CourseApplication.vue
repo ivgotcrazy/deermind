@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-  ElAlert,
-  ElButton,
-  ElCheckbox,
-  ElCheckboxGroup,
-  ElDialog,
-  ElPopover,
-  ElTable,
-  ElTableColumn,
-  ElTag,
-} from 'element-plus';
+import { ElAlert, ElButton, ElDialog, ElTable, ElTableColumn, ElTag } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, post } from '../../../shared/api/http';
@@ -24,6 +14,7 @@ const props = defineProps<{
   textbookTitle: string;
   chapters: Chapter[];
 }>();
+const emit = defineEmits<{ published: [] }>();
 const selected = ref<string[]>([]);
 const check = ref<Schema['CourseCheckResult']>();
 const error = ref('');
@@ -31,11 +22,7 @@ const status = ref('');
 const busy = ref(false);
 const dialog = ref(false);
 const head = ref<Schema['ApplicationHead']>();
-const previousHead = ref<Schema['ApplicationHead']>();
-const appliedTarget = ref<Schema['TargetView']>();
-const applied = ref<Schema['CourseApplyResult']>();
 const pending = ref<Schema['CourseConfirmCommand']>();
-const activities = ['explanation', 'question_answer', 'detection', 'free_chat'] as const;
 const labels = {
   reading: '教材阅读',
   explanation: '讲解与答疑',
@@ -58,9 +45,6 @@ const explanations = {
 const chosenChapters = computed(() =>
   props.chapters.filter((chapter) => selected.value.includes(chapter.id)),
 );
-const nextVersion = computed(() =>
-  head.value ? (head.value.application_version ?? 0) + 1 : undefined,
-);
 const caption = computed(() =>
   [props.textbookTitle, ...chosenChapters.value.map((chapter) => chapter.title)].join(' · '),
 );
@@ -74,7 +58,7 @@ const readiness = computed(() => {
       issues: Set<string>;
     }
   >();
-  for (const row of check.value?.readiness ?? []) {
+  for (const row of check.value?.readiness ?? head.value?.readiness ?? []) {
     const purpose = row.purpose === 'qa' ? 'explanation' : row.purpose;
     const key = `${row.subject_ref.id}:${purpose}`;
     const item = rows.get(key) ?? {
@@ -100,16 +84,6 @@ const readiness = computed(() => {
   }));
 });
 
-function describeMethods(target: Schema['TargetView']) {
-  const [item] = target.items;
-  if (target.items.length !== 1 || !item) return `${target.items.length} 项学习要求`;
-  if (item.methods.length === 1) return '掌握一种解法';
-  if (item.method_mode === 'each' && item.methods.length === 2) return '两种解法都要掌握';
-  if (item.method_mode === 'each') return `${item.methods.length} 种解法都要掌握`;
-  if (item.method_mode === 'any_one') return '任选一种解法';
-  return '按目标要求掌握指定解法';
-}
-
 watch(
   () => props.target.target_ref,
   () => {
@@ -118,50 +92,32 @@ watch(
     status.value = '';
     error.value = '';
     head.value = undefined;
-    appliedTarget.value = undefined;
-    previousHead.value = undefined;
-    applied.value = undefined;
-    void readHead();
+    void inspect();
   },
   { immediate: true },
 );
-watch(selected, () => {
-  check.value = undefined;
-  applied.value = undefined;
-  previousHead.value = undefined;
-  status.value = '';
-});
-
 async function inspect() {
   busy.value = true;
   error.value = '';
   status.value = '';
-  applied.value = undefined;
-  previousHead.value = undefined;
   check.value = undefined;
   try {
     const session = props.session;
     const target = props.target;
+    if (!target.textbook_id) return;
+    if (target.published) {
+      head.value = await get('/api/m1/course-applications/current', {
+        session,
+        query: { textbook_id: target.textbook_id, target_id: target.target_ref.target_id },
+      });
+      return;
+    }
     const chosen = props.chapters.filter((chapter) => selected.value.includes(chapter.id));
-    const [current, configs, chapters] = await Promise.all([
+    const [current, chapters] = await Promise.all([
       get('/api/m1/course-applications/current', {
         session,
         query: { textbook_id: target.textbook_id, target_id: target.target_ref.target_id },
       }),
-      Promise.all(
-        activities.map(async (activity_type) => {
-          try {
-            const view = await get('/api/m1/interaction/activity-configs/{activity_type}', {
-              session,
-              params: { activity_type },
-            });
-            return view.config_ref;
-          } catch (caught) {
-            if (caught instanceof ApiError && caught.status === 404) return undefined;
-            throw caught;
-          }
-        }),
-      ),
       Promise.all(
         chosen.map(async (chapter) => {
           if (target.extraction_id)
@@ -202,9 +158,7 @@ async function inspect() {
           target_ref: target.target_ref,
           expected_application_ref: current.application_ref,
           chapters,
-          activity_config_refs: configs.filter(
-            (config): config is Schema['Ref'] => config !== undefined,
-          ),
+          activity_config_refs: [],
         },
         { session },
       )
@@ -245,16 +199,15 @@ async function apply() {
 }
 
 function acceptApplied(result: Schema['CourseApplyResult']) {
-  previousHead.value = result.changed ? head.value : undefined;
   head.value = {
     application_ref: result.application_ref,
     application_version: result.application_version,
     target_revision: props.target.target_ref.revision,
+    readiness: check.value?.readiness ?? [],
   };
-  appliedTarget.value = props.target;
-  applied.value = result;
+  emit('published');
   status.value = result.changed
-    ? `已发布课程 v${result.application_version}，可用于创建新的学习空间。`
+    ? `学习目标已发布，采用版本 v${result.application_version}，可用于创建新的学习空间。`
     : '本次检查与已应用内容一致。';
   pending.value = undefined;
   dialog.value = false;
@@ -270,7 +223,7 @@ async function readReceipt() {
       query: {
         action: 'product.confirm_course',
         resource_kind: 'textbook',
-        resource_id: props.target.textbook_id,
+        resource_id: props.target.textbook_id!,
         request_id: pending.value.request_id,
       },
     });
@@ -286,91 +239,14 @@ async function readReceipt() {
     busy.value = false;
   }
 }
-
-async function readHead() {
-  const target = props.target;
-  try {
-    const loaded = await get('/api/m1/course-applications/current', {
-      session: props.session,
-      query: { textbook_id: target.textbook_id, target_id: target.target_ref.target_id },
-    });
-    if (target !== props.target) return;
-    head.value = loaded;
-    if (!loaded.target_revision) return;
-    if (loaded.target_revision === target.target_ref.revision) {
-      appliedTarget.value = target;
-      return;
-    }
-    const { target: previous } = await get('/api/m1/learning-targets/{target_id}', {
-      session: props.session,
-      params: { target_id: target.target_ref.target_id },
-      query: { revision: loaded.target_revision },
-    });
-    if (target === props.target && head.value?.application_ref?.id === loaded.application_ref?.id) {
-      appliedTarget.value = previous;
-    }
-  } catch (caught) {
-    if (target === props.target) error.value = (caught as Error).message;
-  }
-}
 </script>
 
 <template>
   <section class="course-application" aria-label="课程应用">
-    <header class="version-summary">
-      <div class="version-card">
-        <div class="version-label">
-          <span>已应用版本</span>
-          <ElTag v-if="head?.application_version" type="success">当前应用</ElTag>
-        </div>
-        <strong v-if="head?.application_version">
-          课程 v{{ head.application_version }} · 目标 v{{ head.target_revision }}
-        </strong>
-        <strong v-else>{{ head ? '尚未应用' : '正在读取' }}</strong>
-        <p v-if="appliedTarget">{{ describeMethods(appliedTarget) }}</p>
-      </div>
-      <div v-if="applied?.changed" class="version-card">
-        <div class="version-label"><span>之前的课程</span></div>
-        <strong v-if="previousHead?.application_version">
-          课程 v{{ previousHead.application_version }} · 目标 v{{ previousHead.target_revision }}
-        </strong>
-        <strong v-else>暂无已发布课程</strong>
-        <p v-if="previousHead?.application_version">
-          已选用 v{{ previousHead.application_version }} 的空间继续学习
-        </p>
-      </div>
-      <div v-else class="version-card">
-        <div class="version-label"><span>本次选用</span><ElTag type="info">本次检查</ElTag></div>
-        <strong>
-          <template v-if="nextVersion">课程 v{{ nextVersion }} · </template>目标 v{{
-            target.target_ref.revision
-          }}
-        </strong>
-        <p>{{ describeMethods(target) }}</p>
-      </div>
-    </header>
-
-    <div class="chapter-selection">
-      <span>本次选用章节</span>
-      <ElPopover
-        placement="bottom-start"
-        trigger="click"
-        :width="320"
-        :disabled="busy || !!pending"
-      >
-        <template #reference>
-          <ElButton link aria-label="调整本次选用章节" :disabled="busy || !!pending">
-            {{ chosenChapters.map((chapter) => chapter.title).join('、') || '选择章节' }}
-          </ElButton>
-        </template>
-        <ElCheckboxGroup v-model="selected" aria-label="本次选用章节" class="chapter-options">
-          <ElCheckbox v-for="chapter in chapters" :key="chapter.id" :value="chapter.id">{{
-            chapter.title
-          }}</ElCheckbox>
-        </ElCheckboxGroup>
-      </ElPopover>
-    </div>
-
+    <p v-if="busy && !check" role="status">正在检查发布条件…</p>
+    <p v-if="chosenChapters.length" class="chapter-selection">
+      选用章节 · {{ chosenChapters.map((c) => c.title).join('、') }}
+    </p>
     <ElAlert
       v-if="error && !dialog"
       :title="error"
@@ -379,11 +255,15 @@ async function readHead() {
       show-icon
       role="alert"
     />
-    <section v-if="check" class="course-check-results" aria-label="检查结果">
+    <section
+      v-if="check || (target.published && head)"
+      class="course-check-results"
+      aria-label="检查结果"
+    >
       <header>
         <h2>检查结果</h2>
-        <ElTag :type="check.can_apply ? 'success' : 'warning'" role="status">
-          {{ check.can_apply ? '可应用' : '还有阻止应用的项目' }}
+        <ElTag :type="target.published || check?.can_apply ? 'success' : 'warning'" role="status">
+          {{ target.published ? '已发布' : check?.can_apply ? '可发布' : '暂不能发布' }}
         </ElTag>
       </header>
       <ElTable :data="readiness" aria-label="课程检查结果">
@@ -404,25 +284,17 @@ async function readHead() {
 
     <footer class="course-actions">
       <p v-if="status" class="publication-status" role="status">{{ status }}</p>
-      <p v-else-if="check?.can_apply && nextVersion">
-        课程 v{{ nextVersion }} 应用后，学生可以用它创建新空间。已有空间继续使用原版。
-      </p>
-      <p v-else>检查章节准备情况后，就可以确认应用。</p>
-      <div v-if="applied?.changed" class="publication-badge">
-        <ElTag type="success">应用成功</ElTag>
-      </div>
-      <div v-else class="actions" :class="{ 'before-check': !check }">
-        <ElButton v-if="!pending" :loading="busy" :disabled="!selected.length" @click="inspect">
-          检查课程
-        </ElButton>
+      <p v-else-if="target.published">已发布，可用于创建学习空间。</p>
+      <p v-else-if="check?.can_apply">发布后，学生可以用此目标创建学习空间。</p>
+      <div v-if="!target.published" class="actions">
+        <ElButton v-if="error && !pending" :disabled="busy" @click="inspect">重新检查</ElButton>
         <ElButton
-          v-if="check && !pending"
+          v-if="!pending"
           type="primary"
-          :disabled="busy || !check.can_apply"
+          :disabled="busy || !check?.can_apply"
           @click="dialog = true"
+          >发布学习目标</ElButton
         >
-          确认应用
-        </ElButton>
         <ElButton v-if="pending && !dialog" :loading="busy" @click="readReceipt"
           >查询本次结果</ElButton
         >
@@ -433,7 +305,7 @@ async function readHead() {
     </footer>
     <ElDialog
       v-model="dialog"
-      :title="'确认应用课程' + (nextVersion ? ' v' + nextVersion : '')"
+      title="发布学习目标"
       width="min(532px, calc(100vw - 2rem))"
       class="course-confirm"
       modal-class="course-confirm-overlay"
@@ -455,7 +327,7 @@ async function readHead() {
         }}</ElButton>
         <ElButton v-if="pending" :loading="busy" @click="readReceipt">查询本次结果</ElButton>
         <ElButton type="primary" :loading="busy" @click="apply">
-          {{ pending ? '用原请求重试' : '确认应用' }}
+          {{ pending ? '用原请求重试' : '确认发布' }}
         </ElButton>
       </template>
     </ElDialog>
@@ -466,41 +338,6 @@ async function readHead() {
 .course-application {
   display: grid;
   gap: 15px;
-}
-.version-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
-.version-card {
-  min-height: 104px;
-  padding: 11px 16px 10px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 5px;
-  background: white;
-}
-.version-label {
-  display: flex;
-  min-height: 24px;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--el-text-color-secondary);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.version-card strong {
-  display: block;
-  margin-top: 3px;
-  font-size: 1.125rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.version-card p {
-  margin: 4px 0 0;
-  color: var(--el-text-color-secondary);
-  font-size: 0.8125rem;
-  line-height: 1.55;
 }
 .chapter-selection {
   display: flex;
@@ -663,8 +500,5 @@ async function readHead() {
   }
 }
 @media (max-width: 48rem) {
-  .version-summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

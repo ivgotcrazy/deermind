@@ -67,12 +67,16 @@ class DetectionPreparation:
         failed = PlanWork(
             activity_ref=None, adoption=adoption, groups=[], gaps=["当前活动无法准备检测。"]
         )
-        if parent and parent.identity.type != "detection":
+        if (
+            parent
+            and parent.identity.type != "detection"
+            and not (parent.identity.type == "free_chat" and parent.identity.guide_ref)
+        ):
             config, _course = await self.activity_config(
                 work.scope_id,
                 adoption,
                 parent.identity.type,
-                parent.identity.config_ref,
+                parent.identity.settings_id,
             )
             # 父活动蓝图当前节点不允许发起准备检测，直接失败返回。
             if not config or not any(

@@ -1,10 +1,10 @@
 # deermind 数据库：交互空间数据字典
 
-> **版本**：v0.8<br>
+> **版本**：v0.9<br>
 > **状态**：字段设计；已实施表和集群验证见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **更新日期**：2026-11-23<br>
-> **修订说明**：v0.7 → v0.8，登记同一输入各次执行的结果键<br>
+> **修订说明**：活动及教学上下文分别固定蓝图配置或已发布 Prompt。<br>
 
 本分册是[数据库设计](../Database_Design.md)的字段附录，共 **35 张表、306 个列定义**。处理流程、接口和业务载荷由[Interaction_Space_Design.md](../Interaction_Space_Design.md) §1.3、§2.4、§3.7—3.9、§4.3、§5.3、§6.3、§7.1维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
@@ -219,9 +219,11 @@ erDiagram
     interaction__proactive_checks ||--o{ interaction__proactive_tasks : "created_by_check"
     interaction__proactive_tasks ||--o{ interaction__proactive_prompts : "task_id"
     interaction__proactive_tasks ||--o{ interaction__proactive_revisions : "task_id"
-    interaction__resolved_configs ||--o{ interaction__activities : "config_ref"
+    interaction__resolved_configs |o--o{ interaction__activities : "config_ref"
+    product__activity_guide |o--o{ interaction__activities : "guide_ref"
     interaction__resolved_configs ||--o{ interaction__config_heads : "config_id"
-    interaction__resolved_configs ||--o{ interaction__context_bundles : "config_ref"
+    interaction__resolved_configs |o--o{ interaction__context_bundles : "config_ref"
+    product__activity_guide |o--o{ interaction__context_bundles : "guide_ref"
     interaction__rule_revisions ||..o{ interaction__resolved_configs : "rule_refs"
     interaction__strategy_revisions ||..o{ interaction__resolved_configs : "strategy_refs"
     interaction__submissions |o--o{ interaction__round_revisions : "submission_ref"
@@ -362,7 +364,8 @@ erDiagram
 | `parent_id` | `uuid` | 是 | 无 | 父活动；顶层为空；FK → `interaction.activities.activity_id` |
 | `type` | `text` | 否 | 无 | explanation、question_answer、detection、free_chat；具体枚举按活动合同 |
 | `name` | `text` | 否 | 无 | 按活动内容生成的可读名称 |
-| `config_ref` | `uuid` | 否 | 无 | 固定活动配置；FK → `interaction.resolved_configs.config_id` |
+| `config_ref` | `uuid` | 是 | 无 | 固定蓝图版本，引用 `interaction.resolved_configs.config_id`。与 `guide_ref` 必须且只能填一个。 |
+| `guide_ref` | `uuid` | 是 | 无 | 固定活动 Prompt 版本，引用 `product.activity_guide.id`。 |
 | `adoption_ref` | `uuid` | 否 | 无 | 根采用的课程；逻辑引用product.space_adoption |
 | `started_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `first_message_ref` | `uuid` | 否 | 无 | 活动起点消息；FK → `interaction.messages.message_id` |
@@ -898,7 +901,8 @@ LLM提议与程序采用结果。
 | `purpose` | `text` | 否 | 无 | 本次步骤用途 |
 | `activity_revision_ref` | `jsonb` | 是 | 无 | 当时活动修订；Ref，见总册§3 |
 | `adoption_ref` | `uuid` | 否 | 无 | 课程采用；逻辑引用product.space_adoption |
-| `config_ref` | `uuid` | 否 | 无 | 固定活动配置；FK → `interaction.resolved_configs.config_id` |
+| `config_ref` | `uuid` | 是 | 无 | 固定蓝图版本，引用 `interaction.resolved_configs.config_id`。与 `guide_ref` 必须且只能填一个。 |
+| `guide_ref` | `uuid` | 是 | 无 | 固定活动 Prompt 版本，引用 `product.activity_guide.id`。 |
 | `materials` | `jsonb` | 否 | 无 | Interaction§3.8：owner/ref、修订/hash、用途、required；不保存超授权材料 |
 | `memory_refs` | `jsonb` | 否 | '[]'::jsonb | 实际采用的记忆修订；Ref[]，固定版本；空数组表示没有，不表示未知 |
 | `publication_refs` | `jsonb` | 否 | '[]'::jsonb | 本次读取的公开掌握状态/目标快照；Ref[]，固定版本；空数组表示没有，不表示未知 |
@@ -1099,3 +1103,4 @@ LLM提议与程序采用结果。
 | v0.6 | 2026-11-23 | 对齐答疑活动类型的协议值 |
 | v0.7 | 2026-11-23 | 明确首次讲解决策如何保存活动依据 |
 | v0.8 | 2026-11-23 | 明确失败恢复分次保存结果并沿用原输入、原收据 |
+| v0.9 | 2026-11-29 | 活动及教学上下文分别固定蓝图配置或已发布 Prompt |

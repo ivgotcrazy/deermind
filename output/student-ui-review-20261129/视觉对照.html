@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind 学习空间 · 视觉对照</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #f9f8f4; color: #232e29; font: 16px/1.65 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif }
+  main { max-width: 1260px; margin: auto; padding: clamp(20px,4vw,64px) }
+  h1,h2,h3,p,figure { margin: 0 }
+  h1 { font-size: clamp(26px,3.2vw,43px); letter-spacing: -.035em; line-height: 1.25 }
+  h2 { font-size: 24px; margin-bottom: 16px; line-height: 1.4 }
+  h3 { font-size: 17px; margin-bottom: 6px }
+  header p { margin-top: 10px; color: #495850 }
+  section { margin-top: 42px }
+  a { color: #235c50; text-underline-offset: .22em }
+  a:focus-visible { outline: 2px solid #235c50; outline-offset: 3px }
+  .whole { width: 100%; height: auto; display: block; border: 1px solid #cfd5cd }
+  .findings,.examples { display: grid; gap: 24px; margin-top: 18px }
+  .findings { grid-template-columns: repeat(3,1fr) }
+  .examples { grid-template-columns: 1fr 1fr; gap: 32px }
+  .examples figure { min-width: 0 }
+  .frame { background: white; display: grid; place-items:center; border: 1px solid #d8dcd4; margin-bottom: 12px; aspect-ratio: 16/10 }
+  .frame img { display: block; object-fit: contain; width: 100%; height: 100%; min-height: 0 }
+  figcaption p { margin: 6px 0 8px }
+  .lesson { padding: clamp(20px,3vw,42px); background: #fff; border: 1px solid #d9ded7; max-width: 740px }
+  .meta { font-size: 14px; color: #496056 }
+  .lesson h3 { font-size: clamp(22px,3vw,30px); line-height: 1.4; margin: 6px 0 14px }
+  .lesson p { max-width: 36em; line-height: 1.8 }
+  .model { max-width: 470px; margin: 24px 0 16px; display: grid; gap: 10px; font-size: 14px }
+  .model-row { display: grid; grid-template-columns: 38px 1fr; align-items:center; gap: 12px }
+  .bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 2px; height: 22px }
+  .bar i { border: 1px solid #54766a; background: #d9e7de }
+  .part i { background: #34695b; border-color: #34695b }
+  .note { margin-top:10px; color:#536158; font-size:14px }
+  @media (max-width:740px) { .findings,.examples { grid-template-columns: 1fr; gap: 16px } }
+</style>
+<main>
+  <header><h1>一屏里，学生先看到什么？</h1><p>DeerMind 学生学习空间 · 用红花分率题对照两款产品的真实教学内容</p></header>
+  <section aria-labelledby="current">
+    <h2 id="current">现有学习空间</h2>
+    <a href="deermind-student-screen.png" aria-label="打开完整学生端截图"><img class="whole" src="deermind-student-screen.png" alt="学生端三栏，左边两次准备检测，中间为检测题单、红花题和导师反馈，右边展开方法与证据"></a>
+    <div class="findings">
+      <div><h3>左栏 · 两次活动像一条</h3><p>两条都叫「准备检测」。标题、类型和状态用去了三处位置，区分它们主要靠时间。</p></div>
+      <div><h3>中栏 · 题目没有成为主角</h3><p>「检测题单 · 1 题」和真正的题面各占一个描边框，连续的导师署名又将同一段学习拆散。扫一眼很难认出这是一道分率题。</p></div>
+      <div><h3>右栏 · 有宽度，却读不舒展</h3><p>方法名连着出现两次。表格把单个四字标签和两段长引文放在两列，左下空着，右下却堆满小字。</p></div>
+    </div>
+  </section>
+  <section aria-labelledby="contrast"><h2 id="contrast">两种值得借的视觉做法</h2>
+    <div class="examples">
+      <figure>
+        <div class="frame"><img src="https://brilliant.org/images/help/negative-number-tiles-interactive.gif" alt="Brilliant 官方负数方块示例，操作说明下方留出了独立的方块区"></div>
+        <figcaption><h3>Brilliant · 一道题有一个视觉中心</h3><p>两句说明之后，整块区域交给正负方块。即使没有看全说明，学生也能找到这道题要观察的东西。DeerMind 可以借这种主次关系来组织一道题、一次作答和随后反馈。</p><a href="https://brilliant.org/help/features/how-do-i-use-interactives-on-brilliant/">Brilliant 官方示例及说明</a></figcaption>
+      </figure>
+      <figure>
+        <div class="frame"><img src="https://openstax.org/apps/image-cdn/v1/f%3Dwebp/apps/archive/20260604.144757/resources/c0233db154da3db33e1175dbf6e632353ddd8dd8" alt="OpenStax 分数条，把同一个整体按不同比例等分，各行共享相同的起点和总长度"></div>
+        <figcaption><h3>OpenStax · 图的排法就在解释概念</h3><p>分数条每行起点与全长一致。学生直接比较等分关系，再读紧随图后的问答。这给方法说明提供了可借鉴的表达方式。</p><a href="https://openstax.org/books/prealgebra-2e/pages/4-1-visualize-fractions">OpenStax《Prealgebra 2e》§4.1，图 4.3</a></figcaption>
+      </figure>
+    </div>
+    <p class="note">上面两幅是官方教学示例，在线加载。对照的对象是教学内容如何组织，不同产品的整屏信息密度各有用途。</p>
+  </section>
+  <section aria-labelledby="trial"><h2 id="trial">用同一道题试排一小段</h2>
+    <article class="lesson">
+      <div class="meta">检测回顾</div><h3>用线段图解释红花数量</h3>
+      <p>花坛有白花 20 朵，红花是白花的四分之一。请用线段图解释单位量和比较量，并求红花有多少朵。</p>
+      <div class="model" role="img" aria-label="答后讲解示意。白花总量用四段等长线段表示，红花对应其中一段。">
+        <div class="model-row"><span>白花</span><div class="bar"><i></i><i></i><i></i><i></i></div></div>
+        <div class="model-row"><span>红花</span><div class="bar part"><i></i></div></div>
+      </div>
+      <p>白花的 20 朵对应整条线，红花对应其中一段。每一段是 20 ÷ 4 = 5 朵。</p>
+    </article>
+    <p class="note">这是答后讲解的排版示意。图按题意绘制，学生作答原文和评价证据另行保留。正式独立检测中，给出解题关系的图只能在允许讲解时出现。</p>
+  </section>
+</main>

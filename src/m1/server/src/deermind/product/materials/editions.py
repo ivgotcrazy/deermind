@@ -11,7 +11,12 @@ from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.facts import record
 from deermind.product.materials.receiving import MaterialReceiving
 from deermind.product.materials.teaching_copy import copy_legacy
-from deermind.product.materials.teaching_model import build_teaching, validate_model
+from deermind.product.materials.teaching_model import (
+    build_teaching,
+    published_method_id,
+    published_task_id,
+    validate_model,
+)
 from deermind.product.persistence.receipts import claim_request, complete_request
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.material_editions import (
@@ -128,10 +133,20 @@ class MaterialEditions:
                 return None
             extraction = await read_edition(db, book, identity)
             if extraction.status != "published" or not extraction.tree_id:
-                raise RequestError(409, "invalid_reference", "课程未绑定已发布的教学提炼。")
+                raise RequestError(409, "invalid_reference", "课程未绑定已发布的领域模型。")
             tree = await read_edition(db, book, extraction.tree_id)
+            keys: dict[str, str] = {}
+            if isinstance(extraction.teaching, TeachingModel):
+                for task in extraction.teaching.tasks:
+                    task_id = published_task_id(identity, task.key)
+                    keys[str(task_id)] = task.key
+                    for method in task.methods:
+                        keys[str(published_method_id(task_id, method.key))] = method.key
             return StudentBook(
-                tree=tree, extraction=extraction, related_tasks=extraction.related_tasks
+                tree=tree,
+                extraction=extraction,
+                related_tasks=extraction.related_tasks,
+                model_keys=keys,
             )
 
     async def listing(self, book: UUID) -> list[EditionInfo]:
@@ -187,7 +202,7 @@ class MaterialEditions:
                     return []
             value = await read_edition(db, book, edition)
             if value.kind != "extraction" or value.status != "published":
-                raise RequestError(404, "not_found", "未找到本教材的已发布教学提炼。")
+                raise RequestError(404, "not_found", "未找到本教材的已发布领域模型。")
             return value.entries
 
     async def persist(self, db: AsyncConnection, actor: Ref, value: Edition, request: UUID) -> None:
@@ -269,14 +284,14 @@ class MaterialEditions:
             if cmd.action == "copy" and value.status == "published":
                 if value.kind == "extraction" and value.teaching is None:
                     raise RequestError(
-                        422, "invalid_teaching", "该快照只保存了索引，请从内容树生成草稿。"
+                        422, "invalid_teaching", "该快照只保存了索引，请从教材内容生成草稿。"
                     )
                 value = await new_draft(db, value, uuid4(), base=value.edition_id)
             elif cmd.action == "discard":
                 if value.kind == "tree":
                     used = await db.scalar(
                         text(
-                            "SELECT '教学提炼 v' || number FROM product.material_edition "
+                            "SELECT '领域模型 v' || number FROM product.material_edition "
                             "WHERE tree_id=:id AND status<>'discarded' ORDER BY number LIMIT 1"
                         ),
                         {"id": identity},
@@ -325,12 +340,12 @@ class MaterialEditions:
                         value = value.model_copy(update={"entries": entries, "related_tasks": []})
                     else:
                         raise RequestError(
-                            422, "invalid_teaching", "缺少教学定义，请选择已发布内容树重新提炼。"
+                            422, "invalid_teaching", "缺少教学定义，请选择已发布教材内容重新提炼。"
                         )
                     value = value.model_copy(update={"status": "published"})
                 elif cmd.action == "edit_tree":
                     if value.kind != "tree" or cmd.nodes is None:
-                        raise RequestError(400, "invalid_reference", "请选择内容树草稿。")
+                        raise RequestError(400, "invalid_reference", "请选择教材内容草稿。")
                     try:
                         validate_tree(cmd.nodes, value.pages)
                     except ValueError as exc:
@@ -338,7 +353,7 @@ class MaterialEditions:
                     value = value.model_copy(update={"nodes": cmd.nodes, "pending": None})
                 elif cmd.action == "edit_teaching":
                     if value.kind != "extraction" or cmd.teaching is None:
-                        raise RequestError(422, "invalid_reference", "请选择教学提炼草稿。")
+                        raise RequestError(422, "invalid_reference", "请选择领域模型草稿。")
                     assert value.tree_id is not None
                     tree = await read_edition(db, book, value.tree_id)
                     validate_model(cmd.teaching, tree.nodes)

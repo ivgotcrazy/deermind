@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { computed } from 'vue';
 import RichContentView from '../../../shared/content/RichContent.vue';
 import type { RichContent } from '../../../shared/content/types';
@@ -92,15 +93,14 @@ const recordFields = computed(() =>
       }}</template>
       {{ help.external_help === 'unknown' ? '场外帮助未知。' : '' }}
     </p>
-    <details v-if="!text.length && !question && !help" open>
-      <summary>来源记录字段</summary>
+    <AdminDisclosure v-if="!text.length && !question && !help" default-open title="来源记录字段">
       <dl>
         <template v-for="field in recordFields" :key="field.label"
           ><dt>{{ field.label }}</dt>
           <dd>{{ field.value }}</dd></template
         >
       </dl>
-    </details>
+    </AdminDisclosure>
   </section>
 </template>
 <style scoped>

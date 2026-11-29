@@ -337,7 +337,7 @@ class MaterialAssistant:
                 book = imported["textbook_id"]
                 if job.action != "tree":
                     if job.edition_id is None:
-                        raise RequestError(422, "invalid_reference", "请选择内容树版本。")
+                        raise RequestError(422, "invalid_reference", "请选择教材内容版本。")
                     source = await read_edition(connection, book, job.edition_id)
                     status = "published"
                     kind = "extraction" if job.action == "assess" else "tree"
@@ -346,7 +346,7 @@ class MaterialAssistant:
                         or source.status != status
                         or source.revision != job.revision
                     ):
-                        raise RequestError(409, "revision_conflict", "内容树版本或状态已变化。")
+                        raise RequestError(409, "revision_conflict", "教材内容版本或状态已变化。")
                     if job.node_id and job.node_id not in {n.node_id for n in source.nodes}:
                         raise RequestError(422, "invalid_reference", "引用节点不属于本版。")
                     if job.action == "assess" and (
@@ -355,7 +355,7 @@ class MaterialAssistant:
                         raise RequestError(
                             422,
                             "invalid_reference",
-                            "请选有任务的已发布提炼并填写评估标准名称（最多160字）。",
+                            "请选有任务的已发布领域模型并填写评估标准名称（最多160字）。",
                         )
                     edition_context["source"] = source.model_dump(mode="json")
             pages, gaps = await self._manifest(connection, identity, command, earlier_pages)
@@ -629,7 +629,7 @@ class MaterialAssistant:
                 if edition.tree_id is not None:
                     tree = await read_edition(connection, edition.textbook_id, edition.tree_id)
                     if tree.status != "published":
-                        raise RequestError(409, "invalid_reference", "本次提炼的内容树已不可用。")
+                        raise RequestError(409, "invalid_reference", "本次提炼的教材内容已不可用。")
                 edition = await new_draft(connection, edition, edition.edition_id)
                 await self.editions.persist(connection, actor, edition, turn.request_ref)
             batches: list[Ref] = []

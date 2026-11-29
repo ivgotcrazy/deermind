@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/m1/activity-guides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guides */
+        get: operations["list_activity_guides"];
+        put?: never;
+        /** Save Guide */
+        post: operations["save_activity_guide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/m1/auth/session": {
         parameters: {
             query?: never;
@@ -100,6 +118,24 @@ export interface paths {
         get: operations["product_course_head"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/m1/course-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Courses */
+        get: operations["list_course_catalog"];
+        put?: never;
+        /** Save Course */
+        post: operations["save_catalog_course"];
         delete?: never;
         options?: never;
         head?: never;
@@ -635,6 +671,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/m1/learning-spaces/{scope_id}/activity-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Activity History
+         * @description 按活动自身的状态、类型和开始时间查询整个空间。
+         */
+        get: operations["interaction_search_activity_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/m1/learning-spaces/{scope_id}/answers": {
         parameters: {
             query?: never;
@@ -814,6 +870,23 @@ export interface paths {
         };
         /** Space Events */
         get: operations["product_space_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/m1/learning-spaces/{space_id}/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event Detail */
+        get: operations["product_space_event_detail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1376,6 +1449,22 @@ export interface components {
              */
             outcome: "changed" | "stopped" | "already_committed";
         };
+        /** ActivityGuide */
+        ActivityGuide: {
+            activity: components["schemas"]["GuideKind"];
+            /** Body */
+            body: string;
+            family: components["schemas"]["JsonUUID"];
+            id: components["schemas"]["JsonUUID"];
+            name: components["schemas"]["Name"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "published" | "retired" | "deleted";
+            /** Version */
+            version: number;
+        };
         /**
          * ActivityNotice
          * @description 已保存的活动变动提示。
@@ -1405,6 +1494,18 @@ export interface components {
         ActivityRef: {
             activity_id: components["schemas"]["JsonUUID"];
             revision: components["schemas"]["Revision"];
+        };
+        /**
+         * ActivitySearchPage
+         * @description 本页匹配的活动及其祖先；祖先不占分页名额。
+         */
+        ActivitySearchPage: {
+            /** Items */
+            items: components["schemas"]["ActivityView"][];
+            /** Match Ids */
+            match_ids: string[];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** @enum {string} */
         ActivityType: "explanation" | "question_answer" | "detection" | "free_chat";
@@ -1438,6 +1539,8 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
+            /** Topic */
+            topic?: string | null;
             type: components["schemas"]["ActivityType"];
         };
         /** AdoptedMaterialResult */
@@ -1552,6 +1655,8 @@ export interface components {
             application_ref: components["schemas"]["Ref"] | null;
             /** Application Version */
             application_version: number | null;
+            /** Readiness */
+            readiness?: components["schemas"]["PurposeCheck"][];
             /** Target Revision */
             target_revision: number | null;
         };
@@ -2212,10 +2317,26 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** CourseRow */
+        CourseRow: {
+            course_id: components["schemas"]["JsonUUID"];
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
+            domain_id: components["schemas"]["JsonUUID"];
+            name: components["schemas"]["Name"];
+            textbook_id: components["schemas"]["JsonUUID"] | null;
+            /** Textbook Title */
+            textbook_title: string | null;
+        };
         /** CourseSnapshot */
         CourseSnapshot: {
             /** Activity Config Refs */
             activity_config_refs: components["schemas"]["Ref"][];
+            /** Activity Guides */
+            activity_guides?: components["schemas"]["ActivityGuide"][];
             /** Chapters */
             chapters: components["schemas"]["ChapterSnapshot"][];
             /** Evaluation Gaps */
@@ -2332,13 +2453,17 @@ export interface components {
              * @enum {string}
              */
             action: "create";
-            assessment_id: components["schemas"]["JsonUUID"];
-            extraction_id: components["schemas"]["JsonUUID"];
+            /** Activity Guides */
+            activity_guides: components["schemas"]["ActivityGuide"][];
+            assessment_id: components["schemas"]["JsonUUID"] | null;
+            domain_id?: components["schemas"]["JsonUUID"] | null;
+            extraction_id: components["schemas"]["JsonUUID"] | null;
             /** Items */
             items: components["schemas"]["GoalItemDraft"][];
             request_id: components["schemas"]["RequestId"];
-            textbook_id: components["schemas"]["JsonUUID"];
-            title: components["schemas"]["Label"];
+            textbook_id: components["schemas"]["JsonUUID"] | null;
+            /** Title */
+            title: string;
         };
         /** CreateTaskRequest */
         CreateTaskRequest: {
@@ -2491,6 +2616,17 @@ export interface components {
             object_kind: "solution";
             object_ref: components["schemas"]["SolutionRef"];
             request_id: components["schemas"]["RequestId"];
+        };
+        /** DeleteTarget */
+        DeleteTarget: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "delete";
+            expected_revision: components["schemas"]["Revision"];
+            request_id: components["schemas"]["RequestId"];
+            target_id: components["schemas"]["JsonUUID"];
         };
         /** DeleteTaskRequest */
         DeleteTaskRequest: {
@@ -2925,7 +3061,21 @@ export interface components {
         EvidenceSummary: {
             /** Aspect Code */
             aspect_code: string;
+            /**
+             * Claim Id
+             * Format: uuid
+             */
+            claim_id: string;
+            /** Claim Revision */
+            claim_revision: number;
             evidence_ref: components["schemas"]["Ref"];
+            /**
+             * Method Id
+             * Format: uuid
+             */
+            method_id: string;
+            /** Method Version */
+            method_version: number;
             /** Occurred At */
             occurred_at: string | null;
             /** Qualification */
@@ -2936,6 +3086,8 @@ export interface components {
             source_activity: ("detection" | "answer" | "teaching") | null;
             /** Source Event Refs */
             source_event_refs: string[];
+            /** Task Title */
+            task_title: string;
             /** Timed Event Id */
             timed_event_id: string | null;
             /** Verdict */
@@ -2943,6 +3095,7 @@ export interface components {
         };
         /** EvidenceView */
         EvidenceView: {
+            activity_ref?: components["schemas"]["Ref"] | null;
             /** Aspect Code */
             aspect_code: string;
             belief_change?: components["schemas"]["BeliefChange"] | null;
@@ -2951,6 +3104,8 @@ export interface components {
              * Format: uuid
              */
             evidence_id: string;
+            /** Occurred At */
+            occurred_at?: string | null;
             /** Qualification */
             qualification: string;
             /** Reason */
@@ -3103,6 +3258,27 @@ export interface components {
             methods: components["schemas"]["MethodRequirement"][];
             task_conditions: components["schemas"]["TaskConditions"];
             title: components["schemas"]["Label"];
+        };
+        /** @enum {string} */
+        GuideKind: "explanation" | "question" | "detection" | "chat";
+        /** GuideRow */
+        GuideRow: {
+            activity: components["schemas"]["GuideKind"];
+            /** Body */
+            body: string;
+            family: components["schemas"]["JsonUUID"];
+            id: components["schemas"]["JsonUUID"];
+            /** Is Default */
+            readonly is_default: boolean;
+            name: components["schemas"]["Name"];
+            source_event_id: components["schemas"]["JsonUUID"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "published" | "retired" | "deleted";
+            /** Version */
+            version: number;
         };
         /**
          * Health
@@ -4045,6 +4221,7 @@ export interface components {
         Name: string;
         /** NewMaterial */
         NewMaterial: {
+            course_id: components["schemas"]["JsonUUID"];
             domain_ref: components["schemas"]["MaterialDomainRef"];
             edition?: components["schemas"]["Name"] | null;
             /** Files */
@@ -4365,15 +4542,19 @@ export interface components {
              * @enum {string}
              */
             action: "update";
-            assessment_id: components["schemas"]["JsonUUID"];
+            /** Activity Guides */
+            activity_guides: components["schemas"]["ActivityGuide"][];
+            assessment_id: components["schemas"]["JsonUUID"] | null;
+            domain_id?: components["schemas"]["JsonUUID"] | null;
             expected_revision: components["schemas"]["Revision"];
-            extraction_id: components["schemas"]["JsonUUID"];
+            extraction_id: components["schemas"]["JsonUUID"] | null;
             /** Items */
             items: components["schemas"]["GoalItemDraft"][];
             request_id: components["schemas"]["RequestId"];
             target_id: components["schemas"]["JsonUUID"];
-            textbook_id: components["schemas"]["JsonUUID"];
-            title: components["schemas"]["Label"];
+            textbook_id: components["schemas"]["JsonUUID"] | null;
+            /** Title */
+            title: string;
         };
         Revision: number;
         /**
@@ -4490,6 +4671,18 @@ export interface components {
             task_ref: components["schemas"]["TaskRef"];
             title: components["schemas"]["Title"];
         };
+        /** SaveCourse */
+        SaveCourse: {
+            course_id: components["schemas"]["JsonUUID"];
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
+            domain_id: components["schemas"]["JsonUUID"];
+            name: components["schemas"]["Name"];
+            request_id: components["schemas"]["JsonUUID"];
+        };
         /** SaveCriterion */
         SaveCriterion: {
             /**
@@ -4503,6 +4696,24 @@ export interface components {
             expected_revision: components["schemas"]["Revision"];
             request_id: components["schemas"]["RequestId"];
             task_ref: components["schemas"]["TaskRef"];
+        };
+        /** SaveGuide */
+        SaveGuide: {
+            activity: components["schemas"]["GuideKind"];
+            /** Body */
+            body: string;
+            expected_event?: components["schemas"]["JsonUUID"] | null;
+            family: components["schemas"]["JsonUUID"];
+            id: components["schemas"]["JsonUUID"];
+            name: components["schemas"]["Name"];
+            request_id: components["schemas"]["JsonUUID"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "published" | "retired" | "deleted";
+            /** Version */
+            version: number;
         };
         /** SaveKnowledgeResult */
         SaveKnowledgeResult: {
@@ -4792,6 +5003,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Last Studied At */
+            last_studied_at?: string | null;
             /**
              * Space Id
              * Format: uuid
@@ -4802,6 +5015,8 @@ export interface components {
              * Format: uuid
              */
             student_id: string;
+            /** Student Login */
+            student_login?: string | null;
             /** Student Name */
             student_name: string;
             /**
@@ -4858,6 +5073,10 @@ export interface components {
         /** StudentBook */
         StudentBook: {
             extraction: components["schemas"]["Edition"];
+            /** Model Keys */
+            model_keys?: {
+                [key: string]: string;
+            };
             /** Related Tasks */
             related_tasks?: components["schemas"]["MapTask"][];
             tree: components["schemas"]["Edition"];
@@ -4946,17 +5165,26 @@ export interface components {
         };
         /** TargetView */
         TargetView: {
+            /** Activity Guides */
+            activity_guides?: components["schemas"]["ActivityGuide"][];
             assessment_id?: components["schemas"]["JsonUUID"] | null;
             /** Chapter Basis Refs */
             chapter_basis_refs: components["schemas"]["Ref"][];
+            domain_id?: components["schemas"]["JsonUUID"] | null;
             extraction_id?: components["schemas"]["JsonUUID"] | null;
             /** Gaps */
             gaps: components["schemas"]["Issue"][];
             /** Items */
             items: components["schemas"]["GoalItem"][];
+            /**
+             * Published
+             * @default false
+             */
+            published: boolean;
             target_ref: components["schemas"]["TargetRef"];
-            textbook_id: components["schemas"]["JsonUUID"];
-            title: components["schemas"]["Label"];
+            textbook_id: components["schemas"]["JsonUUID"] | null;
+            /** Title */
+            title: string;
         };
         /** TaskConditions */
         TaskConditions: {
@@ -5200,6 +5428,7 @@ export interface components {
         };
         /** TextbookListItem */
         TextbookListItem: {
+            course_id: components["schemas"]["JsonUUID"];
             /**
              * Created At
              * Format: date-time
@@ -5237,6 +5466,7 @@ export interface components {
         };
         /** TextbookRow */
         TextbookRow: {
+            course_id: components["schemas"]["JsonUUID"];
             /**
              * Created At
              * Format: date-time
@@ -5396,6 +5626,248 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_activity_guides: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideRow"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_activity_guide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveGuide"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     auth_session: {
         parameters: {
             query?: never;
@@ -6030,6 +6502,250 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationHead"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_course_catalog: {
+        parameters: {
+            query?: {
+                domain?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourseRow"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_catalog_course: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCourse"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */
@@ -9945,6 +10661,8 @@ export interface operations {
                 student_id?: string | null;
                 textbook_id?: string | null;
                 target_id?: string | null;
+                keyword?: string;
+                space_id?: string | null;
                 student_name?: string;
                 cursor?: string | null;
                 limit?: number;
@@ -10321,6 +11039,135 @@ export interface operations {
             };
         };
     };
+    interaction_search_activity_history: {
+        parameters: {
+            query?: {
+                activity_type?: components["schemas"]["ActivityType"] | null;
+                state?: components["schemas"]["RunState"] | null;
+                since?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "X-Expected-Session"?: string | null;
+            };
+            path: {
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivitySearchPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     interaction_submit_answer: {
         parameters: {
             query?: never;
@@ -10452,7 +11299,7 @@ export interface operations {
     interaction_query_conversation: {
         parameters: {
             query: {
-                view: "current" | "activity_tree" | "messages";
+                view: "current" | "activity_tree" | "activity_path" | "messages";
                 activity_ref?: string | null;
                 anchor_message_id?: string | null;
                 after_seq?: number;
@@ -11583,6 +12430,11 @@ export interface operations {
         parameters: {
             query?: {
                 event_type?: string[] | null;
+                newest_first?: boolean;
+                day?: string | null;
+                activity_id?: string | null;
+                event_id?: string | null;
+                sequence?: number | null;
                 after_seq?: number;
                 upper_seq?: number | null;
                 limit?: number;
@@ -11592,6 +12444,132 @@ export interface operations {
             };
             path: {
                 space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["JsonValue"];
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    product_space_event_detail: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Expected-Session"?: string | null;
+            };
+            path: {
+                space_id: string;
+                event_id: string;
             };
             cookie?: never;
         };
@@ -11957,8 +12935,8 @@ export interface operations {
     };
     product_list_targets: {
         parameters: {
-            query: {
-                textbook_id: string;
+            query?: {
+                textbook_id?: string | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -12092,7 +13070,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateTarget"] | components["schemas"]["ReviseTarget"];
+                "application/json": components["schemas"]["CreateTarget"] | components["schemas"]["ReviseTarget"] | components["schemas"]["DeleteTarget"];
             };
         };
         responses: {

@@ -83,6 +83,8 @@ export async function fixedChapters(session: BookSession, book: string, id: stri
         .map((t) => ({
           active: true,
           task_ref: t.task_ref,
+          name: t.name,
+          method_names: t.method_names,
           method_refs: t.method_refs,
           association_ref: {
             owner: 'product',

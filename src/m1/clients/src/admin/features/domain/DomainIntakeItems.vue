@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElTable, ElTableColumn } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get } from '../../../shared/api/http';
@@ -44,48 +45,46 @@ onBeforeUnmount(() => lifecycle.abort());
   <section class="editor-panel" aria-label="待入库内容">
     <header class="editor-row intake-heading">
       <h3>待入库内容</h3>
-      <button type="button" class="secondary" :disabled="loading" @click="load()">刷新</button>
+      <ElButton :disabled="loading" @click="load()">刷新</ElButton>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">正在读取待入库内容…</p>
     <p v-else-if="items && !items.length">暂无待入库内容。</p>
-    <table v-if="items?.length" class="admin-data-table intake-table">
-      <thead>
-        <tr>
-          <th scope="col">内容</th>
-          <th scope="col">类型</th>
-          <th scope="col">状态</th>
-          <th scope="col">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="item in items" :key="item.item_ref.id">
-          <th scope="row">{{ item.title }}</th>
-          <td>{{ labels[item.kind] }}</td>
-          <td><span class="intake-status">待入库</span></td>
-          <td>
-            <div class="admin-row-actions">
-              <DomainIntakeActions
-                :item="item"
+    <ElTable
+      v-if="items?.length"
+      class="admin-list-table intake-table"
+      :data="items"
+      row-key="item_ref.id"
+    >
+      <ElTableColumn label="内容" min-width="126"
+        ><template #default="{ row: item }">{{ item.title }}</template></ElTableColumn
+      >
+      <ElTableColumn label="类型" min-width="126"
+        ><template #default="{ row: item }">{{
+          labels[(item as IntakeView).kind]
+        }}</template></ElTableColumn
+      >
+      <ElTableColumn label="状态" min-width="126"
+        ><template #default><span class="intake-status">待入库</span></template></ElTableColumn
+      >
+      <ElTableColumn label="操作" min-width="168"
+        ><template #default="{ row: item }"
+          ><div class="admin-row-actions">
+            <DomainIntakeActions
+              :item="item as IntakeView"
+              :domain-id="domainId"
+              :session="session"
+              @saved="load()"
+            >
+              <DomainDefinitionExtraction
+                v-if="item.kind !== 'kc'"
+                :item="item as IntakeView"
                 :domain-id="domainId"
                 :session="session"
-                @saved="load()"
-              >
-                <DomainDefinitionExtraction
-                  v-if="item.kind !== 'kc'"
-                  :item="item"
-                  :domain-id="domainId"
-                  :session="session"
-                />
-              </DomainIntakeActions>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <button v-if="cursor" type="button" class="secondary" :disabled="loading" @click="load(cursor)">
-      加载更多
-    </button>
+              />
+            </DomainIntakeActions></div></template></ElTableColumn
+    ></ElTable>
+    <ElButton v-if="cursor" :disabled="loading" @click="load(cursor)"> 加载更多 </ElButton>
   </section>
 </template>
 

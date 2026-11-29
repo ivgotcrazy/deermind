@@ -263,6 +263,8 @@ class CourseApplications:
                 )
             import_id, domain, title = await self.checks.book(db, textbook, lock=True)
             previous = await self.checks.validate_base(db, check.input)
+            if previous is not None and previous.content_snapshot != snapshot:
+                raise RequestError(409, "target_published", "已发布的学习目标只能查看。")
             selected = await self.checks.selections(db, textbook, import_id, check.input)
             if title != snapshot.textbook_title or any(
                 chapter not in snapshot.chapters for chapter in selected

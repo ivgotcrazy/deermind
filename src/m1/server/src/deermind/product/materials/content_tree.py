@@ -39,4 +39,4 @@ def validate_tree(nodes: list[ContentNode], pages: list[BookPage]) -> None:
         visited.add(current)
         queue.extend(children.get(current, []))
     if len(visited) != len(nodes) or set(roots[0].covered_page_ids) != allowed:
-        raise ValueError("内容树有不可达节点或缺少来源页。")
+        raise ValueError("教材内容有不可达节点或缺少来源页。")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton } from 'element-plus';
 defineProps<{ items: { key: string; name: string }[] }>();
 defineEmits<{ select: [key: string] }>();
 </script>
@@ -6,10 +7,10 @@ defineEmits<{ select: [key: string] }>();
 <template>
   <ul class="knowledge-list" aria-label="知识列表">
     <li v-for="item in items" :key="item.key">
-      <button type="button" aria-haspopup="dialog" @click="$emit('select', item.key)">
+      <ElButton link type="primary" aria-haspopup="dialog" @click="$emit('select', item.key)">
         <span>{{ item.name }}</span>
         <span aria-hidden="true">›</span>
-      </button>
+      </ElButton>
     </li>
   </ul>
 </template>
@@ -38,6 +39,10 @@ defineEmits<{ select: [key: string] }>();
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+.knowledge-list :deep(.el-button > span) {
+  width: 100%;
+  justify-content: space-between;
 }
 .knowledge-list button:hover,
 .knowledge-list button:focus-visible {

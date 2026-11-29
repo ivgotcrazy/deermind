@@ -292,7 +292,7 @@ async def require_members(
         {"extraction": extraction, "model": model},
     )
     members = {(row.claim_id, row.head_revision) for row in rows}
-    if not claims or not {(c.claim_id, c.revision) for c in claims} <= members:
+    if not members or not {(c.claim_id, c.revision) for c in claims} <= members:
         raise RequestError(
             409, "invalid_reference", "所选 Claim 必须属于这版提炼下同一套已发布评估标准。"
         )

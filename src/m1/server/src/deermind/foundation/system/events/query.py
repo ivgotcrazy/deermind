@@ -79,12 +79,18 @@ class EventReader:
         upper_seq: int | None = None,
         limit: int = PAGE_DEFAULT,
         connection: AsyncConnection | None = None,
+        descending: bool = False,
     ) -> dict[str, JsonValue]:
         """列表只取元数据；后续页沿用第一页的上界。"""
         self._limit(limit)
         filters = filters or EventFilter()
         # 时间过滤条件必须带时区，避免按本地时间错配。
-        for date in (filters.recorded_from, filters.recorded_to):
+        for date in (
+            filters.recorded_from,
+            filters.recorded_to,
+            filters.occurred_from,
+            filters.occurred_to,
+        ):
             if date is not None and date.utcoffset() is None:
                 raise ValueError("Filter timestamps must include timezone")
         # 起止区间方向非法（起 ≥ 止）时拒绝。
@@ -97,7 +103,7 @@ class EventReader:
         clauses = [
             "scope_kind=:kind",
             "scope_id=:scope",
-            "scope_event_seq>:after",
+            "(:after=0 OR scope_event_seq<:after)" if descending else "scope_event_seq>:after",
             "scope_event_seq<=:upper",
         ]
         parameters: dict[str, object] = {
@@ -112,6 +118,14 @@ class EventReader:
             parameters["types"] = list(filters.event_types)
         # 逐项拼接可选等值/区间条件，仅在对应过滤值存在时加入 WHERE。
         for column, value, expression in (
+            ("seq", filters.sequence, "scope_event_seq=:seq"),
+            (
+                "activity",
+                str(filters.activity_id) if filters.activity_id else None,
+                "payload->'activity_ref'->>'id'=:activity",
+            ),
+            ("start", filters.occurred_from, "occurred_at>=:start"),
+            ("end", filters.occurred_to, "occurred_at<:end"),
             ("id", filters.event_id, "event_id=:id"),
             ("correlation", filters.correlation_id, "correlation_id=:correlation"),
             ("cause", filters.causation_event_id, "causation_event_id=:cause"),
@@ -150,10 +164,11 @@ class EventReader:
             parameters["upper"] = upper
             statement = (
                 "SELECT event_id, event_type, schema_version, scope_kind, scope_id, "
-                "scope_event_seq, occurred_at, recorded_at, time_basis, owner_ref, subject_refs "
+                "scope_event_seq, occurred_at, recorded_at, time_basis, owner_ref, subject_refs, producer, payload->'activity_ref'->>'id' AS activity_id "
                 "FROM runtime.events WHERE "
                 + " AND ".join(clauses)
-                + " ORDER BY scope_event_seq LIMIT :limit"
+                + (" ORDER BY scope_event_seq DESC" if descending else " ORDER BY scope_event_seq")
+                + " LIMIT :limit"
             )
             # 多取一条以判断是否还有下一页，返回时裁回 limit 条。
             rows = (

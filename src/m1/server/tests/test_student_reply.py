@@ -6,7 +6,7 @@ from unittest import TestCase
 from deermind.bootstrap.student_operation import rule_review_context
 from deermind.spaces.domain.generated_tasks import paragraph
 from deermind.spaces.interaction.public import QuestionPart
-from deermind.spaces.interaction.reply_candidate import ReplyCandidate
+from deermind.spaces.interaction.reply_candidate import ActivitySignal, ReplyCandidate
 from pydantic import ValidationError
 
 
@@ -72,6 +72,12 @@ class StudentReplyTests(TestCase):
         self.assertEqual(json.loads(review)["teaching_contexts"], [selected])
         self.assertNotIn("旧请求", review)
         self.assertEqual(json.loads(original)["text"], "先讲单位一")
+
+    def test_returning_to_parent_needs_no_paused_activity(self) -> None:
+        quote = "结束这个讲解，回到刚才的检测。"
+        self.assertIsNone(ActivitySignal(action="finish", quote=quote).resume_id)
+        with self.assertRaises(ValidationError):
+            ActivitySignal(action="resume", quote=quote)
 
     def test_candidate_cannot_request_an_unregistered_activity_action(self) -> None:
         wording = {"intent": "clarify", "wording": "你想了解哪个问题？", "topic": "补充问题"}

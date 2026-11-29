@@ -245,6 +245,7 @@ void initialize();
       <div class="account-actions">
         <Button
           v-if="workspace?.readerOpen === false"
+          id="study-show-reader"
           class="header-icon"
           type="button"
           variant="outline"
@@ -464,13 +465,13 @@ void initialize();
   gap: 1rem;
   padding-inline: 1.25rem;
   border-bottom: 1px solid var(--border);
-  background: var(--study-nav-surface);
+  background: color-mix(in srgb, var(--study-shell) 64%, white);
 }
 .wordmark {
   flex: none;
   padding-inline-end: 1rem;
   border-inline-end: 1px solid var(--border);
-  font: 750 1.125rem/1.15 var(--study-font-family);
+  font: 700 1.35rem/1.15 var(--study-font-family);
   letter-spacing: -0.025em;
 }
 .space-trigger {
@@ -483,11 +484,12 @@ void initialize();
   box-shadow: none;
 }
 .space-trigger[data-current='true'] {
-  border-color: color-mix(in srgb, var(--study-nav-selected) 72%, var(--study-nav-ink));
-  background: var(--study-nav-selected);
+  border-color: transparent;
+  background: transparent;
+  color: var(--study-selected-ink);
 }
 .space-trigger[data-current='true']:hover {
-  background: color-mix(in srgb, var(--study-nav-selected) 90%, var(--study-nav-ink));
+  background: var(--study-selected-hover);
 }
 .space-name {
   min-width: 0;
@@ -529,7 +531,7 @@ void initialize();
   padding: 0.375rem;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--background);
+  background: var(--study-raised);
 }
 .first-entry {
   margin: clamp(1rem, 6vw, 5rem) auto;
@@ -548,7 +550,6 @@ void initialize();
 }
 :global([data-slot='dialog-overlay'].space-picker-overlay) {
   top: var(--study-nav-height);
-  background: rgb(58 44 28 / 16%);
 }
 :global([data-slot='dialog-content'].space-picker) {
   top: calc(var(--study-nav-height) + 6px);
@@ -602,7 +603,8 @@ void initialize();
   overflow-wrap: anywhere;
 }
 .choice[aria-current='true'] {
-  background: var(--study-nav-selected);
+  background: var(--study-selected);
+  color: var(--study-selected-ink);
 }
 .choice small {
   display: block;
@@ -617,7 +619,7 @@ void initialize();
   gap: 0.75rem;
 }
 [role='alert'] {
-  color: #943f31;
+  color: var(--destructive);
 }
 @media (max-width: 41rem) {
   .space-header {

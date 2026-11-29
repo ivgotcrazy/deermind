@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminDisclosure from '../../components/AdminDisclosure.vue';
+import { ElButton, ElDialog, ElInput, ElOption, ElSelect } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
 import { readKCPathReceipt, saveKCPath } from './api';
@@ -21,7 +23,7 @@ const emit = defineEmits<{ changed: [] }>();
 const signal = new AbortController();
 const task = props.dependencies.task_ref;
 const storageKey = `deermind-kc-path:${props.session.account.account_id}:${props.domainId}:${task.object_id}:v${task.version}`;
-const form = ref<HTMLDialogElement>();
+const form = ref(false);
 const use = ref<KnowledgeUse>();
 const observed = ref('');
 const examples = ref('');
@@ -52,7 +54,7 @@ function open(entry: KnowledgeUse) {
   reason.value = '';
   message.value = '';
   issues.value = [];
-  form.value?.showModal();
+  form.value = true;
 }
 
 function remember(value?: ConfirmKCPathRequest) {
@@ -67,7 +69,7 @@ function remember(value?: ConfirmKCPathRequest) {
 
 function confirmed() {
   remember();
-  form.value?.close();
+  form.value = false;
   message.value = '检验路径已确认。';
   emit('changed');
 }
@@ -96,7 +98,7 @@ async function recover() {
         .filter((issue) => issue.code !== 'basis')
         .map((issue) => issue.message);
       remember();
-      form.value?.close();
+      form.value = false;
     } else if (receipt.receipt_state === 'not_found') {
       canRetry.value = true;
       message.value = '未查到结果，可以用原请求重试。';
@@ -175,21 +177,20 @@ onBeforeUnmount(() => signal.abort());
 <template>
   <section v-if="dependencies.kc_sources.length" class="paths" aria-label="知识成分及检验路径">
     <h5>知识成分及来源方法</h5>
-    <p v-if="message && !form?.open" role="status">{{ message }}</p>
-    <ul v-if="issues.length && !form?.open" aria-label="检验依据不足">
+    <p v-if="message && !form" role="status">{{ message }}</p>
+    <ul v-if="issues.length && !form" aria-label="检验依据不足">
       <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
     </ul>
-    <button v-if="pending" type="button" :disabled="busy || disabled" @click="form?.showModal()">
+    <ElButton v-if="pending" :disabled="busy || disabled" @click="form = true">
       核对保存结果
-    </button>
+    </ElButton>
     <ul class="groups">
       <li v-for="group in dependencies.kc_sources" :key="group.kc_id">
         <ul>
           <li v-for="entry in group.uses" :key="entry.method_ref.object_id" class="item">
             <span>{{ caption(entry.kc_ref) }}（{{ caption(entry.method_ref) }}）</span>
             <template v-for="path in matchingPaths(entry)" :key="path.confirmation_ref.id">
-              <details>
-                <summary>查看已确认的检验依据</summary>
+              <AdminDisclosure title="查看已确认的检验依据">
                 <dl>
                   <dt>应观察到的表现</dt>
                   <dd>{{ path.observable_behavior }}</dd>
@@ -209,55 +210,66 @@ onBeforeUnmount(() => signal.abort());
                     {{ new Date(path.confirmed_at).toLocaleString('zh-CN') }}
                   </dd>
                 </dl>
-              </details>
+              </AdminDisclosure>
             </template>
             <template v-if="!matchingPaths(entry).length">
               <small>仅引用，待确认</small>
-              <button type="button" :disabled="busy || disabled || !!pending" @click="open(entry)">
+              <ElButton :disabled="busy || disabled || !!pending" @click="open(entry)">
                 核对检验路径
-              </button>
+              </ElButton>
             </template>
           </li>
         </ul>
       </li>
     </ul>
 
-    <dialog ref="form" aria-labelledby="kc-path-title" @cancel.prevent="!busy && form?.close()">
+    <ElDialog
+      v-model="form"
+      class="admin-form-dialog"
+      :title="pending ? '核对保存结果' : '核对直接检验路径'"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!busy"
+      width="min(560px, 94vw)"
+    >
       <form @submit.prevent="submit()">
-        <h3 id="kc-path-title">{{ pending ? '核对保存结果' : '核对直接检验路径' }}</h3>
         <template v-if="!pending">
           <p v-if="use">{{ caption(use.kc_ref) }}（{{ caption(use.method_ref) }}）</p>
-          <label>应观察到的表现<textarea v-model="observed" required rows="3" /></label>
-          <label>不足示例（每行一条）<textarea v-model="examples" required rows="2" /></label>
+          <label
+            >应观察到的表现<ElInput v-model="observed" type="textarea" required :rows="3"
+          /></label>
+          <label
+            >不足示例（每行一条）<ElInput v-model="examples" type="textarea" required :rows="2"
+          /></label>
           <label>
             核对结论
-            <select v-model="judgment">
-              <option value="direct">能直接检验</option>
-              <option value="insufficient">检验依据不足</option>
-            </select>
+            <ElSelect v-model="judgment">
+              <ElOption value="direct" label="能直接检验" />
+              <ElOption value="insufficient" label="检验依据不足" />
+            </ElSelect>
           </label>
           <label v-if="judgment === 'insufficient'"
-            >不足原因<textarea v-model="reason" required rows="2" />
+            >不足原因<ElInput v-model="reason" type="textarea" required :rows="2" />
           </label>
         </template>
         <p v-if="message" role="alert">{{ message }}</p>
         <p v-if="storageFailed && pending">浏览器无法暂存请求，请在刷新前核对。</p>
         <div class="actions">
-          <button type="button" :disabled="busy" @click="form?.close()">
+          <ElButton :disabled="busy" @click="form = false">
             {{ pending ? '关闭' : '取消' }}
-          </button>
-          <button v-if="!pending" type="submit" class="primary" :disabled="busy">
+          </ElButton>
+          <ElButton v-if="!pending" type="primary" native-type="submit" :disabled="busy">
             {{ judgment === 'direct' ? '保存确认' : '记录不足' }}
-          </button>
+          </ElButton>
           <template v-else>
-            <button type="button" :disabled="busy" @click="recover">查询保存结果</button>
-            <button v-if="canRetry" type="button" :disabled="busy" @click="submit(pending)">
+            <ElButton :disabled="busy" @click="recover">查询保存结果</ElButton>
+            <ElButton v-if="canRetry" :disabled="busy" @click="submit(pending)">
               用原请求重试
-            </button>
+            </ElButton>
           </template>
         </div>
       </form>
-    </dialog>
+    </ElDialog>
   </section>
 </template>
 

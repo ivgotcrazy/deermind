@@ -1,11 +1,7 @@
 <script setup lang="ts">
-import {
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelTopClose,
-  PanelTopOpen,
-} from '@lucide/vue';
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose } from '@lucide/vue';
+import { useEventListener, useMediaQuery } from '@vueuse/core';
+import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../contracts/generated/http/schema';
 import { ApiError, get, post } from '../../shared/api/http';
@@ -13,7 +9,7 @@ import AdoptedChapter from '../../shared/content/AdoptedChapter.vue';
 import BookReader from '../components/BookReader.vue';
 import type { Realtime } from '../../shared/realtime/client';
 import { Button } from '../components/ui/button';
-import ActivityDirectory from '../features/conversation/ActivityDirectory.vue';
+import ActivityHistoryPanel from '../features/conversation/ActivityHistoryPanel.vue';
 import DetectionPlanCard from '../features/conversation/DetectionPlanCard.vue';
 import QuestionCard from '../features/conversation/QuestionCard.vue';
 import StudyComposer from '../features/conversation/StudyComposer.vue';
@@ -35,16 +31,90 @@ const { opened, session, accountId, realtime } = defineProps<{
 
 // 仅保存界面偏好。空间切换时实例随 space_id 重建。
 const key = `deermind:study-layout:${accountId}:${opened.space.space_id}`;
-const readerOpen = ref(true);
-const chatOpen = ref(true);
-const activityOpen = ref(true);
+// 窄屏只打开一个辅助视图，保留桌面的三栏比例。
+const compact = useMediaQuery('(max-width: 60rem)');
+type Side = 'history' | 'book';
+const compactView = ref<Side>();
+watch(compact, () => {
+  compactView.value = undefined;
+});
+const directoryPanel = ref<InstanceType<typeof SplitterPanel>>();
+const readerPanel = ref<InstanceType<typeof SplitterPanel>>();
+// 在离开页面时写入一次，拖动期间只更新内存。记录上一次展开宽度供收起后恢复。
+const initialSizes: [number, number, number] =
+  window.innerWidth >= 1600 ? [14, 52, 34] : [17, 52, 31];
+const expandedSizes: [number, number, number] = [...initialSizes];
+const sizeKey = key + ':pane-sizes';
+try {
+  const stored = JSON.parse(localStorage.getItem(sizeKey) ?? 'null');
+  if (
+    Array.isArray(stored) &&
+    stored.length === 6 &&
+    stored.every((n) => typeof n === 'number' && n >= 0 && n <= 100) &&
+    Math.abs(stored[0] + stored[1] + stored[2] - 100) < 0.01
+  ) {
+    initialSizes.splice(0, 3, ...stored.slice(0, 3));
+    expandedSizes.splice(0, 3, ...stored.slice(3));
+  }
+} catch {
+  // 存储不可用时沿用默认三栏比例。
+}
+let lastSizes: number[] = initialSizes;
+function rememberSizes(sizes: number[]) {
+  if (sizes.length !== 3) return;
+  lastSizes = [...sizes];
+  sizes.forEach((size, i) => {
+    if (size > 0) expandedSizes[i] = size;
+  });
+}
+function persistSizes() {
+  try {
+    localStorage.setItem(sizeKey, JSON.stringify([...lastSizes, ...expandedSizes]));
+  } catch {
+    /* 此浏览器仍可在本次学习中调整布局。 */
+  }
+}
+useEventListener(window, 'pagehide', persistSizes);
+onBeforeUnmount(persistSizes);
+const directoryExpanded = ref(initialSizes[0] > 0);
+const readerExpanded = ref(initialSizes[2] > 0);
+const readerOpen = computed(() =>
+  compact.value ? compactView.value === 'book' : readerExpanded.value,
+);
+const activityOpen = computed(() =>
+  compact.value ? compactView.value === 'history' : directoryExpanded.value,
+);
+
+// 收起时栏宽会归零，原图也随之缩小。恢复栏宽后再还原阅读位置。
+const readerContent = ref<HTMLElement>();
+let readingOffset = 0;
+watch(readerOpen, async (open) => {
+  if (!open) {
+    readingOffset = readerContent.value?.scrollTop ?? 0;
+    return;
+  }
+  await nextTick();
+  if (readerContent.value) readerContent.value.scrollTop = readingOffset;
+});
+function setSide(side: Side, open: boolean) {
+  if (compact.value) {
+    compactView.value = open ? side : undefined;
+    return;
+  }
+  const panel = side === 'history' ? directoryPanel.value : readerPanel.value;
+  if (open) panel?.resize(expandedSizes[side === 'history' ? 0 : 2]);
+  else panel?.collapse();
+}
+function quoteMaterial(content: { title: string; source: Schema['Ref'] }) {
+  quotedContent.value = content;
+  compactView.value = undefined;
+  nextTick(() => studyInput.value?.focus());
+}
 const showDirectoryButton = ref<InstanceType<typeof Button>>();
 const hideDirectoryButton = ref<InstanceType<typeof Button>>();
 defineExpose({
   readerOpen,
-  openReader: () => {
-    readerOpen.value = true;
-  },
+  openReader: () => setBookOpen(true),
 });
 const draft = ref('');
 const quotedContent = ref<{ title: string; source: Schema['Ref'] }>();
@@ -63,10 +133,6 @@ const answerRequests = new Map<string, Schema['AnswerCommand']>();
 const draftKey = `${key}:draft`;
 const pendingKey = `${key}:pending`;
 try {
-  const saved = localStorage.getItem(key);
-  readerOpen.value = saved?.[0] !== '0';
-  chatOpen.value = saved?.[1] !== '0';
-  activityOpen.value = saved?.[2] !== '0';
   draft.value = sessionStorage.getItem(draftKey) ?? '';
   const savedRequest = sessionStorage.getItem(pendingKey);
   if (savedRequest) pending.value = JSON.parse(savedRequest) as Schema['LearningInputCommand'];
@@ -74,20 +140,14 @@ try {
   // 浏览器禁用存储时仍可调整本页布局。
 }
 
-watch([readerOpen, chatOpen, activityOpen], ([reader, chat, activities]) => {
-  try {
-    localStorage.setItem(key, `${Number(reader)}${Number(chat)}${Number(activities)}`);
-  } catch {
-    // 浏览不依赖本地存储。
-  }
-});
-
 const controller = new AbortController();
 let turnCheck: AbortController | undefined;
+const goalRefresh = ref(0);
 const unsubscribe = realtime.watch(
   { kind: 'learning_space', id: opened.space.space_id },
-  ['conversation', 'activity_tree'],
-  async ({ current }) => {
+  ['conversation', 'activity_tree', 'goal'],
+  async ({ current, views }) => {
+    if (current() && views.includes('goal')) goalRefresh.value++;
     if (!current() || controller.signal.aborted || saving.value) return;
     await checkTurn();
   },
@@ -107,15 +167,16 @@ const activities = ref<Schema['ActivityPage']>();
 const branches = ref<Record<string, Schema['ActivityPage']>>({});
 const expanded = ref<Record<string, boolean>>({});
 const messages = ref<Schema['MessageView'][]>();
+const historyPanel = ref<InstanceType<typeof ActivityHistoryPanel>>();
 const chatContent = ref<HTMLElement>();
 const studyInput = ref<InstanceType<typeof StudyComposer>>();
 const history = ref<Schema['ActivityView']>();
+const evidenceReview = ref(false);
+let liveReadingOffset: number | undefined;
 const loadingHistory = ref(false);
 const historyCursor = ref<string>();
 const selectedMessage = computed(() => history.value?.first_message_ref);
-const displayActivity = computed(
-  () => active.value?.current_activity ?? activities.value?.items[0],
-);
+const displayActivity = computed(() => active.value?.current_activity);
 const pathLabels = computed(
   () => active.value?.path.map((item) => activityLabels[item.type]).join(' / ') || '学习对话',
 );
@@ -162,7 +223,7 @@ let presentationObserver: IntersectionObserver | undefined;
 // 呈现报告独立发送，刷新或重新连接不阻塞聊天。
 function watchPresentations(items: Schema['MessageView'][], surface: 'chat' | 'history') {
   presentationObserver?.disconnect();
-  if (!chatOpen.value || !chatContent.value || !('IntersectionObserver' in window)) return;
+  if (compactView.value || !chatContent.value || !('IntersectionObserver' in window)) return;
   const visible = new Map<string, Schema['MessageView']>();
   presentationObserver = new IntersectionObserver(
     (changes, observer) => {
@@ -201,9 +262,9 @@ function watchPresentations(items: Schema['MessageView'][], surface: 'chat' | 'h
   }
 }
 
-watch(chatOpen, async (open) => {
+watch(compactView, async (side) => {
   await nextTick();
-  if (open && messages.value) {
+  if (!side && messages.value) {
     watchPresentations(messages.value, selectedMessage.value ? 'history' : 'chat');
   } else {
     presentationObserver?.disconnect();
@@ -276,14 +337,13 @@ async function readMessages(
   signal = controller.signal,
 ) {
   const request = ++navigation;
-  const anchor = viewed?.first_message_ref;
+  // 活动回看从该活动的第一条消息开始，后续页沿服务端游标读取。
   const result = await get(conversation, {
     ...options,
     signal,
     query: {
       view: 'messages',
       after_seq: after,
-      anchor_message_id: anchor,
       activity_ref: viewed?.activity_ref.activity_id,
       cursor,
     },
@@ -292,9 +352,9 @@ async function readMessages(
   if (!('last_seq' in result)) throw new Error('聊天记录返回格式不正确。');
   if (request !== navigation) return;
   messages.value = cursor ? [...(messages.value ?? []), ...result.items] : result.items;
+
   loadingHistory.value = false;
   historyCursor.value = viewed ? (result.next_cursor ?? undefined) : undefined;
-  if (viewed) chatOpen.value = true;
   await nextTick();
   if (signal.aborted || request !== navigation) return;
   if (chatContent.value && !cursor) {
@@ -303,20 +363,29 @@ async function readMessages(
   watchPresentations(messages.value, viewed ? 'history' : 'chat');
 }
 
-async function locate(activity: Schema['ActivityView']) {
+async function locate(activity: Schema['ActivityView'], fromEvidence = false) {
+  compactView.value = undefined;
   if (
+    !fromEvidence &&
     activity.activity_ref.activity_id === active.value?.current_activity?.activity_ref.activity_id
   ) {
     await returnToCurrent();
     return;
   }
   const previous = history.value;
+  const previousMode = evidenceReview.value;
+  const pane = chatContent.value;
+  if (!previous && pane?.clientHeight)
+    liveReadingOffset =
+      pane.scrollHeight - pane.scrollTop - pane.clientHeight > 2 ? pane.scrollTop : undefined;
+  evidenceReview.value = fromEvidence;
   history.value = activity;
   loadingHistory.value = true;
   try {
     await readMessages(undefined, activity);
   } catch (reason) {
-    if (history.value === activity) {
+    if (history.value?.activity_ref.activity_id === activity.activity_ref.activity_id) {
+      evidenceReview.value = previousMode;
       history.value = previous;
       loadingHistory.value = false;
       showError(reason);
@@ -345,9 +414,11 @@ function readLatest(signal = controller.signal) {
 async function returnToCurrent() {
   const previous = history.value;
   history.value = undefined;
-  chatOpen.value = true;
   try {
     await readLatest();
+    if (!history.value && previous && chatContent.value && liveReadingOffset !== undefined)
+      chatContent.value.scrollTop = liveReadingOffset;
+    liveReadingOffset = undefined;
   } catch (reason) {
     history.value = previous;
     showError(reason);
@@ -675,49 +746,68 @@ async function stop() {
   if (pending.value) void checkTurn();
 }
 
-async function control(action: Schema['ControlAction'], activity: Schema['ActivityView']) {
-  if (saving.value) return;
-  error.value = '';
-  saving.value = true;
+// 路径由当前空间的会话接口返回。仅补读祖先所在目录页，不切换活动状态。
+async function reviewActivity(path: Schema['ActivityView'][]) {
+  const target = path.at(-1);
+  if (!target) return;
+  historyPanel.value?.clear();
   try {
-    const result = await post(
-      '/api/m1/learning-spaces/{scope_id}/activity-actions',
-      {
-        request_id: crypto.randomUUID(),
-        activity_ref: activity.activity_ref,
-        expected_activity_revision: activity.activity_ref.revision,
-        action,
-      },
-      options,
-    );
-    active.value = result.result.current;
-    branches.value = {};
-    expanded.value = {};
-    await refresh();
+    let parent: string | undefined;
+    for (const item of path) {
+      const id = item.activity_ref.activity_id;
+      const page = () => (parent ? branches.value[parent] : activities.value);
+      if (!page()) await readActivities(parent);
+      while (!page()?.items.some((a) => a.activity_ref.activity_id === id) && page()?.next_cursor) {
+        await readActivities(parent, page()!.next_cursor!);
+      }
+      if (!page()?.items.some((a) => a.activity_ref.activity_id === id))
+        throw new Error('未能在活动历史中定位这项活动。');
+      if (id !== target.activity_ref.activity_id) expanded.value[id] = true;
+      parent = id;
+    }
+    if (!compact.value && !activityOpen.value) setSide('history', true);
+    await locate(target, true);
+    if (history.value?.activity_ref.activity_id === target.activity_ref.activity_id) {
+      document.querySelector('.activity.highlighted')?.scrollIntoView({ block: 'nearest' });
+      document.querySelector<HTMLElement>('.history-notice button')?.focus({ preventScroll: true });
+    }
   } catch (reason) {
     showError(reason);
-  } finally {
-    saving.value = false;
   }
 }
-
-function controlCurrent(action: Schema['ControlAction']) {
-  const item = active.value?.current_activity;
-  if (item) void control(action, item);
+async function askAboutTask(name: string, method: string) {
+  if (history.value) await returnToCurrent();
+  compactView.value = undefined;
+  await nextTick();
+  const question = method ? `请讲解「${name}」的「${method}」方法。` : `请讲解「${name}」。`;
+  draft.value = draft.value.trim() ? draft.value + '\n' + question : question;
+  studyInput.value?.focus();
 }
-
 function startTopic(title: string) {
   if (draft.value.trim()) {
     studyInput.value?.focus();
     return;
   }
   draft.value = `请讲解「${title}」。`;
-  chatOpen.value = true;
   studyInput.value?.focus();
 }
 
+async function setBookOpen(open: boolean) {
+  setSide('book', open);
+  await nextTick();
+  document
+    .getElementById(open ? 'study-hide-reader' : 'study-show-reader')
+    ?.focus({ preventScroll: true });
+}
+
+function closeCompact(event: KeyboardEvent) {
+  if (event.defaultPrevented) return;
+  if (compactView.value === 'book') void setBookOpen(false);
+  if (compactView.value === 'history') void setDirectoryOpen(false);
+}
+
 async function setDirectoryOpen(open: boolean) {
-  activityOpen.value = open;
+  setSide('history', open);
   await nextTick();
   const button = open ? hideDirectoryButton.value : showDirectoryButton.value;
   (button?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
@@ -731,15 +821,27 @@ void refresh();
     <p v-if="error" class="workspace-error" role="alert">
       {{ error }} <Button variant="outline" size="sm" @click="refresh()">重试读取</Button>
     </p>
-    <div
+    <SplitterGroup
+      direction="horizontal"
       class="panes"
-      :class="{ 'has-reader': readerOpen, 'has-directory': activityOpen, 'chat-folded': !chatOpen }"
+      :class="{ compact }"
+      @layout="rememberSizes"
+      @keydown.esc="closeCompact"
     >
-      <aside
-        v-show="activityOpen"
+      <SplitterPanel
         id="study-directory"
+        ref="directoryPanel"
+        as="aside"
+        :default-size="initialSizes[0]"
+        :min-size="14"
+        :max-size="33"
+        collapsible
         class="pane activity-pane"
+        :class="{ concealed: !activityOpen }"
+        :inert="!activityOpen"
         aria-label="活动目录"
+        @expand="directoryExpanded = true"
+        @collapse="directoryExpanded = false"
       >
         <header class="pane-header">
           <h2>活动历史</h2>
@@ -758,36 +860,35 @@ void refresh();
             <PanelLeftClose aria-hidden="true" />
           </Button>
         </header>
-        <div class="directory">
-          <ActivityDirectory
-            v-if="activities?.items.length"
-            :page="activities"
-            :expanded="expanded"
-            :branches="branches"
-            :can-resume="!saving && !active?.current_activity && !active?.active_input_id"
-            :current-id="active?.current_activity?.activity_ref.activity_id"
-            :history-id="history?.activity_ref.activity_id"
-            :answer-parent-id="answerParentId"
-            group-by-day
-            @locate="locate"
-            @toggle="toggle"
-            @more="more"
-            @resume="control('resume', $event)"
-          />
-          <p v-else-if="activities" class="muted">开始学习后，活动会按时间出现在这里。</p>
-          <Button
-            v-if="activities?.next_cursor"
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="more({ cursor: activities.next_cursor })"
-          >
-            更多活动
-          </Button>
-        </div>
-      </aside>
-
-      <section class="pane dialogue-pane" aria-label="学习对话">
+        <ActivityHistoryPanel
+          ref="historyPanel"
+          :scope="opened.space.space_id"
+          :session="session"
+          :page="activities"
+          :expanded="expanded"
+          :branches="branches"
+          :current-id="active?.current_activity?.activity_ref.activity_id"
+          :history-id="history?.activity_ref.activity_id"
+          :answer-parent-id="answerParentId"
+          @locate="locate"
+          @toggle="toggle"
+          @more="more"
+        />
+      </SplitterPanel>
+      <SplitterResizeHandle
+        v-show="activityOpen && !compact"
+        class="divider"
+        aria-label="调整活动历史宽度"
+      />
+      <SplitterPanel
+        id="study-conversation"
+        as="section"
+        :default-size="initialSizes[1]"
+        :min-size="36"
+        class="pane dialogue-pane"
+        :class="{ concealed: compact && compactView }"
+        aria-label="学习对话"
+      >
         <header class="dialogue-header">
           <div class="dialogue-column heading-row">
             <div class="dialogue-title">
@@ -806,34 +907,16 @@ void refresh();
               >
                 <PanelLeftOpen aria-hidden="true" />
               </Button>
-              <div>
-                <p class="activity-path">{{ pathLabels }}</p>
-                <h1>{{ displayActivity?.name ?? '开始学习' }}</h1>
+              <div class="journal-heading" :title="pathLabels">
+                <p class="activity-path">{{ history ? '活动回顾' : '学习对话' }}</p>
+                <h1>
+                  {{ (history ? history.name : displayActivity?.name) ?? '自由交谈' }}
+                </h1>
               </div>
             </div>
             <div class="dialogue-actions">
               <Button
-                v-if="active?.allowed_actions.includes('pause')"
-                type="button"
-                variant="outline"
-                size="sm"
-                :disabled="saving"
-                @click="controlCurrent('pause')"
-              >
-                暂停活动
-              </Button>
-              <Button
-                v-if="active?.allowed_actions.includes('finish')"
-                type="button"
-                variant="outline"
-                size="sm"
-                :disabled="saving"
-                @click="controlCurrent('finish')"
-              >
-                结束活动
-              </Button>
-              <Button
-                v-if="active && active.current_activity?.type !== 'detection'"
+                v-if="!history && active && active.current_activity?.type !== 'detection'"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -842,29 +925,15 @@ void refresh();
               >
                 准备检测
               </Button>
-              <Button
-                class="pane-icon"
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-controls="study-chat-content"
-                :aria-label="chatOpen ? '收起聊天' : '展开聊天'"
-                :title="chatOpen ? '收起聊天' : '展开聊天'"
-                :aria-expanded="chatOpen"
-                @click="chatOpen = !chatOpen"
-              >
-                <PanelTopClose v-if="chatOpen" />
-                <PanelTopOpen v-else />
-              </Button>
             </div>
           </div>
         </header>
-        <div v-show="chatOpen" id="study-chat-content" ref="chatContent" class="chat-content">
+        <div id="study-chat-content" ref="chatContent" class="chat-content">
           <div class="dialogue-column message-list">
             <div v-if="history" class="history-notice">
               <span>正在回看 · {{ history.name }}</span>
               <Button type="button" variant="outline" size="sm" @click="returnToCurrent()"
-                >回到当前</Button
+                >回到当前学习</Button
               >
             </div>
             <p v-if="completedDisplay" class="past-state">{{ completedDisplay }}</p>
@@ -890,12 +959,14 @@ void refresh();
               :key="message.message_id"
               :class="[message.role, { selected: selectedMessage === message.message_id }]"
             >
-              <small
-                v-if="message.role === 'assistant'"
-                class="speaker"
-                :class="{ 'sr-only': completedDisplay }"
-                >DeerMind</small
-              >
+              <small v-if="message.role === 'assistant'" class="speaker"
+                ><time :datetime="message.committed_at">{{
+                  activityClock.format(new Date(message.committed_at))
+                }}</time>
+                <span>{{
+                  message.parts.some((part) => part.type === 'question') ? '学习题目' : 'DeerMind'
+                }}</span>
+              </small>
               <template v-for="part in message.parts" :key="part.part_id">
                 <QuestionCard
                   v-if="part.type === 'question'"
@@ -948,7 +1019,7 @@ void refresh();
           </div>
         </div>
 
-        <div class="composer-dock">
+        <div v-show="!history || !evidenceReview" class="composer-dock">
           <StudyComposer
             ref="studyInput"
             v-model="draft"
@@ -994,12 +1065,31 @@ void refresh();
             </div>
           </StudyComposer>
         </div>
-      </section>
-
-      <section v-show="readerOpen" class="pane reader-pane" aria-label="教材">
+      </SplitterPanel>
+      <SplitterResizeHandle
+        v-show="readerOpen && !compact"
+        class="divider"
+        aria-label="调整教材宽度"
+      />
+      <SplitterPanel
+        id="study-reader"
+        ref="readerPanel"
+        as="section"
+        :default-size="initialSizes[2]"
+        :min-size="21"
+        :max-size="63"
+        collapsible
+        class="pane reader-pane"
+        :class="{ concealed: !readerOpen }"
+        :inert="!readerOpen"
+        aria-label="教材"
+        @expand="readerExpanded = true"
+        @collapse="readerExpanded = false"
+      >
         <header class="pane-header">
           <h2>教材</h2>
           <Button
+            id="study-hide-reader"
             class="pane-icon"
             type="button"
             variant="ghost"
@@ -1008,19 +1098,19 @@ void refresh();
             title="收起教材"
             aria-controls="study-reader-content"
             :aria-expanded="readerOpen"
-            @click="readerOpen = false"
+            @click="setBookOpen(false)"
           >
             <PanelRightClose aria-hidden="true" />
           </Button>
         </header>
-        <div id="study-reader-content" class="reader-content">
+        <div id="study-reader-content" ref="readerContent" class="reader-content">
           <BookReader
             :session="session"
             :space="opened.space.space_id"
-            @reference="
-              quotedContent = $event;
-              chatOpen = true;
-            "
+            :adoption="opened.adoption"
+            :goal-refresh="goalRefresh"
+            @review="reviewActivity"
+            @ask="askAboutTask"
           >
             <AdoptedChapter
               :session="session"
@@ -1028,14 +1118,11 @@ void refresh();
               :chapters="opened.adoption.snapshot.chapters"
               :reading="{ title: opened.space.textbook_title, selectionKey: key + ':chapter' }"
               allow-reference
-              @reference="
-                quotedContent = $event;
-                chatOpen = true;
-              "
+              @reference="quoteMaterial"
           /></BookReader>
         </div>
-      </section>
-    </div>
+      </SplitterPanel>
+    </SplitterGroup>
   </section>
 </template>
 
@@ -1045,30 +1132,16 @@ void refresh();
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 20px 18px 24px;
+  overflow: hidden;
 }
 .workspace-error {
   margin: 0 0 0.5rem;
-  color: #943f31;
+  color: var(--destructive);
 }
 .panes {
-  --directory: 250px;
-  --reader: 364px;
-  display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  flex: 1 1 0;
   min-height: 0;
-}
-.panes.has-directory {
-  grid-template-columns: var(--directory) minmax(0, 1fr);
-}
-.panes.has-reader {
-  grid-template-columns: minmax(0, 1fr) var(--reader);
-  column-gap: 18px;
-}
-.panes.has-directory.has-reader {
-  grid-template-columns: var(--directory) minmax(0, 1fr) var(--reader);
+  background: var(--background);
 }
 .pane {
   display: flex;
@@ -1076,13 +1149,51 @@ void refresh();
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--background);
+}
+.activity-pane {
+  container: activity-history / inline-size;
+  background: var(--study-shell);
+}
+.reader-pane {
+  background: var(--study-reader);
+}
+.concealed {
+  visibility: hidden;
+}
+.divider {
+  position: relative;
+  flex: 0 0 1px;
+  background: var(--border);
+  touch-action: none;
+}
+.divider::before {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+  z-index: 1;
+  cursor: col-resize;
+}
+.divider::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -1px;
+  width: 3px;
+  height: 24px;
+  border-radius: 2px;
+  background: var(--input);
+  pointer-events: none;
+}
+.divider:hover,
+.divider:focus-visible,
+.divider[data-resize-handle-active] {
+  background: var(--ring);
+  box-shadow: 0 0 0 1px var(--ring);
 }
 .pane-header {
   display: flex;
-  flex: 0 0 57px;
+  box-sizing: border-box;
+  flex: 0 0 56px;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -1097,13 +1208,18 @@ void refresh();
   color: var(--muted-foreground);
 }
 .dialogue-header {
-  flex: 0 0 auto;
-  min-height: 92px;
-  padding: 15px 22px 16px;
+  display: grid;
+  align-items: center;
+  box-sizing: border-box;
+  flex: 0 0 56px;
+  padding: 0 var(--journal-inset);
   border-bottom: 1px solid var(--border);
 }
+.workspace {
+  --journal-inset: clamp(24px, 3.5vw, 67px);
+}
 .dialogue-column {
-  width: min(100%, 706px);
+  width: min(100%, 780px);
   margin-inline: auto;
 }
 .heading-row,
@@ -1114,7 +1230,7 @@ void refresh();
 }
 .dialogue-title {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.5rem;
   min-width: 0;
 }
@@ -1124,17 +1240,29 @@ void refresh();
   justify-content: flex-end;
 }
 .activity-path {
-  margin: 0 0 0.25rem;
-  color: var(--primary);
-  font: var(--study-font-meta);
-  font-weight: 600;
+  margin: 0;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  font: var(--study-font-ui);
+}
+.journal-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-width: 0;
 }
 .dialogue-header h1 {
   margin: 0;
-  font: var(--study-font-title);
-  overflow-wrap: anywhere;
+  font: var(--study-font-section);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.directory,
+.activity-path::after {
+  content: '/';
+  padding-left: 0.6rem;
+  color: var(--input);
+}
 .reader-content,
 .chat-content {
   flex: 1 1 auto;
@@ -1142,33 +1270,52 @@ void refresh();
   overflow: auto;
   overscroll-behavior: contain;
 }
-.directory {
-  padding: 15px 11px;
-}
-.directory > p {
-  margin: 0.25rem 0.375rem;
-  font: var(--study-font-ui);
-}
+
 .reader-content {
-  padding: 19px 17px 23px;
+  padding: 14px clamp(16px, 1.55vw, 30px) 28px;
 }
 .chat-content {
-  padding: 24px 21px 26px;
+  padding: 24px var(--journal-inset) 26px;
 }
 .chat-content:has(.history-notice) {
   padding-top: 16px;
 }
 .message-list {
+  position: relative;
   display: grid;
   align-content: start;
-  gap: 1.375rem;
+  gap: 1.125rem;
+}
+.message-list:has(article)::before {
+  content: '';
+  position: absolute;
+  top: 0.55rem;
+  bottom: 0.55rem;
+  left: -1rem;
+  border-left: 1px solid var(--study-rail-line);
 }
 .message-list article {
+  position: relative;
   display: grid;
   gap: 0.5rem;
   min-width: 0;
   font: var(--study-font-body);
   overflow-wrap: anywhere;
+}
+.message-list .assistant::before {
+  content: '';
+  position: absolute;
+  top: 0.4rem;
+  left: calc(-1rem - 4px);
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--primary);
+  border-radius: 50%;
+  background: var(--background);
+}
+.message-list .assistant:has(.question-card)::before {
+  background: var(--primary);
 }
 .message-list article > p {
   margin: 0;
@@ -1179,13 +1326,22 @@ void refresh();
   width: fit-content;
   max-width: min(100%, 28rem);
   padding: 0.625rem 0.875rem;
-  border-radius: 10px;
-  background: var(--accent);
+  border-radius: 12px 12px 3px 12px;
+  background: var(--study-selected);
+  color: var(--secondary-foreground);
 }
 .speaker {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625rem;
   color: var(--primary);
   font: var(--study-font-meta);
   font-weight: 600;
+}
+.speaker time {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .message-list .system,
 .past-state {
@@ -1241,10 +1397,7 @@ void refresh();
 }
 .composer-dock {
   flex: none;
-  padding: 0.625rem 21px 1rem;
-}
-.chat-folded .dialogue-pane {
-  justify-content: space-between;
+  padding: 0.625rem var(--journal-inset) 1rem;
 }
 .composer-status {
   display: flex;
@@ -1262,68 +1415,28 @@ void refresh();
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
-@media (max-width: 76rem) {
-  .panes {
-    --directory: 210px;
-    --reader: 300px;
-  }
+/* Keep all three panes mounted so returning to a page preserves its place. */
+.compact.panes {
+  position: relative;
 }
-@media (max-width: 60rem) {
-  .workspace {
-    padding: 0.75rem;
-  }
-  .panes {
-    gap: 0.625rem;
-  }
-  .panes.has-reader {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(13rem, 2fr) minmax(9rem, 1fr);
-  }
-  .panes.has-directory.has-reader {
-    grid-template-columns: var(--directory) minmax(0, 1fr);
-  }
-  .has-directory.has-reader .activity-pane {
-    grid-row: span 2;
-  }
-  .has-directory.has-reader .reader-pane {
-    grid-column: 2;
-  }
+.compact .pane {
+  position: absolute;
+  inset: 0;
+}
+.compact .reader-pane {
+  background: var(--study-reader);
+}
+.concealed {
+  display: none;
 }
 @media (max-width: 41rem) {
-  .panes,
-  .panes.has-directory,
-  .panes.has-reader,
-  .panes.has-directory.has-reader {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .panes.has-directory {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .panes.has-reader {
-    grid-template-rows: minmax(11rem, 2fr) minmax(7rem, 1fr);
-  }
-  .panes.has-directory.has-reader {
-    grid-template-rows: auto minmax(11rem, 2fr) minmax(7rem, 1fr);
-  }
-  .has-directory.has-reader .activity-pane {
-    grid-row: auto;
-  }
-  .has-directory.has-reader .reader-pane {
-    grid-column: auto;
-  }
-  .activity-pane .pane-header {
-    flex-basis: 40px;
-  }
-  .directory {
-    max-height: 8rem;
-  }
   .dialogue-header,
   .chat-content,
   .composer-dock {
-    padding-inline: 0.75rem;
+    padding-inline: 1rem;
   }
-  .dialogue-header {
-    min-height: 64px;
+  .chat-content {
+    padding-inline-start: 1.75rem;
   }
   .heading-row {
     flex-wrap: wrap;

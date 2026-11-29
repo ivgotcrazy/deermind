@@ -131,6 +131,55 @@
         "title": "ActivityControlResult",
         "type": "object"
       },
+      "ActivityGuide": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/GuideKind"
+          },
+          "body": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "family": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published",
+              "retired",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "family",
+          "activity",
+          "name",
+          "version",
+          "status",
+          "body"
+        ],
+        "title": "ActivityGuide",
+        "type": "object"
+      },
       "ActivityNotice": {
         "additionalProperties": false,
         "description": "已保存的活动变动提示。",
@@ -204,6 +253,45 @@
         "title": "ActivityRef",
         "type": "object"
       },
+      "ActivitySearchPage": {
+        "additionalProperties": false,
+        "description": "本页匹配的活动及其祖先；祖先不占分页名额。",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "match_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Match Ids",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "match_ids"
+        ],
+        "title": "ActivitySearchPage",
+        "type": "object"
+      },
       "ActivityType": {
         "enum": [
           "explanation",
@@ -261,6 +349,17 @@
             "format": "date-time",
             "title": "Started At",
             "type": "string"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
           },
           "type": {
             "$ref": "#/components/schemas/ActivityType"
@@ -641,6 +740,13 @@
               }
             ],
             "title": "Application Version"
+          },
+          "readiness": {
+            "items": {
+              "$ref": "#/components/schemas/PurposeCheck"
+            },
+            "title": "Readiness",
+            "type": "array"
           },
           "target_revision": {
             "anyOf": [
@@ -2793,6 +2899,55 @@
         "title": "CourseOptions",
         "type": "object"
       },
+      "CourseRow": {
+        "additionalProperties": false,
+        "properties": {
+          "course_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "domain_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "textbook_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "textbook_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Textbook Title"
+          }
+        },
+        "required": [
+          "course_id",
+          "domain_id",
+          "name",
+          "textbook_id",
+          "textbook_title"
+        ],
+        "title": "CourseRow",
+        "type": "object"
+      },
       "CourseSnapshot": {
         "additionalProperties": false,
         "properties": {
@@ -2801,6 +2956,13 @@
               "$ref": "#/components/schemas/Ref"
             },
             "title": "Activity Config Refs",
+            "type": "array"
+          },
+          "activity_guides": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGuide"
+            },
+            "title": "Activity Guides",
             "type": "array"
           },
           "chapters": {
@@ -3109,17 +3271,48 @@
             "title": "Action",
             "type": "string"
           },
+          "activity_guides": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGuide"
+            },
+            "maxItems": 4,
+            "title": "Activity Guides",
+            "type": "array"
+          },
           "assessment_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domain_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "extraction_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/GoalItemDraft"
             },
-            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -3127,20 +3320,30 @@
             "$ref": "#/components/schemas/RequestId"
           },
           "textbook_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
-            "$ref": "#/components/schemas/Label"
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
+          "activity_guides",
           "extraction_id",
           "assessment_id",
-          "action",
           "request_id",
           "textbook_id",
           "title",
-          "items"
+          "items",
+          "action"
         ],
         "title": "CreateTarget",
         "type": "object"
@@ -3597,6 +3800,33 @@
           "expected_version"
         ],
         "title": "DeleteSolutionRequest",
+        "type": "object"
+      },
+      "DeleteTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "delete",
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "target_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          }
+        },
+        "required": [
+          "action",
+          "request_id",
+          "target_id",
+          "expected_revision"
+        ],
+        "title": "DeleteTarget",
         "type": "object"
       },
       "DeleteTaskRequest": {
@@ -4846,8 +5076,26 @@
             "title": "Aspect Code",
             "type": "string"
           },
+          "claim_id": {
+            "format": "uuid",
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_revision": {
+            "title": "Claim Revision",
+            "type": "integer"
+          },
           "evidence_ref": {
             "$ref": "#/components/schemas/Ref"
+          },
+          "method_id": {
+            "format": "uuid",
+            "title": "Method Id",
+            "type": "string"
+          },
+          "method_version": {
+            "title": "Method Version",
+            "type": "integer"
           },
           "occurred_at": {
             "anyOf": [
@@ -4893,6 +5141,10 @@
             "title": "Source Event Refs",
             "type": "array"
           },
+          "task_title": {
+            "title": "Task Title",
+            "type": "string"
+          },
           "timed_event_id": {
             "anyOf": [
               {
@@ -4918,6 +5170,11 @@
           }
         },
         "required": [
+          "task_title",
+          "claim_id",
+          "claim_revision",
+          "method_id",
+          "method_version",
           "evidence_ref",
           "occurred_at",
           "source_activity",
@@ -4934,6 +5191,16 @@
       "EvidenceView": {
         "additionalProperties": false,
         "properties": {
+          "activity_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "aspect_code": {
             "title": "Aspect Code",
             "type": "string"
@@ -4952,6 +5219,18 @@
             "format": "uuid",
             "title": "Evidence Id",
             "type": "string"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
           },
           "qualification": {
             "title": "Qualification",
@@ -5320,7 +5599,6 @@
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
             },
-            "minItems": 1,
             "title": "Chapter Refs",
             "type": "array"
           },
@@ -5343,7 +5621,6 @@
             "items": {
               "$ref": "#/components/schemas/MethodRequirement"
             },
-            "minItems": 1,
             "title": "Methods",
             "type": "array"
           },
@@ -5373,7 +5650,6 @@
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
             },
-            "minItems": 1,
             "title": "Chapter Refs",
             "type": "array"
           },
@@ -5403,7 +5679,6 @@
             "items": {
               "$ref": "#/components/schemas/MethodRequirement"
             },
-            "minItems": 1,
             "title": "Methods",
             "type": "array"
           },
@@ -5423,6 +5698,74 @@
           "methods"
         ],
         "title": "GoalItemDraft",
+        "type": "object"
+      },
+      "GuideKind": {
+        "enum": [
+          "explanation",
+          "question",
+          "detection",
+          "chat"
+        ],
+        "type": "string"
+      },
+      "GuideRow": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/GuideKind"
+          },
+          "body": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "family": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "is_default": {
+            "readOnly": true,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "source_event_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published",
+              "retired",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "family",
+          "activity",
+          "name",
+          "version",
+          "status",
+          "body",
+          "source_event_id",
+          "is_default"
+        ],
+        "title": "GuideRow",
         "type": "object"
       },
       "Health": {
@@ -7959,7 +8302,6 @@
             "items": {
               "$ref": "#/components/schemas/TargetAspect"
             },
-            "minItems": 1,
             "title": "Aspects",
             "type": "array"
           },
@@ -7967,7 +8309,6 @@
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
             },
-            "minItems": 1,
             "title": "Chapter Refs",
             "type": "array"
           },
@@ -8187,6 +8528,9 @@
       "NewMaterial": {
         "additionalProperties": false,
         "properties": {
+          "course_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
           "domain_ref": {
             "$ref": "#/components/schemas/MaterialDomainRef"
           },
@@ -8220,6 +8564,7 @@
         },
         "required": [
           "request_id",
+          "course_id",
           "domain_ref",
           "title",
           "source"
@@ -9310,20 +9655,51 @@
             "title": "Action",
             "type": "string"
           },
+          "activity_guides": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGuide"
+            },
+            "maxItems": 4,
+            "title": "Activity Guides",
+            "type": "array"
+          },
           "assessment_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domain_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expected_revision": {
             "$ref": "#/components/schemas/Revision"
           },
           "extraction_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/GoalItemDraft"
             },
-            "minItems": 1,
             "title": "Items",
             "type": "array"
           },
@@ -9334,22 +9710,32 @@
             "$ref": "#/components/schemas/JsonUUID"
           },
           "textbook_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
-            "$ref": "#/components/schemas/Label"
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
+          "activity_guides",
           "extraction_id",
           "assessment_id",
-          "action",
           "request_id",
           "textbook_id",
-          "target_id",
-          "expected_revision",
           "title",
-          "items"
+          "items",
+          "action",
+          "target_id",
+          "expected_revision"
         ],
         "title": "ReviseTarget",
         "type": "object"
@@ -9701,6 +10087,36 @@
         "title": "SaveClaim",
         "type": "object"
       },
+      "SaveCourse": {
+        "additionalProperties": false,
+        "properties": {
+          "course_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "domain_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          }
+        },
+        "required": [
+          "course_id",
+          "domain_id",
+          "name",
+          "request_id"
+        ],
+        "title": "SaveCourse",
+        "type": "object"
+      },
       "SaveCriterion": {
         "additionalProperties": false,
         "properties": {
@@ -9738,6 +10154,69 @@
           "criterion"
         ],
         "title": "SaveCriterion",
+        "type": "object"
+      },
+      "SaveGuide": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/GuideKind"
+          },
+          "body": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "expected_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "family": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "published",
+              "retired",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "family",
+          "activity",
+          "name",
+          "version",
+          "status",
+          "body",
+          "request_id"
+        ],
+        "title": "SaveGuide",
         "type": "object"
       },
       "SaveKnowledgeResult": {
@@ -10638,6 +11117,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "last_studied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Studied At"
+          },
           "space_id": {
             "format": "uuid",
             "title": "Space Id",
@@ -10647,6 +11138,17 @@
             "format": "uuid",
             "title": "Student Id",
             "type": "string"
+          },
+          "student_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Login"
           },
           "student_name": {
             "title": "Student Name",
@@ -10794,6 +11296,13 @@
         "properties": {
           "extraction": {
             "$ref": "#/components/schemas/Edition"
+          },
+          "model_keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Keys",
+            "type": "object"
           },
           "related_tasks": {
             "items": {
@@ -11058,6 +11567,13 @@
       "TargetView": {
         "additionalProperties": false,
         "properties": {
+          "activity_guides": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityGuide"
+            },
+            "title": "Activity Guides",
+            "type": "array"
+          },
           "assessment_id": {
             "anyOf": [
               {
@@ -11074,6 +11590,16 @@
             },
             "title": "Chapter Basis Refs",
             "type": "array"
+          },
+          "domain_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "extraction_id": {
             "anyOf": [
@@ -11099,14 +11625,27 @@
             "title": "Items",
             "type": "array"
           },
+          "published": {
+            "default": false,
+            "title": "Published",
+            "type": "boolean"
+          },
           "target_ref": {
             "$ref": "#/components/schemas/TargetRef"
           },
           "textbook_id": {
-            "$ref": "#/components/schemas/JsonUUID"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
-            "$ref": "#/components/schemas/Label"
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
@@ -11890,6 +12429,9 @@
       "TextbookListItem": {
         "additionalProperties": false,
         "properties": {
+          "course_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -11930,6 +12472,7 @@
           }
         },
         "required": [
+          "course_id",
           "textbook_id",
           "domain_id",
           "import_id",
@@ -11983,6 +12526,9 @@
       "TextbookRow": {
         "additionalProperties": false,
         "properties": {
+          "course_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -12011,6 +12557,7 @@
           }
         },
         "required": [
+          "course_id",
           "textbook_id",
           "domain_id",
           "import_id",
@@ -12361,6 +12908,278 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/m1/activity-guides": {
+      "get": {
+        "operationId": "list_activity_guides",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GuideRow"
+                  },
+                  "title": "Response List Activity Guides",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Guides",
+        "tags": [
+          "book-editions"
+        ]
+      },
+      "post": {
+        "operationId": "save_activity_guide",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGuide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Guide",
+        "tags": [
+          "book-editions"
+        ]
+      }
+    },
     "/api/m1/auth/session": {
       "get": {
         "operationId": "auth_session",
@@ -13280,6 +14099,297 @@
         "summary": "Current Course",
         "tags": [
           "courses-and-spaces"
+        ]
+      }
+    },
+    "/api/m1/course-catalog": {
+      "get": {
+        "operationId": "list_course_catalog",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CourseRow"
+                  },
+                  "title": "Response List Course Catalog",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Courses",
+        "tags": [
+          "book-editions"
+        ]
+      },
+      "post": {
+        "operationId": "save_catalog_course",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCourse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Course",
+        "tags": [
+          "book-editions"
         ]
       }
     },
@@ -19097,6 +20207,34 @@
           },
           {
             "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 160,
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "space_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Space Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "student_name",
             "required": false,
             "schema": {
@@ -19677,6 +20815,244 @@
         ]
       }
     },
+    "/api/m1/learning-spaces/{scope_id}/activity-history": {
+      "get": {
+        "description": "按活动自身的状态、类型和开始时间查询整个空间。",
+        "operationId": "interaction_search_activity_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scope Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "activity_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ActivityType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Activity Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RunState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySearchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Search Activity History",
+        "tags": [
+          "interaction"
+        ]
+      }
+    },
     "/api/m1/learning-spaces/{scope_id}/answers": {
       "post": {
         "operationId": "interaction_submit_answer",
@@ -19884,6 +21260,7 @@
               "enum": [
                 "current",
                 "activity_tree",
+                "activity_path",
                 "messages"
               ],
               "title": "View",
@@ -21514,6 +22891,84 @@
           },
           {
             "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "activity_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Activity Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sequence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sequence"
+            }
+          },
+          {
+            "in": "query",
             "name": "after_seq",
             "required": false,
             "schema": {
@@ -21696,6 +23151,179 @@
           }
         },
         "summary": "Space Events",
+        "tags": [
+          "courses-and-spaces"
+        ]
+      }
+    },
+    "/api/m1/learning-spaces/{space_id}/events/{event_id}": {
+      "get": {
+        "operationId": "product_space_event_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Space Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "title": "Response Product Space Event Detail",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Event Detail",
         "tags": [
           "courses-and-spaces"
         ]
@@ -22026,11 +23654,18 @@
           {
             "in": "query",
             "name": "textbook_id",
-            "required": true,
+            "required": false,
             "schema": {
-              "format": "uuid",
-              "title": "Textbook Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Textbook Id"
             }
           },
           {
@@ -22249,6 +23884,7 @@
                 "discriminator": {
                   "mapping": {
                     "create": "#/components/schemas/CreateTarget",
+                    "delete": "#/components/schemas/DeleteTarget",
                     "update": "#/components/schemas/ReviseTarget"
                   },
                   "propertyName": "action"
@@ -22259,6 +23895,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ReviseTarget"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeleteTarget"
                   }
                 ],
                 "title": "Body"

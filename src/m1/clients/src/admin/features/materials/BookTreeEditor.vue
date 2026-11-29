@@ -171,7 +171,7 @@ async function remove() {
 </script>
 <template>
   <ElTree
-    aria-label="教材内容树"
+    aria-label="教材内容"
     :data="rows"
     node-key="id"
     :current-node-key="selected"

@@ -7,12 +7,14 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.executions import Execution, RunInput
 from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.executions import store
+from deermind.foundation.system.public.errors import RequestError
 from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import (
     history,
 )
 from deermind.spaces.interaction.answer_feedback import read_answer_context, save_answer_feedback
 from deermind.spaces.interaction.blueprints import entry_node
+from deermind.spaces.interaction.chat_lifecycle import apply_signal, ask_after_detection
 from deermind.spaces.interaction.conversation import (
     Conversation,
 )
@@ -21,10 +23,12 @@ from deermind.spaces.interaction.public import (
     ConfigView,
 )
 from deermind.spaces.interaction.reply_candidate import ReplyCandidate
+from deermind.spaces.interaction.rounds import DetectionRounds
 from deermind.spaces.interaction.student_context import (
     ActivityConfig,
     ReadChapter,
     ReadMastery,
+    ReadQuestion,
     StudentContext,
 )
 from deermind.spaces.interaction.teaching_questions import (
@@ -52,6 +56,7 @@ class StudentTurns:
         read_mastery: ReadMastery | None = None,
         course_index: CourseIndex | None = None,
         read_course: ReadCourse | None = None,
+        read_question: ReadQuestion | None = None,
     ) -> None:
         self.conversation = conversation
         self.engine = conversation.engine
@@ -59,6 +64,9 @@ class StudentTurns:
         self.current_adoption = current_adoption
         self.activity_config = activity_config
         self.read_course = read_course
+        self.rounds = (
+            DetectionRounds(conversation, activity_config, read_question) if read_question else None
+        )
         self.registry = self.requests.registry
         self.context_builder = StudentContext(
             conversation, self.registry, activity_config, read_chapter, read_mastery, course_index
@@ -82,6 +90,20 @@ class StudentTurns:
             current = await history.current(db, original.scope_id)
             leaf = current.current_activity
             requested = candidate.teaching
+            # “换个例子”可能用讲解口吻回答，继续同一活动时仍按当前类型复核。
+            if (
+                requested
+                and requested.placement == "continue"
+                and leaf
+                and leaf.type in {"question_answer", "explanation"}
+                and candidate.intent in {"question_answer", "explanation"}
+                and leaf.type != candidate.intent
+            ):
+                active_state = await history.activity_at(
+                    db, original.scope_id, leaf.activity_ref.activity_id
+                )
+                if active_state.identity.guide_ref:
+                    candidate = candidate.model_copy(update={"intent": leaf.type})
             if requested and candidate.intent in {"explanation", "question_answer"}:
                 # 继续当前活动用 current 位置，否则按入口位置生成上下文包标识。
                 position = (
@@ -108,13 +130,10 @@ class StudentTurns:
                 else None
             )
         teaching_intent = ("explanation", "question_answer")
-        teaching = candidate.intent in teaching_intent or (
-            parent is not None and candidate.intent != "learning"
-        )
         # 有上下文包时按包内目的取配置；父活动挂子活动时另取父配置。
         if bundle is not None:
             config, _course = await self.activity_config(
-                original.scope_id, bundle.adoption_ref, bundle.purpose, bundle.config_ref
+                original.scope_id, bundle.adoption_ref, bundle.purpose, bundle.settings_id
             )
             if parent and bundle.activity_revision_ref is None:
                 # 上下文未挂活动修订时，需要父蓝图配置校验子活动落点。
@@ -122,7 +141,7 @@ class StudentTurns:
                     original.scope_id,
                     parent.identity.adoption_ref,
                     parent.identity.type,
-                    parent.identity.config_ref,
+                    parent.identity.settings_id,
                 )
         elif candidate.intent == "free_chat" and leaf is None:
             # 无活动时的自由交谈，按当前采用取自由交谈配置。
@@ -147,6 +166,30 @@ class StudentTurns:
                 else:
                     # 有作答上下文但未带有效评价结论，阻断反馈。
                     outcome, reply = "blocked", "作答已保存，暂时无法给出本题反馈。"
+                if practice.round_id:
+                    reply = await ask_after_detection(
+                        self.conversation, db, work, reply, practice.request_id
+                    )
+            elif candidate.intent == "activity_control":
+                try:
+                    async with db.begin_nested():
+                        response = await apply_signal(
+                            self.conversation, db, work, candidate.activity_signal, self.rounds
+                        )
+                    outcome = "completed"
+                except RequestError as error:
+                    outcome, response = "needs_input", Reply(error.message)
+                await complete_turn(
+                    self.conversation, db, self.registry, run, work, outcome, response
+                )
+                return
+            elif (
+                candidate.intent == "free_chat"
+                and position.current_round
+                and position.current_round.state == "closed"
+            ):
+                # 轮次已关闭，可回应一般交流；检测活动仍等待学生确认结束。
+                outcome, reply = "completed", candidate.wording
             elif position.current_round and (
                 not post_close
                 or position.current_round.state != "closed"
@@ -155,11 +198,21 @@ class StudentTurns:
                 or candidate.intent not in teaching_intent
             ):
                 # 检测轮进行中，除已闭环的子活动落点外，先等待提交本题。
-                outcome, reply = "needs_input", "你可以提交本题。需要讲解或提示时，可以直接提出。"
+                outcome, reply = (
+                    "needs_input",
+                    (
+                        candidate.wording
+                        if position.current_round.state == "closed"
+                        else (
+                            "题面在上方题卡里，可以重新查看。"
+                            "你可以提交作答，也可以直接提出需要的帮助。"
+                        )
+                    ),
+                )
             elif candidate.question and card is None:
                 # 要求出题但尚无可用题卡，阻断并提示继续当前内容。
                 outcome, reply = "blocked", "暂时没有准备好符合要求的题，可以继续当前内容。"
-            elif teaching:
+            elif candidate.intent in teaching_intent:
                 outcome, reply = await apply_teaching_turn(
                     self.conversation,
                     db,
@@ -226,8 +279,8 @@ class StudentTurns:
         if candidate.intent == "clarify":
             # 澄清意图转为等待补充输入。
             return "needs_input", candidate.wording
-        if candidate.intent == "learning":
-            # 纯学习诉求在缺少讲解/答疑/检测承载时阻断。
+        if candidate.intent != "free_chat":
+            # 只有自由交谈能从这里创建活动。
             return "blocked", "这个请求需要讲解、答疑或检测。当前还无法开展该活动。"
         current = await history.current(db, work.scope_id)
         if current.current_activity is not None:

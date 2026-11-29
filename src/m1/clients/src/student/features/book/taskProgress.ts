@@ -1,0 +1,55 @@
+import type { BookTypes, MapTask } from '../../../shared/book/editions';
+
+export const states = {
+  all: '全部',
+  met: '已达标',
+  strengthen: '待加强',
+  observed: '已有评价依据',
+  unknown: '暂无达标结论',
+  unprepared: '评价条件未齐',
+  optional: '可选学习',
+} as const;
+export type State = keyof typeof states;
+export const aspectNames: Record<string, string> = {
+  independent: '独立完成',
+  understanding: '理解与解释',
+  transfer: '迁移',
+  retention: '保持',
+};
+export function sameVersion(a: { object_id: string; version: number }, b: typeof a) {
+  return a.object_id === b.object_id && a.version === b.version;
+}
+export function resultFor(item: BookTypes['GoalItem'], current?: BookTypes['GoalEvaluation']) {
+  return current?.result.items.find(
+    (r) =>
+      r.item_id === item.item_id &&
+      r.claim_ref.claim_id === item.claim_ref.claim_id &&
+      r.claim_ref.revision === item.claim_ref.revision,
+  );
+}
+export function attainment(value?: Pick<BookTypes['AspectDecision'], 'readiness' | 'attainment'>) {
+  if (value?.readiness === 'unprepared') return states.unprepared;
+  if (value?.attainment === 'met') return states.met;
+  if (value?.attainment === 'needs_strengthening') return states.strengthen;
+  return states.unknown;
+}
+export function taskProgress(
+  task: MapTask,
+  items: BookTypes['GoalItem'][],
+  current?: BookTypes['GoalEvaluation'],
+) {
+  const required = items.filter((item) =>
+    item.methods.some((m) => task.method_refs.some((ref) => sameVersion(ref, m.method_ref))),
+  );
+  const results = required.map((item) => resultFor(item, current));
+  let state: State = 'unknown';
+  if (!required.length) state = 'optional';
+  else if (results.every((v) => v?.attainment === 'met')) state = 'met';
+  else if (results.some((v) => v?.readiness === 'unprepared')) state = 'unprepared';
+  else if (results.some((v) => v?.attainment === 'needs_strengthening')) state = 'strengthen';
+  else if (
+    results.some((v) => v?.methods.some((m) => m.aspects.some((a) => a.evidence_refs.length)))
+  )
+    state = 'observed';
+  return { required, state };
+}

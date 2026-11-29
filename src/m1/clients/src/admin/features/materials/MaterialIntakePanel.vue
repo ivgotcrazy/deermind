@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElCheckbox, ElCheckboxGroup } from 'element-plus';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, postAccepted } from '../../../shared/api/http';
@@ -176,31 +177,32 @@ const kinds = { kc: '知识成分', task_instance: '题目', reference: '题内�
   <form class="intake" @submit.prevent="submit">
     <fieldset :disabled="sending || !!pending">
       <legend>选择待入库内容</legend>
-      <label
-        v-for="item in items.filter((candidate) => candidate.validity === 'current')"
-        :key="item.candidate_id"
-      >
-        <input
-          v-model="selected"
-          type="checkbox"
+      <ElCheckboxGroup v-model="selected" :disabled="sending || !!pending"
+        ><ElCheckbox
+          v-for="item in items.filter((candidate) => candidate.validity === 'current')"
+          :key="item.candidate_id"
           :value="item.candidate_id"
           :disabled="item.intake_status === 'received' || item.intake_status === 'submitted'"
-        />
-        {{ kinds[item.kind] }} · {{ item.body.title }}
-        <small>{{
-          item.intake_status === 'received'
-            ? '领域已接收'
-            : item.intake_status === 'submitted'
-              ? '等待领域接收'
-              : item.intake_status === 'rejected'
-                ? '领域未接收'
-                : '待提交'
-        }}</small>
-      </label>
+          >{{ kinds[item.kind] }} · {{ item.body.title }}
+          <small>{{
+            item.intake_status === 'received'
+              ? '领域已接收'
+              : item.intake_status === 'submitted'
+                ? '等待领域接收'
+                : item.intake_status === 'rejected'
+                  ? '领域未接收'
+                  : '待提交'
+          }}</small></ElCheckbox
+        ></ElCheckboxGroup
+      >
     </fieldset>
-    <button type="submit" :disabled="sending || (!chosen.length && !pending)">
+    <ElButton
+      type="primary"
+      native-type="submit"
+      :disabled="sending || (!chosen.length && !pending)"
+    >
       {{ pending && !sending ? '重试提交' : '提交领域入库' }}
-    </button>
+    </ElButton>
     <p v-if="result" role="status">
       {{
         result.status === 'received'
@@ -215,9 +217,7 @@ const kinds = { kc: '知识成分', task_instance: '题目', reference: '题内�
     <ul v-if="result?.issues.length">
       <li v-for="issue in result.issues" :key="issue.code">{{ issue.message }}</li>
     </ul>
-    <button v-if="result?.status === 'submitted'" type="button" class="secondary" @click="update">
-      核对提交结果
-    </button>
+    <ElButton v-if="result?.status === 'submitted'" @click="update"> 核对提交结果 </ElButton>
     <p v-if="error" role="alert">{{ error }}</p>
   </form>
 </template>

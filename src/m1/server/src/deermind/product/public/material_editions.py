@@ -188,4 +188,5 @@ class EditionUsage(FactModel):
 class StudentBook(FactModel):
     tree: Edition
     extraction: Edition
+    model_keys: dict[str, str] = Field(default_factory=dict[str, str])
     related_tasks: list[MapTask] = Field(default_factory=list[MapTask])

@@ -1,26 +1,41 @@
 <script setup lang="ts">
+import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { computed, ref, nextTick } from 'vue';
-import { ElButton } from 'element-plus';
+import { ElButton, ElDrawer } from 'element-plus';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get } from '../../../shared/api/http';
 import type { DomainSession } from '../domain/api';
+import { methodNames } from './methodNames';
 import EvidenceSource from './EvidenceSource.vue';
 
 type Schema = components['schemas'];
 const props = defineProps<{
   session: DomainSession;
   spaceId: string;
+  methodLabels: Record<string, string>;
+  domain?: string;
   subject: string;
   evidenceSubjects: Record<string, string>;
 }>();
-const trace = ref<HTMLDialogElement>();
+const extraLabels = ref<Record<string, string>>({});
+const trace = ref(false);
 const evidenceList = ref<Schema['EvidenceSummary'][]>([]);
 const evidence = ref<Schema['EvidenceView']>();
 const source = ref<Schema['SourceExcerpt']>();
 const evidenceCursor = ref<string>();
 const traceError = ref('');
 const traceLoading = ref(false);
-const traceSelection = ref<{ result_id: string; item_id: string } | { event_id: string }>();
+type Selection =
+  | {
+      result_id: string;
+      item_id: string;
+      method_id: string;
+      method_version: number;
+      aspect_code: 'independent' | 'understanding' | 'transfer' | 'retention';
+    }
+  | { event_id: string };
+const traceSelection = ref<Selection>();
+const emit = defineEmits<{ position: [evidence?: string, source?: string]; close: [] }>();
 let traceRequest = 0;
 
 const linkedQuestion = ref<Schema['SourceExcerpt']>();
@@ -64,14 +79,25 @@ function percent(value?: number | null) {
   return value == null ? '未观测' : `${(100 * value).toFixed(1)}%`;
 }
 
-function openTrace(selection: NonNullable<typeof traceSelection.value>) {
+async function openTrace(selection: Selection, evidenceId?: string, sourceId?: string) {
   traceSelection.value = selection;
   evidenceList.value = [];
   evidence.value = undefined;
   source.value = undefined;
   evidenceCursor.value = undefined;
-  trace.value?.showModal();
-  void readEvidenceList();
+  trace.value = true;
+  await readEvidenceList();
+  while (
+    evidenceId &&
+    evidenceCursor.value &&
+    !evidenceList.value.some((row) => row.evidence_ref.id === evidenceId)
+  ) {
+    const cursor = evidenceCursor.value;
+    await readEvidenceList(cursor);
+    if (evidenceCursor.value === cursor) break;
+  }
+  if (evidenceId && evidenceList.value.some((r) => r.evidence_ref.id === evidenceId))
+    await readEvidence(evidenceId, sourceId);
 }
 
 async function readEvidenceList(cursor?: string) {
@@ -92,6 +118,23 @@ async function readEvidenceList(cursor?: string) {
       ? [...evidenceList.value, ...(data.items ?? [])]
       : (data.items ?? []);
     evidenceCursor.value = data.next_cursor ?? undefined;
+    if (props.domain) {
+      const missing = (data.items ?? []).filter(
+        (r) =>
+          !props.methodLabels[r.method_id + ':' + r.method_version] &&
+          !extraLabels.value[r.method_id + ':' + r.method_version],
+      );
+      const labels = await methodNames(
+        props.session,
+        props.domain,
+        missing.map((r) => ({
+          kind: 'solution',
+          object_id: r.method_id,
+          version: r.method_version,
+        })),
+      );
+      if (request === traceRequest) Object.assign(extraLabels.value, labels);
+    }
   } catch (caught) {
     if (request === traceRequest) traceError.value = (caught as Error).message;
   } finally {
@@ -148,6 +191,7 @@ function resetTrace() {
   ++traceRequest;
   traceLoading.value = false;
   traceSelection.value = undefined;
+  emit('close');
 }
 
 function backToEvidenceList() {
@@ -159,6 +203,7 @@ function backToEvidenceList() {
 }
 
 async function selectEvidence(id: string) {
+  emit('position', id);
   lastChosen.value = id;
   await readEvidence(id);
   if (evidence.value) {
@@ -167,6 +212,7 @@ async function selectEvidence(id: string) {
   }
 }
 async function returnToList() {
+  emit('position');
   backToEvidenceList();
   await nextTick();
   listButtons.value
@@ -186,16 +232,30 @@ const sources = computed(() => {
     answer: refs.some((ref) => ref.event_id === id && ref.path === '/answer'),
   }));
 });
-defineExpose({ openTrace });
+defineExpose({
+  openTrace,
+  dismiss: () => {
+    trace.value = false;
+  },
+});
 </script>
 <template>
-  <dialog ref="trace" class="trace-drawer" aria-labelledby="evidence-title" @close="resetTrace">
+  <ElDrawer
+    v-model="trace"
+    class="trace-drawer"
+    title="评价证据"
+    :show-close="false"
+    :close-on-click-modal="false"
+    :close-on-press-escape="true"
+    size="min(600px, 96vw)"
+    @close="resetTrace"
+  >
     <header>
       <ElButton v-if="evidence" ref="back" link type="primary" @click="returnToList"
         >返回证据列表</ElButton
       >
-      <ElButton v-else @click="trace?.close()">关闭</ElButton>
-      <h2 id="evidence-title">评价证据</h2>
+      <ElButton v-else @click="trace = false">关闭</ElButton>
+
       <p>{{ (evidence && evidenceSubjects[evidence.evidence_id]) || listSubject }}</p>
     </header>
     <p v-if="traceLoading" role="status">正在读取评价依据。</p>
@@ -223,7 +283,10 @@ defineExpose({ openTrace });
           :key="item.id"
           link
           type="primary"
-          @click="readEvidence(evidence.evidence_id, item.id)"
+          @click="
+            emit('position', evidence.evidence_id, item.id);
+            readEvidence(evidence.evidence_id, item.id);
+          "
           >{{
             item.answer
               ? '查看原始作答'
@@ -238,12 +301,11 @@ defineExpose({ openTrace });
         :question="linkedQuestion"
         :occurred-at="originalTime"
       />
-      <details v-if="source && evidence.source_spans.length">
-        <summary>评价引用的原文</summary>
+      <AdminDisclosure v-if="source && evidence.source_spans.length" title="评价引用的原文">
         <p v-for="span in evidence.source_spans" :key="span.ref.event_id + span.quote">
           {{ span.quote }}
         </p>
-      </details>
+      </AdminDisclosure>
     </template>
     <div v-else ref="listButtons" class="trace-list">
       <div v-for="item in evidenceList" :key="item.evidence_ref.id">
@@ -255,45 +317,33 @@ defineExpose({ openTrace });
           {{ item.source_activity ? sourceLabels[item.source_activity] : '' }}
         </p>
         <article>
-          <button
-            type="button"
+          <ElButton
             :data-evidence="item.evidence_ref.id"
             @click="selectEvidence(item.evidence_ref.id)"
           >
             {{ aspects[item.aspect_code] ?? item.aspect_code }} · {{ evidenceState(item) }}
-          </button>
+          </ElButton>
+          <p>
+            {{
+              evidenceSubjects[item.evidence_ref.id] ||
+              [
+                item.task_title,
+                methodLabels[item.method_id + ':' + item.method_version] ||
+                  extraLabels[item.method_id + ':' + item.method_version] ||
+                  '方法 ' + item.method_id,
+                aspects[item.aspect_code],
+              ].join(' · ')
+            }}
+          </p>
           <p>{{ item.reason }}</p>
         </article>
       </div>
       <p v-if="!evidenceList.length && !traceLoading && !traceError">暂无相关证据。</p>
       <ElButton v-if="evidenceCursor" @click="readEvidenceList(evidenceCursor)">更多证据</ElButton>
     </div>
-  </dialog>
+  </ElDrawer>
 </template>
 <style scoped>
-.trace-drawer {
-  position: fixed;
-  inset: var(--admin-topbar-height) 0 0 auto;
-  margin: 0;
-  width: min(548px, 100%);
-  height: calc(100dvh - var(--admin-topbar-height));
-  max-width: 100%;
-  max-height: none;
-  overflow: auto;
-  padding: 17px 19px 32px;
-  border: 1px solid var(--el-border-color);
-  color: var(--el-text-color-primary);
-  line-height: 1.55;
-  font-size: 15px;
-  overscroll-behavior: contain;
-}
-.trace-drawer::backdrop {
-  background: linear-gradient(
-    to bottom,
-    transparent var(--admin-topbar-height),
-    rgb(40 58 76 / 14%) var(--admin-topbar-height)
-  );
-}
 header {
   border-bottom: 1px solid var(--el-border-color);
   padding-bottom: 16px;

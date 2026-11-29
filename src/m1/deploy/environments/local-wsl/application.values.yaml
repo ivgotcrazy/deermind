@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:knowledge-tasks-r5
-  client: deermind/client:knowledge-list-r1
+  server: deermind/server:activity-directory-v1
+  client: deermind/client:book-task-list-v3
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files

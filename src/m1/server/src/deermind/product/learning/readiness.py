@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable, Mapping
 from uuid import UUID
 
+from deermind.abstractions.events import Ref
 from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.product.learning import course_facts as facts
 from deermind.product.public.courses import (
@@ -44,6 +45,13 @@ async def prepare_course(
     evaluation: list[EvaluationGap] = []
     by_chapter = {chapter.chapter_id: chapter for chapter in chapters}
 
+    guides = {
+        {"question": "question_answer", "chat": "free_chat"}.get(g.activity, g.activity): Ref(
+            owner="product", type="activity_guide", id=str(g.id), revision=g.version
+        )
+        for g in target.activity_guides
+        if g.status == "published"
+    }
     # 逐章节汇总阅读、讲解、问答、练习反馈与检测各用途的就绪情况。
     for chapter in chapters:
         subject = facts.ref("material_chapter", chapter.chapter_id, chapter.revision)
@@ -86,8 +94,10 @@ async def prepare_course(
         )
         for purpose, activity, gaps in purposes:
             config = configs.get(activity)
-            # 缺配置时记一条“活动未配置”缺口，否则并入配置自带缺口。
-            misses = [*gaps, *(config.gaps if config is not None else [_missing()])]
+            guide = guides.get(activity)
+            basis = guide or (config.config_ref if config else None)
+            config_gaps = [] if guide else config.gaps if config else [_missing()]
+            misses = [*gaps, *config_gaps]
             reasons = list(
                 {(reason.code, reason.path, reason.message): reason for reason in misses}.values()
             )
@@ -97,7 +107,7 @@ async def prepare_course(
                     purpose=purpose,
                     status="limited" if reasons else "ready",
                     reasons=reasons,
-                    basis_refs=[config.config_ref] if config is not None else [],
+                    basis_refs=[basis] if basis else [],
                 )
             )
 
@@ -151,12 +161,16 @@ async def prepare_course(
         )
     )
     return CourseSnapshot(
+        activity_guides=target.activity_guides,
         textbook_title=textbook_title,
         target_ref=target.target_ref,
         target_title=target.title,
         extraction_id=target.extraction_id,
         chapters=chapters,
-        activity_config_refs=[config.config_ref for config in configs.values()],
+        activity_config_refs=[
+            *guides.values(),
+            *(config.config_ref for kind, config in configs.items() if kind not in guides),
+        ],
         readiness=checks,
         items=target.items,
         evaluation_gaps=evaluation,

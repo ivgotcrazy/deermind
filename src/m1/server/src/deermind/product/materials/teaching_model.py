@@ -72,6 +72,14 @@ def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
         raise invalid(f"前置任务形成循环：{chain}") from exc
 
 
+def published_task_id(edition: UUID, key: str) -> UUID:
+    return uuid5(edition, "task:" + key)
+
+
+def published_method_id(task_id: UUID, key: str) -> UUID:
+    return uuid5(task_id, key)
+
+
 def build_teaching(
     edition: UUID, model: TeachingModel, nodes: list[ContentNode]
 ) -> tuple[list[MapTask], list[tuple[MemberRef, DefinitionContent]], list[ConfirmKCPathRequest]]:
@@ -81,7 +89,7 @@ def build_teaching(
     tasks = {t.key: t for t in model.tasks}
     concepts = {k.key: k for k in model.knowledge}
     refs = {
-        key: TaskRef(kind="task", object_id=uuid5(edition, "task:" + key), version=1)
+        key: TaskRef(kind="task", object_id=published_task_id(edition, key), version=1)
         for key in order
     }
     kcs = {
@@ -125,7 +133,9 @@ def build_teaching(
         for m in task.methods:
             if not all(x.strip() for x in (m.steps, m.rationale, m.applicability)):
                 raise invalid(f"请补全《{task.name}》方法「{m.name}」的步骤、依据和适用条件。")
-            method = SolutionRef(kind="solution", object_id=uuid5(ref.object_id, m.key), version=1)
+            method = SolutionRef(
+                kind="solution", object_id=published_method_id(ref.object_id, m.key), version=1
+            )
             methods.append(method)
             deps: list[MethodDependency] = []
             used: list[KnowledgeRef] = []

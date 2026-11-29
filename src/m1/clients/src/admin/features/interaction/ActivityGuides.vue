@@ -1,12 +1,53 @@
 <script setup lang="ts">
-import { ElButton, ElDialog, ElInput, ElTag } from 'element-plus';
+import {
+  ElMessageBox,
+  ElButton,
+  ElDialog,
+  ElInput,
+  ElTag,
+  ElTable,
+  ElTableColumn,
+} from 'element-plus';
 import { computed, ref } from 'vue';
 import type { DomainSession } from '../domain/api';
+import { get, post } from '../../../shared/api/http';
+import type { components } from '../../../../../contracts/generated/http/schema';
 import PromptText from './PromptText.vue';
-import { activities, promptPreview, statusNames, type Activity, type Guide } from './promptPreview';
+import { activities, statusNames, type Activity, type Guide } from './promptPreview';
 
 const props = defineProps<{ session: DomainSession }>();
-const { guides } = promptPreview(props.session.session_id);
+const guides = ref<components['schemas']['GuideRow'][]>([]);
+const saving = ref(false);
+const failure = ref('');
+async function load() {
+  guides.value = await get('/api/m1/activity-guides', { session: props.session });
+}
+void load().catch((e) => {
+  failure.value = e.message;
+});
+async function persist(data: Guide) {
+  if (saving.value) return false;
+  saving.value = true;
+  failure.value = '';
+  try {
+    await post(
+      '/api/m1/activity-guides',
+      {
+        ...data,
+        request_id: crypto.randomUUID(),
+        expected_event: guides.value.find((row) => row.id === data.id)?.source_event_id ?? null,
+      },
+      { session: props.session },
+    );
+    await load();
+    return true;
+  } catch (e) {
+    failure.value = (e as Error).message;
+    return false;
+  } finally {
+    saving.value = false;
+  }
+}
 const kind = ref<Activity>('explanation');
 const label = computed(() => activities.find((entry) => entry.id === kind.value)!.name);
 const rows = computed(() => guides.value.filter((entry) => entry.activity === kind.value));
@@ -39,7 +80,7 @@ const draftVersion = computed(() => {
 });
 const canSave = computed(() => formName.value.trim() && body.value.trim());
 
-function save(status: 'draft' | 'published') {
+async function save(status: 'draft' | 'published') {
   if (!canSave.value) return;
   const source = selected.value;
   const row: Guide = {
@@ -51,7 +92,7 @@ function save(status: 'draft' | 'published') {
     version: draftVersion.value,
     status,
   };
-  guides.value = [row, ...guides.value.filter((entry) => entry.id !== row.id)];
+  if (!(await persist(row))) return;
   opened.value = false;
   notice.value =
     row.name +
@@ -60,35 +101,60 @@ function save(status: 'draft' | 'published') {
     (status === 'draft' ? ' 已存为草稿。' : ' 已发布，可在目标中选择。');
 }
 
-function close(done: () => void) {
+async function confirmed(message: string, action: string) {
+  try {
+    await ElMessageBox.confirm(message, action, {
+      confirmButtonText: action,
+      cancelButtonText: '取消',
+      type: 'warning',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function close(done: () => void) {
   const dirty =
     mode.value === 'edit' &&
     (body.value !== (selected.value?.body ?? '') ||
       formName.value !== (selected.value?.name ?? ''));
-  if (!dirty || window.confirm('放弃尚未保存的修改？')) done();
+  if (!dirty || (await confirmed('放弃尚未保存的修改？', '放弃修改'))) done();
 }
-function remove(row: Guide) {
+async function remove(row: Guide) {
   if (row.status === 'retired') return;
   const draft = row.status === 'draft';
   if (
-    !window.confirm(draft ? '删除这份草稿？' : '停用这个版本？已有选择保留，新目标将不能再选用。')
+    !(await confirmed(
+      draft ? '删除这份草稿？' : '停用这个版本？已有选择保留，新目标将不能再选用。',
+      draft ? '删除草稿' : '停用版本',
+    ))
   )
     return;
-  if (draft) guides.value = guides.value.filter((entry) => entry.id !== row.id);
-  else row.status = 'retired';
+  const { id, family, activity, name, version, body } = row;
+  if (
+    !(await persist({
+      id,
+      family,
+      activity,
+      name,
+      version,
+      body,
+      status: draft ? 'deleted' : 'retired',
+    }))
+  )
+    return;
   notice.value = row.name + ' · v' + row.version + (draft ? ' 已删除。' : ' 已停用。');
 }
 </script>
 
 <template>
   <section class="admin-editor guides" aria-label="交互活动">
-    <h1 class="admin-page-title">交互活动</h1>
-    <p class="review-note">交互预览 · 修改仅在当前页签内保留，刷新后恢复示例。</p>
+    <nav class="admin-crumb" aria-label="面包屑"><span aria-current="page">交互活动</span></nav>
+    <p v-if="failure && !opened" role="alert">{{ failure }}</p>
     <nav class="editor-tabs" aria-label="活动类型">
-      <button
+      <ElButton
         v-for="entry in activities"
         :key="entry.id"
-        type="button"
         :aria-pressed="kind === entry.id"
         @click="
           kind = entry.id;
@@ -96,7 +162,7 @@ function remove(row: Guide) {
         "
       >
         {{ entry.name }}
-      </button>
+      </ElButton>
     </nav>
     <section class="editor-panel">
       <header class="editor-row">
@@ -104,48 +170,46 @@ function remove(row: Guide) {
         <ElButton type="primary" @click="show(undefined, true)">新建 Prompt</ElButton>
       </header>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <table v-if="rows.length" class="admin-data-table" :aria-label="label + ' Prompt 列表'">
-        <thead>
-          <tr>
-            <th>Prompt 名称</th>
-            <th>版本</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.id">
-            <th scope="row">{{ row.name }}</th>
-            <td>v{{ row.version }}</td>
-            <td>
-              <ElTag
-                :type="
-                  row.status === 'published'
-                    ? 'success'
-                    : row.status === 'draft'
-                      ? 'warning'
-                      : 'info'
-                "
-                >{{ statusNames[row.status] }}</ElTag
+      <ElTable
+        v-if="rows.length"
+        class="admin-list-table"
+        :aria-label="label + ' Prompt 列表'"
+        :data="rows"
+        row-key="id"
+      >
+        <ElTableColumn label="Prompt 名称" min-width="126"
+          ><template #default="{ row }">{{ row.name }}</template></ElTableColumn
+        >
+        <ElTableColumn label="版本" width="84"
+          ><template #default="{ row }">v{{ row.version }}</template></ElTableColumn
+        >
+        <ElTableColumn label="状态" min-width="126"
+          ><template #default="{ row }"
+            ><ElTag
+              :type="
+                row.status === 'published' ? 'success' : row.status === 'draft' ? 'warning' : 'info'
+              "
+              >{{ statusNames[(row as Guide).status] }}</ElTag
+            ></template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="操作" min-width="168"
+          ><template #default="{ row }"
+            ><div class="admin-row-actions">
+              <ElButton link type="primary" @click="show(row as Guide)">查看</ElButton>
+              <ElButton link type="primary" @click="show(row as Guide, true)">编辑</ElButton>
+              <ElButton
+                v-if="row.status !== 'retired'"
+                link
+                type="danger"
+                @click="remove(row as Guide)"
               >
-            </td>
-            <td>
-              <div class="admin-row-actions">
-                <button type="button" @click="show(row)">查看</button>
-                <button type="button" @click="show(row, true)">编辑</button>
-                <button
-                  v-if="row.status !== 'retired'"
-                  type="button"
-                  class="destructive"
-                  @click="remove(row)"
-                >
-                  {{ row.status === 'draft' ? '删除' : '停用' }}
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                {{ row.status === 'draft' ? '删除' : '停用' }}
+              </ElButton>
+            </div></template
+          ></ElTableColumn
+        ></ElTable
+      >
       <p v-else class="editor-empty">还没有{{ label }} Prompt。</p>
     </section>
     <ElDialog
@@ -176,21 +240,23 @@ function remove(row: Guide) {
           }}</ElButton>
         </div>
         <PromptText v-if="preview" :body="body" />
-        <textarea
+        <ElInput
           v-else
           id="activity-prompt-body"
           v-model="body"
-          rows="12"
+          type="textarea"
+          :rows="12"
           placeholder="写下活动目标、方法及边界，可用 ## 标记小标题。"
         />
       </div>
+      <p v-if="failure" role="alert">{{ failure }}</p>
       <template #footer>
         <ElButton @click="close(() => (opened = false))">{{
           mode === 'read' ? '关闭' : '取消'
         }}</ElButton>
         <template v-if="mode === 'edit'">
-          <ElButton :disabled="!canSave" @click="save('draft')">保存草稿</ElButton>
-          <ElButton type="primary" :disabled="!canSave" @click="save('published')"
+          <ElButton :disabled="!canSave || saving" @click="save('draft')">保存草稿</ElButton>
+          <ElButton type="primary" :disabled="!canSave || saving" @click="save('published')"
             >发布版本</ElButton
           >
         </template>
@@ -200,7 +266,7 @@ function remove(row: Guide) {
 </template>
 
 <style scoped>
-.guides > nav {
+.guides > .editor-tabs {
   margin: 18px 0 16px;
 }
 .review-note,
@@ -211,11 +277,8 @@ function remove(row: Guide) {
 .guide-meta {
   margin: 0 0 18px;
 }
-.guides table {
+.guides .el-table {
   margin-top: 16px;
-}
-.guides thead th:first-child {
-  width: 44%;
 }
 .guide-editor {
   display: grid;
@@ -225,28 +288,11 @@ function remove(row: Guide) {
   display: grid;
   gap: 6px;
 }
-.guide-editor textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px;
-  font: inherit;
-  line-height: 1.75;
-  resize: vertical;
-  border: 1px solid var(--el-border-color);
-}
 .guide-editor .editor-row {
   margin-top: 8px;
 }
 :deep(.el-dialog__body) {
   max-height: 62vh;
   overflow: auto;
-}
-@media (max-width: 620px) {
-  .guides thead th:first-child {
-    width: auto;
-  }
-  .guides :is(td, th) {
-    padding: 8px;
-  }
 }
 </style>

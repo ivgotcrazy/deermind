@@ -283,8 +283,13 @@ async function run() {
     assert.equal(writes.length, writesBeforeReading);
     await page.screenshot({ path: path.join(evidence, 'study-layout.png'), fullPage: true });
 
-    await page.getByRole('button', { name: '收起聊天' }).click();
-    assert.equal(await displayed.isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: '收起聊天' }).count(), 0);
+    const handle = page.getByRole('separator', { name: '调整教材宽度' });
+    const beforeResize = await reader.boundingBox();
+    await handle.focus();
+    await handle.press('ArrowLeft');
+    assert.ok((await reader.boundingBox()).width > beforeResize.width);
+    assert.ok(await displayed.isVisible());
     assert.equal(await input.inputValue(), '为什么需要加回原量？');
     const paired = await dialogue.boundingBox();
     const hideReader = page.getByRole('button', { name: '收起教材', exact: true });
@@ -307,17 +312,15 @@ async function run() {
       await page.screenshot({ path: path.join(evidence, 'activity-history.png'), fullPage: true });
       await page.getByRole('button', { name: '回到当前' }).click();
       await displayed.waitFor();
-      await page.getByRole('button', { name: '收起聊天' }).click();
     }
 
     await page.getByRole('button', { name: '收起教材' }).click();
     await page.reload();
     await page.getByRole('button', { name: '切换学习空间' }).waitFor();
     await page.getByRole('button', { name: '展开教材' }).waitFor();
-    await page.getByRole('button', { name: '展开聊天' }).waitFor();
+    await displayed.waitFor();
     await input.waitFor();
     if (withTurn) {
-      await page.getByRole('button', { name: '展开聊天' }).click();
       const send = page.getByRole('button', { name: '发送', exact: true });
       const sendButton = await send.elementHandle();
       const sendBounds = await send.boundingBox();

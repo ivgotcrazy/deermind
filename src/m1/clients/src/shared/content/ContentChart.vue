@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useClientControls } from '../ui/clientControls';
+const { Disclosure } = useClientControls();
 import { computed } from 'vue';
 import ContentTable from './ContentTable.vue';
 import type { Chart, DataTable } from './types';
@@ -203,10 +205,9 @@ const pie = computed(() => {
         {{ trace.label }}
       </li>
     </ul>
-    <details v-if="cartesian || pie">
-      <summary>查看图表数据</summary>
+    <Disclosure v-if="cartesian || pie" title="查看图表数据">
       <ContentTable :table="table" :caption="chart.caption" />
-    </details>
+    </Disclosure>
     <ContentTable v-else :table="table" :caption="chart.caption" />
   </figure>
 </template>

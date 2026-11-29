@@ -228,6 +228,11 @@ class GoalEvaluation(FactModel):
 
 
 class EvidenceSummary(FactModel):
+    task_title: str
+    claim_id: UUID
+    claim_revision: int
+    method_id: UUID
+    method_version: int
     evidence_ref: Ref
     occurred_at: datetime | None
     source_activity: Literal["detection", "answer", "teaching"] | None
@@ -256,6 +261,8 @@ class BeliefChange(FactModel):
 
 class EvidenceView(FactModel):
     evidence_id: UUID
+    activity_ref: Ref | None = None
+    occurred_at: datetime | None = None
     aspect_code: str
     qualification: str
     verdict: str | None = None
@@ -292,8 +299,20 @@ class BasisView(FactModel):
 
 
 class EvaluationBasisService(Protocol):
+    async def reference_counts(self, scope: UUID, events: list[UUID]) -> dict[str, int]: ...
+
+    async def update_details(self, scope: UUID, event: UUID) -> list[dict[str, JsonValue]]: ...
+
     async def target(
-        self, scope: UUID, identity: UUID, item: UUID, after: UUID | None, limit: int
+        self,
+        scope: UUID,
+        identity: UUID,
+        item: UUID,
+        after: UUID | None,
+        limit: int,
+        method_id: UUID | None = None,
+        method_version: int | None = None,
+        aspect_code: str | None = None,
     ) -> BasisView: ...
 
     async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView: ...

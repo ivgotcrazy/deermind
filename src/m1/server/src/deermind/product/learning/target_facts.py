@@ -15,6 +15,7 @@ from deermind.abstractions.events import (
 )
 from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.public.errors import Issue
+from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.learning_targets import GoalItem, TargetRef, TargetView
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -26,12 +27,16 @@ VERSION = "product.learning_target_version"
 
 class TargetHead(FactModel):
     target_id: UUID
-    textbook_id: UUID
+    textbook_id: UUID | None
+    deleted: bool = False
     head_revision: int
     created_at: datetime
 
 
 class TargetVersion(FactModel):
+    textbook_id: UUID | None = None
+    domain_id: UUID | None = None
+    activity_guides: list[ActivityGuide]
     extraction_id: UUID | None = None
     assessment_id: UUID | None = None
     target_id: UUID
@@ -43,10 +48,15 @@ class TargetVersion(FactModel):
     actor_ref: Ref
     created_at: datetime
 
-    def as_view(self, textbook_id: UUID) -> TargetView:
+    def as_view(
+        self, textbook_id: UUID | None, domain_id: UUID | None = None, *, published: bool = False
+    ) -> TargetView:
         return TargetView(
+            activity_guides=self.activity_guides,
             target_ref=TargetRef(target_id=self.target_id, revision=self.revision),
             textbook_id=textbook_id,
+            domain_id=domain_id or self.domain_id,
+            published=published,
             extraction_id=self.extraction_id,
             assessment_id=self.assessment_id,
             title=self.title,
@@ -59,7 +69,7 @@ class TargetVersion(FactModel):
 class LearningTargetSaved(EventPayload):
     target_ref: TargetRef
     previous_target_ref: TargetRef | None
-    textbook_id: UUID
+    textbook_id: UUID | None
     request_ref: UUID
 
 
@@ -81,7 +91,7 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         or version.value["target_id"] != str(ref.target_id)
         or head.value["head_revision"] != ref.revision
         or version.value["revision"] != ref.revision
-        or head.value["textbook_id"] != str(payload.textbook_id)
+        or head.value["textbook_id"] != (str(payload.textbook_id) if payload.textbook_id else None)
     ):
         # 头/版本快照的目标、修订号与教材归属须与固定引用一致。
         raise ValueError("Target snapshot differs from its fixed reference")
@@ -101,6 +111,7 @@ _PROJECTIONS = {
     HEAD: "INSERT INTO product.learning_target SELECT * FROM "
     "jsonb_populate_record(NULL::product.learning_target,CAST(:body AS jsonb)) "
     "ON CONFLICT(target_id) DO UPDATE SET head_revision=EXCLUDED.head_revision,"
+    "textbook_id=EXCLUDED.textbook_id,deleted=EXCLUDED.deleted,"
     "source_event_id=EXCLUDED.source_event_id",
     VERSION: "INSERT INTO product.learning_target_version SELECT * FROM "
     "jsonb_populate_record(NULL::product.learning_target_version,CAST(:body AS jsonb))",
@@ -123,6 +134,7 @@ async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
                 {
                     "body": canonical_json(
                         {
+                            **({"deleted": False} if key == HEAD else {}),
                             **record.value,
                             "source_event_id": str(saved.draft.event_id),
                         }

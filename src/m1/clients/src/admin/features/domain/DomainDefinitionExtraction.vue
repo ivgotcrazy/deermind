@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElDialog } from 'element-plus';
 import { onBeforeUnmount, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get, post, postAccepted } from '../../../shared/api/http';
@@ -18,7 +19,7 @@ const saving = ref(false);
 const error = ref('');
 const notice = ref('');
 const result = ref<Schema['AnalysisReceipt']>();
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const proposalKeys = {
   responsibility: '认知责任',
   expected_output: '预期表现',
@@ -74,7 +75,7 @@ async function receipt() {
 
 async function extract() {
   if (active.value) return;
-  dialog.value?.showModal();
+  dialog.value = true;
   if (result.value) return;
   active.value = true;
   error.value = '';
@@ -151,11 +152,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button type="button" class="secondary" @click="extract">
+  <ElButton @click="extract">
     {{ item.kind === 'task_instance' ? '提取任务定义' : '提取方法定义' }}
-  </button>
-  <dialog ref="dialog" aria-label="核对定义候选">
-    <h3>核对定义候选</h3>
+  </ElButton>
+  <ElDialog
+    v-model="dialog"
+    class="admin-form-dialog"
+    title="核对定义候选"
+    :show-close="false"
+    :close-on-click-modal="false"
+    width="min(560px, 94vw)"
+  >
     <p v-if="active" role="status">正在分析教材内容…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
@@ -174,16 +181,15 @@ onBeforeUnmount(() => {
       </ul>
     </template>
     <footer class="editor-footer">
-      <button type="button" class="secondary" @click="dialog?.close()">关闭</button>
-      <button
+      <ElButton @click="dialog = false">关闭</ElButton>
+      <ElButton
         v-if="result?.proposed_definition && !notice"
-        type="button"
-        class="primary"
+        type="primary"
         :disabled="saving"
         @click="save"
       >
         确认添加定义
-      </button>
+      </ElButton>
     </footer>
-  </dialog>
+  </ElDialog>
 </template>

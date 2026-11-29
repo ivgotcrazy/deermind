@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useClientControls } from '../ui/clientControls';
+const { Action } = useClientControls();
 import { computed, ref, watch } from 'vue';
 import type { components } from '../../../../contracts/generated/http/schema';
 import { get } from '../api/http';
@@ -9,7 +11,8 @@ type Chapter = components['schemas']['ChapterSnapshot'];
 type Reference = components['schemas']['Ref'];
 type Content = {
   title: string;
-  content: StructuredContent;
+  content?: StructuredContent;
+  text?: string;
   teachingAids: StructuredContent[];
   source?: Reference;
 };
@@ -31,7 +34,7 @@ const chapterTitle = computed(
 const pages = computed(() => [
   ...new Set(
     contents.value.flatMap(({ content }) =>
-      content.source_refs.map((source) => source.printed_page).filter(Boolean),
+      (content?.source_refs ?? []).map((source) => source.printed_page).filter(Boolean),
     ),
   ),
 ]);
@@ -76,7 +79,7 @@ async function open(chapter: Chapter) {
       params: { space_id, chapter_id },
     });
     if (request !== navigation || space_id !== props.space) return;
-    contents.value = data.items.flatMap((item) =>
+    contents.value = data.items.flatMap<Content>((item) =>
       typeof item.title === 'string' && item.content && typeof item.content === 'object'
         ? [
             {
@@ -91,7 +94,20 @@ async function open(chapter: Chapter) {
                   : undefined,
             },
           ]
-        : [],
+        : item.content &&
+            typeof item.content === 'object' &&
+            !Array.isArray(item.content) &&
+            'text' in item.content &&
+            typeof item.content.text === 'string'
+          ? [
+              {
+                title: '',
+                text: item.content.text,
+                teachingAids: [],
+                source: item.source_ref as Reference,
+              },
+            ]
+          : [],
     );
   } catch (caught) {
     if (request === navigation && space_id === props.space) error.value = (caught as Error).message;
@@ -109,24 +125,22 @@ async function open(chapter: Chapter) {
     </header>
     <p v-if="!chapters.length">空间暂未采用教材章节。</p>
     <nav v-if="!reading || chapters.length > 1" aria-label="教材章节">
-      <button
+      <Action
         v-for="chapter in chapters"
         :key="chapter.chapter_id"
-        type="button"
         :aria-pressed="selected === chapter.chapter_id"
         @click="open(chapter)"
       >
         {{ chapter.title }}
-      </button>
+      </Action>
     </nav>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="loading" role="status">正在读取章节…</p>
     <p v-else-if="selected && !contents.length">这一章尚无可展示的采用内容。</p>
     <template v-else-if="allowReference && contents.length && !reading">
-      <button
+      <Action
         v-for="chapter in chapters.filter((item) => item.chapter_id === selected)"
         :key="chapter.chapter_id"
-        type="button"
         @click="
           emit('reference', {
             title: chapter.title,
@@ -140,11 +154,12 @@ async function open(chapter: Chapter) {
         "
       >
         引用本节
-      </button>
+      </Action>
     </template>
     <article v-for="(item, index) in contents" :key="index">
-      <h4>{{ item.title }}</h4>
-      <RichContent :content="item.content" :show-source-pages="!reading" />
+      <h4 v-if="item.title">{{ item.title }}</h4>
+      <p v-if="item.text">{{ item.text }}</p>
+      <RichContent v-if="item.content" :content="item.content" :show-source-pages="!reading" />
       <template v-if="reading">
         <RichContent
           v-for="(aid, aidIndex) in item.teachingAids"
@@ -153,13 +168,12 @@ async function open(chapter: Chapter) {
           :show-source-pages="false"
         />
       </template>
-      <button
+      <Action
         v-if="allowReference && item.source"
-        type="button"
         @click="emit('reference', { title: item.title, source: item.source })"
       >
         引用此处
-      </button>
+      </Action>
     </article>
     <footer v-if="reading && pages.length" class="page-number" aria-label="教材印刷页码">
       <span>第 {{ pages.join('、') }} 页</span>

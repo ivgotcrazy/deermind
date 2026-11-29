@@ -1,161 +1,177 @@
+// Verify both audit paths against submitted answers and Evaluation's published evidence.
 const assert = require('node:assert/strict');
-const { mkdir } = require('node:fs/promises');
+const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const origin = process.env.M1_TEST_DOMAIN_ORIGIN;
-const directory = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
-const targetTitle = process.env.M1_TEST_EVIDENCE_TARGET;
-
 async function run() {
-  assert.ok(origin && directory && targetTitle);
+  const origin = process.env.M1_TEST_DOMAIN_ORIGIN,
+    directory = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
+  const target = process.env.M1_TEST_EVIDENCE_TARGET;
+  assert.ok(origin && directory && target);
   await mkdir(directory, { recursive: true });
-  const browser = await chromium.launch({
-    executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE,
-  });
+  const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(12000);
     const capture = (name) =>
       page.screenshot({ path: path.join(directory, name + '.png'), animations: 'disabled' });
-    await page.goto(origin + '/admin/');
-    await page.getByLabel('账号').fill(process.env.M1_TEST_DOMAIN_LOGIN);
-    await page.getByLabel('密码').fill(process.env.M1_TEST_DOMAIN_PASSWORD);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(origin + '/admin/#spaces');
+    await page.getByLabel('账号', { exact: true }).fill(process.env.M1_TEST_DOMAIN_LOGIN);
+    await page.getByLabel('密码', { exact: true }).fill(process.env.M1_TEST_DOMAIN_PASSWORD);
     await page.getByRole('button', { name: '登录', exact: true }).click();
-    await page.getByRole('table', { name: '领域列表' }).waitFor();
-    await capture('domain-list');
-    const nav = page.getByRole('navigation', { name: '管理功能' });
-    await nav.getByRole('button', { name: '目标管理' }).click();
-    const book = page.getByLabel('教材', { exact: true });
-    assert.ok(await book.isDisabled());
-    const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
-    const headers = { 'X-Expected-Session': session.session_id };
-    const spaces = await page.request.get(origin + '/api/m1/learning-spaces', { headers });
-    assert.ok(spaces.ok());
-    const spaceRows = (await spaces.json()).items;
-    const fixtureSpace = spaceRows.find((space) => space.target_title === targetTitle);
-    assert.ok(fixtureSpace, 'The evidence fixture must have a visible learning space');
-    const detail = await page.request.get(origin + '/api/m1/textbooks/' + fixtureSpace.textbook_id, {
-      headers,
-    });
-    assert.ok(detail.ok());
-    const fixtureBook = (await detail.json()).import.textbook;
-    await page.getByLabel('领域', { exact: true }).selectOption(fixtureBook.domain_id);
-    await book.locator('option').nth(1).waitFor({ state: 'attached' });
-    await book.selectOption(fixtureBook.textbook_id);
-    await page.getByRole('table', { name: '已保存的学习目标' }).waitFor();
-    await capture('target-list');
-    await nav.getByRole('button', { name: '学习空间', exact: true }).click();
-    const target = page.getByRole('row').filter({ hasText: targetTitle });
-    await target.waitFor();
-    await capture('space-list');
-    await target.getByRole('button').click();
-    await page.getByRole('button', { name: '学习目标', exact: true }).click();
-    const open = page.getByRole('button', { name: '查看评价证据', exact: true });
-    const loaded = page.waitForResponse(
-      (response) => response.url().includes('/basis?') && response.ok(),
-    );
-    await open.first().waitFor();
-    await capture('A04');
-    await open.first().click();
-    const summary = await (await loaded).json();
-    assert.equal(summary.view, 'target');
-    assert.ok(
-      summary.items.some((item) => item.verdict === 'positive'),
-      JSON.stringify(summary),
-    );
-    const dialog = page.getByRole('dialog', { name: '评价证据' });
-    const entry = dialog.getByRole('button', { name: '独立 · 正向证据' }).first();
-    await entry.waitFor();
-    const frame = await dialog.boundingBox();
-    assert.ok(frame && frame.x === 892 && frame.y === 60 && frame.width === 548);
-    const entryId = await entry.getAttribute('data-evidence');
-    const chosen = summary.items.find((item) => item.evidence_ref.id === entryId);
-    assert.equal(chosen.source_activity, 'detection');
-    assert.ok(chosen.source_event_refs.includes(chosen.timed_event_id));
-    const chosenRow = dialog.locator('.trace-list > div').filter({
-      has: page.locator(`[data-evidence="${entryId}"]`),
-    });
-    assert.equal(await chosenRow.locator('time').getAttribute('datetime'), chosen.occurred_at);
-    assert.match(await chosenRow.innerText(), /正式检测/);
-    await capture('A05');
-    await entry.click();
-    await dialog.getByText('观测概率', { exact: false }).waitFor();
-    await capture('A06');
-    await dialog.getByRole('button', { name: '查看原始作答' }).click();
-    const source = dialog.getByRole('region', { name: '来源事实' });
+    const workspace = page.locator('.space-workspace');
+    const field = workspace.getByLabel('查找空间');
+    await field.fill(target);
+    await workspace.getByRole('button', { name: '搜索', exact: true }).click();
+    const row = workspace.getByRole('row').filter({ hasText: target });
+    await row.waitFor();
+    await capture('01-space');
+    await row.getByRole('button').click();
+    const chapter = workspace
+      .getByRole('navigation', { name: '教材章节' })
+      .getByRole('button')
+      .first();
+    assert.notEqual(await chapter.innerText(), '未题名章节');
+    await chapter.click();
+    await workspace.locator('.adopted-content article').first().waitFor();
+    await capture('02-book');
+    const tabs = workspace.getByRole('navigation', { name: '空间详情' });
+    await tabs.getByRole('button', { name: '学习目标' }).click();
+    await page.goBack();
+    await chapter.waitFor();
+    await tabs.getByRole('button', { name: '学习目标' }).click();
+    const aspect = workspace.locator('.aspect-row').filter({ hasText: '独立完成' }).first();
+    await aspect.waitFor();
+    const current = await workspace.locator('.result-overview strong').innerText();
+    const targetList = page.waitForResponse((r) => r.ok() && r.url().includes('view=target'));
+    await aspect.getByRole('button', { name: /评价证据/ }).click();
+    const summary = await (await targetList).json();
+    assert.ok(summary.items.length && summary.items.every((x) => x.aspect_code === 'independent'));
+    assert.equal(new Set(summary.items.map((x) => x.method_id)).size, 1);
+    const chosen = summary.items.find((x) => x.verdict === 'positive' && x.timed_event_id);
+    assert.ok(chosen);
+    const id = chosen.evidence_ref.id,
+      event = chosen.timed_event_id;
+    const evidence = page.getByRole('dialog', { name: '评价证据' });
+    await evidence.locator('[data-evidence="' + id + '"]').click();
+    await evidence.getByRole('button', { name: '查看原始作答' }).click();
+    const original = evidence.getByRole('region', { name: '来源事实' });
+    await original.waitFor();
+    const answer = await original.locator('.origin-text').innerText();
+    assert.ok(answer.length > 0);
+    await capture('03-goal-basis');
+    await page.reload();
+    await original.waitFor();
+    assert.equal(await original.locator('.origin-text').innerText(), answer);
+    await evidence.getByRole('button', { name: '返回证据列表' }).click();
+    await evidence.getByRole('button', { name: '关闭', exact: true }).click();
+    await tabs.getByRole('button', { name: '空间事件' }).click();
+    const rows = workspace.locator('.el-table__body tbody tr');
+    await rows.first().waitFor();
+    const seqs = await rows.locator('td:first-child').allTextContents();
+    assert.ok(seqs.every((x, i) => i === 0 || Number(x) < Number(seqs[i - 1])));
+    const number = workspace.getByPlaceholder('输入序号或事件编号');
+    await number.fill(event);
+    await workspace.getByRole('button', { name: '筛选', exact: true }).click();
+    const source = rows.filter({ hasText: '提交作答' });
     await source.waitFor();
-    assert.match(await source.innerText(), /1\/4|四分之一|1\/5|五分之一/);
-    await source.locator('[data-role="statement"]').waitFor();
-    assert.ok((await source.locator('.origin-text').innerText()).length > 0);
-    const sourceTime = source.locator('time');
-    assert.equal(await sourceTime.getAttribute('datetime'), chosen.occurred_at);
-    assert.equal(
-      await sourceTime.innerText(),
-      new Intl.DateTimeFormat('zh-CN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-        timeZone: 'Asia/Shanghai',
-      }).format(new Date(chosen.occurred_at)),
+    const marker = source.getByRole('button', { name: /条评价证据引用/ });
+    await marker.waitFor();
+    await source.getByRole('button', { name: '查看详情' }).click();
+    const detail = page.getByRole('dialog', { name: '事件详情' });
+    await detail.getByText(answer, { exact: true }).waitFor();
+    const currentScope = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('space');
+    const api = origin + '/api/m1/learning-spaces';
+    const session = await page.request.get(origin + '/api/m1/auth/session', { headers: { Origin: origin } });
+    assert.equal(session.status(), 200);
+    const headers = { Origin: origin, 'X-Expected-Session': (await session.json()).session_id };
+    const read = (url) => page.request.get(url, { headers });
+    const scopedEvent = await read(api + '/' + currentScope + '/events/' + event);
+    assert.equal(scopedEvent.status(), 200);
+    const facts = await scopedEvent.json();
+    assert.equal(facts.content.text, answer);
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(
+      new Date(facts.event.occurred_at),
     );
-    await capture('A07');
-    const otherSource = dialog.getByRole('button', { name: /查看来源事实/ }).first();
-    const readOther = page.waitForResponse(
-      (response) =>
-        response.url().includes('/basis?') && response.url().includes('event_id=') && response.ok(),
+    const filter = new URLSearchParams({
+      day,
+      event_id: event,
+      activity_id: facts.event.activity_id,
+      event_type: 'AnswerSubmitted',
+    });
+    const exact = await read(api + '/' + currentScope + '/events?' + filter);
+    assert.equal(exact.status(), 200);
+    assert.deepEqual(
+      (await exact.json()).items.map((item) => item.event_id),
+      [event],
     );
-    await otherSource.click();
-    const other = await (await readOther).json();
-    assert.notEqual(other.source.event_id, chosen.timed_event_id);
-    await source.getByText('原始题面', { exact: true }).waitFor();
-    assert.equal(await source.locator('time').count(), 0);
-    await dialog.getByRole('button', { name: '返回证据列表' }).click();
-    assert.ok(await entry.evaluate((el) => el === document.activeElement));
-    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
-
-    await page.getByRole('button', { name: '空间事件', exact: true }).click();
-    await page.getByLabel('事件类型').selectOption('AnswerSubmitted');
-    const eventRow = page.getByRole('row').filter({ hasText: '提交作答' }).last();
-    const traced = page.waitForResponse(
-      (response) => response.url().includes('/basis?') && response.ok(),
-    );
-    await eventRow.getByRole('button', { name: '查看相关证据' }).click();
-    const reverse = await (await traced).json();
-    assert.equal(reverse.view, 'event');
-    assert.ok(reverse.items.length);
-    await page.screenshot({ path: path.join(directory, 'evidence-from-event.png') });
-
-    const targetRead = new URL((await loaded).url());
-    targetRead.search = new URLSearchParams({
-      view: 'event',
-      event_id: summary.items[0].source_event_refs[0],
-    }).toString();
-    const sameSource = await page.request.get(targetRead.toString(), { headers });
-    assert.ok(sameSource.ok());
-    assert.ok(
-      (await sameSource.json()).items.some(
-        (item) => item.evidence_ref.id === summary.items[0].evidence_ref.id,
-      ),
-    );
-    const different = spaceRows.find((item) => item.target_title !== targetTitle);
-    assert.ok(different, 'The cluster fixture must include another learning space');
-    const wrongScope = new URL(
-      '/api/m1/evaluation/spaces/' + different.space_id + '/basis',
-      origin,
-    );
-    wrongScope.searchParams.set('view', 'evidence');
-    wrongScope.searchParams.set('evidence_id', summary.items[0].evidence_ref.id);
-    const forbidden = await page.request.get(wrongScope.toString(), { headers });
-    assert.equal(forbidden.status(), 404);
-    console.log(
-      'Verified target, evidence, original fact, event reverse lookup and cross-space 404.',
-    );
+    const otherSpaces = await read(api);
+    assert.equal(otherSpaces.status(), 200);
+    const other = (await otherSpaces.json()).items.find((space) => space.space_id !== currentScope);
+    assert.ok(other, '跨空间核对需要另一个已存在的空间');
+    const wrongSpace = await read(api + '/' + other.space_id + '/events/' + event);
+    assert.equal(wrongSpace.status(), 404);
+    const identifiers = detail.getByRole('button', { name: '事件编号与关联记录' });
+    await identifiers.click();
+    await detail.getByText(event, { exact: true }).waitFor();
+    await identifiers.click();
+    await capture('04-event');
+    await page.reload();
+    await detail.getByText(answer, { exact: true }).waitFor();
+    const reverse = page.waitForResponse((r) => r.ok() && r.url().includes('view=event'));
+    await detail.getByRole('button', { name: /条评价证据引用/ }).click();
+    const linked = await (await reverse).json();
+    assert.ok(linked.items.some((x) => x.evidence_ref.id === id));
+    assert.ok(linked.items.every((x) => x.source_event_refs.includes(event)));
+    await evidence.locator('[data-evidence="' + id + '"]').click();
+    await evidence.getByRole('button', { name: '查看原始作答' }).click();
+    await original.waitFor();
+    assert.equal(await original.locator('.origin-text').innerText(), answer);
+    await capture('05-event-evidence');
+    await page.goBack();
+    await detail.getByText(answer, { exact: true }).waitFor();
+    await detail.locator('.el-drawer__close-btn').click();
+    assert.equal(await number.inputValue(), event);
+    await number.fill('1');
+    await workspace.getByRole('button', { name: '筛选', exact: true }).click();
+    const creation = rows.filter({ hasText: '建立学习空间' });
+    await creation.waitFor();
+    assert.equal(await creation.getByRole('button', { name: /评价证据/ }).count(), 0);
+    await number.fill('');
+    await workspace.getByRole('button', { name: '筛选', exact: true }).click();
+    const update = rows.filter({ hasText: '更新掌握状态' }).first();
+    await update.getByRole('button', { name: '查看详情' }).click();
+    await detail
+      .getByText(/观测概率/)
+      .first()
+      .waitFor();
+    await detail
+      .getByText(/评估标准/)
+      .first()
+      .waitFor();
+    await capture('06-update');
+    await detail.locator('.el-drawer__close-btn').click();
+    await workspace.getByRole('button', { name: '返回空间列表' }).click();
+    assert.equal(await field.inputValue(), target);
+    assert.deepEqual(errors, []);
+    const report = {
+      target,
+      current,
+      event,
+      evidence: id,
+      references: linked.items.length,
+      answer,
+    };
+    await writeFile(path.join(directory, 'walkthrough.json'), JSON.stringify(report, null, 2));
+    console.log(report);
   } finally {
     await browser.close();
   }
 }
-
-run().catch((error) => {
-  console.error(error.message);
+run().catch((e) => {
+  console.error(e);
   process.exitCode = 1;
 });

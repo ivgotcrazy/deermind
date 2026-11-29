@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeerMind · 学生端视觉评审</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7ebe7;color:#21332c;font:15px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+header{min-height:64px;display:flex;align-items:center;gap:clamp(12px,2vw,34px);padding:10px 24px;background:#fcfcf9;border-bottom:1px solid #bcc8be;flex-wrap:wrap}
+h1{font-size:17px;margin:0}.sets{display:flex;gap:4px;flex-wrap:wrap}
+button,a{font:inherit;color:inherit}button{background:transparent;border:1px solid transparent;border-radius:7px;padding:7px 12px;cursor:pointer}button:hover{background:#edf2ed}button[aria-pressed=true]{color:#fff;background:#285844}
+button:focus-visible,a:focus-visible{outline:2px solid #216a4d;outline-offset:2px}
+.tools{display:flex;align-items:center;gap:12px;margin-left:auto;font-size:14px}.tools button{border-color:#cbd5cc}
+.surface{overflow:auto;overscroll-behavior:contain;height:calc(100dvh - var(--header,64px));display:grid;align-content:start;padding:10px}
+img{display:block;width:100%;height:auto;box-shadow:0 1px 7px #2c342b25;background:white}
+.original-size img{width:1920px;max-width:none}.original-size{display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+@media(max-width:650px){header{gap:6px;padding:8px 10px}.sets{order:3;width:100%}button{padding:6px 9px}.surface{padding:3px}h1{font-size:15px}}
+</style>
+<header><h1>学生端视觉评审</h1><div class="sets" role="group" aria-label="选择画面"><button data-view="book" aria-pressed="true">方案一 · 伴读书页</button><button data-view="journal" aria-pressed="false">方案二 · 对话手记</button><button data-view="original" aria-pressed="false">现有界面</button></div><div class="tools"><button id="zoom" aria-pressed="false">原寸查看</button><a id="open" href="book.png" target="_blank" rel="noopener">打开整图 ↗</a></div></header>
+<main class="surface" aria-label="整屏静态视觉稿"><img src="book.png" width="1920" height="945" alt="伴读书页，红花题及两段完整的评价引文"></main><span class="sr" role="status"></span>
+<script>
+const views={book:['book.png','伴读书页，红花题及两段完整的评价引文'],journal:['journal.png','对话手记，红花题及两段完整的评价引文'],original:['../deermind-student-screen.png','用户提供的原始学习空间截图']};
+const surface=document.querySelector('.surface'),picture=surface.querySelector('img'),buttons=[...document.querySelectorAll('[data-view]')],zoom=document.querySelector('#zoom');
+function change(key){if(!Object.hasOwn(views,key))key='book';const [src,alt]=views[key];picture.src=src;picture.alt=alt;document.querySelector('#open').href=src;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===key)));document.querySelector('[role=status]').textContent=alt}
+buttons.forEach((b,i)=>{b.addEventListener('click',()=>{location.hash=b.dataset.view});b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const next=buttons[(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];next.focus();next.click()})});
+zoom.addEventListener('click',()=>{const full=surface.classList.toggle('original-size');zoom.setAttribute('aria-pressed',String(full));zoom.textContent=full?'适应窗口':'原寸查看'});
+addEventListener('hashchange',()=>change(location.hash.slice(1)));change(location.hash.slice(1));
+new ResizeObserver(entries=>document.documentElement.style.setProperty('--header',entries[0].target.offsetHeight+'px')).observe(document.querySelector('header'));
+</script>
+</html>

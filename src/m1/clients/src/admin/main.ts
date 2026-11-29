@@ -5,4 +5,8 @@ import './admin-theme.css';
 import './editor.css';
 import App from './App.vue';
 
-createApp(App).mount('#app');
+import { ElButton as Action, ElSelect as Choice } from 'element-plus';
+import Disclosure from './components/AdminDisclosure.vue';
+import { clientControls } from '../shared/ui/clientControls';
+
+createApp(App).provide(clientControls, { Action, Choice, Disclosure }).mount('#app');

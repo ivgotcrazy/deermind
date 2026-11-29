@@ -39,9 +39,8 @@ async def apply_teaching_turn(
     candidate_id: UUID,
 ) -> tuple[Literal["completed", "needs_input", "blocked"], str]:
     """Apply the accepted lesson action inside the current turn transaction."""
-    # 配置、上下文包缺失，或上下文目的与候选意图不符，转为追问。
     if config is None or bundle is None or bundle.purpose != candidate.intent:
-        return "needs_input", "你想继续当前内容，还是插入一个新问题？"
+        return "blocked", "本次教学所需的活动资料未准备好，请稍后重试。"
     scope, identity = work.scope_id, UUID(work.input_ref.id)
     current = await history.current(db, scope)
     leaf = current.current_activity
@@ -76,11 +75,15 @@ async def apply_teaching_turn(
             if part.node_id == leaf.node_id
         )
         node_actions = parent_node.allowed_actions
+    # 空闲或自由交谈时没有可接续的教学父节点，首次正式教学直接开根活动。
+    if config.config_ref.type == "activity_guide" and (leaf is None or leaf.type == "free_chat"):
+        placement = "continue"
+        node_actions = None
     placed = (
         placement == "continue"
         if bundle.activity_revision_ref is not None or node_actions is None
+        # 子活动/新话题落点须带引文、引文出自原文，且父节点授权对应动作。
         else (
-            # 子活动/新话题落点须带引文、引文出自原文，且父节点授权对应动作。
             placement in {"child", "new_topic"}
             and quote is not None
             and quote in original_text
@@ -96,9 +99,10 @@ async def apply_teaching_turn(
     authority = await store.authorization(db, work.execution_id)
     principal, request = UUID(authority.initiator_ref.id), UUID(work.acceptance_key)
     applied: Ref | None = bundle.activity_revision_ref
+    ask_feedback = False
     if choice.action == "reply":
         # 获准回复时在事务内推进活动并落修订。
-        applied = await _apply_lesson(
+        applied, ask_feedback = await _apply_lesson(
             conversation,
             db,
             work,
@@ -160,7 +164,15 @@ async def apply_teaching_turn(
     )
     if choice.action == "reply":
         # 活动已推进，本轮完成。
-        return "completed", candidate.wording
+        reply = candidate.wording
+        if ask_feedback and not reply.rstrip().endswith(("？", "?")):
+            prompt = (
+                "这个问题解决了吗？还有哪里想再问问？"
+                if candidate.intent == "question_answer"
+                else "这部分讲清楚了吗？还有哪里想再聊聊？"
+            )
+            reply += "\n\n" + prompt
+        return "completed", reply
     if choice.action == "clarify":
         # 需追问：有回退原因时用兜底话术，否则用候选原话。
         return "needs_input", node.fallback.explanation if choice.reason else candidate.wording
@@ -181,7 +193,7 @@ async def _apply_lesson(
     trigger: UUID,
     request_id: str,
     placement: Literal["continue", "child", "new_topic"],
-) -> Ref:
+) -> tuple[Ref, bool]:
     request = UUID(work.acceptance_key)
     identity = UUID(work.input_ref.id)
     current = await history.current(db, scope)
@@ -260,20 +272,53 @@ async def _apply_lesson(
             # 候选接受前活动已切换，拒绝落盘。
             raise ValueError("The lesson changed before its candidate was accepted")
     state = await history.activity_at(db, scope, leaf_id)
-    if choice.transition is None:
-        # 未选中具体转移，返回当前修订引用。
-        return ref("activity", leaf_id, state.position.revision)
-    target = choice.transition.target_node_id
+    target = choice.transition.target_node_id if choice.transition else state.position.node_id
+    if state.identity.guide_ref is None and choice.transition and target == "end":
+        revised = revise(
+            state.position,
+            "completed",
+            target,
+            choice.transition.transition_id,
+            datetime.now(UTC),
+            input_id=identity,
+        )
+        await conversation.append(
+            db, scope, principal, request, [activity_change(state.identity, revised, request_id)]
+        )
+        return ref("activity", leaf_id, revised.revision), False
+    ending = (
+        bool(state.identity.guide_ref)
+        and (
+            target == "end"
+            or candidate.ready_for_feedback
+            or (
+                candidate.intent == "question_answer"
+                and not candidate.wording.rstrip().endswith(("？", "?"))
+            )
+        )
+        and candidate.question is None
+    )
+    pending = state.position.reason == "awaiting_feedback"
+    if (
+        (pending and choice.transition is None and candidate.question is None)
+        or (ending and pending)
+        or (not ending and choice.transition is None and not pending)
+    ):
+        return ref("activity", leaf_id, state.position.revision), False
+    reason = (
+        "awaiting_feedback"
+        if ending
+        else (choice.transition.transition_id if choice.transition else "continue_teaching")
+    )
     revised = revise(
         state.position,
-        # 转移到 end 记完成，否则保持 active。
-        "completed" if target == "end" else "active",
-        target,
-        choice.transition.transition_id,
+        "active",
+        state.position.node_id if target == "end" else target,
+        reason,
         datetime.now(UTC),
         input_id=identity,
     )
     await conversation.append(
         db, scope, principal, request, [activity_change(state.identity, revised, request_id)]
     )
-    return ref("activity", leaf_id, revised.revision)
+    return ref("activity", leaf_id, revised.revision), ending and not pending

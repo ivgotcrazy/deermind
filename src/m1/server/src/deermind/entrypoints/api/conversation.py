@@ -15,6 +15,8 @@ from deermind.spaces.interaction.public import (
     ActivityCommand,
     ActivityControlReceipt,
     ActivityPage,
+    ActivitySearchPage,
+    ActivityType,
     AnswerCommand,
     AnswerReceipt,
     ConversationService,
@@ -29,11 +31,12 @@ from deermind.spaces.interaction.public import (
     PresentationCommand,
     PresentationReceipt,
     RetryLearningWork,
+    RunState,
     StopReply,
     StudentTurnService,
 )
 from fastapi import APIRouter, Body, Query, Request, Response
-from pydantic import ValidationError
+from pydantic import AwareDatetime, ValidationError
 
 router = APIRouter(prefix="/api/m1/learning-spaces", tags=["interaction"])
 SCOPE = "learning_space"
@@ -68,6 +71,30 @@ async def query_conversation(
         after=after_seq,
         cursor=cursor,
         limit=limit,
+    )
+
+
+@router.get(
+    "/{scope_id}/activity-history",
+    responses=ERRORS,
+    operation_id="interaction_search_activity_history",
+)
+async def search_activity_history(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    activity_type: ActivityType | None = None,
+    state: RunState | None = None,
+    since: AwareDatetime | None = None,
+    cursor: Cursor = None,
+    limit: Page = 50,
+    expected: ExpectedSession = None,
+) -> ActivitySearchPage:
+    """按活动自身的状态、类型和开始时间查询整个空间。"""
+    account = await reader(request, response, expected)
+    service: ConversationService = request.app.state.conversation
+    return await service.search_history(
+        account, scope_id, activity_type, state, since, cursor, limit
     )
 
 

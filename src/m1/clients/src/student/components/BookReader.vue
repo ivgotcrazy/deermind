@@ -1,30 +1,112 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { ChevronDown, ChevronRight } from '@lucide/vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { Check, ChevronDown, ChevronRight } from '@lucide/vue';
 import { ApiError, get } from '../../shared/api/http';
 import {
   outline,
-  type Node,
   type BookSession,
   type BookTypes,
   type MapTask,
 } from '../../shared/book/editions';
+import { Button } from './ui/button';
+import ReadingSelect from './ui/ReadingSelect.vue';
+import { CheckboxRoot, CheckboxIndicator } from 'reka-ui';
+import BookTaskDetail from '../features/book/BookTaskDetail.vue';
+import { states, taskProgress, type State } from '../features/book/taskProgress';
+
 import OriginalPage from '../../shared/book/OriginalPage.vue';
-const props = defineProps<{ space: string; session: BookSession }>();
-const emit = defineEmits<{ reference: [{ title: string; source: BookTypes['Ref'] }] }>();
+const props = defineProps<{
+  space: string;
+  session: BookSession;
+  adoption: BookTypes['AdoptionView'];
+  goalRefresh: number;
+}>();
+const emit = defineEmits<{
+  review: [path: BookTypes['ActivityView'][]];
+  ask: [task: string, method: string];
+}>();
+const originalFrom = ref('');
 const book = ref<BookTypes['StudentBook']>(),
   legacy = ref(false),
   error = ref(''),
-  tab = ref('章节');
+  tab = ref('任务列表');
 const filter = ref(''),
   page = ref(''),
   selected = ref(''),
-  stack = ref<MapTask[]>([]);
+  stack = ref<{ task: MapTask; method: string }[]>([]);
 const retry = ref(0),
-  dialog = ref<HTMLDialogElement>();
-const collapsed = ref(new Set<string>());
-const quoteId = ref('');
-watch(page, () => (quoteId.value = ''), { flush: 'sync' });
+  collapsed = ref(new Set<string>()),
+  goalOnly = ref(true),
+  status = ref('all');
+const goal = ref<BookTypes['SpaceGoalView']>(),
+  goalError = ref(''),
+  goalRetry = ref(0);
+const currentResult = computed(() => {
+  const view = goal.value,
+    basis = props.adoption.target_basis_ref,
+    result = view?.current;
+  if (
+    view?.target_basis_ref.id === basis.id &&
+    view.target_basis_ref.owner === basis.owner &&
+    view.target_basis_ref.type === basis.type &&
+    view.target_basis_ref.revision === basis.revision &&
+    result?.current_state_applied &&
+    result.scope_id === props.space &&
+    result.target_basis_ref === basis.id
+  )
+    return result;
+  return undefined;
+});
+const evaluationNotice = computed(() => {
+  if (goalError.value) return '达标情况暂时无法更新。';
+  if (goal.value?.evaluation_processing === 'failed')
+    return currentResult.value
+      ? '本次评价未完成，当前显示上次结果。'
+      : '本次评价未完成，暂时无法判断是否达标。';
+  if (goal.value?.pending || goal.value?.evaluation_processing === 'pending') return '评价更新中。';
+  return '';
+});
+watch(
+  () => [props.space, props.goalRefresh, goalRetry.value],
+  async ([space], previous, cleanup) => {
+    const c = new AbortController();
+    cleanup(() => c.abort());
+    if (space !== previous?.[0]) {
+      goal.value = undefined;
+      goalError.value = '';
+    }
+    try {
+      const result = await get('/api/m1/learning-spaces/{space_id}/goal', {
+        session: props.session,
+        params: { space_id: props.space },
+        signal: c.signal,
+      });
+      if (!c.signal.aborted) {
+        goal.value = result;
+        goalError.value = '';
+      }
+    } catch (e) {
+      if (!c.signal.aborted) goalError.value = (e as Error).message;
+    }
+  },
+  { immediate: true },
+);
+const reader = ref<HTMLElement>();
+function toTop() {
+  nextTick(() => reader.value?.closest('.reader-content')?.scrollTo({ top: 0 }));
+}
+function storageKey() {
+  return 'deermind:reading:' + props.space + ':' + book.value?.tree.edition_id;
+}
+watch(page, (id) => {
+  if (id && book.value) {
+    try {
+      localStorage.setItem(storageKey(), id);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+});
 watch(
   () => [props.space, retry.value],
   async (_, __, cleanup) => {
@@ -36,10 +118,11 @@ watch(
     page.value = '';
     selected.value = '';
     collapsed.value.clear();
-    quoteId.value = '';
+    goalOnly.value = true;
+    status.value = 'all';
     filter.value = '';
     stack.value = [];
-    tab.value = '章节';
+    tab.value = '任务列表';
     try {
       const data = await get('/api/m1/learning-spaces/{space_id}/book', {
         session: props.session,
@@ -47,8 +130,26 @@ watch(
         signal: c.signal,
       });
       if (!c.signal.aborted) {
+        if (
+          data.tree.edition_id !== data.extraction.tree_id ||
+          (props.adoption.snapshot.extraction_id &&
+            props.adoption.snapshot.extraction_id !== data.extraction.edition_id)
+        )
+          throw new Error('教材版本与当前学习目标不一致。');
         book.value = data;
-        page.value = data.tree.pages[0]?.page_id ?? '';
+        let saved: string | null = null;
+        try {
+          saved = localStorage.getItem(storageKey());
+        } catch {
+          /* Read from the first page. */
+        }
+        page.value =
+          data.tree.pages.find((p) => p.page_id === saved)?.page_id ??
+          data.tree.pages[0]?.page_id ??
+          '';
+        collapsed.value = new Set(
+          sections.value.filter((r) => r.hasChildren).map((r) => r.node.node_id),
+        );
       }
     } catch (e) {
       if (!c.signal.aborted) {
@@ -83,12 +184,6 @@ function toggleBranch(id: string) {
   if (collapsed.value.has(id)) collapsed.value.delete(id);
   else collapsed.value.add(id);
 }
-const pagePassages = computed(() =>
-  rows.value.filter(({ node }) => node.covered_page_ids.includes(page.value) && node.content?.text),
-);
-const quotedPassage = computed(() =>
-  pagePassages.value.find(({ node }) => node.node_id === quoteId.value),
-);
 const allTasks = computed(() => book.value?.extraction.entries ?? []);
 const parents = computed(() => new Map(rows.value.map((r) => [r.node.node_id, r.node.parent_id])));
 function inside(chapter: string, ancestor: string) {
@@ -140,256 +235,541 @@ const tasks = computed(() =>
     ? groupTasks(allTasks.value.filter((t) => inside(t.chapter_id, filter.value)))
     : bookTasks.value,
 );
-function taskSections(t: MapTask) {
-  return sections.value
-    .filter((r) =>
-      allTasks.value.some((a) => same(a, t.task_ref) && a.chapter_id === r.node.node_id),
-    )
-    .map((r) => r.title)
-    .join('、');
-}
 function same(t: MapTask, r: BookTypes['TaskRef']) {
   return t.task_ref.object_id === r.object_id && t.task_ref.version === r.version;
 }
 const current = computed(() => stack.value.at(-1));
-function open(t: MapTask) {
-  stack.value = [...stack.value, t];
-  if (!dialog.value?.open) dialog.value?.showModal();
+const related = computed(() => [...bookTasks.value, ...(book.value?.related_tasks ?? [])]);
+const progress = computed(
+  () =>
+    new Map(
+      related.value.map((t) => [
+        taskKey(t),
+        taskProgress(t, props.adoption.snapshot.items, currentResult.value),
+      ]),
+    ),
+);
+function taskKey(t: MapTask) {
+  return t.task_ref.object_id + ':' + t.task_ref.version;
 }
-function lookup(r: BookTypes['TaskRef']) {
-  return (
-    bookTasks.value.find((t) => same(t, r)) ?? book.value?.related_tasks?.find((t) => same(t, r))
+function state(t: MapTask) {
+  return progress.value.get(taskKey(t))?.state ?? 'optional';
+}
+const scopeTitle = computed(
+  () =>
+    sections.value.find((r) => r.node.node_id === filter.value)?.title ||
+    props.adoption.snapshot.textbook_title,
+);
+const required = computed(() => tasks.value.filter((t) => state(t) !== 'optional'));
+const completed = computed(() => required.value.filter((t) => state(t) === 'met').length);
+const base = computed(() => (goalOnly.value ? required.value : tasks.value));
+const shown = computed(() =>
+  base.value.filter((t) => status.value === 'all' || state(t) === status.value),
+);
+const filters: State[] = [
+  'all',
+  'met',
+  'strengthen',
+  'observed',
+  'unknown',
+  'unprepared',
+  'optional',
+];
+watch(goalOnly, (checked) => {
+  if (checked && status.value === 'optional') status.value = 'all';
+});
+const filterOptions = computed(() =>
+  filters
+    .map((value) => ({
+      value,
+      label: states[value],
+      count:
+        value === 'all'
+          ? base.value.length
+          : base.value.filter((task) => state(task) === value).length,
+    }))
+    .filter(
+      ({ value, count }) =>
+        (value !== 'unprepared' && value !== 'optional') || count > 0 || status.value === value,
+    ),
+);
+const sectionsById = computed(() => new Map(sections.value.map((s) => [s.node.node_id, s])));
+const selectedChapter = computed(() => sectionsById.value.get(filter.value));
+const scopeLabel = computed(() =>
+  selectedChapter.value?.node.node_kind === 'section' ? '本节' : '本章',
+);
+const groups = computed(() => {
+  const groups = new Map<string, MapTask[]>();
+  for (const t of shown.value) {
+    const section = sectionsById.value.get(t.chapter_id);
+    const id = filter.value || section?.ancestors[0] || section?.node.node_id || '';
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(t);
+  }
+  return [...groups].sort(
+    ([a], [b]) =>
+      sections.value.findIndex((r) => r.node.node_id === a) -
+      sections.value.findIndex((r) => r.node.node_id === b),
   );
+});
+const currentSection = computed(
+  () =>
+    current.value &&
+    sections.value
+      .filter((s) =>
+        allTasks.value.some(
+          (t) => same(t, current.value!.task.task_ref) && t.chapter_id === s.node.node_id,
+        ),
+      )
+      .map((r) =>
+        [...r.ancestors.map((id) => sectionsById.value.get(id)?.title), r.title].join(' › '),
+      )
+      .join('、'),
+);
+function pageForTask(task: MapTask) {
+  for (const id of [...(task.source_nodes ?? []), task.chapter_id]) {
+    const page = rows.value.find((r) => r.node.node_id === id)?.node.covered_page_ids[0];
+    if (page) return page;
+  }
+  return '';
 }
-function locate(n: Node) {
-  page.value = n.covered_page_ids[0] ?? '';
-  quoteId.value = n.node_id;
-  dialog.value?.close();
+function pageLabel(id: string) {
+  const pages = book.value?.tree.pages ?? [],
+    index = pages.findIndex((p) => p.page_id === id);
+  return index >= 0 ? pages[index]!.printed || String(index + 1) : '';
+}
+function scope(id: string) {
+  filter.value = id;
+  stack.value = [];
+  tab.value = '任务列表';
+  toTop();
+}
+function open(task: MapTask) {
+  stack.value.push({ task, method: task.method_refs[0]?.object_id ?? '' });
+  toTop();
+}
+function original(id: string) {
+  originalFrom.value = tab.value;
+  if (id) page.value = id;
   tab.value = '原始教材';
+  toTop();
 }
-function locateSource(id: string) {
-  const n = book.value?.tree.nodes.find((n) => n.node_id === id);
-  if (n) locate(n);
-}
-function quote(n: Node) {
-  if (book.value)
-    emit('reference', {
-      title: rows.value.find((r) => r.node.node_id === n.node_id)?.title ?? '教材原文',
-      source: {
-        owner: 'product',
-        type: 'material_content_node',
-        id: n.node_id,
-        revision: book.value.tree.number,
-      },
-    });
+function showTab(name: string) {
+  originalFrom.value = '';
+  tab.value = name;
+  toTop();
 }
 </script>
 <template>
   <slot v-if="legacy" />
-  <p v-else-if="error" role="alert">{{ error }} <button @click="retry++">重试</button></p>
-  <p v-else-if="!book">正在读取教材…</p>
-  <div v-else class="book-reader">
+  <p v-else-if="error" role="alert">
+    {{ error }} <Button variant="outline" size="sm" @click="retry++">重试</Button>
+  </p>
+  <p v-else-if="!book" role="status">正在读取教材…</p>
+  <div v-else ref="reader" class="book-reader">
     <nav aria-label="教材视图">
-      <button
-        v-for="name in ['章节', '学习地图', '原始教材']"
+      <Button
+        v-for="name in ['任务列表', '章节目录', '原始教材']"
         :key="name"
+        variant="ghost"
+        size="sm"
         :aria-pressed="tab === name"
-        @click="tab = name"
+        @click="showTab(name)"
+        >{{ name }}</Button
       >
-        {{ name }}
-      </button>
     </nav>
-    <section v-if="tab === '章节'" aria-label="章节目录">
-      <p v-if="!directory.length">这本教材暂无章节目录。</p>
-      <ul v-else>
+    <template v-if="tab === '任务列表'">
+      <div v-if="!current && filter" class="breadcrumbs">
+        <Button variant="ghost" size="sm" class="book-link" @click="scope('')">全书</Button>
+        <template v-for="id in sectionsById.get(filter)?.ancestors" :key="id">
+          /
+          <Button variant="ghost" size="sm" class="book-link" @click="scope(id)">{{
+            sectionsById.get(id)?.title
+          }}</Button>
+        </template>
+        / {{ scopeTitle }}
+        <Button
+          v-if="selectedChapter?.node.covered_page_ids[0]"
+          variant="ghost"
+          size="sm"
+          class="book-link chapter-source"
+          @click="original(selectedChapter.node.covered_page_ids[0])"
+          >看{{ scopeLabel }}原页 ↗</Button
+        >
+      </div>
+      <section
+        v-if="!current || evaluationNotice"
+        :class="{ overview: !current }"
+        aria-label="学习概览"
+      >
+        <template v-if="!current">
+          <div class="goal-label">当前学习目标</div>
+          <h3>{{ adoption.snapshot.target_title }}</h3>
+          <p class="goal-count">
+            {{ filter ? scopeLabel : '' }}目标任务 {{ required.length }} 项
+            <span aria-hidden="true">·</span> 已达标 {{ completed }} 项
+          </p>
+          <progress
+            v-if="required.length > 1"
+            aria-label="目标任务达标进度"
+            :value="completed"
+            :max="required.length"
+          />
+        </template>
+        <p v-if="evaluationNotice" class="reader-status" :role="goalError ? 'alert' : 'status'">
+          {{ evaluationNotice }}
+          <Button v-if="goalError" variant="ghost" size="sm" @click="goalRetry++">重试读取</Button>
+        </p>
+      </section>
+      <BookTaskDetail
+        v-if="current"
+        :key="taskKey(current.task)"
+        v-model="current.method"
+        :space="space"
+        :session="session"
+        :adoption="adoption"
+        :task="current.task"
+        :book="book"
+        :current="currentResult"
+        :related="related"
+        :section="currentSection || '教材'"
+        :page-label="pageLabel(pageForTask(current.task))"
+        @back="
+          stack.pop();
+          toTop();
+        "
+        @open="open"
+        @page="original(pageForTask(current.task))"
+        @review="emit('review', $event)"
+        @ask="emit('ask', current.task.name, $event)"
+      />
+      <template v-else>
+        <div class="filters">
+          <label class="check"
+            ><CheckboxRoot v-model="goalOnly" class="checkbox" aria-label="只看目标要求"
+              ><CheckboxIndicator><Check :size="13" /></CheckboxIndicator></CheckboxRoot
+            >只看目标要求</label
+          >
+          <ReadingSelect
+            v-model="status"
+            :options="filterOptions"
+            prefix="学习状态"
+            aria-label="学习状态"
+            class="state-select"
+          />
+        </div>
+        <section v-for="[id, entries] in groups" :key="id" class="task-group">
+          <header class="group-heading">
+            <Button v-if="!filter && id" variant="ghost" class="chapter-heading" @click="scope(id)">
+              {{ sectionsById.get(id)?.title }} <ChevronRight aria-hidden="true" :size="14" />
+            </Button>
+            <strong v-else>{{ filter ? scopeTitle : '其他任务' }}</strong>
+            <small>{{ entries.length }} 项任务</small>
+          </header>
+          <Button
+            v-for="t in entries"
+            :key="taskKey(t)"
+            variant="ghost"
+            class="task-row"
+            @click="open(t)"
+            ><span class="task-name">{{ t.name }}</span
+            ><small class="task-state" :class="{ met: state(t) === 'met' }">{{
+              states[state(t)]
+            }}</small
+            ><ChevronRight class="row-arrow" aria-hidden="true" :size="14"
+          /></Button>
+        </section>
+        <p v-if="!shown.length" class="quiet">当前范围和筛选下没有任务。</p>
+      </template>
+    </template>
+    <section v-else-if="tab === '章节目录'" aria-label="章节目录">
+      <h3>{{ adoption.snapshot.textbook_title }}</h3>
+      <p v-if="!directory.length">暂无章节目录。</p>
+      <ul>
         <li
           v-for="r in directory"
           :key="r.node.node_id"
           :style="{ paddingInlineStart: Math.min(5, r.ancestors.length) * 12 + 'px' }"
         >
           <div class="chapter-row">
-            <button
+            <Button
               v-if="r.hasChildren"
-              type="button"
-              class="branch"
-              :aria-expanded="!collapsed.has(r.node.node_id)"
+              variant="ghost"
+              size="icon-sm"
               :aria-label="(collapsed.has(r.node.node_id) ? '展开 ' : '收起 ') + r.title"
+              :aria-expanded="!collapsed.has(r.node.node_id)"
               @click="toggleBranch(r.node.node_id)"
-            >
-              <component
+              ><component
                 :is="collapsed.has(r.node.node_id) ? ChevronRight : ChevronDown"
                 :size="16"
-                aria-hidden="true"
-              />
-            </button>
-            <span v-else class="branch-space" aria-hidden="true"></span>
-            <button
-              class="node"
+            /></Button>
+            <Button
+              class="directory-name"
+              variant="ghost"
               :aria-expanded="selected === r.node.node_id"
-              @click="selected = selected === r.node.node_id ? '' : r.node.node_id"
-            >
-              {{ r.title }}
-            </button>
-          </div>
-          <div v-if="selected === r.node.node_id" class="links">
-            <button @click="locate(r.node)">查看原页</button>
-            <button
               @click="
-                filter = selected;
-                tab = '学习地图';
+                selected = selected === r.node.node_id ? '' : r.node.node_id;
+                if (r.hasChildren && selected) collapsed.delete(selected);
               "
+              >{{ r.title }}</Button
             >
-              本节学习地图
-            </button>
+          </div>
+          <div v-if="selected === r.node.node_id" class="section-actions">
+            <Button variant="outline" size="sm" @click="scope(selected)">查看本节任务</Button
+            ><Button
+              v-if="r.node.covered_page_ids[0]"
+              variant="ghost"
+              size="sm"
+              @click="original(r.node.covered_page_ids[0])"
+              >打开教材原页</Button
+            >
           </div>
         </li>
       </ul>
-    </section>
-    <section v-else-if="tab === '学习地图'">
-      <label
-        >章节范围<select v-model="filter">
-          <option value="">整本教材</option>
-          <option v-for="s in sections" :key="s.node.node_id" :value="s.node.node_id">
-            {{ s.title }}
-          </option>
-        </select></label
-      >
-      <ul>
-        <li v-for="t in tasks" :key="t.task_ref.object_id">
-          <button class="node" @click="open(t)">{{ t.name }}</button><small>{{
-            taskSections(t)
-          }}</small>
-        </li>
-      </ul>
-      <p v-if="!tasks.length">此范围尚无教学任务。</p>
     </section>
     <section v-else>
+      <Button
+        v-if="originalFrom"
+        variant="ghost"
+        size="sm"
+        class="book-link"
+        @click="showTab(originalFrom)"
+        >‹
+        {{
+          originalFrom === '任务列表' && current ? '返回任务详情' : '返回' + originalFrom
+        }}</Button
+      >
       <OriginalPage
         v-model="page"
         :pages="book.tree.pages"
         :url="'/api/m1/learning-spaces/' + space + '/book/pages'"
         :session="session"
       />
-      <details v-if="pagePassages.length" class="quote-passage">
-        <summary>引用本页原文</summary>
-        <label
-          >选择原文<select v-model="quoteId">
-            <option value="">请选择</option>
-            <option v-for="r in pagePassages" :key="r.node.node_id" :value="r.node.node_id">
-              {{ r.title }}
-            </option>
-          </select></label
-        >
-        <button :disabled="!quotedPassage" @click="quotedPassage && quote(quotedPassage.node)">
-          引用并提问
-        </button>
-      </details>
     </section>
-    <dialog ref="dialog" @close="stack = []">
-      <template v-if="current"
-        ><button v-if="stack.length > 1" @click="stack.pop()">返回上一个任务</button>
-        <h3>{{ current.name }}</h3>
-        <p>{{ taskSections(current) }}</p>
-        <h4>方法</h4>
-        <p>{{ current.method_names.join('、') || '暂无' }}</p>
-        <h4>知识点</h4>
-        <p>{{ current.knowledge_names.join('、') || '暂无' }}</p>
-        <template v-if="current.prerequisites.length"
-          ><h4>前置任务</h4>
-          <div v-for="p in current.prerequisites" :key="p.task_ref.object_id">
-            <button v-if="lookup(p.task_ref)" @click="open(lookup(p.task_ref)!)">
-              {{ lookup(p.task_ref)?.name }}
-            </button>
-            <p>
-              {{ p.reason }}<span v-if="p.applies_to === 'specified'">（仅适用于指定方法）</span>
-            </p>
-          </div></template
-        ><button v-for="s in current.source_nodes" :key="s" @click="locateSource(s)">
-          查看教材原页 · {{ rows.find((r) => r.node.node_id === s)?.title }}
-        </button>
-        <footer><button @click="dialog?.close()">关闭</button></footer></template
-      >
-    </dialog>
   </div>
 </template>
 <style scoped>
 .book-reader {
-  font: inherit;
-  color: inherit;
+  container: textbook / inline-size;
+  color: var(--foreground);
+  font: var(--study-font-body);
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .book-reader nav,
-.links {
+.section-actions,
+.chapter-row,
+.check {
   display: flex;
-  gap: 0.45rem;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 .book-reader nav {
-  border-bottom: 1px solid var(--border, #ddd);
-  margin-bottom: 1rem;
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  padding-block: 0.15rem;
+  background: var(--study-reader);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.75rem;
 }
-.book-reader button,
-.book-reader select {
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+nav button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
 }
-.book-reader nav button,
-.node {
-  border: 0;
-  background: transparent;
-  padding: 0.5rem 0.3rem;
-  text-align: left;
+nav [aria-pressed='true'] {
+  color: var(--primary);
+  border-color: currentColor;
 }
-.book-reader nav button[aria-pressed='true'] {
-  border-bottom: 2px solid currentColor;
-  font-weight: 600;
+.book-reader :deep(h3) {
+  font-size: 1.12rem;
+  font-weight: 650;
+  margin: 0.7rem 0 0.35rem;
 }
-.book-reader ul {
-  list-style: none;
-  padding: 0;
+.book-reader :deep(h4) {
+  font-size: 0.96rem;
+  font-weight: 650;
+  margin: 0.3rem 0 0.75rem;
 }
-.book-reader li {
-  border-bottom: 1px solid var(--border, #ddd);
-  padding: 0.25rem 0;
-  overflow-wrap: anywhere;
+.overview {
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--study-note);
 }
-.book-reader small,
-.links span {
+.goal-label,
+.goal-count {
+  color: var(--muted-foreground);
+  font: var(--study-font-meta);
+}
+.goal-count {
+  margin: 0;
+}
+.goal-count span {
+  padding-inline: 0.2rem;
+}
+.reader-status {
+  margin: 0.5rem 0 0;
+  color: var(--study-warning);
+  font: var(--study-font-meta);
+}
+.book-reader .overview h3 {
+  font: var(--study-font-title);
+  margin: 0.25rem 0 0.35rem;
+}
+.filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem 0.6rem;
+  margin-block: 1rem;
+}
+.filters .check {
+  flex: none;
+}
+.filters :deep(.state-select) {
+  width: auto;
+  max-width: 100%;
+  min-height: 2rem;
+  height: auto;
+  padding: 0.3rem 0.55rem;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  background: var(--study-raised);
+  font: var(--study-font-meta);
+}
+.check,
+.book-reader :deep(small) {
+  font: var(--study-font-meta);
+}
+.book-reader :deep(small),
+.quiet {
+  color: var(--muted-foreground);
+}
+progress {
+  appearance: none;
   display: block;
   width: 100%;
+  height: 0.3rem;
+  margin-top: 0.5rem;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--border);
+  color: var(--primary);
 }
-.chapter-row {
+progress::-webkit-progress-bar {
+  background: var(--border);
+  border-radius: 1rem;
+}
+progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 1rem;
+}
+.check {
+  width: fit-content;
+  cursor: pointer;
+  padding: 0.4rem 0;
+}
+.checkbox {
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid var(--input);
+  border-radius: 0.2rem;
+  display: grid;
+  place-content: center;
+}
+.checkbox[data-state='checked'] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.section-actions {
+  flex-wrap: wrap;
+}
+.task-group {
+  margin-top: 1.15rem;
+}
+.group-heading {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  font: var(--study-font-section);
 }
-.branch,
-.branch-space {
-  flex: 0 0 1.5rem;
+.group-heading small {
+  white-space: nowrap;
 }
-.branch {
-  align-self: center;
+.chapter-heading,
+.directory-name,
+.task-row {
+  white-space: normal;
+  height: auto;
+  text-align: left;
+}
+.group-heading .chapter-heading {
+  padding: 0.2rem 0;
+  font: var(--study-font-section);
+  justify-content: flex-start;
+}
+.task-row {
   display: grid;
-  place-items: center;
-  min-height: 1.75rem;
-  background: transparent;
-  border: 0;
+  grid-template-columns: minmax(0, 1fr) auto 14px;
+  gap: 0.5rem;
+  justify-content: stretch;
+  width: 100%;
+  padding: 0.75rem 0.25rem;
 }
-.links {
-  padding-inline-start: 1.5rem;
+.task-row + .task-row {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
 }
-.quote-passage select {
-  max-width: 100%;
+.task-name {
+  font: 500 0.96rem/1.5 var(--study-font-family);
 }
-.book-reader dialog {
-  max-width: min(28rem, 90vw);
-  border: 1px solid var(--border, #ddd);
-  border-radius: 10px;
-  padding: 1.4rem;
+.row-arrow {
+  color: var(--muted-foreground);
 }
-.book-reader dialog::backdrop {
-  background: #17232155;
+@container textbook (max-width: 22rem) {
+  .task-row {
+    grid-template-columns: minmax(0, 1fr) 14px;
+    row-gap: 0.18rem;
+  }
+  .task-state {
+    grid-column: 1;
+  }
+  .row-arrow {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
 }
-.book-reader footer {
-  margin-top: 1rem;
+.task-row small.met,
+.book-reader :deep(.book-link) {
+  color: var(--study-selected-ink);
+}
+.book-reader :deep(.book-link) {
+  padding: 0.2rem 0.1rem;
+  height: auto;
+  white-space: normal;
+}
+.breadcrumbs {
+  font: var(--study-font-meta);
+  margin-bottom: 0.65rem;
+}
+.chapter-source {
+  margin-inline-start: 0.6rem;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.3rem;
+}
+.section-actions {
+  padding: 0.2rem 0 0.6rem;
 }
 </style>

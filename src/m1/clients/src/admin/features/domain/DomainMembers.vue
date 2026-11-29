@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElDialog, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
 import RichContent from '../../../shared/content/RichContent.vue';
@@ -66,7 +67,7 @@ const status = ref('');
 const detail = ref<MemberView>();
 const head = ref(0);
 const history = ref<number | null>(null);
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const name = ref('');
 const note = ref('');
 const draft = ref<Partial<Record<Field, string>>>({});
@@ -287,7 +288,7 @@ function open(modeValue: typeof mode.value) {
         : [];
     if (modeValue !== 'soft_delete') void loadCatalog();
   }
-  dialog.value?.showModal();
+  dialog.value = true;
 }
 
 function remember(body?: MemberRequest) {
@@ -303,7 +304,7 @@ function remember(body?: MemberRequest) {
 async function saved(ref: MemberRef) {
   const removed = pending.value?.action === 'soft_delete';
   remember();
-  dialog.value?.close();
+  dialog.value = false;
   status.value = removed ? `${label}已移除。可在此查看旧版本。` : `${label}已保存。`;
   await Promise.all([loadList(), showDetail(ref.object_id, ref.version)]);
 }
@@ -485,14 +486,14 @@ onBeforeUnmount(() => signal.abort());
   <section class="members editor-panel">
     <header class="bar">
       <h3>{{ label }}</h3>
-      <button v-if="pending" type="button" @click="open('create')">核对保存结果</button>
-      <button v-else type="button" class="primary" @click="open('create')">新建{{ label }}</button>
+      <ElButton v-if="pending" @click="open('create')">核对保存结果</ElButton>
+      <ElButton v-else type="primary" @click="open('create')">新建{{ label }}</ElButton>
     </header>
     <form class="bar" @submit.prevent="loadList()">
       <label
-        >按名称查找 <input v-model="filter" type="search" maxlength="512" :disabled="listBusy"
+        >按名称查找 <ElInput v-model="filter" type="search" maxlength="512" :disabled="listBusy"
       /></label>
-      <button type="submit" :disabled="listBusy">查找</button>
+      <ElButton type="primary" native-type="submit" :disabled="listBusy">查找</ElButton>
     </form>
     <p v-if="status" role="status">{{ status }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -500,31 +501,26 @@ onBeforeUnmount(() => signal.abort());
     <p v-else-if="!rows.length && !error">这里还没有符合条件的{{ label }}。</p>
     <ul v-if="rows.length" class="results">
       <li v-for="row in rows" :key="row.object_ref.object_id">
-        <button
-          type="button"
+        <ElButton
           :aria-pressed="detail?.object_ref.object_id === row.object_ref.object_id"
           :disabled="detailBusy"
           @click="showDetail(row.object_ref.object_id)"
         >
           {{ row.name }} <small>v{{ row.object_ref.version }}</small>
-        </button>
+        </ElButton>
       </li>
     </ul>
-    <button v-if="cursor" type="button" :disabled="listBusy" @click="loadList(true)">
-      加载更多
-    </button>
+    <ElButton v-if="cursor" :disabled="listBusy" @click="loadList(true)"> 加载更多 </ElButton>
     <section v-if="detail" class="reading" aria-labelledby="member-detail-title">
       <header class="bar">
         <h4 id="member-detail-title">
           {{ detail.content.name }} <small>v{{ detail.object_ref.version }}</small>
         </h4>
         <div v-if="canEdit" class="bar">
-          <button type="button" :disabled="!!pending || detailBusy" @click="open('update')">
-            编辑
-          </button>
-          <button type="button" :disabled="!!pending || detailBusy" @click="open('soft_delete')">
+          <ElButton :disabled="!!pending || detailBusy" @click="open('update')"> 编辑 </ElButton>
+          <ElButton :disabled="!!pending || detailBusy" @click="open('soft_delete')">
             移除
-          </button>
+          </ElButton>
         </div>
       </header>
       <p v-if="detail.is_identity_deleted">已移除</p>
@@ -533,10 +529,8 @@ onBeforeUnmount(() => signal.abort());
         class="bar"
         @submit.prevent="history && showDetail(detail.object_ref.object_id, history, false)"
       >
-        <label
-          >版本 <input v-model.number="history" type="number" min="1" :max="head" required
-        /></label>
-        <button type="submit" :disabled="detailBusy">查看版本</button>
+        <label>版本 <ElInputNumber v-model="history" :min="1" :max="head" required /></label>
+        <ElButton type="primary" native-type="submit" :disabled="detailBusy">查看版本</ElButton>
       </form>
       <section v-for="{ field, fieldLabel, content } in displayedFields" :key="field" class="field">
         <h5>{{ fieldLabel }}</h5>
@@ -554,16 +548,15 @@ onBeforeUnmount(() => signal.abort());
         <h5>方法与先导</h5>
         <label v-if="storedMethods.length">
           查看方法
-          <select v-model="solutionFilter" :disabled="dependencyBusy" @change="loadDependencies">
-            <option value="">全部方法</option>
-            <option
+          <ElSelect v-model="solutionFilter" :disabled="dependencyBusy" @change="loadDependencies">
+            <ElOption value="" label="全部方法" />
+            <ElOption
               v-for="method in storedMethods"
               :key="method.object_id"
               :value="method.object_id"
-            >
-              {{ caption(method) }}
-            </option>
-          </select>
+              :label="caption(method)"
+            />
+          </ElSelect>
         </label>
         <ul v-if="dependencies.method_refs.length" class="relation-list" aria-label="采用的方法">
           <li v-for="method in dependencies.method_refs" :key="method.object_id">
@@ -596,37 +589,39 @@ onBeforeUnmount(() => signal.abort());
       </ul>
     </section>
 
-    <dialog
-      ref="dialog"
-      aria-labelledby="member-form-title"
-      @cancel.prevent="!saveBusy && dialog?.close()"
+    <ElDialog
+      v-model="dialog"
+      class="admin-form-dialog"
+      :title="
+        pending
+          ? '核对保存结果'
+          : mode === 'create'
+            ? '新建' + label
+            : mode === 'update'
+              ? '编辑' + label
+              : '移除' + label
+      "
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!saveBusy"
+      width="min(560px, 94vw)"
     >
       <form @submit.prevent="submit">
-        <h3 id="member-form-title">
-          {{
-            pending
-              ? '核对保存结果'
-              : mode === 'create'
-                ? '新建' + label
-                : mode === 'update'
-                  ? '编辑' + label
-                  : '移除' + label
-          }}
-        </h3>
         <p v-if="pending">请求已保留。请先确认保存结果。</p>
         <template v-else>
           <p v-if="mode === 'soft_delete'">
             将从列表移除「{{ detail?.content.name }}」，已有版本仍可查阅。
           </p>
           <template v-else>
-            <label>名称 <input v-model="name" required /></label>
+            <label>名称 <ElInput v-model="name" required /></label>
             <label v-for="[field, fieldLabel, required] in fields" :key="field">
               {{ fieldLabel }}
-              <textarea
+              <ElInput
                 v-if="mode === 'create' || plainText(storedField(field)) !== null"
                 v-model="draft[field]"
+                type="textarea"
                 :required="required"
-                rows="2"
+                :rows="2"
               />
               <span v-else>保留已有内容。</span>
             </label>
@@ -643,33 +638,27 @@ onBeforeUnmount(() => signal.abort());
               />
             </template>
           </template>
-          <label>变更原因 <input v-model="note" required /></label>
+          <label>变更原因 <ElInput v-model="note" required /></label>
         </template>
         <p v-if="saveError" role="alert">{{ saveError }}</p>
         <p v-if="saveBusy" role="status">正在处理…</p>
         <p v-if="storageFailed && pending">浏览器无法暂存请求，请在刷新前核对。</p>
         <div class="actions">
-          <button type="button" :disabled="saveBusy" @click="dialog?.close()">
+          <ElButton :disabled="saveBusy" @click="dialog = false">
             {{ pending ? '关闭' : '取消' }}
-          </button>
-          <button v-if="!pending" type="submit" class="primary" :disabled="saveBusy">
+          </ElButton>
+          <ElButton v-if="!pending" type="primary" native-type="submit" :disabled="saveBusy">
             {{ mode === 'soft_delete' ? '确认移除' : '保存' }}
-          </button>
+          </ElButton>
           <template v-else>
-            <button type="button" :disabled="saveBusy" @click="recover">查询保存结果</button>
-            <button
-              v-if="canRetry"
-              type="button"
-              class="primary"
-              :disabled="saveBusy"
-              @click="send(pending)"
-            >
+            <ElButton :disabled="saveBusy" @click="recover">查询保存结果</ElButton>
+            <ElButton v-if="canRetry" type="primary" :disabled="saveBusy" @click="send(pending)">
               用原请求重试
-            </button>
+            </ElButton>
           </template>
         </div>
       </form>
-    </dialog>
+    </ElDialog>
   </section>
 </template>
 

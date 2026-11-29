@@ -1,12 +1,12 @@
 # deermind 数据库：产品业务数据字典
 
-> **版本**：v0.14<br>
+> **版本**：v0.17<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-11-28<br>
-> **修订说明**：v0.13 → v0.14，登记教学提炼正文的知识和任务集合<br>
+> **更新日期**：2026-11-29<br>
+> **修订说明**：空间首次创建时固定是否启用活动 Prompt。<br>
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **31 张表、275 个列定义**。处理流程、接口和业务载荷由[Product_Application_Design.md](../Product_Application_Design.md) §2.5、§3.7、§5.3维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **33 张表、293 个列定义**。处理流程、接口和业务载荷由[Product_Application_Design.md](../Product_Application_Design.md) §2.5、§3.7、§5.3维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 ## 表目录与关系
 
@@ -372,6 +372,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
+| `course_id` | `uuid` | 否 | 无 | 所属课程外键；绑定时锁定课程，同课程最多一本有效教材 |
 | `textbook_id` | `uuid` | 否 | 无 | 教材身份；主键组成字段 |
 | `domain_id` | `uuid` | 否 | 无 | 所属Domain；逻辑引用domain.object_identity |
 | `import_id` | `uuid` | 否 | 无 | 唯一导入资源；FK → `product.material_import.import_id` |
@@ -712,7 +713,8 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
 | `target_id` | `uuid` | 否 | 无 | 目标身份；主键组成字段 |
-| `textbook_id` | `uuid` | 否 | 无 | 适用教材；FK → `product.textbook.textbook_id` |
+| `textbook_id` | `uuid` | 是 | 无 | 草稿选定的教材；FK → `product.textbook.textbook_id` |
+| `deleted` | `boolean` | 否 | false | 删除后隐藏；有学习空间引用时禁止删除 |
 | `head_revision` | `bigint` | 否 | 无 | 最新目标修订 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
@@ -732,12 +734,15 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
+| `domain_id` | `uuid` | 是 | 无 | 本修订选定的领域 |
+| `textbook_id` | `uuid` | 是 | 无 | 本修订的课程教材，外键指向教材 |
+| `activity_guides` | `jsonb` | 否 | 无 | 草稿可部分选择，发布需四类活动各一份已发布指引的版本与完整正文，随目标修订固定 |
 | `target_id` | `uuid` | 否 | 无 | 目标；主键组成字段；FK → `product.learning_target.target_id` |
 | `revision` | `bigint` | 否 | 无 | 从1递增；写入时比较预期修订，不以时间代替；主键组成字段 |
 | `title` | `text` | 否 | 无 | 目标名称 |
 | `items` | `jsonb` | 否 | 无 | Product§4.2.1 GoalItem[]：Claim、章节依据、Task条件、方法模式、方法及方面 |
-| `assessment_id` | `uuid` | 是 | 无 | 新建或修订必选；与 extraction_id 共同引用同一评估套 |
-| `extraction_id` | `uuid` | 是 | 无 | 新建或修订必选同教材已发布提炼，旧目标无此引用。外键指向 material_edition。 |
+| `assessment_id` | `uuid` | 是 | 无 | 发布前必选；与 extraction_id 共同引用同一评估套 |
+| `extraction_id` | `uuid` | 是 | 无 | 发布前必选同教材已发布提炼，旧目标无此引用。外键指向 material_edition。 |
 | `chapter_basis` | `jsonb` | 否 | '[]'::jsonb | 选用章节及关联修订；Ref[]，固定版本；空数组表示没有，不表示未知 |
 | `gaps` | `jsonb` | 否 | '[]'::jsonb | Issue[]；草稿缺口，不等于可应用 |
 | `actor_ref` | `jsonb` | 否 | 无 | 实际管理员、学生或服务身份，不能用模型声称的身份；Ref，见总册§3 |
@@ -883,6 +888,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | `adoption_seq` | `bigint` | 否 | 无 | 空间内从1递增 |
 | `application_ref` | `uuid` | 否 | 无 | 不可变课程应用；FK → `product.course_application.application_id` |
 | `target_basis_ref` | `uuid` | 否 | 无 | 采用时目标依据；FK → `product.target_basis.basis_id` |
+| `use_activity_guides` | `boolean` | 否 | false | 新空间创建时写 true；重新进入沿用原值 |
 | `previous_adoption_id` | `uuid` | 是 | 无 | 前一采用；FK → `product.space_adoption.adoption_id` |
 | `reason` | `text` | 否 | 无 | 首次选用原因；历史记录保留原应用调整原因 |
 | `event_ref` | `uuid` | 否 | 无 | 采用事件；逻辑引用runtime.events |
@@ -943,6 +949,29 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 
 每版有一个根。按版本和父节点取有序子节点；按版本和原页查覆盖数组，使用 GIN 索引。
 
+## 32. `product.course`
+
+| 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
+| --- | --- | --- | --- | --- |
+| course_id | uuid | 否 | 无 | 课程主键 |
+| domain_id | uuid | 否 | 无 | 所属领域，创建后固定 |
+| name | text | 否 | 无 | 去除首尾空格后非空，同领域有效课程名称唯一 |
+| deleted | boolean | 否 | 无 | 软删除状态，有有效教材时拒绝删除 |
+| source_event_id | uuid | 否 | 无 | 外键，写入本行的课程事实 |
+
+## 33. `product.activity_guide`
+
+| 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
+| --- | --- | --- | --- | --- |
+| id | uuid | 否 | 无 | 版本主键 |
+| family | uuid | 否 | 无 | 归属同一份指引的不同版本 |
+| activity | text | 否 | 无 | 讲解、答疑、检测或自由交谈 |
+| name | text | 否 | 无 | 指引名称 |
+| version | integer | 否 | 无 | 从 1 开始，同 family 内唯一 |
+| status | text | 否 | 无 | draft、published、retired、deleted |
+| body | text | 否 | 无 | 指引正文，已发布版本固定 |
+| source_event_id | uuid | 否 | 无 | 外键，产生该状态的指引事件 |
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -961,3 +990,6 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | v0.12 | 2026-11-27 | 登记整本教材版本、原文节点及目标固定提炼引用 |
 | v0.13 | 2026-11-28 | 登记提炼草稿正文、目标版本引用评估套。 |
 | v0.14 | 2026-11-28 | 登记教学提炼正文的知识和任务集合 |
+| v0.15 | 2026-11-28 | 登记迁移 0047 的课程、指引及固定选择 |
+| v0.16 | 2026-11-29 | 增加修订的教材和领域字段、目标删除标记，允许不完整草稿。 |
+| v0.17 | 2026-11-29 | 空间首次创建时固定是否启用活动 Prompt |

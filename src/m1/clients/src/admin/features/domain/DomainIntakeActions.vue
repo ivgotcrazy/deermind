@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElCheckbox, ElDialog, ElInput, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, post, postAccepted } from '../../../shared/api/http';
@@ -13,7 +14,7 @@ const { item, domainId, session } = defineProps<{
 const emit = defineEmits<{ saved: [] }>();
 const lifecycle = new AbortController();
 const opts = { session, signal: lifecycle.signal };
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const mode = ref<'associate' | 'discard'>('associate');
 const choices = ref<Schema['MemberRow'][]>([]);
 const parent = ref<Schema['InstanceView']>();
@@ -52,7 +53,7 @@ async function open(next: 'associate' | 'discard') {
   mode.value = next;
   error.value = '';
   status.value = '';
-  dialog.value?.showModal();
+  dialog.value = true;
   if (next === 'discard') return;
   try {
     const kind =
@@ -136,7 +137,7 @@ async function apply(data: IntakeCommand) {
       throw cause;
     }
   }
-  dialog.value?.close();
+  dialog.value = false;
   emit('saved');
 }
 
@@ -248,43 +249,48 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button type="button" class="secondary" @click="open('associate')">
+  <ElButton @click="open('associate')">
     {{
       item.kind === 'kc' ? '添加知识成分' : item.kind === 'task_instance' ? '关联任务' : '关联方法'
     }}
-  </button>
+  </ElButton>
   <slot />
-  <button type="button" class="destructive" @click="open('discard')">删除</button>
-  <dialog ref="dialog" aria-label="处理待入库内容">
+  <ElButton type="danger" @click="open('discard')">删除</ElButton>
+  <ElDialog
+    v-model="dialog"
+    class="admin-form-dialog"
+    :title="mode === 'discard' ? '删除待入库内容' : '选择领域定义'"
+    :show-close="false"
+    :close-on-click-modal="false"
+    width="min(560px, 94vw)"
+  >
     <form @submit.prevent="submit">
-      <h3>{{ mode === 'discard' ? '删除待入库内容' : '选择领域定义' }}</h3>
       <p>{{ item.title }}</p>
       <fieldset :disabled="busy">
         <template v-if="mode === 'associate'">
           <label
             >领域定义
-            <select v-model="chosen">
-              <option value="">{{ item.kind === 'kc' ? '新建知识成分' : '请选择' }}</option>
-              <option
+            <ElSelect v-model="chosen">
+              <ElOption value="" :label="item.kind === 'kc' ? '新建知识成分' : '请选择'" />
+              <ElOption
                 v-for="entry in choices"
                 :key="entry.object_ref.object_id"
                 :value="entry.object_ref.object_id"
-              >
-                {{ entry.name }}
-              </option>
-            </select>
+                :label="entry.name"
+              />
+            </ElSelect>
           </label>
-          <label v-if="needsMethod">
-            <input v-model="addMethod" type="checkbox" /> 同时把该方法加入本题采用的任务
-          </label>
+          <ElCheckbox v-if="needsMethod" v-model="addMethod"
+            >同时把该方法加入本题采用的任务</ElCheckbox
+          >
           <template v-if="item.kind === 'kc' && !chosen">
-            <label>知识含义 <textarea v-model="definition" required /></label>
-            <label>适用条件 <textarea v-model="conditions" required /></label>
+            <label>知识含义 <ElInput v-model="definition" type="textarea" required /></label>
+            <label>适用条件 <ElInput v-model="conditions" type="textarea" required /></label>
           </template>
         </template>
-        <label v-else-if="item.kind === 'task_instance'">
-          <input v-model="confirm" type="checkbox" /> 一同移除该题尚待入库的解法
-        </label>
+        <ElCheckbox v-else-if="item.kind === 'task_instance'" v-model="confirm"
+          >一同移除该题尚待入库的解法</ElCheckbox
+        >
       </fieldset>
       <p v-if="status" role="status">{{ status }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -297,11 +303,11 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <footer class="editor-footer">
-        <button type="button" class="secondary" @click="dialog?.close()">关闭</button
-        ><button type="submit" :disabled="busy">
+        <ElButton @click="dialog = false">关闭</ElButton
+        ><ElButton type="primary" native-type="submit" :disabled="busy">
           {{ mode === 'discard' ? '确认删除' : '确认' }}
-        </button>
+        </ElButton>
       </footer>
     </form>
-  </dialog>
+  </ElDialog>
 </template>

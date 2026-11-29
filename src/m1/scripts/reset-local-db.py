@@ -214,7 +214,7 @@ def verify_login(accounts: dict[str, str], role: str) -> None:
 
     def request(path: str, body: dict | None = None, headers: dict | None = None) -> dict:
         req = Request(
-            ORIGIN + "/api/m1/auth/" + path,
+            ORIGIN + "/api/m1/" + path,
             data=json.dumps(body).encode() if body is not None else None,
             headers={"Origin": ORIGIN, "Content-Type": "application/json", **(headers or {})},
         )
@@ -222,21 +222,45 @@ def verify_login(accounts: dict[str, str], role: str) -> None:
             return json.load(response)
 
     request(
-        "sign-in",
+        "auth/sign-in",
         {"login_identifier": accounts[role + "_login"], "password": accounts[role + "_password"]},
     )
-    session = request("session")
+    session = request("auth/session")
     if session["account"]["role"] != role:
         raise RuntimeError(f"{role} 登录角色不符")
+    if role == "admin":
+        from uuid import uuid4
+
+        defaults = Path(__file__).with_name("activity-guide-defaults.json")
+        guides = json.loads(defaults.read_text(encoding="utf-8"))
+        for guide in sorted(guides, key=lambda row: (row["family"], row["version"])):
+            request(
+                "activity-guides",
+                {**guide, "request_id": str(uuid4())},
+                {
+                    "X-Expected-Session": session["session_id"],
+                    "X-CSRF-Token": session["csrf_token"],
+                },
+            )
+        stored = request("activity-guides")
+        if (
+            len(stored) != 4
+            or {g["activity"] for g in stored} != {"explanation", "question", "detection", "chat"}
+            or not all(g["status"] == "published" and g["is_default"] for g in stored)
+        ):
+            raise RuntimeError("四类活动的默认 Prompt 未完整初始化")
     request(
-        "sign-out",
+        "auth/sign-out",
         {},
         {"X-Expected-Session": session["session_id"], "X-CSRF-Token": session["csrf_token"]},
     )
 
 
-def reset() -> None:
-    image = preflight()
+def reset(server_image: str | None = None) -> None:
+    current_image = preflight()
+    image = server_image or current_image
+    if server_image and not server_image.startswith("deermind/server:"):
+        raise ValueError("仅支持本机 deermind/server 镜像")
     accounts = credentials()
     print(f"重置本机开发库 {DB}，镜像 {image}", flush=True)
     try:
@@ -244,6 +268,9 @@ def reset() -> None:
         run_in_pod("check", local_migration_digest())
         stop_writers()
         print("API 和 Worker 已停止，正在清理旧工作和消息。", flush=True)
+        if image != current_image:
+            for component, app in zip(("api", "worker"), APPS, strict=True):
+                kube("set", "image", "--field-manager=helm", app, f"{component}={image}")
         run_in_pod("queues")
         rebuild_database()
         run_in_pod("initialize", data=json.dumps(accounts))
@@ -268,10 +295,12 @@ def reset() -> None:
 
 
 def main() -> None:
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-image", help="使用新应用镜像初始化并启动本机服务")
+    args = parser.parse_args()
     with Path("/run/lock/deermind-local-db-reset.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        reset()
+        reset(args.server_image)
 
 
 if __name__ == "__main__":

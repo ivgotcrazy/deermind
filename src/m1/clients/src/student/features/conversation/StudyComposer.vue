@@ -88,6 +88,7 @@ defineExpose({ focus: () => input.value?.focus() });
         </Button>
       </div>
       <label for="study-input" class="sr-only">输入消息</label>
+      <!-- eslint-disable-next-line vue/no-restricted-syntax -- 聊天输入按实际内容测量高度，并处理输入法组合键。 -->
       <textarea
         id="study-input"
         ref="input"
@@ -100,7 +101,7 @@ defineExpose({ focus: () => input.value?.focus() });
         @keydown="onKeydown"
       />
       <div class="input-toolbar">
-        <span id="study-input-help" role="status">
+        <span id="study-input-help" role="status" :class="{ shortcut: action !== 'stop' }">
           {{ action === 'stop' ? '正在处理上一条消息。' : 'Shift + Enter 换行' }}
         </span>
         <Button
@@ -124,12 +125,16 @@ defineExpose({ focus: () => input.value?.focus() });
 <style scoped>
 .input-frame {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 0.5rem;
+  row-gap: 0.35rem;
   min-width: 0;
-  padding: 0.625rem 0.625rem 0.4375rem;
-  border: 1px solid var(--border);
+  padding: 0.75rem;
+  border: 1px solid var(--study-rail-line);
+  box-shadow: 0 3px 14px rgb(23 58 45 / 6%);
   border-radius: 1rem;
-  background: var(--background);
+  background: var(--study-raised);
 }
 .input-frame:focus-within {
   border-color: var(--ring);
@@ -140,6 +145,7 @@ textarea {
   display: block;
   width: 100%;
   min-width: 0;
+  align-self: center;
   max-height: 5lh;
   overflow-y: auto;
   resize: none;
@@ -165,6 +171,7 @@ textarea::placeholder {
   font: var(--study-font-meta);
 }
 .citation {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 0.375rem;
@@ -175,6 +182,18 @@ textarea::placeholder {
   background: var(--secondary);
   color: var(--secondary-foreground);
   font: var(--study-font-meta);
+}
+.input-frame {
+  container-type: inline-size;
+}
+@container (max-width: 31rem) {
+  .shortcut {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 }
 .citation > svg {
   flex: none;

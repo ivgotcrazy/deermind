@@ -27,6 +27,7 @@ from deermind.product.public.courses import (
     CourseCheckCommand,
     CourseCheckReceipt,
     CourseCheckResult,
+    PurposeCheck,
 )
 from deermind.spaces.interaction.public import ConfigView
 from pydantic import TypeAdapter
@@ -69,7 +70,8 @@ class CourseChecks:
                 await db.execute(
                     text("""
                         SELECT c.application_id, c.revision,
-                            c.content_snapshot->'target_ref' AS target_ref
+                            c.content_snapshot->'target_ref' AS target_ref,
+                            c.content_snapshot->'readiness' AS readiness
                         FROM product.application_head h
                         JOIN product.course_application c
                             ON c.application_id=h.current_application_ref
@@ -79,6 +81,9 @@ class CourseChecks:
                 )
             ).one_or_none()
         return ApplicationHead(
+            readiness=TypeAdapter(list[PurposeCheck]).validate_json(canonical_json(row.readiness))
+            if row
+            else [],
             application_ref=facts.ref("course_application", row.application_id) if row else None,
             application_version=row.revision if row else None,
             target_revision=row.target_ref["revision"] if row else None,
@@ -107,6 +112,7 @@ class CourseChecks:
             text(
                 "SELECT to_jsonb(a)-'source_event_id'-'revision' FROM product.application_head h "
                 "JOIN product.course_application a ON a.application_id=h.current_application_ref "
+                "JOIN product.learning_target t ON t.target_id=h.target_id AND NOT t.deleted "
                 "WHERE h.textbook_id=:book AND h.target_id=:target"
             ),
             {"book": textbook, "target": target},
@@ -225,7 +231,7 @@ class CourseChecks:
         head = await db.scalar(
             text(
                 "SELECT head_revision FROM product.learning_target "
-                "WHERE textbook_id=:book AND target_id=:target"
+                "WHERE textbook_id=:book AND target_id=:target AND NOT deleted FOR SHARE"
             ),
             {"book": command.textbook_id, "target": command.target_ref.target_id},
         )
@@ -285,6 +291,20 @@ class CourseChecks:
         target = (
             await self.targets.detail(command.target_ref.target_id, command.target_ref.revision)
         ).target
+        if (
+            not target.title.strip()
+            or not target.extraction_id
+            or not target.assessment_id
+            or len(target.activity_guides) != 4
+            or not target.items
+            or any(
+                not i.chapter_refs
+                or not i.methods
+                or any(not m.aspects or not m.chapter_refs for m in i.methods)
+                for i in target.items
+            )
+        ):
+            raise RequestError(409, "not_ready", "请补全目标名称、课程、活动和达标要求。")
         configs: dict[str, ConfigView] = {}
         # 逐份读取活动配置，并按活动类型归集。
         for reference in command.activity_config_refs:

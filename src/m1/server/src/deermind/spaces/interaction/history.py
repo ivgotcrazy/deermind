@@ -1,7 +1,9 @@
 """按空间查询活动和正式消息，分页期间固定消息上界。"""
 
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
+from typing import TypedDict
 from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
@@ -11,12 +13,15 @@ from deermind.spaces.interaction.conversation_facts import ActivityFact, Revisio
 from deermind.spaces.interaction.public import (
     ActivityPage,
     ActivityRef,
+    ActivitySearchPage,
+    ActivityType,
     ActivityView,
     CurrentConversation,
     DetectionPlanRef,
     DetectionRoundView,
     MessagePage,
     MessageView,
+    RunState,
 )
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
@@ -133,6 +138,48 @@ async def current(db: AsyncConnection, scope: UUID) -> CurrentConversation:
     )
 
 
+class LifecycleContext(TypedDict):
+    enabled: bool
+    current: str
+    path: list[str]
+    return_on_finish: str | None
+    awaiting_feedback: bool
+    can_continue: bool
+    paused: list[dict[str, str]]
+
+
+async def lifecycle_context(
+    db: AsyncConnection, scope: UUID, current: CurrentConversation
+) -> LifecycleContext:
+    """只列本空间可恢复的叶活动，供本轮识别；提交时再查一次。"""
+    paused = await db.execute(
+        text(
+            "SELECT a.activity_id,a.name FROM interaction.activities a "
+            "JOIN interaction.activity_heads h USING(activity_id) "
+            "JOIN interaction.activity_revisions r USING(activity_id,revision) "
+            "WHERE a.scope_id=:scope AND a.guide_ref IS NOT NULL "
+            "AND r.run_state='paused' AND NOT EXISTS ("
+            "SELECT 1 FROM interaction.activities c "
+            "JOIN interaction.activity_heads ch USING(activity_id) "
+            "JOIN interaction.activity_revisions cr USING(activity_id,revision) "
+            "WHERE c.parent_id=a.activity_id AND cr.run_state='paused') "
+            "ORDER BY r.created_at DESC,a.activity_id LIMIT 20"
+        ),
+        {"scope": scope},
+    )
+    leaf = current.current_activity
+    state = await activity_at(db, scope, leaf.activity_ref.activity_id) if leaf else None
+    return {
+        "enabled": bool(state and state.identity.guide_ref),
+        "current": leaf.type if leaf else "free_chat",
+        "path": [item.name for item in current.path],
+        "return_on_finish": current.path[-2].name if len(current.path) >= 2 else None,
+        "awaiting_feedback": bool(state and state.position.reason == "awaiting_feedback"),
+        "can_continue": bool(current.current_round and current.current_round.can_continue),
+        "paused": [{"id": str(row.activity_id), "name": row.name} for row in paused],
+    }
+
+
 async def current_round(db: AsyncConnection, activity_id: UUID) -> DetectionRoundView | None:
     row = (
         await db.execute(
@@ -182,6 +229,96 @@ def _token(*values: str) -> str:
     return sha256(canonical_json(list(values)).encode()).hexdigest()
 
 
+async def _with_topics(
+    db: AsyncConnection, scope: UUID, items: list[ActivityView]
+) -> list[ActivityView]:
+    """检测目录优先显示第一道正式题的标题，历史页无需下载聊天。"""
+    ids = [item.activity_ref.activity_id for item in items if item.type == "detection"]
+    if not ids:
+        return items
+    titles = await db.execute(
+        text("""
+        SELECT DISTINCT ON (s.activity_id) s.activity_id, p.part->>'title'
+        FROM interaction.message_assignments s JOIN interaction.messages m USING(message_id)
+        CROSS JOIN LATERAL jsonb_array_elements(m.parts) WITH ORDINALITY AS p(part, ordinal)
+        WHERE m.scope_id=:scope AND s.activity_id=ANY(CAST(:ids AS uuid[]))
+          AND p.part->>'type'='question' AND p.part->>'purpose'='detection'
+        ORDER BY s.activity_id,m.message_seq,p.ordinal
+    """),
+        {"scope": scope, "ids": ids},
+    )
+    topics = dict(titles.tuples().all())
+    return [
+        item.model_copy(update={"topic": topics.get(item.activity_ref.activity_id)})
+        for item in items
+    ]
+
+
+async def search(
+    db: AsyncConnection,
+    account: UUID,
+    scope: UUID,
+    kind: ActivityType | None,
+    state: RunState | None,
+    since: datetime | None,
+    cursor: str | None,
+    limit: int,
+) -> ActivitySearchPage:
+    """先对整个空间的匹配项分页，再在同一句查询中补齐各自的祖先。"""
+    token = _token(str(account), str(scope), "activity_search", str(kind), str(state), str(since))
+    anchor = _cursor(token, cursor)
+    conditions = ["a.scope_id=:scope"]
+    values: dict[str, object] = {"scope": scope, "limit": limit, "take": limit + 1}
+    if kind:
+        conditions.append("a.type=:kind")
+        values["kind"] = kind
+    if state == "active":
+        conditions.append("r.run_state IN ('active','waiting_child')")
+    elif state:
+        conditions.append("r.run_state=:state")
+        values["state"] = state
+    if since:
+        conditions.append("a.started_at>=:since")
+        values["since"] = since
+    if anchor:
+        try:
+            previous = await activity_at(db, scope, UUID(anchor))
+        except (ValueError, RequestError) as error:
+            raise RequestError(400, "invalid_cursor", "找不到游标对应的活动。") from error
+        conditions.append("(a.started_at,a.activity_id)<(:anchor_time,:anchor_id)")
+        values.update(
+            anchor_time=previous.identity.started_at, anchor_id=previous.identity.activity_id
+        )
+    where = " AND ".join(conditions)
+    query = f"""
+        WITH RECURSIVE candidates AS (
+            SELECT a.activity_id,a.parent_id,a.started_at FROM interaction.activities a
+            JOIN interaction.activity_heads h USING(activity_id)
+            JOIN interaction.activity_revisions r USING(activity_id,revision)
+            WHERE {where} ORDER BY a.started_at DESC,a.activity_id DESC LIMIT :take
+        ), hits AS (
+            SELECT * FROM candidates ORDER BY started_at DESC,activity_id DESC LIMIT :limit
+        ), paths(activity_id,parent_id) AS (
+            SELECT activity_id,parent_id FROM hits
+            UNION
+            SELECT a.activity_id,a.parent_id FROM interaction.activities a
+            JOIN paths p ON p.parent_id=a.activity_id WHERE a.scope_id=:scope
+        ), page AS (
+            {_ACTIVITY} JOIN paths p ON p.activity_id=a.activity_id WHERE a.scope_id=:scope
+        )
+        SELECT page.*, h.activity_id AS matched_id, (SELECT count(*) FROM candidates)>:limit AS more
+        FROM page LEFT JOIN hits h ON h.activity_id=(identity->>'activity_id')::uuid
+        ORDER BY h.started_at DESC NULLS LAST,h.activity_id DESC
+    """
+    rows = (await db.execute(text(query), values)).mappings().all()
+    matched = [row["matched_id"] for row in rows if row["matched_id"] is not None]
+    return ActivitySearchPage(
+        items=await _with_topics(db, scope, [_state(row).view() for row in rows]),
+        match_ids=matched,
+        next_cursor=f"{token}.{matched[-1]}" if rows and rows[0]["more"] else None,
+    )
+
+
 async def directory(
     db: AsyncConnection,
     account: UUID,
@@ -227,7 +364,7 @@ async def directory(
     items = [_state(row).view() for row in rows[:limit]]
     # 实际取回超过页大小说明仍有下一页，生成续页游标。
     next_cursor = f"{token}.{items[-1].activity_ref.activity_id}" if len(rows) > limit else None
-    return ActivityPage(items=items, next_cursor=next_cursor)
+    return ActivityPage(items=await _with_topics(db, scope, items), next_cursor=next_cursor)
 
 
 async def messages(

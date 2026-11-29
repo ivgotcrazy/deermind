@@ -4,10 +4,12 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
+from deermind.abstractions.event_reading import EventFilter
 from deermind.abstractions.events import FactModel, Ref
 from deermind.foundation.system.files.uploads import JsonUUID
 from deermind.foundation.system.public.errors import Issue
 from deermind.product.public.authentication import AccountView
+from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.chapter_associations import ChapterAssociationView
 from deermind.product.public.learning_targets import GoalItem, TargetRef
 from deermind.product.public.materials import RequestId, Revision
@@ -71,6 +73,7 @@ class EvaluationGap(FactModel):
 
 
 class CourseSnapshot(FactModel):
+    activity_guides: list[ActivityGuide] = Field(default_factory=list[ActivityGuide])
     extraction_id: JsonUUID | None = None
     textbook_title: str
     target_ref: TargetRef
@@ -143,6 +146,8 @@ class SpaceRow(FactModel):
     space_id: UUID
     student_id: UUID
     student_name: str
+    student_login: str | None = None
+    last_studied_at: datetime | None = None
     textbook_id: UUID
     textbook_title: str
     target_id: UUID
@@ -184,6 +189,7 @@ class SpaceReceipt(FactModel):
 
 
 class ApplicationHead(FactModel):
+    readiness: list[PurposeCheck] = Field(default_factory=list[PurposeCheck])
     application_ref: Ref | None
     application_version: int | None
     target_revision: int | None
@@ -231,6 +237,9 @@ class LearningSpaceService(Protocol):
         name: str,
         cursor: str | None,
         limit: int,
+        *,
+        keyword: str = "",
+        space_id: UUID | None = None,
     ) -> SpaceList: ...
     async def current_adoption(self, account: AccountView, space_id: UUID) -> AdoptionView: ...
     async def workspace(self, account: AccountView, space_id: UUID) -> SpaceWorkspace: ...
@@ -248,4 +257,9 @@ class LearningSpaceService(Protocol):
         after: int,
         upper: int | None,
         limit: int,
+        *,
+        filters: EventFilter | None = None,
+        descending: bool = False,
     ) -> dict[str, JsonValue]: ...
+
+    async def event_detail(self, scope: UUID, event: UUID) -> dict[str, JsonValue]: ...

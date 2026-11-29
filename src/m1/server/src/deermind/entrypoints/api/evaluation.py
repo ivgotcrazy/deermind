@@ -172,7 +172,13 @@ async def read_basis(
     # 按视图类型分派对应评价依据查询，每种视图要求的引用参数不同。
     if view == "target" and result_id and item_id:
         # 目标视图：按结果与条目定位目标掌握情况。
-        result = await service.target(scope_id, result_id, item_id, after, limit)
+        if any((method_id, method_version, aspect_code)) and not all(
+            (method_id, method_version, aspect_code)
+        ):
+            raise RequestError(400, "invalid_request", "请选择完整的方法版本和评价方面。")
+        result = await service.target(
+            scope_id, result_id, item_id, after, limit, method_id, method_version, aspect_code
+        )
     elif view == "evidence" and evidence_id:
         # 证据视图：直接取单条证据，无需续页。
         return await service.evidence(scope_id, evidence_id, event_id)

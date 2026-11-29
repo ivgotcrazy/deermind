@@ -117,7 +117,15 @@ class CourseSpaces:
         return identity
 
     async def list_events(
-        self, scope: UUID, event_types: tuple[str, ...], after: int, upper: int | None, limit: int
+        self,
+        scope: UUID,
+        event_types: tuple[str, ...],
+        after: int,
+        upper: int | None,
+        limit: int,
+        *,
+        filters: EventFilter | None = None,
+        descending: bool = False,
     ) -> dict[str, JsonValue]:
         async with self.engine.connect() as db:
             await self.row(db, scope)
@@ -125,7 +133,8 @@ class CourseSpaces:
             return await self.materials.reader.query_metadata(
                 "learning_space",
                 scope,
-                filters=EventFilter(event_types=event_types),
+                filters=filters or EventFilter(event_types=event_types),
+                descending=descending,
                 after_seq=after,
                 upper_seq=upper,
                 limit=limit,
@@ -133,6 +142,11 @@ class CourseSpaces:
         except ValueError as error:
             # 事件序号/游标参数非法，转为请求错误。
             raise RequestError(400, "invalid_request", str(error)) from error
+
+    async def event_detail(self, scope: UUID, event: UUID) -> dict[str, JsonValue]:
+        from deermind.product.learning.space_audit import event_detail
+
+        return await event_detail(self.materials.reader, scope, event)
 
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
@@ -229,7 +243,7 @@ class CourseSpaces:
         course = (
             await db.execute(
                 text(
-                    "SELECT content_snapshot,revision FROM product.course_application "
+                    "SELECT content_snapshot,revision,textbook_id FROM product.course_application "
                     "WHERE application_id=:id"
                 ),
                 {"id": adoption.application_ref},
@@ -240,12 +254,30 @@ class CourseSpaces:
             raise RuntimeError("Missing adopted course")
         from deermind.product.public.courses import CourseSnapshot
 
+        snapshot = CourseSnapshot.model_validate_json(canonical_json(course.content_snapshot))
+        if snapshot.extraction_id and any(c.title == "未题名章节" for c in snapshot.chapters):
+            from deermind.product.learning.book_chapters import chapters
+
+            names = {
+                c.chapter_id: c.title
+                for c in await chapters(db, course.textbook_id, snapshot.extraction_id)
+            }
+            snapshot = snapshot.model_copy(
+                update={
+                    "chapters": [
+                        c.model_copy(update={"title": names[c.chapter_id]})
+                        if c.title == "未题名章节" and c.chapter_id in names
+                        else c
+                        for c in snapshot.chapters
+                    ]
+                }
+            )
         return AdoptionView(
             adoption_ref=facts.ref("space_adoption", adoption.adoption_id, adoption.adoption_seq),
             application_ref=facts.ref("course_application", adoption.application_ref),
             application_version=course.revision,
             target_basis_ref=facts.ref("target_basis", adoption.target_basis_ref),
-            snapshot=CourseSnapshot.model_validate_json(canonical_json(course.content_snapshot)),
+            snapshot=snapshot,
         )
 
     async def protect_basis(self, db: AsyncConnection, scope: UUID) -> UUID:
@@ -413,6 +445,7 @@ class CourseSpaces:
             adoption_id=adoption_id,
             space_id=space.space_id,
             adoption_seq=1,
+            use_activity_guides=True,
             application_ref=course.application_id,
             target_basis_ref=course.target_basis_ref,
             previous_adoption_id=None,
@@ -668,6 +701,7 @@ class CourseSpaces:
                     text(
                         "SELECT a.application_id,a.textbook_id,a.content_snapshot,a.revision FROM "
                         "product.application_head h "
+                        "JOIN product.learning_target g ON g.target_id=h.target_id AND NOT g.deleted "
                         "JOIN product.course_application a ON "
                         "a.application_id=h.current_application_ref "
                         "JOIN product.textbook t ON t.textbook_id=h.textbook_id "
@@ -703,6 +737,9 @@ class CourseSpaces:
         name: str,
         cursor: str | None,
         limit: int,
+        *,
+        keyword: str = "",
+        space_id: UUID | None = None,
     ) -> SpaceList:
         if account.role == "student":
             if student not in (None, account.account_id):
@@ -711,7 +748,7 @@ class CourseSpaces:
             # 强制按本人账号过滤。
             student = account.account_id
         token = sha256(
-            f"{account.account_id}:{student}:{textbook}:{target}:{name}".encode()
+            f"{account.account_id}:{student}:{textbook}:{target}:{name}:{keyword}:{space_id}".encode()
         ).hexdigest()
         after = cursor_position(cursor, token)
         async with self.engine.connect() as db:
@@ -731,7 +768,11 @@ class CourseSpaces:
                     await db.execute(
                         text(
                             "SELECT s.space_id,s.student_id,p.display_name AS "
-                            "student_name,s.created_at,"
+                            "student_name,p.login_identifier AS student_login,s.created_at,"
+                            "(SELECT max(e.occurred_at) FROM runtime.events e WHERE "
+                            "e.scope_kind='learning_space' AND e.scope_id=s.space_id AND "
+                            "(e.event_type='AnswerSubmitted' OR (e.event_type='ChatMessageRecorded' "
+                            "AND e.payload->>'role'='student'))) AS last_studied_at,"
                             "s.textbook_id,s.target_id,c.revision AS application_version,"
                             "jsonb_build_object('owner','product','type','course_application',"
                             "'id',c.application_id) AS application_ref,"
@@ -748,6 +789,10 @@ class CourseSpaces:
                             "AND (CAST(:book AS uuid) IS NULL OR s.textbook_id=:book) "
                             "AND (CAST(:target AS uuid) IS NULL OR s.target_id=:target) "
                             "AND strpos(lower(p.display_name),lower(:name))>0 "
+                            "AND (CAST(:space AS uuid) IS NULL OR s.space_id=:space) "
+                            "AND strpos(lower(concat_ws(' ',p.display_name,p.login_identifier,s.space_id, "
+                            "c.content_snapshot->>'textbook_title', c.content_snapshot->>'target_title', "
+                            "concat(p.display_name,' · ',c.content_snapshot->>'target_title'))),lower(:keyword))>0 "
                             "AND (CAST(:after AS uuid) IS NULL OR s.space_id>:after) ORDER BY "
                             "s.space_id LIMIT :limit"
                         ),
@@ -756,6 +801,8 @@ class CourseSpaces:
                             "book": textbook,
                             "target": target,
                             "name": name,
+                            "space": space_id,
+                            "keyword": keyword,
                             "after": after,
                             "limit": limit + 1,
                         },

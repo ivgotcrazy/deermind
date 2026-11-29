@@ -1,15 +1,26 @@
 <script setup lang="ts">
-import { ElButton, ElTabPane, ElTabs } from 'element-plus';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  ElButton,
+  ElInput,
+  ElSelect,
+  ElOption,
+  ElEmpty,
+  ElMessageBox,
+  ElCheckbox,
+  ElTag,
+  ElTable,
+  ElTableColumn,
+} from 'element-plus';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
-import { get, post } from '../../../shared/api/http';
-import { listDomains, type DomainSession } from '../domain/api';
+import { ApiError, get, post } from '../../../shared/api/http';
+import { type DomainSession } from '../domain/api';
 import type { TextbookRow } from '../materials/api';
 import CourseApplication from './CourseApplication.vue';
 import { bookPath, fixedChapters } from '../../../shared/book/editions';
 import TargetPromptChoices from './TargetPromptChoices.vue';
-import { promptPreview, type Choices } from '../interaction/promptPreview';
-import { methodKey, methodNames } from './methodNames';
+import { activities, type Guide, type Choices } from '../interaction/promptPreview';
+import { methodKey } from './methodNames';
 
 type Schema = components['schemas'];
 type Target = Schema['TargetView'];
@@ -19,24 +30,33 @@ type Association = Schema['ChapterAssociationView'];
 type Chapter = { id: string; title: string; revision: number; tasks: Association[] };
 type Item = { draft: Goal; key: string; claim: Claim };
 const props = defineProps<{ session: DomainSession }>();
-const { guides, bindings } = promptPreview(props.session.session_id);
+const guides = ref<Guide[]>([]);
 const promptChoices = ref<Choices>({});
-const targetKey = (target: Target) =>
-  target.target_ref.target_id + ':' + target.target_ref.revision;
+const defaults = ref<Choices>({});
 const lifecycle = new AbortController();
-const domains = ref<Schema['DomainRow'][]>();
+const courses = ref<Schema['CourseRow'][]>([]);
+const bookId = ref(''),
+  search = ref(''),
+  step = ref(0),
+  selectedItem = ref('');
+const steps = ['选择课程', '活动配置', '达标要求', '检查与发布'];
+const domains = ref<{ id: string; name: string }[]>([]);
 const domainId = ref('');
-const activeDomain = computed(() =>
-  domains.value?.find((row) => row.object_ref.object_id === domainId.value),
-);
-const loadingBooks = ref(false);
+const filterDomain = ref('');
+const filterCourse = ref('');
+const published = computed(() => editing.value?.published === true);
+const domainName = (id?: string | null) => domains.value.find((d) => d.id === id)?.name ?? '待选择';
+const courseOptions = (domain: string) =>
+  courses.value.filter((c) => !domain || c.domain_id === domain);
+watch(filterDomain, () => {
+  filterCourse.value = '';
+});
+const activeCourse = computed(() => courses.value.find((c) => c.textbook_id === bookId.value));
 const books = ref<TextbookRow[]>([]);
-const bookId = ref('');
 const targets = ref<Target[]>([]);
 const claims = ref<Schema['ClaimRow'][]>([]);
 const chapters = ref<Chapter[]>([]);
 const draftItems = ref<Item[]>([]);
-const claimId = ref('');
 const editionOptions = ref<Schema['EditionInfo'][]>([]);
 const extractionId = ref('');
 const modelId = ref('');
@@ -46,7 +66,6 @@ let editionRead = 0,
 async function chooseModel(id: string) {
   const attempt = ++modelRead;
   modelId.value = id;
-  claimId.value = '';
   claims.value = [];
   draftItems.value = [];
   if (id) {
@@ -78,6 +97,18 @@ async function chooseEdition(id: string) {
       }),
     ]);
     if (attempt === editionRead) {
+      names.value = Object.fromEntries(
+        fixed.flatMap((ch) =>
+          ch.tasks.flatMap((t) =>
+            t.method_refs.map((m, i) => [methodKey(m), t.method_names[i] ?? '所选方法']),
+          ),
+        ),
+      );
+      taskNames.value = Object.fromEntries(
+        fixed.flatMap((ch) =>
+          ch.tasks.map((t) => [t.task_ref.object_id + ':' + t.task_ref.version, t.name]),
+        ),
+      );
       chapters.value = fixed;
       standards.value = models.filter((m) => m.status === 'published');
     }
@@ -87,19 +118,63 @@ async function chooseEdition(id: string) {
 }
 const editing = ref<Target>();
 const creating = ref(false);
-const panel = ref<'edit' | 'application'>('edit');
+
 const title = ref('');
 const names = ref<Record<string, string>>({});
+const taskNames = ref<Record<string, string>>({});
 const error = ref('');
 const status = ref('');
 const busy = ref(false);
 const activeBook = computed(() => books.value.find((book) => book.textbook_id === bookId.value));
-const targetChapters = computed(() => {
-  const selected = new Set(editing.value?.items.flatMap((item) => item.chapter_refs));
-  return chapters.value
-    .filter((chapter) => selected.has(chapter.id))
-    .map((chapter) => chapter.title);
-});
+const courseName = (id?: string | null) =>
+  courses.value.find((c) => c.textbook_id === id)?.name ?? '待选择';
+const visibleTargets = computed(() =>
+  targets.value.filter(
+    (t) =>
+      (!filterDomain.value || filterDomain.value === t.domain_id) &&
+      (!filterCourse.value || filterCourse.value === t.textbook_id) &&
+      (t.title + ' ' + courseName(t.textbook_id))
+        .toLowerCase()
+        .includes(search.value.trim().toLowerCase()),
+  ),
+);
+const activeItem = computed(
+  () => draftItems.value.find((i) => i.key === selectedItem.value) ?? draftItems.value[0],
+);
+const complete = (item: Item) =>
+  !!item.draft.chapter_refs.length &&
+  !!item.draft.methods.length &&
+  item.draft.methods.every((m) => m.aspects.length > 0) &&
+  (item.draft.method_mode !== 'specified' || item.draft.methods.length === 1);
+const selections = computed(() =>
+  activities.map((a) => guides.value.find((g) => g.id === promptChoices.value[a.id])),
+);
+const ready = computed(() => [
+  !!title.value.trim() && !!activeBook.value,
+  selections.value.every((g) => g?.status === 'published'),
+  !!modelId.value && draftItems.value.length > 0 && draftItems.value.every(complete),
+]);
+const modeNames = { specified: '指定方法', any_one: '任选一种', each: '每种方法均须达标' };
+function requirement(item: Item) {
+  return (
+    item.draft.methods
+      .map((m) => {
+        const aspects = m.aspects
+          .map(
+            (a) =>
+              item.claim.definition.aspects.find((x) => x.code === a.aspect_ref.aspect_code)?.label,
+          )
+          .filter(Boolean);
+        return (
+          (names.value[methodKey(m.method_ref)] ?? '所选方法') +
+          '（' +
+          (aspects.join('、') || '待选评价方面') +
+          '）'
+        );
+      })
+      .join(item.draft.method_mode === 'any_one' ? ' 或 ' : '、') || '尚未选择方法'
+  );
+}
 const path = '/api/m1/learning-targets';
 const compare = (a: { object_id: string; version: number }, b: typeof a) =>
   a.object_id === b.object_id && a.version === b.version;
@@ -108,13 +183,8 @@ async function loadBook(book: TextbookRow) {
   busy.value = true;
   try {
     const session = props.session;
-    const [targetList, editions] = await Promise.all([
-      get('/api/m1/learning-targets', { session, query: { textbook_id: book.textbook_id } }),
-      get(bookPath, { session, params: { book: book.textbook_id } }),
-    ]);
-    if (activeBook.value?.textbook_id !== book.textbook_id) return;
-    editionOptions.value = editions;
-    targets.value = targetList.items;
+    const editions = await get(bookPath, { session, params: { book: book.textbook_id } });
+    if (activeBook.value?.textbook_id === book.textbook_id) editionOptions.value = editions;
   } catch (caught) {
     error.value = (caught as Error).message;
   } finally {
@@ -129,68 +199,113 @@ function reset() {
   standards.value = [];
   claims.value = [];
   promptChoices.value = {};
-  panel.value = 'edit';
+
   editing.value = undefined;
   creating.value = false;
   title.value = '';
   draftItems.value = [];
   names.value = {};
-  claimId.value = '';
 }
 
 function createTarget() {
   reset();
+  promptChoices.value = { ...defaults.value };
+  savedSignature = '';
+  pendingWrite = undefined;
+  domainId.value = '';
+  bookId.value = '';
+  step.value = 0;
+  error.value = '';
+  status.value = '';
+  editionOptions.value = [];
   extractionId.value = '';
   chapters.value = [];
   creating.value = true;
 }
 
-watch(domainId, async (id, _, onCleanup) => {
-  bookId.value = '';
-  books.value = [];
-  error.value = '';
-  loadingBooks.value = !!id;
-  if (!id) return;
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
+async function loadTargets() {
+  let cursor: string | undefined;
+  const result: Target[] = [];
+  do {
+    const page = await get('/api/m1/learning-targets', {
+      session: props.session,
+      signal: lifecycle.signal,
+      query: { cursor },
+    });
+    result.push(...page.items);
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  targets.value = result;
+}
+onMounted(async () => {
+  busy.value = true;
+  const opts = { session: props.session, signal: lifecycle.signal };
   try {
-    const rows: TextbookRow[] = [];
+    const [catalog, guideRows] = await Promise.all([
+      get('/api/m1/course-catalog', opts),
+      get('/api/m1/activity-guides', opts),
+      loadTargets(),
+    ]);
+    courses.value = catalog;
+    const domainRows = await get('/api/m1/domains', opts);
+    domains.value = domainRows.items
+      .filter((d) => !d.is_deleted)
+      .map((d) => ({ id: d.object_ref.object_id, name: d.name }));
+    defaults.value = Object.fromEntries(
+      guideRows.filter((guide) => guide.is_default).map((guide) => [guide.activity, guide.id]),
+    );
+    guides.value = guideRows.map(({ id, family, version, activity, name, status, body }) => ({
+      id,
+      family,
+      version,
+      activity,
+      name,
+      status,
+      body,
+    }));
     let cursor: string | undefined;
     do {
-      const page = await get('/api/m1/textbooks', {
-        session: props.session,
-        signal: controller.signal,
-        query: { domain_id: id, cursor },
-      });
-      rows.push(...page.items);
+      const page = await get('/api/m1/textbooks', { ...opts, query: { cursor } });
+      books.value.push(...page.items);
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
-    if (controller.signal.aborted) return;
-    books.value = rows;
-    if (rows.length === 1 && rows[0]) bookId.value = rows[0].textbook_id;
-  } catch (caught) {
-    if (!controller.signal.aborted) error.value = (caught as Error).message;
+  } catch (e) {
+    if (!lifecycle.signal.aborted) error.value = (e as Error).message;
   } finally {
-    if (!controller.signal.aborted) loadingBooks.value = false;
+    busy.value = false;
   }
 });
-
-watch(activeBook, (book) => {
-  reset();
-  claims.value = [];
-  targets.value = [];
-  chapters.value = [];
-  status.value = '';
-  error.value = '';
-  if (book) void loadBook(book);
-});
-void listDomains(props.session, lifecycle.signal)
-  .then((data) => {
-    domains.value = data.items;
-  })
-  .catch((caught: Error) => {
-    if (!lifecycle.signal.aborted) error.value = caught.message;
-  });
+async function changeBook(id: string) {
+  if (id === bookId.value) return;
+  if (draftItems.value.length) {
+    try {
+      await ElMessageBox.confirm('更换课程会清空已选任务与评估标准。', '更换课程', {
+        confirmButtonText: '更换',
+        cancelButtonText: '保留当前课程',
+      });
+    } catch {
+      return;
+    }
+  }
+  bookId.value = id;
+  editionOptions.value = [];
+  await chooseEdition('');
+  if (activeBook.value) await loadBook(activeBook.value);
+}
+async function changeBasis(id: string, level: 'edition' | 'model') {
+  if (draftItems.value.length) {
+    try {
+      await ElMessageBox.confirm('更换版本后需要重新选择任务及方法。', '更换评价依据', {
+        confirmButtonText: '更换',
+        cancelButtonText: '取消',
+      });
+    } catch {
+      return;
+    }
+  }
+  if (level === 'edition') await chooseEdition(id);
+  else await chooseModel(id);
+}
 onBeforeUnmount(() => lifecycle.abort());
 
 async function readClaim(ref: Schema['ClaimRef']) {
@@ -200,40 +315,57 @@ async function readClaim(ref: Schema['ClaimRef']) {
     query: { revision: ref.revision },
   });
   const claim = result.claim;
-  const labels = await methodNames(
-    props.session,
-    claim.definition.domain_id,
-    claim.definition.methods.map((method) => method.method_ref),
-  );
-  names.value = { ...names.value, ...labels };
   return claim;
 }
 
-async function addGoal() {
-  const row = claims.value.find((entry) => entry.claim_ref.claim_id === claimId.value);
+function taskName(t: { object_id: string; version: number }, fallback: string) {
+  return taskNames.value[t.object_id + ':' + t.version] ?? fallback;
+}
+
+async function toggleTask(id: string, checked: boolean) {
+  if (published.value) return;
+  if (!checked) {
+    draftItems.value = draftItems.value.filter((i) => i.draft.claim_ref.claim_id !== id);
+    return;
+  }
+  const basis = modelRead;
+  const row = claims.value.find((entry) => entry.claim_ref.claim_id === id);
   if (!row) return;
   try {
     const claim = await readClaim(row.claim_ref);
-    draftItems.value.push({
+    if (
+      basis !== modelRead ||
+      draftItems.value.some((i) => i.draft.claim_ref.claim_id === row.claim_ref.claim_id)
+    )
+      return;
+    const item: Item = {
       key: crypto.randomUUID(),
       claim,
       draft: {
-        title: claim.definition.title,
+        title: taskName(claim.definition.task_ref, claim.definition.title),
         claim_ref: row.claim_ref,
         chapter_refs: [],
         task_conditions: { description: '' },
         method_mode: 'each',
         methods: [],
       },
-    });
+    };
+    item.draft.chapter_refs = options(item).map((c) => c.id);
+    draftItems.value.push(item);
+    selectedItem.value = item.key;
   } catch (caught) {
     error.value = (caught as Error).message;
   }
 }
 
 async function open(target: Target) {
+  hydrating = true;
+  pendingWrite = undefined;
   busy.value = true;
   try {
+    domainId.value = target.domain_id ?? '';
+    bookId.value = target.textbook_id ?? '';
+    if (activeBook.value) await loadBook(activeBook.value);
     await chooseEdition(target.extraction_id ?? '');
     await chooseModel(target.assessment_id ?? '');
     draftItems.value = await Promise.all(
@@ -245,14 +377,22 @@ async function open(target: Target) {
     );
 
     editing.value = target;
-    promptChoices.value = { ...bindings.get(targetKey(target)) };
+    promptChoices.value = Object.fromEntries(
+      (target.activity_guides ?? []).map((g) => [g.activity, g.id]),
+    );
+
     creating.value = false;
-    panel.value = 'edit';
+
     title.value = target.title;
+    const missing = ready.value.findIndex((ok) => !ok);
+    step.value = target.published || missing < 0 ? 3 : missing;
+    savedSignature = signature.value;
     status.value = '';
+    error.value = '';
   } catch (caught) {
     error.value = (caught as Error).message;
   } finally {
+    hydrating = false;
     busy.value = false;
   }
 }
@@ -274,11 +414,6 @@ function sources(item: Item, method: Schema['SolutionRef']) {
           association.method_refs.some((choice) => compare(choice, method)),
       ),
   );
-}
-function refreshSources(item: Item) {
-  for (const method of item.draft.methods)
-    method.chapter_refs = sources(item, method.method_ref).map((chapter) => chapter.id);
-  item.draft.methods = item.draft.methods.filter((method) => method.chapter_refs.length > 0);
 }
 function selection(item: Item, method: Schema['SolutionRef']) {
   return item.draft.methods.find((entry) => compare(entry.method_ref, method));
@@ -310,404 +445,772 @@ function toggleAspect(
   else method.aspects = method.aspects.filter((rule) => rule.aspect_ref.aspect_code !== aspect);
 }
 
-async function save() {
-  const book = activeBook.value;
-  if (!book) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    const data = {
-      title: title.value,
-      extraction_id: extractionId.value,
-      assessment_id: modelId.value,
-      textbook_id: book.textbook_id,
-      request_id: crypto.randomUUID(),
-      items: draftItems.value.map((item) => item.draft),
-    };
+const data = computed(() => ({
+  title: title.value.trim(),
+  domain_id: domainId.value || null,
+  textbook_id: bookId.value || null,
+  extraction_id: extractionId.value || null,
+  assessment_id: modelId.value || null,
+  activity_guides: selections.value.filter((g): g is Guide => !!g),
+  items: draftItems.value.map((i) => i.draft),
+}));
+const signature = computed(() => JSON.stringify(data.value));
+let hydrating = false;
+let savedSignature = '';
+let pendingWrite: { signature: string; id: string } | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let writing: Promise<void> | undefined;
+
+async function writeChanges() {
+  while (!hydrating && (creating.value || editing.value) && !published.value) {
+    const current = signature.value;
+    if (current === savedSignature || (!editing.value && !title.value.trim() && !domainId.value))
+      return;
+    // A retry of an ambiguous write must use its original request and body.
+    pendingWrite ??= { signature: current, id: crypto.randomUUID() };
+    const submitted = pendingWrite;
+    const values = JSON.parse(submitted.signature) as typeof data.value;
+    for (const i of values.items) {
+      i.item_id = editing.value?.items.find(
+        (old) => old.claim_ref.claim_id === i.claim_ref.claim_id,
+      )?.item_id;
+    }
+    const command = editing.value
+      ? {
+          action: 'update' as const,
+          target_id: editing.value.target_ref.target_id,
+          expected_revision: editing.value.target_ref.revision,
+        }
+      : { action: 'create' as const };
     const { result } = await post(
       path,
-      editing.value
-        ? {
-            ...data,
-            action: 'update',
-            target_id: editing.value.target_ref.target_id,
-            expected_revision: editing.value.target_ref.revision,
-          }
-        : { ...data, action: 'create' },
+      { ...values, ...command, request_id: submitted.id },
       { session: props.session },
     );
-    await loadBook(book);
-    bindings.set(targetKey(result.target), { ...promptChoices.value });
-    await open(result.target);
-    status.value = `已保存修订 ${result.target.target_ref.revision}`;
-  } catch (caught) {
-    error.value = (caught as Error).message;
-  } finally {
-    busy.value = false;
+    editing.value = result.target;
+    targets.value = [
+      result.target,
+      ...targets.value.filter((t) => t.target_ref.target_id !== result.target.target_ref.target_id),
+    ];
+    savedSignature = submitted.signature;
+    pendingWrite = undefined;
+    status.value = '草稿已自动保存';
+    error.value = '';
   }
+}
+
+async function flush() {
+  clearTimeout(timer);
+  if (!writing)
+    writing = writeChanges().finally(() => {
+      writing = undefined;
+    });
+  try {
+    await writing;
+    return true;
+  } catch (e) {
+    error.value = (e as Error).message;
+    status.value = '草稿尚未保存';
+    if (e instanceof ApiError && e.status < 500 && e.status !== 408) pendingWrite = undefined;
+    return false;
+  }
+}
+watch(
+  signature,
+  () => {
+    if (
+      hydrating ||
+      published.value ||
+      (!creating.value && !editing.value) ||
+      signature.value === savedSignature
+    )
+      return;
+    status.value = '正在自动保存…';
+    clearTimeout(timer);
+    timer = setTimeout(() => void flush(), 300);
+  },
+  { flush: 'sync' },
+);
+function protectUnsaved(event: BeforeUnloadEvent) {
+  if (
+    !hydrating &&
+    (creating.value || editing.value) &&
+    !published.value &&
+    (writing || pendingWrite || signature.value !== savedSignature) &&
+    (editing.value || title.value.trim() || domainId.value)
+  ) {
+    void flush();
+    event.preventDefault();
+    event.returnValue = '';
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', protectUnsaved));
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', protectUnsaved);
+  void flush();
+});
+async function leave() {
+  if (await flush()) {
+    reset();
+    status.value = '';
+    error.value = '';
+  }
+}
+async function navigate(to: number) {
+  if (await flush()) step.value = to;
+}
+async function changeDomain(id: string) {
+  if (id === domainId.value) return;
+  await changeBook('');
+  if (!bookId.value) domainId.value = id;
+}
+async function removeTarget(t: Target) {
+  try {
+    await ElMessageBox.confirm(
+      '删除后将无法再选用这个学习目标。',
+      '删除' + (t.title || '未命名学习目标'),
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await post(
+      path,
+      {
+        action: 'delete',
+        target_id: t.target_ref.target_id,
+        expected_revision: t.target_ref.revision,
+        request_id: crypto.randomUUID(),
+      },
+      { session: props.session },
+    );
+    await loadTargets();
+    error.value = '';
+    status.value = '学习目标已删除';
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function markPublished() {
+  if (editing.value) editing.value.published = true;
+  status.value = '学习目标已发布';
+  void loadTargets();
 }
 </script>
 
 <template>
-  <section aria-label="目标管理">
+  <section class="goals" aria-label="学习目标">
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="status" role="status">{{ status }}</p>
-    <template v-if="!editing && !creating">
-      <h1 class="target-title">目标管理</h1>
-      <div class="admin-list-toolbar target-filters">
-        <label for="target-domain">领域</label>
-        <select id="target-domain" v-model="domainId" :disabled="busy || !domains?.length">
-          <option value="">请选择领域</option>
-          <option
-            v-for="row in domains"
-            :key="row.object_ref.object_id"
-            :value="row.object_ref.object_id"
-          >
-            {{ row.name }}
-          </option>
-        </select>
-        <label for="target-book">教材</label>
-        <select id="target-book" v-model="bookId" :disabled="busy || loadingBooks || !books.length">
-          <option value="">{{ domainId ? '请选择教材' : '请先选择领域' }}</option>
-          <option v-for="book in books" :key="book.textbook_id" :value="book.textbook_id">
-            {{ book.metadata.title }}
-          </option>
-        </select>
-        <ElButton type="primary" :disabled="busy || !activeBook" @click="createTarget"
-          >新建目标</ElButton
-        >
+
+    <template v-if="!creating && !editing">
+      <nav class="admin-crumb" aria-label="面包屑">
+        <span aria-current="page">学习目标</span
+        ><span v-if="status" class="draft-state" role="status">{{ status }}</span>
+      </nav>
+      <div class="admin-list-toolbar">
+        <label for="filter-domain">所属领域</label>
+        <ElSelect id="filter-domain" v-model="filterDomain" clearable placeholder="全部领域">
+          <ElOption v-for="d in domains" :key="d.id" :label="d.name" :value="d.id" />
+        </ElSelect>
+        <label for="filter-course">所属课程</label>
+        <ElSelect id="filter-course" v-model="filterCourse" clearable placeholder="全部课程">
+          <ElOption
+            v-for="c in courseOptions(filterDomain).filter((c) => c.textbook_id)"
+            :key="c.course_id"
+            :label="c.name"
+            :value="c.textbook_id!"
+          />
+        </ElSelect>
+        <label for="goal-search">学习目标</label>
+        <ElInput
+          id="goal-search"
+          v-model="search"
+          clearable
+          placeholder="搜索目标或课程"
+          aria-label="搜索学习目标"
+        />
+        <ElButton type="primary" :disabled="busy" @click="createTarget">新建学习目标</ElButton>
       </div>
-      <p v-if="!error && !domains" role="status">正在读取领域…</p>
-      <p v-else-if="loadingBooks" role="status">正在读取该领域的教材…</p>
-      <p v-else-if="busy" role="status">正在读取学习目标…</p>
-      <table v-else-if="targets.length" aria-label="已保存的学习目标" class="admin-data-table">
-        <thead>
-          <tr>
-            <th>学习目标</th>
-            <th>目标版本</th>
-            <th>目标项</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="target in targets" :key="target.target_ref.target_id">
-            <td>
-              <button
-                type="button"
-                :aria-label="target.title + ' · v' + target.target_ref.revision"
-                @click="open(target)"
-              >
-                {{ target.title }}
-              </button>
-            </td>
-            <td>v{{ target.target_ref.revision }}</td>
-            <td>{{ target.items.length }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-else-if="!error" class="target-empty" role="status">
-        <template v-if="!domains?.length">暂无可选领域。</template>
-        <template v-else-if="!domainId">请先选择领域和教材。</template>
-        <template v-else-if="!books.length">该领域暂无教材。</template>
-        <template v-else-if="!activeBook">请选择教材，查看该教材的学习目标。</template>
-        <template v-else>这本教材还没有学习目标。</template>
-      </p>
-    </template>
-    <template v-else-if="activeBook">
-      <header class="target-heading">
-        <p class="target-breadcrumb">
-          <ElButton link aria-label="返回学习目标列表" :disabled="busy" @click="reset"
-            >目标管理</ElButton
+      <section>
+        <p v-if="busy" role="status">正在读取学习目标…</p>
+        <ElTable
+          v-else-if="visibleTargets.length"
+          class="admin-list-table"
+          :data="visibleTargets"
+          row-key="target_ref.target_id"
+        >
+          <ElTableColumn label="学习目标" min-width="126"
+            ><template #default="{ row: t }"
+              ><ElButton link type="primary" @click="open(t as Target)">{{
+                t.title || '未命名学习目标'
+              }}</ElButton></template
+            ></ElTableColumn
           >
-          <span aria-hidden="true">/</span>
-          <span>{{ activeDomain?.name }}</span>
-          <span aria-hidden="true">/</span>
-          <span>{{ activeBook.metadata.title }}</span>
-          <span aria-hidden="true">/</span>
-          <span>{{ editing?.title ?? '新建目标' }}</span>
-        </p>
-        <h1 class="target-title">{{ editing?.title ?? '新建目标' }}</h1>
-        <p class="target-meta">
-          {{ activeBook.metadata.title
-          }}<template v-if="targetChapters.length"> · {{ targetChapters.join('、') }}</template>
-        </p>
-      </header>
-      <ElTabs v-model="panel" class="target-tabs" aria-label="目标详情">
-        <ElTabPane label="编辑目标" name="edit">
-          <form class="admin-editor editor-panel target-editor" @submit.prevent="save">
-            <fieldset :disabled="busy">
-              <label>目标名称 <input v-model="title" required maxlength="160" /></label>
-              <label
-                >教学提炼版本<select
-                  :value="extractionId"
-                  required
-                  @change="chooseEdition(($event.target as HTMLSelectElement).value)"
-                >
-                  <option value="">请选择已发布的提炼</option>
-                  <option
+          <ElTableColumn label="所属领域" min-width="110"
+            ><template #default="{ row }">{{ domainName(row.domain_id) }}</template></ElTableColumn
+          >
+          <ElTableColumn label="所属课程" min-width="126"
+            ><template #default="{ row: t }">{{
+              courseName(t.textbook_id)
+            }}</template></ElTableColumn
+          >
+          <ElTableColumn label="任务数" width="84"
+            ><template #default="{ row: t }">{{ t.items.length }}</template></ElTableColumn
+          >
+          <ElTableColumn label="版本" width="84"
+            ><template #default="{ row: t }">v{{ t.target_ref.revision }}</template></ElTableColumn
+          >
+          <ElTableColumn label="状态" width="96"
+            ><template #default="{ row }"
+              ><ElTag :type="row.published ? 'success' : 'info'">{{
+                row.published ? '已发布' : '草稿'
+              }}</ElTag></template
+            ></ElTableColumn
+          >
+          <ElTableColumn label="操作" width="80"
+            ><template #default="{ row }"
+              ><ElButton link type="danger" @click="removeTarget(row as Target)"
+                >删除</ElButton
+              ></template
+            ></ElTableColumn
+          >
+        </ElTable>
+        <ElEmpty
+          v-else
+          :description="search || filterDomain || filterCourse ? '没有匹配的学习目标' : '还没有学习目标，可从右上角开始创建。'"
+          :image-size="84"
+        />
+      </section>
+    </template>
+    <template v-else>
+      <nav class="admin-crumb" aria-label="面包屑">
+        <ElButton link type="primary" @click="leave">学习目标</ElButton> /
+        <span aria-current="page">{{ title || '新建学习目标' }}</span><span
+          v-if="status"
+          class="draft-state"
+          role="status"
+          >{{ status }}</span
+        >
+      </nav>
+      <section class="paper wizard">
+        <nav class="stepper" aria-label="配置步骤">
+          <ElButton
+            v-for="(s, i) in steps"
+            :key="s"
+            :aria-current="step === i ? 'step' : undefined"
+            :disabled="busy || (!published && i > step && ready.slice(0, i).some((v) => !v))"
+            @click="navigate(i)"
+          >
+            <b>{{ i + 1 }}</b>{{ s }}
+          </ElButton>
+        </nav>
+        <div class="stepbody">
+          <template v-if="step === 0">
+            <label class="field"
+              >目标名称<ElInput
+                v-model="title"
+                :readonly="published"
+                maxlength="160"
+                placeholder="例如：独立解决分数应用题"
+            /></label>
+            <label class="field"
+              >所属领域<ElSelect
+                :model-value="domainId"
+                :disabled="published"
+                aria-label="所属领域"
+                placeholder="选择领域"
+                @change="changeDomain"
+                ><ElOption
+                  v-for="d in domains"
+                  :key="d.id"
+                  :label="d.name"
+                  :value="d.id" /></ElSelect
+            ></label>
+            <label class="field"
+              >所属课程<ElSelect
+                :model-value="bookId"
+                aria-label="所属课程"
+                filterable
+                :disabled="published || !domainId"
+                placeholder="按课程名称查找"
+                @change="changeBook"
+                ><ElOption
+                  v-for="c in courseOptions(domainId)"
+                  :key="c.course_id"
+                  :value="c.textbook_id ?? c.course_id"
+                  :disabled="!c.textbook_id"
+                  :label="c.name + (c.textbook_id ? '' : ' · 待绑定教材')" /></ElSelect
+            ></label>
+            <p v-if="activeCourse" class="hint">绑定教材 · {{ activeCourse.textbook_title }}</p>
+            <p v-if="!courses.some((c) => c.textbook_id)">
+              请先在<a href="#domain">领域管理</a>创建课程并绑定教材。
+            </p>
+          </template>
+          <TargetPromptChoices
+            v-else-if="step === 1"
+            v-model="promptChoices"
+            :guides="guides"
+            :disabled="published"
+          />
+          <template v-else-if="step === 2"
+            ><h2>设置达标要求</h2>
+            <div class="basis">
+              <label class="field"
+                >领域模型<ElSelect
+                  :disabled="published"
+                  :model-value="extractionId"
+                  aria-label="领域模型"
+                  placeholder="选择已发布版本"
+                  @change="changeBasis($event, 'edition')"
+                  ><ElOption
                     v-for="v in editionOptions.filter(
                       (v) => v.kind === 'extraction' && v.status === 'published',
                     )"
                     :key="v.edition_id"
                     :value="v.edition_id"
+                    :label="'领域模型 v' + v.number" /></ElSelect
+              ></label>
+              <label class="field"
+                >评估标准<ElSelect
+                  :model-value="modelId"
+                  aria-label="评估标准"
+                  :disabled="published || !extractionId"
+                  placeholder="选择评估标准版本"
+                  @change="changeBasis($event, 'model')"
+                  ><ElOption
+                    v-for="m in standards"
+                    :key="m.model_id"
+                    :value="m.model_id"
+                    :label="m.name + ' · v' + m.number" /></ElSelect
+              ></label>
+            </div>
+            <p
+              v-if="
+                activeBook &&
+                !editionOptions.some((v) => v.kind === 'extraction' && v.status === 'published')
+              "
+            >
+              此课程尚无已发布领域模型。<a :href="'/admin/?textbook=' + bookId + '#textbooks'"
+                >查看教材</a
+              >
+            </p>
+            <p v-else-if="extractionId && !standards.length">
+              尚无已发布的评估标准。<a href="#evaluation">前往评估管理</a>
+            </p>
+            <div v-if="modelId" class="tasks">
+              <aside>
+                <h3>
+                  目标任务 <small>{{ draftItems.length }}</small>
+                </h3>
+                <div
+                  v-for="c in claims"
+                  :key="c.claim_ref.claim_id"
+                  class="task-option"
+                  :class="{
+                    current: activeItem?.draft.claim_ref.claim_id === c.claim_ref.claim_id,
+                  }"
+                >
+                  <ElCheckbox
+                    :aria-label="'纳入目标：' + taskName(c.task_ref, c.title)"
+                    :disabled="published"
+                    :model-value="
+                      draftItems.some((i) => i.draft.claim_ref.claim_id === c.claim_ref.claim_id)
+                    "
+                    @change="toggleTask(c.claim_ref.claim_id, Boolean($event))"
+                  />
+                  <ElButton
+                    link
+                    :disabled="
+                      !draftItems.some((i) => i.draft.claim_ref.claim_id === c.claim_ref.claim_id)
+                    "
+                    @click="
+                      selectedItem = draftItems.find(
+                        (i) => i.draft.claim_ref.claim_id === c.claim_ref.claim_id,
+                      )!.key
+                    "
+                    >{{ taskName(c.task_ref, c.title) }}</ElButton
                   >
-                    提炼 v{{ v.number }} · 内容树 v{{
-                      editionOptions.find((x) => x.edition_id === v.tree_id)?.number
-                    }}
-                  </option>
-                </select></label
-              >
-              <p
-                v-if="
-                  !editionOptions.some((v) => v.kind === 'extraction' && v.status === 'published')
-                "
-              >
-                这本教材尚无已发布的提炼。<a
-                  :href="`/admin/?textbook=${bookId}#textbooks`"
-                  target="_blank"
-                  rel="noopener"
-                  >打开教材管理</a
-                >发布后可<button type="button" @click="loadBook(activeBook!)">刷新版本</button>。
-              </p>
-              <details v-if="extractionId">
-                <summary>预览所选版本的章节与任务</summary>
-                <a
-                  :href="`/admin/?textbook=${bookId}&tree=${editionOptions.find((v) => v.edition_id === extractionId)?.tree_id}&extraction=${extractionId}#textbooks`"
-                  target="_blank"
-                  rel="noopener"
-                  >在教材管理查看这组版本</a
-                >
-                <p v-for="c in chapters" :key="c.id">{{ c.title }} · {{ c.tasks.length }} 个任务</p>
-              </details>
-              <label
-                >评估标准版本<select
-                  :value="modelId"
-                  :disabled="!extractionId"
-                  @change="chooseModel(($event.target as HTMLSelectElement).value)"
-                >
-                  <option value="">选择已发布标准</option>
-                  <option v-for="m in standards" :key="m.model_id" :value="m.model_id">
-                    {{ m.name }} · v{{ m.number }}
-                  </option>
-                </select></label
-              >
-              <p v-if="extractionId && !standards.length">
-                此提炼还没有已发布的评估标准。<a
-                  href="/admin/#claims"
-                  target="_blank"
-                  rel="noopener"
-                  >打开评估管理</a
-                >，发布后可<button type="button" @click="chooseEdition(extractionId)">
-                  刷新标准</button
-                >。
-              </p>
-              <TargetPromptChoices v-model="promptChoices" :guides="guides" />
-              <label
-                >选用 Claim
-                <select v-model="claimId">
-                  <option value="">选择 Claim</option>
-                  <option
-                    v-for="claim in claims"
-                    :key="claim.claim_ref.claim_id"
-                    :value="claim.claim_ref.claim_id"
-                  >
-                    {{ claim.title }} · v{{ claim.claim_ref.revision }}
-                  </option>
-                </select></label
-              >
-              <button type="button" :disabled="!claimId" @click="addGoal">添加目标项</button>
-              <fieldset v-for="item in draftItems" :key="item.key">
-                <legend>{{ item.claim.definition.title }}</legend>
-                <label>条目名称 <input v-model="item.draft.title" required /></label>
-                <label
-                  >任务范围
-                  <textarea v-model="item.draft.task_conditions.description" maxlength="4096" />
-                </label>
-                <label
-                  >达标方式
-                  <select v-model="item.draft.method_mode">
-                    <option value="specified">指定一种方法</option>
-                    <option value="any_one">任选一种方法</option>
-                    <option value="each">所选方法分别达标</option>
-                  </select></label
-                >
-                <fieldset>
-                  <legend>适用章节</legend>
-                  <p v-if="!options(item).length">教材尚未采用这个 Task 版本。</p>
-                  <label v-for="chapter in options(item)" :key="chapter.id">
-                    <input
-                      v-model="item.draft.chapter_refs"
-                      type="checkbox"
-                      :value="chapter.id"
-                      @change="refreshSources(item)"
-                    />
-                    {{ chapter.title }}
-                  </label>
-                </fieldset>
-                <fieldset
-                  v-for="(method, index) in item.claim.definition.methods"
-                  :key="method.method_ref.object_id"
-                >
+                </div>
+              </aside>
+              <div class="rules">
+                <p v-if="!activeItem">勾选一个任务后，在这里选择方法和评价方面。</p>
+                <section v-for="item in activeItem ? [activeItem] : []" :key="item.key">
+                  <h3>
+                    {{ taskName(item.claim.definition.task_ref, item.claim.definition.title) }}
+                  </h3>
                   <label
-                    ><input
-                      type="checkbox"
-                      :checked="!!selection(item, method.method_ref)"
-                      :disabled="sources(item, method.method_ref).length === 0"
+                    >达标方式
+                    <ElSelect
+                      v-model="item.draft.method_mode"
+                      :disabled="published"
                       @change="
-                        select(item, method.method_ref, ($event.target as HTMLInputElement).checked)
+                        item.draft.method_mode === 'specified' &&
+                        (item.draft.methods = item.draft.methods.slice(0, 1))
                       "
-                    />
-                    {{ names[methodKey(method.method_ref)] ?? `方法 ${index + 1}` }} · v{{
-                      method.method_ref.version
-                    }}
-                  </label>
-                  <small>{{
-                    sources(item, method.method_ref)
-                      .map((chapter) => chapter.title)
-                      .join('、')
-                  }}</small>
-                  <template
-                    v-for="chosen in item.draft.methods.filter((entry) =>
-                      compare(entry.method_ref, method.method_ref),
-                    )"
-                    :key="chosen.method_ref.object_id"
+                    >
+                      <ElOption value="specified" label="指定一种方法" />
+                      <ElOption value="any_one" label="任选一种方法" />
+                      <ElOption value="each" label="所选方法分别达标" /> </ElSelect
+                  ></label>
+                  <fieldset
+                    v-for="(method, index) in item.claim.definition.methods"
+                    :key="method.method_ref.object_id"
+                    class="method-card"
                   >
-                    <label v-for="aspect in item.claim.definition.aspects" :key="aspect.code">
-                      <input
-                        type="checkbox"
-                        :checked="
+                    <ElCheckbox
+                      :model-value="!!selection(item, method.method_ref)"
+                      :disabled="published || sources(item, method.method_ref).length === 0"
+                      @change="select(item, method.method_ref, Boolean($event))"
+                      >{{ names[methodKey(method.method_ref)] ?? `方法 ${index + 1}` }} · v{{
+                        method.method_ref.version
+                      }}</ElCheckbox
+                    >
+                    <small
+                      >适用章节 ·
+                      {{
+                        sources(item, method.method_ref)
+                          .map((chapter) => chapter.title)
+                          .join('、') || '暂无'
+                      }}</small
+                    >
+                    <div
+                      v-for="chosen in item.draft.methods.filter((entry) =>
+                        compare(entry.method_ref, method.method_ref),
+                      )"
+                      :key="chosen.method_ref.object_id"
+                      class="aspects"
+                    >
+                      <ElCheckbox
+                        v-for="aspect in item.claim.definition.aspects.filter((a) =>
+                          method.aspect_rules.some((rule) => rule.aspect_code === a.code),
+                        )"
+                        :key="aspect.code"
+                        :disabled="published"
+                        :model-value="
                           chosen.aspects.some(
                             (entry) => entry.aspect_ref.aspect_code === aspect.code,
                           )
                         "
-                        @change="
-                          toggleAspect(
-                            chosen,
-                            item.claim,
-                            aspect.code,
-                            ($event.target as HTMLInputElement).checked,
-                          )
-                        "
-                      />
-                      {{ aspect.label }}
-                    </label>
-                  </template>
-                </fieldset>
-                <button
-                  type="button"
-                  @click="draftItems = draftItems.filter((entry) => entry !== item)"
+                        @change="toggleAspect(chosen, item.claim, aspect.code, Boolean($event))"
+                        >{{ aspect.label }}</ElCheckbox
+                      >
+                    </div>
+                  </fieldset>
+                </section>
+              </div>
+            </div>
+          </template>
+          <template v-else
+            ><h2>检查与发布</h2>
+            <p class="summary-title">{{ title }}</p>
+            <dl>
+              <dt>课程</dt>
+              <dd>{{ activeCourse?.name }}</dd>
+              <dt>评估标准</dt>
+              <dd>
+                {{ standards.find((s) => s.model_id === modelId)?.name }} · v{{
+                  standards.find((s) => s.model_id === modelId)?.number
+                }}
+              </dd>
+              <dt>活动配置</dt>
+              <dd>
+                <span v-for="(g, i) in selections" :key="i" class="chip"
+                  >{{ activities[i]?.name }} · {{ g?.name ?? '待选' }} v{{ g?.version }}</span
                 >
-                  移除目标项
-                </button>
-              </fieldset>
-              <button type="submit" :disabled="!draftItems.length">保存目标</button>
-            </fieldset>
-          </form>
-          <ul v-if="editing?.gaps.length" class="editor-notices" aria-label="准备缺项">
-            <li v-for="gap in editing.gaps" :key="gap.path + gap.code">{{ gap.message }}</li>
-          </ul>
-        </ElTabPane>
-        <ElTabPane label="检查与应用" name="application" :disabled="!editing">
-          <CourseApplication
-            v-if="editing"
-            :key="editing.target_ref.target_id + ':' + editing.target_ref.revision"
-            :session="session"
-            :target="editing"
-            :import-id="activeBook.import_id"
-            :textbook-title="activeBook.metadata.title"
-            :chapters="chapters"
-          />
-        </ElTabPane>
-      </ElTabs>
-    </template>
+              </dd>
+            </dl>
+            <h3>学生怎样算达标</h3>
+            <div v-for="i in draftItems" :key="i.key" class="requirement">
+              <strong>{{ i.draft.title }}</strong>
+              <p>
+                {{ i.draft.methods.length === 1 ? '使用' : modeNames[i.draft.method_mode] + ' · '
+                }}{{ requirement(i) }}
+              </p>
+            </div>
+            <ul v-if="editing?.gaps.length">
+              <li v-for="gap in editing.gaps" :key="gap.path + gap.code">{{ gap.message }}</li>
+            </ul>
+            <CourseApplication
+              v-if="editing && activeBook"
+              :key="editing.target_ref.revision"
+              :target="editing"
+              :session="session"
+              :chapters="chapters"
+              :import-id="activeBook.import_id"
+              :textbook-title="activeBook.metadata.title"
+              @published="markPublished"
+            />
+          </template>
+        </div>
+        <footer>
+          <span>第 {{ step + 1 }} 步，共 4 步</span
+          ><ElButton v-if="step" :disabled="busy" @click="navigate(step - 1)">上一步</ElButton
+          ><ElButton
+            v-if="step < 3"
+            type="primary"
+            :disabled="busy || (!published && !ready[step])"
+            @click="navigate(step + 1)"
+            >下一步</ElButton
+          >
+        </footer>
+      </section></template
+    >
   </section>
 </template>
-
 <style scoped>
-.target-filters {
-  display: grid;
-  grid-template-columns: auto minmax(10rem, 17rem) auto minmax(10rem, 21rem) 1fr;
+.draft-state {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
-.target-filters select {
-  width: 100%;
+.task-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.task-option.current {
+  background: var(--admin-selected);
+}
+.admin-list-toolbar :deep(.el-select) {
+  width: clamp(120px, 14vw, 210px);
+}
+.admin-list-toolbar {
+  flex-wrap: wrap;
+}
+
+.goals {
   min-width: 0;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
 }
-.target-empty {
-  margin: 0;
-  padding: 32px 16px;
-  text-align: center;
+.page-head,
+.wizard footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.page-head {
+  margin: 8px 0 20px;
+}
+.page-head p,
+.hint,
+.requirement p {
+  color: var(--el-text-color-secondary);
+  margin: 6px 0 0;
+}
+.paper {
   background: white;
   border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  overflow: hidden;
+}
+.goals h2 {
+  font-size: 19px;
+  margin: 0;
+}
+.goals h3 {
+  font-size: 15px;
+  margin: 0 0 14px;
+}
+.goals small {
   color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.stepper {
+  display: flex;
+  border-bottom: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-lighter);
+  padding: 0 16px;
+}
+.stepper .el-button {
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  padding: 16px 10px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--el-text-color-regular);
+}
+.stepper [aria-current='step'] {
+  color: var(--el-color-primary);
+  border-color: var(--el-color-primary);
+  background: white;
+  font-weight: 650;
+}
+.stepper :deep(.el-button > span),
+.pick :deep(span) {
+  gap: 8px;
+}
+.stepper b {
+  border: 1px solid var(--el-border-color);
+  border-radius: 50%;
+  width: 23px;
+  line-height: 22px;
+}
+.stepper :disabled {
+  opacity: 0.65;
+}
+.stepbody {
+  padding: 26px clamp(16px, 3vw, 42px);
+  min-height: 285px;
+}
+.stepbody h2 {
+  margin-bottom: 17px;
+}
+.field,
+.rules label:not(.el-checkbox) {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
   font-size: 14px;
 }
-@media (max-width: 1050px) {
-  .target-filters {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .target-filters .el-button {
-    grid-column: 2;
-  }
+.field {
+  max-width: 540px;
 }
-.target-breadcrumb {
-  display: flex;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 12px;
+.scope-settings {
+  margin: 16px 0;
   color: var(--el-text-color-secondary);
-  font-size: 0.8125rem;
+  font-size: 13px;
 }
-.target-breadcrumb :deep(.el-button) {
-  color: inherit;
-  font-size: inherit;
+.rules .method-card {
+  border-radius: var(--el-border-radius-base);
+  padding: 12px 14px;
 }
-.target-title {
-  margin: 0;
-  color: var(--el-text-color-primary);
-  font-size: 1.875rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+.method-card > small {
+  display: block;
+  margin-inline-start: 22px;
+  line-height: 1.5;
 }
-.target-meta {
-  margin: 7px 0 17px;
-  color: var(--el-text-color-secondary);
-  font-size: 0.875rem;
-}
-.target-tabs :deep(.el-tabs__header) {
-  height: 43px;
-  margin: 0 0 23px;
-  background: white;
-}
-.target-tabs :deep(.el-tabs__nav-wrap::after) {
-  height: 1px;
-  background: var(--el-border-color);
-}
-.target-tabs :deep(.el-tabs__item) {
-  justify-content: flex-start;
-  height: 43px;
-  min-width: 112px;
-  padding: 0 12px !important;
-}
-.target-tabs :deep(.el-tabs__item:last-child) {
-  min-width: 135px;
-}
-.target-tabs :deep(.el-tabs__item.is-active) {
+.method-card > label {
   font-weight: 600;
 }
-fieldset {
+.aspects {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--el-border-color-light);
+  margin-top: 8px;
+  padding-top: 4px;
+}
+.pick small {
+  white-space: nowrap;
+}
+.rules fieldset {
+  min-width: 0;
+  border: 1px solid var(--el-border-color);
+  margin: 12px 0;
+  padding: 12px;
+}
+.basis,
+.tasks {
   display: grid;
-  gap: 0.75rem;
-  border: 1px solid #cbd8d2;
-  padding: 0.75rem;
-  margin-block: 0.75rem;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
 }
-label,
-small {
-  display: block;
+.tasks {
+  grid-template-columns: minmax(160px, 0.8fr) minmax(0, 2fr);
+  border-top: 1px solid var(--el-border-color-light);
+  margin-top: 16px;
+  padding-top: 20px;
 }
-form textarea {
-  display: block;
-  min-width: min(28rem, 100%);
+.tasks aside {
+  padding-right: 16px;
+  border-right: 1px solid var(--el-border-color);
+}
+.pick,
+.back {
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: var(--el-color-primary);
+}
+.pick {
+  height: auto;
+  margin: 0;
+  width: 100%;
+  padding: 12px 8px;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pick :deep(span:first-child) {
+  width: 100%;
+  justify-content: space-between;
+}
+.pick[aria-pressed='true'] {
+  background: var(--admin-selected);
+}
+.back {
+  padding: 0;
+}
+.wizard footer {
+  padding: 15px 24px;
+  border-top: 1px solid var(--el-border-color);
+}
+.wizard footer > span {
+  margin-right: auto;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.summary-title {
+  font-size: 20px;
+  font-weight: 600;
+}
+.stepbody dl {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.stepbody dd {
+  margin: 0;
+}
+.stepbody dt {
+  color: var(--el-text-color-secondary);
+}
+.chip {
+  display: inline-block;
+  background: var(--el-fill-color-light);
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin: 0 6px 4px 0;
+  font-size: 13px;
+}
+.requirement {
+  padding: 12px 0;
+  border-top: 1px solid var(--el-border-color-light);
+}
+.goals [role='alert'] {
+  color: var(--el-color-danger);
+}
+@media (max-width: 780px) {
+  .basis,
+  .tasks {
+    grid-template-columns: 1fr;
+  }
+  .stepper {
+    overflow: auto;
+    padding: 0;
+  }
+  .stepper .el-button {
+    font-size: 12px;
+    padding: 12px 5px;
+  }
+  .stepper b {
+    display: none;
+  }
+  .tasks aside {
+    border-right: 0;
+  }
 }
 </style>

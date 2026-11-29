@@ -6,6 +6,7 @@ from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventFilter
+from deermind.abstractions.events import Ref
 from deermind.foundation.system.events.query import EventReader
 from deermind.foundation.system.public.errors import RequestError
 from deermind.spaces.evaluation import mastery_facts as facts
@@ -19,6 +20,7 @@ from deermind.spaces.evaluation.public import (
     GoalDecision,
     SourceExcerpt,
 )
+from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -38,12 +40,12 @@ class EvaluationBasis:
         rows = (
             await db.execute(
                 text("""
-            SELECT e.evidence_id,e.aspect_code,e.qualification,e.verdict,e.reason,e.source_refs,
+            SELECT v.definition->>'title' AS task_title,e.claim_id,e.claim_revision,e.method_id,e.method_version,e.evidence_id,e.aspect_code,e.qualification,e.verdict,e.reason,e.source_refs,
                 CAST(i.input->>'occurred_at' AS timestamptz) AS occurred_at,
                 CASE WHEN i.source_kind='answer' AND i.input->>'round_ref' IS NOT NULL
                      THEN 'detection' ELSE i.source_kind END AS source_activity,
                 i.trigger_event_id
-            FROM evaluation.evidence e LEFT JOIN evaluation.evaluation_input i
+            FROM evaluation.evidence e JOIN evaluation.claim_version v ON v.claim_id=e.claim_id AND v.revision=e.claim_revision LEFT JOIN evaluation.evaluation_input i
                 ON i.scope_id=e.scope_id AND i.input_id=e.input_ref
             WHERE e.scope_id=:scope AND evidence_id=ANY(CAST(:refs AS uuid[]))
                 AND (CAST(:after AS uuid) IS NULL OR evidence_id>:after)
@@ -59,6 +61,11 @@ class EvaluationBasis:
             source_events = list(dict.fromkeys(UUID(ref["event_id"]) for ref in row.source_refs))
             items.append(
                 EvidenceSummary(
+                    task_title=row.task_title,
+                    claim_id=row.claim_id,
+                    claim_revision=row.claim_revision,
+                    method_id=row.method_id,
+                    method_version=row.method_version,
                     evidence_ref=facts.ref("evidence", row.evidence_id),
                     occurred_at=row.occurred_at,
                     source_activity=row.source_activity,
@@ -77,7 +84,15 @@ class EvaluationBasis:
         return items, items[-1].evidence_ref.id if len(rows) > limit else None
 
     async def target(
-        self, scope: UUID, identity: UUID, item: UUID, after: UUID | None, limit: int
+        self,
+        scope: UUID,
+        identity: UUID,
+        item: UUID,
+        after: UUID | None,
+        limit: int,
+        method_id: UUID | None = None,
+        method_version: int | None = None,
+        aspect_code: str | None = None,
     ) -> BasisView:
         async with self.engine.connect() as db:
             row = await db.scalar(
@@ -99,7 +114,11 @@ class EvaluationBasis:
             references = [
                 UUID(ref.id)
                 for method in chosen.methods
+                if method_id is None
+                or (method.method_ref.object_id, method.method_ref.version)
+                == (method_id, method_version)
                 for aspect in method.aspects
+                if aspect_code is None or aspect.aspect_code == aspect_code
                 for ref in aspect.evidence_refs
             ]
             items, cursor = await self._page(db, scope, references, after, limit)
@@ -112,13 +131,18 @@ class EvaluationBasis:
 
     async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView:
         async with self.engine.connect() as db:
-            row = await db.scalar(
-                text("""
-                SELECT to_jsonb(e)-'source_event_id' FROM evaluation.evidence e
-                WHERE scope_id=:scope AND evidence_id=:id
+            record = (
+                await db.execute(
+                    text("""
+                SELECT to_jsonb(e)-'source_event_id' AS body, i.input->'activity_ref' AS activity,
+                       CAST(i.input->>'occurred_at' AS timestamptz) AS occurred_at
+                FROM evaluation.evidence e LEFT JOIN evaluation.evaluation_input i
+                  ON i.scope_id=e.scope_id AND i.input_id=e.input_ref
+                WHERE e.scope_id=:scope AND e.evidence_id=:id
             """),
-                {"scope": scope, "id": identity},
-            )
+                    {"scope": scope, "id": identity},
+                )
+            ).one_or_none()
             change = await db.scalar(
                 text("""
                 SELECT to_jsonb(r) FROM (
@@ -130,9 +154,9 @@ class EvaluationBasis:
                 {"scope": scope, "id": identity},
             )
         # 佐证记录不存在，返回 404。
-        if row is None:
+        if record is None:
             raise _missing()
-        entry = facts.EvidenceRecord.model_validate_json(canonical_json(row))
+        entry = facts.EvidenceRecord.model_validate_json(canonical_json(record.body))
         excerpt = None
         # 指定了来源事件时，回读该事件下与本佐证相关的原文片段。
         if origin:
@@ -154,6 +178,8 @@ class EvaluationBasis:
             basis_ref=facts.ref("evidence", identity),
             evidence=EvidenceView(
                 evidence_id=entry.evidence_id,
+                activity_ref=Ref.model_validate(record.activity) if record.activity else None,
+                occurred_at=record.occurred_at,
                 aspect_code=entry.aspect_code,
                 qualification=entry.qualification,
                 verdict=entry.verdict,
@@ -169,6 +195,54 @@ class EvaluationBasis:
             source=excerpt,
         )
 
+    async def reference_counts(self, scope: UUID, events: list[UUID]) -> dict[str, int]:
+        async with self.engine.connect() as db:
+            rows = await db.execute(
+                text("""
+                SELECT id,count(*) FROM unnest(CAST(:events AS uuid[])) id
+                JOIN evaluation.evidence e ON e.scope_id=:scope
+                  AND e.source_refs @> jsonb_build_array(jsonb_build_object('event_id',id::text))
+                GROUP BY id
+            """),
+                {"scope": scope, "events": events},
+            )
+            return {str(row.id): row[1] for row in rows}
+
+    async def update_details(self, scope: UUID, event: UUID) -> list[dict[str, JsonValue]]:
+        async with self.engine.connect() as db:
+            rows = await db.scalars(
+                text("""
+                SELECT to_jsonb(r) FROM (
+                    SELECT b.claim_id,b.claim_revision,method_id,method_version,aspect_code, m.name AS standard_name,m.number AS standard_number,
+                        update_kind,p_obs_before,p_obs_after,p_current_before,p_current_after,
+                        algorithm_ref,parameter_ref FROM evaluation.belief_revision b
+                    JOIN evaluation.claim c ON c.claim_id=b.claim_id
+                    LEFT JOIN evaluation.assessment_model m ON m.model_id=c.model_id
+                    WHERE b.scope_id=:scope AND b.source_event_id=:event
+                    ORDER BY b.claim_id,method_id,aspect_code
+                ) r
+            """),
+                {"scope": scope, "event": event},
+            )
+            changes = list(rows)
+            if changes:
+                return changes
+            # 目标派生按该事件固定的前次结果比较，不使用今天的当前结果。
+            goal = await db.scalar(
+                text("""
+                SELECT jsonb_build_object('kind','goal','before',p.result->>'attainment',
+                    'after',g.result->>'attainment','readiness',g.result->>'readiness',
+                    'standard_name',m.name,'standard_number',m.number)
+                FROM evaluation.goal_evaluation g
+                LEFT JOIN evaluation.goal_evaluation p ON p.scope_id=g.scope_id AND p.goal_evaluation_id=g.previous_current_ref
+                LEFT JOIN evaluation.claim c ON c.claim_id=CAST(g.result->'items'->0->'claim_ref'->>'claim_id' AS uuid)
+                LEFT JOIN evaluation.assessment_model m ON m.model_id=c.model_id
+                WHERE g.scope_id=:scope AND g.source_event_id=:event
+            """),
+                {"scope": scope, "event": event},
+            )
+            return [goal] if goal else []
+
     async def from_event(
         self, scope: UUID, event: UUID, after: UUID | None, limit: int
     ) -> BasisView:
@@ -183,9 +257,7 @@ class EvaluationBasis:
                 await db.scalars(
                     text("""
                 SELECT e.evidence_id FROM evaluation.evidence e
-                JOIN evaluation.evaluation_input i ON i.input_id=e.input_ref
-                WHERE e.scope_id=:scope AND (e.source_event_id=:event OR i.trigger_event_id=:event
-                    OR e.source_refs @> CAST(:source AS jsonb))
+                WHERE e.scope_id=:scope AND e.source_refs @> CAST(:source AS jsonb)
                 AND (CAST(:after AS uuid) IS NULL OR e.evidence_id>:after)
                 ORDER BY e.evidence_id LIMIT :limit
             """),

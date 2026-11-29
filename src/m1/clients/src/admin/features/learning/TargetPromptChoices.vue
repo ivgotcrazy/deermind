@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ElDialog, ElButton } from 'element-plus';
+import { ElDialog, ElButton, ElOption, ElSelect } from 'element-plus';
 import { ref } from 'vue';
 import { activities, type Choices, type Guide } from '../interaction/promptPreview';
 import PromptText from '../interaction/PromptText.vue';
 
-defineProps<{ guides: Guide[] }>();
+defineProps<{ guides: Guide[]; disabled?: boolean }>();
 const choices = defineModel<Choices>({ required: true });
 const reading = ref<Guide>();
 const opened = ref(false);
@@ -18,12 +18,16 @@ function view(guide: Guide | undefined) {
 <template>
   <section class="target-prompts" aria-label="活动 Prompt 配置">
     <h3>活动配置</h3>
-    <p>为每类活动选择一个具体版本。当前为界面预览，选择不会写入后台。</p>
+    <p>分别选择四类活动采用的教学指引。保存后，目标会固定使用所选版本。</p>
     <div v-for="activity in activities" :key="activity.id" class="binding-row">
       <label :for="'prompt-choice-' + activity.id">{{ activity.name }}</label>
-      <select :id="'prompt-choice-' + activity.id" v-model="choices[activity.id]">
-        <option :value="undefined">选择 Prompt 版本</option>
-        <option
+      <ElSelect
+        :id="'prompt-choice-' + activity.id"
+        v-model="choices[activity.id]"
+        :disabled="disabled"
+        placeholder="选择 Prompt 版本"
+      >
+        <ElOption
           v-for="guide in guides.filter(
             (row) =>
               row.activity === activity.id &&
@@ -31,11 +35,11 @@ function view(guide: Guide | undefined) {
           )"
           :key="guide.id"
           :value="guide.id"
-        >
-          {{ guide.name }} · v{{ guide.version
-          }}{{ guide.status === 'retired' ? '（已停用）' : '' }}
-        </option>
-      </select>
+          :label="
+            guide.name + ' · v' + guide.version + (guide.status === 'retired' ? '（已停用）' : '')
+          "
+        />
+      </ElSelect>
       <ElButton
         link
         type="primary"

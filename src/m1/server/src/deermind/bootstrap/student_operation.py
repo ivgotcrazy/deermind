@@ -56,8 +56,8 @@ _KEY = "M1_STUDENT_MODEL_KEY"
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=15),
-    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=9),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=21),
+    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=11),
     ReplyCandidate,
 )
 
@@ -67,7 +67,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-12",
+        revision="student-conversation-18",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -435,6 +435,7 @@ def rule_review_context(context: str, draft: ReplyCandidate) -> str:
         canonical_json(
             {
                 "teaching_contexts": [selected],
+                "activity_guides": source.get("activity_guides", {}),
                 "allowed_rule_ids": sorted(required),
                 "draft": draft.model_dump(
                     mode="json", exclude={"teaching": {"rules", "conditions"}}
@@ -694,7 +695,12 @@ class StudentActivities:
                 and candidate.teaching.placement_quote == original.teaching.placement_quote
             ):
                 # 复核结果与原候选在意图、主题、定位上一致，保留原题目后落库。
-                candidate = candidate.model_copy(update={"question": original.question})
+                candidate = candidate.model_copy(
+                    update={
+                        "question": original.question,
+                        "ready_for_feedback": original.ready_for_feedback,
+                    }
+                )
                 await self.service.finish(
                     run, candidate, UUID(checked_id), card, post_close=post_close
                 )

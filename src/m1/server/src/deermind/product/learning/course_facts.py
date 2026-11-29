@@ -77,6 +77,7 @@ class SpaceHead(FactModel):
 
 
 class AdoptionRow(FactModel):
+    use_activity_guides: bool = False
     adoption_id: UUID
     space_id: UUID
     adoption_seq: int
@@ -233,6 +234,8 @@ async def project(db: AsyncConnection, saved: StoredEvent) -> None:
                 f"INSERT INTO {table} SELECT * FROM "
                 f"jsonb_populate_record(NULL::{table},CAST(:body AS jsonb))"
             )
+            if table == SPACE_ADOPTION:
+                body.setdefault("use_activity_guides", False)
             if table == SPACE:
                 # 空间头需回填当前采用记录对应的应用引用。
                 # Legacy adoption events still replay their original binding.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElDialog, ElInput } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
 import { createDomain, readCreateReceipt, type DomainSession } from './api';
@@ -10,7 +11,7 @@ const { session, selectOnSave = false } = defineProps<{
 }>();
 const emit = defineEmits<{ saved: [id: string] }>();
 const lifecycle = new AbortController();
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const coverage = ref('');
 const description = ref('');
 const name = ref('');
@@ -29,11 +30,11 @@ function openCreate() {
     saveError.value = '';
     saveStatus.value = '';
   }
-  dialog.value?.showModal();
+  dialog.value = true;
 }
 
 function closeCreate() {
-  if (!busy.value) dialog.value?.close();
+  if (!busy.value) dialog.value = false;
 }
 
 function clearPending() {
@@ -44,7 +45,7 @@ function clearPending() {
 
 function saved(id: string) {
   clearPending();
-  dialog.value?.close();
+  dialog.value = false;
   emit('saved', id);
 }
 
@@ -148,13 +149,18 @@ defineExpose({ open: openCreate, pending });
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="create-domain-title" @cancel.prevent="closeCreate">
+  <ElDialog
+    v-model="dialog"
+    class="admin-form-dialog"
+    :title="pending && !busy ? '核对领域保存' : selectOnSave ? '新建所属领域' : '新建领域'"
+    :show-close="false"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    width="min(560px, 94vw)"
+  >
     <form :aria-busy="!!busy" @submit.prevent="submit">
-      <h2 id="create-domain-title">
-        {{ pending && !busy ? '核对领域保存' : selectOnSave ? '新建所属领域' : '新建领域' }}
-      </h2>
       <label for="new-domain-name">领域名称</label>
-      <input
+      <ElInput
         id="new-domain-name"
         v-model="name"
         autocomplete="off"
@@ -163,12 +169,13 @@ defineExpose({ open: openCreate, pending });
       />
       <template v-if="selectOnSave || coverage || description">
         <label for="new-domain-coverage">覆盖范围（选填）</label>
-        <input id="new-domain-coverage" v-model="coverage" :disabled="!!pending || !!busy" />
+        <ElInput id="new-domain-coverage" v-model="coverage" :disabled="!!pending || !!busy" />
         <label for="new-domain-description">领域说明（选填）</label>
-        <textarea
+        <ElInput
           id="new-domain-description"
           v-model="description"
-          rows="2"
+          type="textarea"
+          :rows="2"
           :disabled="!!pending || !!busy"
         />
       </template>
@@ -182,23 +189,26 @@ defineExpose({ open: openCreate, pending });
         当前浏览器无法暂存该请求，请在刷新前核对结果。
       </p>
       <div class="dialog-actions">
-        <button type="button" class="secondary" :disabled="!!busy" @click="closeCreate">
+        <ElButton :disabled="!!busy" @click="closeCreate">
           {{ pending ? '关闭' : '取消' }}
-        </button>
-        <button v-if="!pending" type="submit" class="primary" :disabled="!name.trim() || !!busy">
+        </ElButton>
+        <ElButton
+          v-if="!pending"
+          type="primary"
+          native-type="submit"
+          :disabled="!name.trim() || !!busy"
+        >
           {{ selectOnSave ? '创建并选用' : '保存领域' }}
-        </button>
+        </ElButton>
         <template v-else>
-          <button type="button" class="secondary" :disabled="!!busy" @click="checkReceipt">
-            查询保存结果
-          </button>
-          <button v-if="canRetry" type="button" class="primary" :disabled="!!busy" @click="retry">
+          <ElButton :disabled="!!busy" @click="checkReceipt"> 查询保存结果 </ElButton>
+          <ElButton v-if="canRetry" type="primary" :disabled="!!busy" @click="retry">
             用原请求重试
-          </button>
+          </ElButton>
         </template>
       </div>
     </form>
-  </dialog>
+  </ElDialog>
 </template>
 
 <style scoped>

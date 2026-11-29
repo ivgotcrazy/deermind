@@ -1,9 +1,11 @@
 """Course adoption and scoped space queries."""
 
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from secrets import compare_digest
 from typing import Annotated
 from uuid import UUID
 
+from deermind.abstractions.event_reading import EventFilter
 from deermind.entrypoints.api.auth import access
 from deermind.entrypoints.api.errors import ERRORS
 from deermind.entrypoints.api.evaluation import CsrfToken, ExpectedSession, admin_session
@@ -165,6 +167,8 @@ async def list_spaces(
     student_id: UUID | None = None,
     textbook_id: UUID | None = None,
     target_id: UUID | None = None,
+    keyword: Annotated[str, Query(max_length=160)] = "",
+    space_id: UUID | None = None,
     student_name: Annotated[str, Query(max_length=160)] = "",
     cursor: Cursor = None,
     limit: Page = 50,
@@ -173,7 +177,15 @@ async def list_spaces(
     account = await reader(request, response, expected)
     service: LearningSpaceService = request.app.state.course_spaces
     return await service.list_spaces(
-        account, student_id, textbook_id, target_id, student_name.strip(), cursor, limit
+        account,
+        student_id,
+        textbook_id,
+        target_id,
+        student_name.strip(),
+        cursor,
+        limit,
+        keyword=keyword.strip(),
+        space_id=space_id,
     )
 
 
@@ -257,6 +269,11 @@ async def space_events(
     response: Response,
     space_id: UUID,
     event_type: Annotated[list[str] | None, Query(max_length=10)] = None,
+    newest_first: bool = False,
+    day: date | None = None,
+    activity_id: UUID | None = None,
+    event_id: UUID | None = None,
+    sequence: Annotated[int | None, Query(ge=1)] = None,
     after_seq: Annotated[int, Query(ge=0)] = 0,
     upper_seq: Annotated[int | None, Query(ge=0)] = None,
     limit: Page = 50,
@@ -264,4 +281,56 @@ async def space_events(
 ) -> dict[str, JsonValue]:
     await admin_session(request, response, expected)
     service: LearningSpaceService = request.app.state.course_spaces
-    return await service.list_events(space_id, tuple(event_type or []), after_seq, upper_seq, limit)
+    start = (
+        datetime.combine(day, time.min, tzinfo=timezone(timedelta(hours=8))).astimezone(UTC)
+        if day
+        else None
+    )
+    filters = EventFilter(
+        event_types=tuple(event_type or []),
+        activity_id=activity_id,
+        event_id=event_id,
+        sequence=sequence,
+        occurred_from=start,
+        occurred_to=start + timedelta(days=1) if start else None,
+    )
+    page = await service.list_events(
+        space_id,
+        filters.event_types,
+        after_seq,
+        upper_seq,
+        limit,
+        filters=filters,
+        descending=newest_first,
+    )
+    items = page["items"]
+    if isinstance(items, list):
+        rows = [row for row in items if isinstance(row, dict)]
+        counts = await request.app.state.evaluation_basis.reference_counts(
+            space_id, [UUID(str(row["event_id"])) for row in rows]
+        )
+        for row in rows:
+            row["evidence_count"] = counts.get(str(row["event_id"]), 0)
+    return page
+
+
+@router.get(
+    "/learning-spaces/{space_id}/events/{event_id}",
+    responses=ERRORS,
+    operation_id="product_space_event_detail",
+)
+async def event_detail(
+    request: Request,
+    response: Response,
+    space_id: UUID,
+    event_id: UUID,
+    expected: ExpectedSession = None,
+) -> dict[str, JsonValue]:
+    await admin_session(request, response, expected)
+    service: LearningSpaceService = request.app.state.course_spaces
+    data = await service.event_detail(space_id, event_id)
+    basis = request.app.state.evaluation_basis
+    counts = await basis.reference_counts(space_id, [event_id])
+    data["evidence_count"] = counts.get(str(event_id), 0)
+    data["changes"] = await basis.update_details(space_id, event_id)
+    return data

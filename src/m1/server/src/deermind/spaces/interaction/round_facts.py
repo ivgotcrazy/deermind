@@ -15,6 +15,10 @@ from deermind.abstractions.events import (
     StoredEvent,
 )
 from deermind.foundation.system.projections.receipts import application
+from deermind.spaces.interaction.conversation_facts import (
+    ActivityFact,
+    RoundRevision,
+)
 from deermind.spaces.interaction.conversation_facts import record as fact_record
 from deermind.spaces.interaction.detection_plans import PROGRESS, PlanProgress
 from deermind.spaces.interaction.public import DetectionPlanRef, DetectionRoundView
@@ -36,17 +40,6 @@ class Round(FactModel):
     item_id: str
     task_use_ref: UUID
     opened_at: datetime
-
-
-class RoundRevision(FactModel):
-    round_id: UUID
-    revision: int
-    state: Literal["open", "paused", "closed"]
-    reason: str
-    source_input_ref: UUID | None
-    source_trigger_ref: UUID | None
-    submission_ref: UUID | None
-    created_at: datetime
 
 
 class RoundStarted(EventPayload):
@@ -210,6 +203,92 @@ async def close_payload(
         ],
     )
     return body, continuing
+
+
+CANCELLED_PLAN = "DetectionPlanCancelled"
+
+
+class PlanCancelled(EventPayload):
+    plan_ref: Ref
+    activity_ref: Ref
+    source_input_ref: Ref
+
+
+def validate_cancel(draft: EventDraft, payload: EventPayload) -> None:
+    if (
+        not isinstance(payload, PlanCancelled)
+        or payload.plan_ref != draft.owner_ref
+        or len(payload.records) != 1
+    ):
+        raise ValueError("Cancellation requires one plan progress record")
+    row = payload.records[0]
+    if row.record_type != PROGRESS or not isinstance(row.content, InlineContent):
+        raise ValueError("Missing plan progress")
+    progress = PlanProgress.model_validate_json(canonical_json(row.content.value))
+    if (
+        str(progress.plan_id) != payload.plan_ref.id
+        or progress.plan_revision != payload.plan_ref.revision
+        or progress.status != "cancelled"
+        or progress.current_round_ref is not None
+    ):
+        raise ValueError("Cancelled plan identity or state differs")
+
+
+CANCEL_REGISTRATION = EventRegistration(
+    CANCELLED_PLAN,
+    1,
+    "interaction",
+    "learning_space",
+    PlanCancelled,
+    validate_cancel,
+    {(PROGRESS, 1): PlanProgress},
+)
+
+
+async def cancel_remaining(
+    db: AsyncConnection, activity: ActivityFact, source: Ref
+) -> PlanCancelled | None:
+    """在尚未开题或两题之间明确结束；已经提交的题保留原结果。"""
+    row = (
+        await db.execute(
+            text(
+                "SELECT p.plan_id,p.plan_revision,p.confirmed_by_input,v.items, "
+                "ARRAY(SELECT r.item_id FROM interaction.detection_rounds r "
+                "WHERE r.plan_id=p.plan_id "
+                "AND r.plan_revision=p.plan_revision) AS used FROM interaction.detection_plans h "
+                "JOIN interaction.plan_progress p USING(plan_id) JOIN interaction.plan_revisions v "
+                "ON (v.plan_id,v.revision)=(p.plan_id,p.plan_revision) WHERE h.scope_id=:scope "
+                "AND h.activity_id=:activity AND p.status IN ('prepared','confirmed') "
+                "ORDER BY h.created_at DESC,p.plan_revision DESC LIMIT 1 FOR UPDATE OF p"
+            ),
+            {"scope": activity.scope_id, "activity": activity.activity_id},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    progress = PlanProgress(
+        plan_id=row.plan_id,
+        plan_revision=row.plan_revision,
+        confirmed_by_input=row.confirmed_by_input,
+        status="cancelled",
+        current_round_ref=None,
+        cancelled_items=[
+            {"item_id": item["item_id"], "reason": "finished"}
+            for item in row.items
+            if item["item_id"] not in row.used
+        ],
+    )
+    return PlanCancelled(
+        plan_ref=Ref(
+            owner="interaction",
+            type="detection_plan",
+            id=str(row.plan_id),
+            revision=row.plan_revision,
+        ),
+        activity_ref=Ref(owner="interaction", type="activity", id=str(activity.activity_id)),
+        source_input_ref=source,
+        records=[fact_record(PROGRESS, f"{row.plan_id}:{row.plan_revision}", progress)],
+    )
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:

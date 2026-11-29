@@ -68,6 +68,10 @@ class EventFilter:
     """事件读取条件集合；各条件全部可选，空集合表示不限制。"""
 
     event_types: tuple[str, ...] = ()
+    activity_id: UUID | None = None
+    sequence: int | None = None
+    occurred_from: datetime | None = None
+    occurred_to: datetime | None = None
     subject_ref: Ref | None = None
     correlation_id: UUID | None = None
     causation_event_id: UUID | None = None

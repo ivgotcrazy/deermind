@@ -310,7 +310,7 @@ class DomainDefinitions:
                 is_deleted=False,
                 created_at=now,
                 created_by=actor,
-                change_note="发布教材教学提炼",
+                change_note="发布课程领域模型",
             )
             payload = DomainSaved(
                 source_edition_id=edition,
@@ -856,7 +856,7 @@ class DomainDefinitions:
                 )
             ).one_or_none()
             if head is not None and head.source_edition_id is not None:
-                raise RequestError(409, "published_readonly", "请从发布的教学提炼复制草稿后修改。")
+                raise RequestError(409, "published_readonly", "请从发布的领域模型复制草稿后修改。")
             if head is None or head.is_deleted or head.head_version != previous.version:
                 # 对象已删、不存在或头版本与期望版本不符，乐观锁冲突。
                 raise RequestError(409, "version_conflict", "领域对象已变更，请核对最新版本。")

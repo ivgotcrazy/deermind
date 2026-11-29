@@ -1,0 +1,1709 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>DeerMind · 我的教材</title>
+    <style>
+      :root {
+        --ink: #202c29;
+        --sub: #53625c;
+        --green: #245e54;
+        --sel: #deece5;
+        --line: #d4dcd5;
+        --shell: #f0f3f0;
+        --paper: #fdfdf9;
+        --book: #f7f8f4;
+        --white: white;
+        --amber: #805413;
+        --warm: #f5ead5;
+        --focus: #257267;
+        font:
+          15px/1.55 'Microsoft YaHei UI',
+          'PingFang SC',
+          system-ui,
+          sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      figure,
+      blockquote {
+        margin: 0;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        border: 0;
+        background: none;
+        padding: 0;
+        text-align: inherit;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      button:hover {
+        color: var(--green);
+      }
+      button:disabled {
+        cursor: default;
+      }
+      small,
+      .small {
+        font-size: 12px;
+        color: var(--sub);
+      }
+      button.link {
+        color: var(--green);
+        font-weight: 600;
+      }
+      .link:hover {
+        text-decoration: underline;
+      }
+      .mast {
+        height: 54px;
+        padding: 0 24px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        background: var(--shell);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: 700 21px/1.1 system-ui;
+        letter-spacing: -1px;
+      }
+      .mast .sep {
+        height: 18px;
+        border-left: 1px solid #b8c5bc;
+      }
+      .mast .place {
+        font-size: 14px;
+      }
+      .demo {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(135px, 14fr) minmax(290px, 39fr) minmax(428px, 47fr);
+        height: calc(100dvh - 54px);
+        grid-template-rows: minmax(0, 1fr);
+        max-width: 2200px;
+        margin: auto;
+      }
+      .history {
+        padding: 20px 12px;
+        background: var(--shell);
+        border-right: 1px solid var(--line);
+        overflow: auto;
+      }
+      .history h2,
+      .chat-head h2,
+      .reader-head h2 {
+        font-size: 16px;
+      }
+      .history h2 {
+        padding: 0 8px 26px;
+      }
+      .day {
+        padding: 0 8px 7px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .history button {
+        display: block;
+        border-radius: 7px;
+        font-size: 14px;
+        width: 100%;
+        padding: 9px 11px;
+        margin-bottom: 6px;
+      }
+      .history button[aria-current='true'] {
+        background: var(--sel);
+        color: #214f43;
+        font-weight: 600;
+        box-shadow: inset 3px 0 var(--green);
+      }
+      .activity-row {
+        display: flex;
+        align-items: center;
+      }
+      .history .branch {
+        width: 28px;
+        flex: none;
+        padding: 7px;
+        text-align: center;
+      }
+      .activity-row.child {
+        margin-left: 14px;
+        border-inline-start: 1px solid var(--line);
+        padding-left: 5px;
+      }
+      .chat-head {
+        gap: 10px;
+      }
+      #return-learning {
+        font-size: 13px;
+        color: var(--green);
+        white-space: nowrap;
+      }
+      #return-task {
+        display: none;
+      }
+      .chat-message + .chat-message {
+        margin-top: 18px;
+      }
+      .chat-message .speaker {
+        margin-top: 0;
+      }
+      .basis-toggle,
+      .revisit {
+        display: inline-block;
+        color: var(--green);
+        font-size: 13px;
+        font-weight: 600;
+        padding: 5px 0;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .basis-panel {
+        margin-top: 6px;
+        border-inline-start: 2px solid var(--line);
+        padding-left: 10px;
+      }
+      .basis-entry + .basis-entry {
+        margin-top: 12px;
+      }
+      .basis-entry blockquote {
+        margin: 5px 0;
+        color: var(--ink);
+      }
+      .conversation {
+        background: var(--paper);
+        min-width: 0;
+        overflow: auto;
+      }
+      .chat-head,
+      .reader-head {
+        height: 57px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--line);
+      }
+      .chat-head small {
+        font-weight: 400;
+      }
+      .transcript {
+        max-width: 620px;
+        margin: 0 auto;
+        padding: 30px clamp(18px, 2.4vw, 44px);
+      }
+      .userline {
+        display: flex;
+        justify-content: flex-end;
+      }
+      .utterance {
+        background: #edf1ee;
+        padding: 12px 16px;
+        border-radius: 13px 13px 4px 13px;
+        max-width: 92%;
+      }
+      .speaker {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--green);
+        margin: 29px 0 10px;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .speaker span {
+        background: var(--sel);
+        width: 25px;
+        height: 25px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        font: 700 14px system-ui;
+      }
+      .transcript p {
+        line-height: 1.85;
+      }
+      .note {
+        margin: 18px 0;
+        border-left: 2px solid #8bafa1;
+        padding: 0 0 0 14px;
+        color: var(--sub);
+      }
+      .source {
+        display: inline-flex;
+        margin-top: 16px;
+        color: var(--green);
+        font-size: 13px;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      .reader {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--book);
+        border-left: 1px solid var(--line);
+      }
+      .reader-head {
+        flex: none;
+        background: var(--book);
+      }
+      .expand {
+        font-size: 13px;
+        color: var(--green);
+        padding: 7px 0 7px 10px;
+      }
+      .layout.wide {
+        grid-template-columns: 1fr;
+      }
+      .layout.wide .history,
+      .layout.wide .conversation {
+        display: none;
+      }
+      .wide .reader {
+        border: 0;
+      }
+      .scroll {
+        overflow: auto;
+        flex: 1;
+        scrollbar-gutter: stable;
+        min-height: 0;
+      }
+      .content {
+        margin: auto;
+        max-width: 780px;
+        padding: 20px clamp(16px, 2vw, 32px) 45px;
+      }
+      .crumb {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 25px;
+        margin-bottom: 12px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .crumb button {
+        min-height: 28px;
+        color: var(--green);
+      }
+      .crumb i {
+        font-style: normal;
+        color: #85948b;
+      }
+      .book-title {
+        font-size: clamp(20px, 1.7vw, 26px);
+        line-height: 1.35;
+        letter-spacing: -0.035em;
+      }
+      .book-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: baseline;
+        margin-top: 5px;
+        font-size: 13px;
+        color: var(--sub);
+      }
+      .book-meta button {
+        font-size: 12px;
+        flex: none;
+      }
+      .goal {
+        background: #e6efe8;
+        border: 1px solid #c9dacf;
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin: 17px 0;
+      }
+      .goal-label {
+        color: #416856;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .goal h2 {
+        font-size: 17px;
+        line-height: 1.45;
+        margin: 3px 0 9px;
+      }
+      .progress-info {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        font-size: 13px;
+        color: #395346;
+      }
+      .progress-info b {
+        font: 650 22px/1.2 system-ui;
+        color: #23483b;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .meter {
+        height: 5px;
+        background: #c5d4cb;
+        border-radius: 4px;
+        overflow: hidden;
+        margin-top: 7px;
+      }
+      .meter span {
+        display: block;
+        height: 100%;
+        background: #427967;
+      }
+      .mode {
+        flex: none;
+        border-bottom: 1px solid var(--line);
+        padding-inline: clamp(16px, 2vw, 32px);
+      }
+      .mode,
+      .goal-filter {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .goal-filter {
+        min-height: 36px;
+        font-size: 13px;
+        color: var(--sub);
+        cursor: pointer;
+      }
+      .goal-filter input {
+        width: 16px;
+        height: 16px;
+        margin: 0 3px 0 0;
+        accent-color: var(--green);
+      }
+      .goal-filter input:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      .mode button {
+        position: relative;
+        padding: 10px 9px 11px;
+        font-size: 14px;
+        color: var(--sub);
+      }
+      .mode button:first-child {
+        padding-left: 0;
+        margin-right: 5px;
+      }
+      .mode button[aria-selected='true'] {
+        color: var(--green);
+        font-weight: 650;
+      }
+      .mode button[aria-selected='true']:after {
+        content: '';
+        position: absolute;
+        bottom: -1px;
+        left: 0;
+        right: 0;
+        border-bottom: 2px solid var(--green);
+      }
+      .filters {
+        display: flex;
+        gap: 5px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 12px 0;
+      }
+      .chip {
+        border-radius: 6px;
+        padding: 5px 8px;
+        font-size: 12px;
+        color: var(--sub);
+        min-height: 30px;
+      }
+      .chip[aria-pressed='true'] {
+        color: #214f43;
+        background: var(--sel);
+        font-weight: 600;
+      }
+      .chip:hover,
+      .chapter-link:hover,
+      .task:hover,
+      .toc-item:hover {
+        background: #eaf0ea;
+      }
+      .group {
+        margin: 14px 0 20px;
+      }
+      .group-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+        gap: 8px;
+      }
+      .chapter-link {
+        padding: 6px 0;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 650;
+        font-size: 14px;
+      }
+      .index {
+        font: 600 11px/1.65 system-ui;
+        min-width: 24px;
+        text-align: center;
+        border: 1px solid #c7d2c9;
+        border-radius: 5px;
+        color: var(--sub);
+      }
+      .arrow {
+        font-family: system-ui;
+        color: var(--sub);
+        font-size: 17px;
+      }
+      .task {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        min-height: 47px;
+        border-bottom: 1px solid #e3e8e0;
+        font-size: 14px;
+        padding: 7px 1px;
+      }
+      .task .name {
+        flex: 1;
+        min-width: 0;
+      }
+      .state {
+        font-size: 12px;
+        white-space: nowrap;
+        color: var(--sub);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        display: inline-block;
+        border: 1.5px solid #748179;
+      }
+      .done .dot {
+        background: #39735e;
+        border-color: #39735e;
+      }
+      .doing .dot {
+        background: linear-gradient(to right, #997037 50%, transparent 50%);
+        border-color: #997037;
+      }
+      .done {
+        color: #2d634e;
+      }
+      .doing {
+        color: #79571d;
+      }
+      .opt {
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .tools-row {
+        margin-top: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 7px;
+        font-size: 12px;
+        color: var(--sub);
+      }
+      .tools-row button {
+        padding: 5px 0;
+      }
+      .empty {
+        padding: 24px 4px;
+        color: var(--sub);
+        font-size: 14px;
+      }
+      .toc-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100%;
+        padding: 14px 2px;
+        border-bottom: 1px solid var(--line);
+      }
+      .toc-item b {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 15px;
+      }
+      .toc-item .arrow {
+        display: inline-block;
+        margin-left: 8px;
+      }
+      .toc-item[aria-expanded='true'] .arrow {
+        transform: rotate(90deg);
+      }
+      .toc-sections {
+        margin: 4px 0 12px 12px;
+        padding: 0 0 0 12px;
+        list-style: none;
+        border-left: 1px solid var(--line);
+      }
+      .toc-sections li {
+        border-radius: 7px;
+      }
+      .toc-sections li.selected {
+        background: var(--sel);
+      }
+      .toc-section {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+        padding: 11px 12px;
+        border-radius: 7px;
+      }
+      .toc-section:hover {
+        background: var(--shell);
+      }
+      .toc-section small {
+        white-space: nowrap;
+      }
+      .toc-section[aria-pressed='true'] {
+        color: var(--green);
+        font-weight: 600;
+      }
+      .toc-actions {
+        padding: 0 12px 12px;
+      }
+      .toc-actions div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 7px;
+      }
+      .toc-actions button {
+        padding: 6px 10px;
+        border: 1px solid #a0b6ab;
+        border-radius: 6px;
+        color: var(--green);
+        background: var(--paper);
+        font-size: 13px;
+      }
+      .toc-actions button:hover {
+        border-color: var(--green);
+      }
+      .detail {
+        margin-top: 12px;
+      }
+      .detail h3 {
+        font-size: 15px;
+        margin: 0 0 7px;
+      }
+      .detail h2 {
+        font-size: 16px;
+        margin: 0 0 10px;
+      }
+      .detail > section {
+        padding: 17px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .detail p {
+        font-size: 14px;
+        line-height: 1.75;
+      }
+      .task-summary {
+        color: var(--sub);
+        margin: 8px 0 0;
+        line-height: 1.75;
+      }
+      .task-outcome {
+        padding: 8px 12px;
+        margin-top: 10px;
+        border-inline-start: 3px solid var(--green);
+        background: var(--shell);
+        font-size: 14px;
+      }
+      .task-outcome strong {
+        margin-inline-end: 8px;
+      }
+      .method-assessment {
+        margin-top: 16px;
+        padding-top: 2px;
+        border-top: 1px solid var(--line);
+      }
+      .target-rule {
+        color: var(--sub);
+      }
+      .method-verdict {
+        color: var(--ink);
+        font-weight: 600;
+        margin-inline-start: 6px;
+      }
+      .method-picks,
+      .prereqs,
+      .detail-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .method-picks {
+        margin: 0 0 12px;
+      }
+      .method-picks button,
+      .prereqs button {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--white);
+        min-height: 36px;
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+      .method-picks button[aria-pressed='true'] {
+        color: var(--green);
+        background: var(--sel);
+        border-color: #8cae9e;
+        font-weight: 650;
+      }
+      .requirements {
+        border-collapse: collapse;
+        width: 100%;
+        margin-top: 12px;
+        font-size: 14px;
+        text-align: left;
+      }
+      .requirements th,
+      .requirements td {
+        padding: 11px 9px;
+        vertical-align: top;
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      .requirements thead {
+        background: var(--shell);
+        color: var(--sub);
+        font-size: 12px;
+      }
+      .requirements th[scope='row'] {
+        width: 36%;
+        font-weight: 550;
+      }
+      .requirements tr:last-child td,
+      .requirements tr:last-child th[scope='row'] {
+        border: 0;
+      }
+      .requirements small {
+        display: block;
+        margin-top: 4px;
+      }
+      .requirements .state {
+        font-weight: 600;
+      }
+      .detail .method-intro {
+        color: var(--sub);
+        margin-bottom: 5px;
+      }
+      .detail h4 {
+        margin: 12px 0 6px;
+        font-size: 13px;
+      }
+      .detail-actions {
+        margin-top: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .task-question {
+        width: min(430px, 90vw);
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      .task-question::backdrop {
+        background: rgb(25 45 36 / 24%);
+      }
+      .task-question p {
+        margin: 12px 0;
+      }
+      .back,
+      .ref {
+        color: var(--green);
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .back {
+        margin-top: 18px;
+      }
+      .ref {
+        padding: 7px 0;
+      }
+      .page-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      .page-head button {
+        min-height: 36px;
+        padding: 4px 9px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--green);
+      }
+      .page-head button:disabled {
+        opacity: 0.45;
+      }
+      .page-head select {
+        background: var(--white);
+        border: 1px solid #aab8af;
+        border-radius: 6px;
+        padding: 5px;
+        color: var(--ink);
+      }
+      .returnstrip {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .chapterselect {
+        font-size: 13px;
+      }
+      .sronly {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      @media (max-width: 1050px) {
+        .layout {
+          grid-template-columns: minmax(280px, 1fr) minmax(404px, 1.05fr);
+        }
+        .history {
+          display: none;
+        }
+      }
+      @media (min-width: 721px) and (max-width: 1050px) {
+        .layout.reviewing {
+          grid-template-columns: minmax(120px, 16fr) minmax(230px, 37fr) minmax(345px, 47fr);
+        }
+        .layout.reviewing .history {
+          display: block;
+        }
+      }
+      @media (max-width: 720px) {
+        .layout.chat-visible .conversation {
+          display: block;
+          height: 100%;
+        }
+        .layout.chat-visible .reader {
+          display: none;
+        }
+        #return-task {
+          display: inline-block;
+          color: var(--green);
+          font-size: 13px;
+        }
+        .chat-head {
+          height: auto;
+          min-height: 54px;
+          padding: 9px 16px;
+          flex-wrap: wrap;
+        }
+        .layout {
+          display: block;
+        }
+        .conversation,
+        .expand {
+          display: none;
+        }
+        .reader {
+          height: 100%;
+          border: 0;
+        }
+        .reader-head {
+          height: 48px;
+          padding: 0 17px;
+        }
+        .mast {
+          padding: 0 16px;
+          gap: 10px;
+        }
+        .content {
+          padding: 14px 16px 35px;
+        }
+        .scroll {
+          scrollbar-gutter: auto;
+        }
+        .goal {
+          margin: 13px 0;
+          padding: 13px;
+        }
+        .task {
+          min-height: 48px;
+        }
+        .mode button,
+        .chip,
+        .crumb button {
+          min-height: 36px;
+        }
+        .book-meta {
+          align-items: flex-start;
+        }
+        .book-title {
+          font-size: 22px;
+        }
+        .demo {
+          font-size: 11px;
+        }
+      }
+      .sample-original {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin-top: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="mast">
+      <span class="brand">DeerMind</span><span class="sep"></span
+      ><span class="place">数学学习空间</span><span class="demo">本地原型 · 模拟数据</span>
+    </header>
+    <main class="layout" id="layout">
+      <aside class="history" aria-label="活动历史">
+        <h2>活动历史</h2>
+        <p class="day">最近学习</p>
+        <div id="activities"></div>
+      </aside>
+      <section class="conversation" aria-label="学习对话">
+        <header class="chat-head">
+          <h2 id="chat-title" tabindex="-1">学习对话</h2>
+          <button data-act="return-task" id="return-task">返回任务详情</button>
+          <button data-act="return-learning" id="return-learning" hidden>回到当前学习</button>
+        </header>
+        <div class="transcript" id="chat"></div>
+      </section>
+      <section class="reader" aria-label="教材">
+        <header class="reader-head">
+          <h2>教材</h2>
+          <button id="expand" class="expand" aria-pressed="false">展开教材 ↗</button>
+        </header>
+        <div class="mode" id="book-tabs" role="tablist" aria-label="教材视图">
+          <button id="tasks-tab" role="tab" aria-controls="panel" data-act="mode" data-id="tasks">
+            任务列表
+          </button>
+          <button id="toc-tab" role="tab" aria-controls="panel" data-act="mode" data-id="toc">
+            章节目录
+          </button>
+          <button
+            id="original-tab"
+            role="tab"
+            aria-controls="panel"
+            data-act="mode"
+            data-id="original"
+          >
+            原始教材
+          </button>
+        </div>
+        <div class="scroll" id="scroll">
+          <div class="content" id="panel" role="tabpanel" tabindex="0"></div>
+        </div>
+      </section>
+    </main>
+    <dialog class="task-question" id="task-question" aria-labelledby="question-title">
+      <h3 id="question-title">学习对话 · 模拟</h3>
+      <p id="mock-question" class="utterance"></p>
+      <p id="mock-answer"></p>
+      <form method="dialog"><button class="link">返回任务</button></form>
+    </dialog>
+    <script src="mock-responses.js"></script>
+    <script src="mock-submissions.js"></script>
+    <script src="book-data.js"></script>
+    <script src="activity-review.js"></script>
+    <script>
+      'use strict';
+      async function openBook() {
+        const [data, review] = await Promise.all([
+          bookPanelData(mockSpaceId, mockGet),
+          activityReview(mockSpaceId, mockGet),
+        ]);
+        const { book, goal, chapters, tasks, bookPages } = data;
+        const pageNumbers = bookPages.map((p) => p.page_id);
+        const pages = Object.fromEntries(bookPages.map((p) => [p.page_id, p]));
+        const esc = (value) =>
+          String(value ?? '').replace(
+            /[&<>"']/g,
+            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+          );
+        const pageLabel = (id) => pages[id]?.printed || pages[id]?.index || '—';
+        const openBranches = new Set(),
+          basisRows = new Map(),
+          detailFailures = new Set();
+        const labels = {
+          all: '全部',
+          done: '已达标',
+          doing: '已有评价依据',
+          strengthen: '待加强',
+          unready: '评价条件未齐',
+          unknown: '暂无达标结论',
+          optional: '可选学习',
+        };
+        const byId = (id) => tasks.find((t) => t.id === id),
+          chapter = (id) => chapters.find((c) => c.id === id);
+        const button = (label, action, id = '', cls = '') =>
+          '<button type="button" class="' +
+          cls +
+          '" data-act="' +
+          action +
+          '" data-id="' +
+          esc(id) +
+          '">' +
+          label +
+          '</button>';
+        const arrow = '<span class="arrow" aria-hidden="true">›</span>';
+        const stateLabel = (t) =>
+          t.state === 'optional'
+            ? '<span class="opt">可选学习</span>'
+            : '<span class="state ' +
+              t.state +
+              '"><i class="dot" aria-hidden="true"></i>' +
+              labels[t.state] +
+              '</span>';
+        const initial = {
+          screen: 'list',
+          ch: '',
+          listSection: '',
+          tocSection: '',
+          openChapters: chapters.length ? [chapters[0].id] : [],
+          goalOnly: true,
+          filter: 'all',
+          task: '',
+          method: 0,
+          basis: '',
+          page: 0,
+          scroll: 0,
+        };
+        let nav = { ...initial },
+          activity = review.current?.activity_ref.activity_id,
+          chatRequest = 0,
+          lastPage = pageNumbers[0];
+        try {
+          const saved = localStorage.getItem('dm-book-review-last-page');
+          if (pages[saved]) lastPage = saved;
+        } catch {}
+        const scroller = document.getElementById('scroll'),
+          panel = document.getElementById('panel');
+        const linkedTask = new URLSearchParams(location.hash.slice(1)).get('task');
+        history.replaceState({ nav, depth: 0 }, '', location.href.split('#')[0]);
+        let depth = 0;
+        function navigate(changes) {
+          history.replaceState(
+            {
+              nav: { ...nav, scroll: scroller.scrollTop },
+              depth,
+              focus: document.activeElement?.dataset?.key,
+            },
+            '',
+          );
+          nav = { ...nav, ...changes, scroll: 0 };
+          depth++;
+          const taskHash = nav.screen === 'task' ? '#task=' + encodeURIComponent(nav.task) : '';
+          history.pushState({ nav, depth }, '', location.href.split('#')[0] + taskHash);
+          render(true);
+        }
+        window.addEventListener('popstate', (e) => {
+          const directId = new URLSearchParams(location.hash.slice(1)).get('task');
+          nav = e.state?.nav
+            ? { ...initial, ...e.state.nav }
+            : byId(directId)
+              ? { ...initial, screen: 'task', task: directId }
+              : { ...initial };
+          depth = e.state?.depth || 0;
+          if (nav.screen === 'page') rememberPage(nav.page);
+          render(false, e.state?.focus);
+        });
+        function back() {
+          if (depth) history.back();
+          else navigate({ ...initial });
+        }
+        function crumb(parts) {
+          return (
+            '<nav aria-label="教材内路径" class="crumb">' +
+            parts.join('<i aria-hidden="true">/</i>') +
+            '</nav>'
+          );
+        }
+        function progress(list) {
+          const required = list.filter((t) => t.state !== 'optional'),
+            done = required.filter((t) => t.state === 'done').length;
+          return (
+            '<section class="goal"><div class="goal-label">当前学习目标</div><h2>' +
+            esc(goal) +
+            '</h2><div class="progress-info"><span>' +
+            (nav.listSection ? '本节' : nav.ch ? '本章' : '全书') +
+            '共 ' +
+            list.length +
+            ' 项，目标要求 ' +
+            required.length +
+            ' 项</span><span><b>' +
+            done +
+            '</b> / ' +
+            required.length +
+            ' 已达标</span></div><div class="meter" aria-hidden="true"><span style="width:' +
+            (100 * done) / Math.max(1, required.length) +
+            '%"></span></div></section>'
+          );
+        }
+        function chapterTitle(c) {
+          return '<span class="index">' + c.number + '</span>' + esc(c.title);
+        }
+        function listPage() {
+          const c = chapter(nav.ch),
+            section = c?.sections.find((s) => s.id === nav.listSection),
+            scope = section
+              ? section.tasks.map(byId)
+              : c
+                ? tasks.filter((t) => t.chs.includes(c.id))
+                : tasks,
+            required = scope.filter((t) => t.state !== 'optional');
+          const base = nav.goalOnly ? required : scope,
+            shown = base.filter((t) => nav.filter === 'all' || t.state === nav.filter);
+          const top = section
+            ? crumb([
+                button('全书', 'root'),
+                button(esc(c.title), 'chapter', c.id),
+                esc(section.title),
+              ])
+            : c
+              ? crumb([button('全书', 'root'), esc(c.title)])
+              : '';
+          let html =
+            top +
+            '<h1 class="book-title" tabindex="-1">' +
+            esc(section?.title ?? c?.title ?? book) +
+            '</h1><div class="book-meta"><span>' +
+            (section ? esc(c.title) : c ? '本章学习概览' : '全书学习概览') +
+            '</span>' +
+            (section
+              ? button(
+                  '看本节原页 · 第 ' + esc(pageLabel(section.page)) + ' 页 ↗',
+                  'page',
+                  section.page,
+                  'link',
+                )
+              : button(
+                  '继续读 · 第 ' + esc(pageLabel(lastPage)) + ' 页 ↗',
+                  'page',
+                  lastPage,
+                  'link',
+                )) +
+            '</div>' +
+            progress(scope);
+          html +=
+            '<label class="goal-filter"><input type="checkbox" id="goal-only" data-key="goal-only"' +
+            (nav.goalOnly ? ' checked' : '') +
+            '>只看目标要求</label>';
+          html +=
+            '<div class="filters" role="group" aria-label="学习状态筛选">' +
+            ['all', 'done', 'strengthen', 'doing', 'unknown', 'unready']
+              .filter((key) => key !== 'unready' || base.some((t) => t.state === key))
+              .map(
+                (key) =>
+                  '<button class="chip" data-act="filter" data-id="' +
+                  key +
+                  '" aria-pressed="' +
+                  (nav.filter === key) +
+                  '">' +
+                  labels[key] +
+                  ' ' +
+                  (key === 'all' ? base.length : base.filter((t) => t.state === key).length) +
+                  '</button>',
+              )
+              .join('') +
+            '</div>';
+          const groups = c ? [c] : chapters;
+          for (const ch of groups) {
+            const rows = shown.filter((t) => c || t.chs[0] === ch.id);
+            if (!rows.length) continue;
+            html +=
+              '<section class="group">' +
+              (c
+                ? ''
+                : '<div class="group-title">' +
+                  button(chapterTitle(ch) + arrow, 'chapter', ch.id, 'chapter-link') +
+                  '<small>' +
+                  rows.length +
+                  ' 项' +
+                  '</small></div>') +
+              rows
+                .map((t) =>
+                  button(
+                    '<span class="name">' + esc(t.name) + '</span>' + stateLabel(t) + arrow,
+                    'task',
+                    t.id,
+                    'task',
+                  ),
+                )
+                .join('') +
+              '</section>';
+          }
+          if (!shown.length)
+            html +=
+              '<p class="empty">这个范围内还没有「' +
+              labels[nav.filter] +
+              '」的任务。 ' +
+              button('查看全部状态', 'filter', 'all', 'link') +
+              '</p>';
+          return html;
+        }
+        function contentsPage() {
+          return (
+            '<h1 class="book-title" tabindex="-1">' +
+            esc(book) +
+            '</h1>' +
+            chapters
+              .map((ch) => {
+                const open = nav.openChapters.includes(ch.id);
+                const heading = `<button class="toc-item" data-act="toggle-chapter" data-id="${ch.id}" aria-expanded="${open}" aria-controls="sections-${ch.id}">
+            <b>${chapterTitle(ch)}</b><span><small>${ch.sections.length} 节</small>${arrow}</span></button>`;
+                const rows = ch.sections
+                  .map((s, i) => {
+                    const selected = nav.tocSection === s.id;
+                    const select = `<button class="toc-section" data-act="select-section" data-id="${s.id}" aria-pressed="${selected}">
+              <span>第 ${i + 1} 节　${esc(s.title)}</span><small>第 ${esc(pageLabel(s.page))} 页</small></button>`;
+                    const actions = selected
+                      ? '<div class="toc-actions"><small>本节 ' +
+                        s.tasks.length +
+                        ' 项任务，目标要求 ' +
+                        s.tasks.filter((id) => byId(id).state !== 'optional').length +
+                        ' 项</small><div>' +
+                        button('查看本节任务', 'section-tasks', s.id) +
+                        button('打开教材原页', 'page', s.page) +
+                        '</div></div>'
+                      : '';
+                    return (
+                      '<li' +
+                      (selected ? ' class="selected"' : '') +
+                      '>' +
+                      select +
+                      actions +
+                      '</li>'
+                    );
+                  })
+                  .join('');
+                return (
+                  heading +
+                  `<ul class="toc-sections" id="sections-${ch.id}" ${open ? '' : 'hidden'}>${rows}</ul>`
+                );
+              })
+              .join('')
+          );
+        }
+        function itemComparison(t, item, method) {
+          const need = item.methods.find((m) => sameMethod(m.method_ref, method.ref));
+          if (!need) return '';
+          const decision = t.decisions.get(item.item_id);
+          const result = decision?.methods.find((m) => sameMethod(m.method_ref, method.ref));
+          const records = data.evidence.get(item.item_id);
+          const statusNames = {
+            met: '已达标',
+            needs_strengthening: '待加强',
+            unknown: '暂无达标结论',
+          };
+          const rows = need.aspects
+            .map(({ aspect_ref, condition_values }) => {
+              const code = aspect_ref.aspect_code;
+              const aspect = result?.aspects.find(
+                (a) => a.aspect_code === code && sameClaim(aspect_ref.claim_ref, item.claim_ref),
+              );
+              const label =
+                aspect?.readiness === 'unprepared'
+                  ? '评价条件未齐'
+                  : statusNames[aspect?.attainment] || data.latest || '暂无评价结果';
+              const evidence = (records?.rows ?? []).filter(
+                (e) =>
+                  e.claim_id === item.claim_ref.claim_id &&
+                  e.claim_revision === item.claim_ref.revision &&
+                  e.method_id === method.ref.object_id &&
+                  e.method_version === method.ref.version &&
+                  e.aspect_code === code &&
+                  aspect?.evidence_refs.some((ref) => sameRef(ref, e.evidence_ref)),
+              );
+              let notes = '';
+              if (aspect?.evidence_refs.length) {
+                if (evidence.length) {
+                  const key = [item.item_id, method.ref.object_id, method.ref.version, code].join(
+                    '-',
+                  );
+                  const open = nav.basis === key;
+                  basisRows.set(key, evidence);
+                  notes = `<div><button class="basis-toggle" data-act="basis" data-id="${esc(key)}" aria-expanded="${open}"
+                    aria-controls="basis-${esc(key)}">${open ? '收起依据' : '查看依据'}（${evidence.length}）</button></div>
+                    <div class="basis-panel" id="basis-${esc(key)}" ${open ? '' : 'hidden'}>
+                    ${
+                      open
+                        ? [...evidence]
+                            .sort((a, b) =>
+                              (b.occurred_at ?? '').localeCompare(a.occurred_at ?? ''),
+                            )
+                            .map(evidenceEntry)
+                            .join('')
+                        : ''
+                    }</div>`;
+                }
+                if (!notes)
+                  notes =
+                    records?.state === 'failed'
+                      ? '<p>评价依据读取失败。</p>'
+                      : records?.state === 'loaded'
+                        ? '<p>未取得对应的依据。</p>'
+                        : '<p>正在读取评价依据…</p>';
+              } else if (aspect) notes = '<p>本项暂无对应的评价依据。</p>';
+              const conditions = Object.entries(condition_values)
+                .map(
+                  ([key, val]) =>
+                    `<small>${esc(key)} · ${esc(typeof val === 'string' ? val : JSON.stringify(val))}</small>`,
+                )
+                .join('');
+              return `<tr><th scope="row">${esc(aspectNames[code] ?? code)}${conditions}</th>
+            <td><span class="state ${aspect?.attainment === 'met' ? 'done' : ''}"><i class="dot" aria-hidden="true"></i>${label}</span>${notes}</td></tr>`;
+            })
+            .join('');
+          const rule = {
+            specified: '目标指定使用这个方法。',
+            any_one: '目标所选的方法中，任选一种达标即可。',
+            each: '目标所选的每种方法都须达标。',
+          }[item.method_mode];
+          return `${t.items.length > 1 || item.title !== t.name ? '<p><b>' + esc(item.title) + '</b></p>' : ''}
+          <p class="target-rule">${rule}${result?.attainment ? '<span class="method-verdict">本方法：' + statusNames[result.attainment] + '</span>' : ''}</p>
+          ${item.task_conditions.description ? '<p>' + esc(item.task_conditions.description) + '</p>' : ''}
+          <table class="requirements" aria-label="${esc(method.name)}的要求与表现">
+          <thead><tr><th scope="col">要掌握的方面</th><th scope="col">我的达标情况</th></tr></thead>
+          <tbody>${rows}</tbody></table>`;
+        }
+        function evidenceEntry(e) {
+          const id = e.evidence_ref.id,
+            detail = review.details.get(id),
+            a = detail?.activity;
+          const date = e.occurred_at
+            ? new Intl.DateTimeFormat('zh-CN', {
+                timeZone: 'Asia/Shanghai',
+                month: 'long',
+                day: 'numeric',
+              }).format(new Date(e.occurred_at))
+            : '';
+          const label = [date, a?.name].filter(Boolean).join(' · ');
+          const excerpts = (detail?.quotes ?? [])
+            .map((s) => '<blockquote>“' + esc(s.quote) + '”</blockquote>')
+            .join('');
+          return `<article class="basis-entry"><small>${esc(label)}</small>${excerpts}<p>${esc(e.reason)}</p>
+            ${
+              a
+                ? button('回看活动', 'revisit', a.activity_ref.activity_id, 'revisit')
+                : detailFailures.has(id)
+                  ? '<small>依据详情暂时无法读取。</small>'
+                  : detail
+                    ? '<small>未能定位原活动。</small>'
+                    : '<small>正在读取作答…</small>'
+            }</article>`;
+        }
+        function taskPage() {
+          const t = byId(nav.task),
+            method = t.methods[nav.method];
+          const c = chapter(t.chs[0]),
+            section = t.section;
+          const location = crumb([
+            button('全书', 'root'),
+            ...(c ? [button(esc(c.title), 'chapter', c.id)] : []),
+            ...(section ? [button(esc(section.title), 'section-tasks', section.id)] : []),
+            '任务详情',
+          ]);
+          const picks =
+            t.methods.length > 1
+              ? '<div class="method-picks" role="group" aria-label="查看方法">' +
+                t.methods
+                  .map(
+                    (m, i) =>
+                      `<button data-act="method" data-id="${i}" aria-pressed="${nav.method === i}">${esc(m.name)}</button>`,
+                  )
+                  .join('') +
+                '</div>'
+              : '';
+          const required = t.items.filter((it) =>
+            it.methods.some((m) => sameMethod(m.method_ref, method.ref)),
+          );
+          const progress = required.length
+            ? required.map((item) => itemComparison(t, item, method)).join('')
+            : '<p>' +
+              (t.items.length ? '当前目标未要求使用这个方法。' : '当前目标未要求这项任务。') +
+              '</p>';
+          const pre = method.pre
+            .map((ref) => {
+              const task = tasks.find((x) => sameMethod(x.ref, ref));
+              return task ? button(esc(task.name) + ' ›', 'task', task.id) : '';
+            })
+            .join('');
+          const source = [c?.title, section?.title].filter(Boolean).map(esc).join(' › ');
+          return (
+            location +
+            `<h1 tabindex="-1" class="book-title">${esc(t.name)}</h1>
+          ${t.summary ? '<p class="task-summary">' + esc(t.summary) + '</p>' : ''}
+          ${t.expected_output ? '<p class="task-outcome"><strong>任务目标</strong>' + esc(t.expected_output) + '</p>' : ''}
+          <div class="detail"><section><h2>完成方法</h2>${picks}
+          <div class="method-detail"><h3${picks ? ' class="sronly"' : ''}>${esc(method.name)}</h3>
+          ${method.when ? '<p class="method-intro">适用情形 · ' + esc(method.when) + '</p>' : ''}
+          <p>${esc(method.idea)}</p>
+          ${pre ? '<h4>先会什么</h4><div class="prereqs">' + pre + '</div>' : ''}
+          <section class="method-assessment"><h4>本方法的达标要求</h4><p>学习目标：${esc(goal)}</p>
+          ${required.length && data.latest ? '<p>' + esc(data.latest) + (data.current ? '，以下为上次已保存的结果。' : '。') + '</p>' : ''}
+          ${progress}</section></div></section>
+          <section><h2>教材出处</h2><p>${source}</p><div class="detail-actions">
+          ${pages[t.page] ? button('看教材第 ' + esc(pageLabel(t.page)) + ' 页 ↗', 'page', t.page, 'ref') : ''}
+          ${button('在对话中问这项任务', 'ask-task', '', 'ref')}</div></section></div>
+          ${button('‹ 返回上一层', 'back', '', 'back')}`
+          );
+        }
+        function pageView() {
+          const id = nav.page,
+            index = pageNumbers.indexOf(id);
+          if (index < 0) return '<p class="empty">暂无教材原页。</p>';
+          const options = bookPages
+            .map(
+              (p) =>
+                `<option value="${p.page_id}" ${p.page_id === id ? 'selected' : ''}>第 ${esc(pageLabel(p.page_id))} 页</option>`,
+            )
+            .join('');
+          return `<h1 class="book-title" tabindex="-1">${esc(book)}</h1>
+          <div class="page-head"><button id="prev-page" data-act="flip" data-id="-1" ${index === 0 ? 'disabled' : ''}>上一页</button>
+          <label class="sronly" for="pagepick">选择模拟原页</label><select id="pagepick">${options}</select>
+          <button id="next-page" data-act="flip" data-id="1" ${index === bookPages.length - 1 ? 'disabled' : ''}>下一页</button>
+          <small>样页 ${index + 1} / ${bookPages.length}</small></div>
+          <img class="sample-original" src="sample-pages/${id}.jpg" alt="教材模拟原页，第 ${esc(pageLabel(id))} 页">
+          ${nav.sourceLink ? button('‹ 返回上一层', 'back', '', 'back') : ''}`;
+        }
+        function render(focus = false, restoreKey) {
+          const tabId = nav.screen === 'page' ? 'original' : nav.screen === 'toc' ? 'toc' : 'tasks';
+          for (const tab of document.querySelectorAll('#book-tabs [role="tab"]')) {
+            const active = tab.dataset.id === tabId;
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+          }
+          panel.setAttribute('aria-labelledby', tabId + '-tab');
+          panel.innerHTML = { list: listPage, task: taskPage, toc: contentsPage, page: pageView }[
+            nav.screen
+          ]();
+          if (nav.screen === 'task') {
+            const task = byId(nav.task),
+              method = task.methods[nav.method];
+            const pending = task.items.filter(
+              (item) =>
+                !data.evidence.has(item.item_id) &&
+                task.decisions
+                  .get(item.item_id)
+                  ?.methods.some(
+                    (m) =>
+                      sameMethod(m.method_ref, method.ref) &&
+                      m.aspects.some((a) => a.evidence_refs.length),
+                  ),
+            );
+            if (pending.length)
+              Promise.all(pending.map(data.loadEvidence)).then(() => {
+                if (nav.screen === 'task' && nav.task === task.id) {
+                  const y = scroller.scrollTop;
+                  const active = document.activeElement?.dataset.key;
+                  render(false, active);
+                  scroller.scrollTop = y;
+                }
+              });
+          }
+          panel
+            .querySelectorAll('button[data-act]')
+            .forEach((b) => (b.dataset.key = b.dataset.act + '-' + b.dataset.id));
+          if (focus) panel.querySelector('h1')?.focus({ preventScroll: true });
+          else if (restoreKey)
+            Array.from(panel.querySelectorAll('[data-key]'))
+              .find((b) => b.dataset.key === restoreKey)
+              ?.focus({ preventScroll: true });
+          scroller.scrollTop = nav.scroll || 0;
+        }
+        function rememberPage(n) {
+          lastPage = n;
+          try {
+            localStorage.setItem('dm-book-review-last-page', String(n));
+          } catch {}
+        }
+        function turnPage(n, control) {
+          if (!pages[n]) return;
+          rememberPage(n);
+          nav = { ...nav, page: n, scroll: 0 };
+          history.replaceState({ nav, depth }, '');
+          render();
+          const target = document.getElementById(control);
+          (target.disabled ? document.getElementById('pagepick') : target).focus({
+            preventScroll: true,
+          });
+        }
+        function updateView(changes) {
+          nav = { ...nav, ...changes, scroll: scroller.scrollTop };
+          history.replaceState({ nav, depth }, '');
+          render(false, document.activeElement?.dataset?.key);
+        }
+        function activityDirectory(parent = null) {
+          return [...review.activities.values()]
+            .filter((a) => a.parent_id === parent)
+            .map((a) => {
+              const id = a.activity_ref.activity_id,
+                open = openBranches.has(id);
+              const branch = a.has_children
+                ? `<button class="branch" data-act="branch" data-id="${id}"
+              aria-expanded="${open}" aria-label="${open ? '收起' : '展开'}${esc(a.name)}">${open ? '▾' : '▸'}</button>`
+                : '';
+              return `<div class="activity-row ${parent ? 'child' : ''}">${branch}<button data-act="activity" data-id="${id}"
+              aria-current="${id === activity}">${esc(a.name)}</button></div>${open ? activityDirectory(id) : ''}`;
+            })
+            .join('');
+        }
+        async function showActivity(id, reviewing) {
+          const a = review.activities.get(id);
+          if (!a) return;
+          const request = ++chatRequest;
+          activity = id;
+          for (let p = a.parent_id; p; p = review.activities.get(p)?.parent_id) openBranches.add(p);
+          const layout = document.getElementById('layout');
+          if (reviewing && layout.classList.contains('wide'))
+            document.getElementById('expand').click();
+          layout.classList.toggle('reviewing', reviewing);
+          if (reviewing) layout.classList.add('chat-visible');
+          const directory = document.getElementById('activities');
+          directory.innerHTML = activityDirectory();
+          directory
+            .querySelector('[aria-current="true"]')
+            ?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+          const title = document.getElementById('chat-title'),
+            chat = document.getElementById('chat');
+          title.textContent = (reviewing ? '回看 · ' : '') + a.name;
+          document.getElementById('return-learning').hidden = !reviewing;
+          chat.textContent = '正在读取活动记录…';
+          try {
+            const msgs = await review.messages(a);
+            if (request !== chatRequest) return;
+            chat.innerHTML = msgs
+              .map((m) => {
+                const body = m.parts
+                  .map((p) => {
+                    if (p.type === 'text' || p.type === 'activity_notice')
+                      return '<p>' + esc(p.text) + '</p>';
+                    return '<p>' + esc(p.type === 'question' ? p.title : '检测题单') + '</p>';
+                  })
+                  .join('');
+                return `<article class="chat-message" data-message="${m.message_id}">${
+                  m.role === 'student'
+                    ? '<div class="userline"><div class="utterance">' + body + '</div></div>'
+                    : '<div class="speaker">' +
+                      (m.role === 'assistant' ? '<span>D</span>学习助手' : '活动记录') +
+                      '</div>' +
+                      body
+                }</article>`;
+              })
+              .join('');
+            // 原型里的教材页引用沿用书上明确写出的页码。
+            const cited = msgs.flatMap((m) =>
+              m.parts.flatMap((p) =>
+                [...(p.text ?? '').matchAll(/教材第\s*(\d+)\s*页/g)].map((v) => v[1]),
+              ),
+            );
+            for (const label of new Set(cited)) {
+              const matches = bookPages.filter((p) => p.printed === label);
+              if (matches.length === 1)
+                chat.insertAdjacentHTML(
+                  'beforeend',
+                  button('教材第 ' + esc(label) + ' 页 ↗', 'page', matches[0].page_id, 'source'),
+                );
+            }
+          } catch {
+            if (request !== chatRequest) return;
+            chat.textContent = '活动记录暂时无法打开。';
+          }
+          chat.closest('.conversation').scrollTop = 0;
+          if (reviewing) title.focus({ preventScroll: true });
+        }
+        document.addEventListener('click', async (e) => {
+          const b = e.target.closest('button[data-act]');
+          if (!b) return;
+          const id = b.dataset.id;
+          switch (b.dataset.act) {
+            case 'root':
+              navigate({ screen: 'list', ch: '', listSection: '' });
+              break;
+            case 'chapter':
+              navigate({ screen: 'list', ch: id, listSection: '' });
+              break;
+            case 'toggle-chapter':
+              updateView({
+                openChapters: nav.openChapters.includes(id)
+                  ? nav.openChapters.filter((ch) => ch !== id)
+                  : [...nav.openChapters, id],
+              });
+              break;
+            case 'select-section':
+              updateView({ tocSection: id });
+              break;
+            case 'section-tasks':
+              navigate({
+                screen: 'list',
+                ch: chapters.find((ch) => ch.sections.some((s) => s.id === id)).id,
+                listSection: id,
+              });
+              break;
+            case 'filter':
+              updateView({ filter: id });
+              break;
+            case 'mode': {
+              const screen = { tasks: 'list', toc: 'toc', original: 'page' }[id];
+              if (nav.screen !== screen) navigate({ screen, page: lastPage, sourceLink: false });
+              b.focus({ preventScroll: true });
+              break;
+            }
+            case 'task':
+              navigate({ screen: 'task', task: id, method: 0, basis: '' });
+              break;
+            case 'method':
+              updateView({ method: Number(id), basis: '' });
+              break;
+            case 'basis': {
+              const rows = basisRows.get(id) ?? [];
+              if (nav.basis === id) {
+                updateView({ basis: '' });
+                break;
+              }
+              updateView({ basis: id });
+              await Promise.all(
+                rows.map(async (row) => {
+                  try {
+                    await review.loadDetail(row);
+                    detailFailures.delete(row.evidence_ref.id);
+                  } catch {
+                    detailFailures.add(row.evidence_ref.id);
+                  }
+                }),
+              );
+              if (nav.screen === 'task' && nav.basis === id) updateView({});
+              break;
+            }
+            case 'branch':
+              if (openBranches.has(id)) openBranches.delete(id);
+              else openBranches.add(id);
+              document.getElementById('activities').innerHTML = activityDirectory();
+              document
+                .querySelector('[data-act="branch"][data-id="' + id + '"]')
+                ?.focus({ preventScroll: true });
+              break;
+            case 'revisit':
+              await showActivity(id, true);
+              break;
+            case 'return-learning':
+              if (review.current)
+                await showActivity(review.current.activity_ref.activity_id, false);
+              break;
+            case 'return-task':
+              document.getElementById('layout').classList.remove('chat-visible');
+              panel
+                .querySelector('.basis-toggle[aria-expanded="true"]')
+                ?.focus({ preventScroll: true });
+              break;
+            case 'ask-task': {
+              const task = byId(nav.task),
+                method = task.methods[nav.method];
+              document.getElementById('mock-question').textContent =
+                '学习「' + task.name + '」时，怎么用「' + method.name + '」？';
+              document.getElementById('mock-answer').textContent = method.idea;
+              document.getElementById('task-question').showModal();
+              break;
+            }
+            case 'page':
+              if (b.closest('#chat'))
+                document.getElementById('layout').classList.remove('chat-visible');
+              rememberPage(id);
+              navigate({ screen: 'page', page: id, sourceLink: true });
+              break;
+            case 'flip':
+              turnPage(pageNumbers[pageNumbers.indexOf(nav.page) + Number(id)], b.id);
+              break;
+            case 'back':
+              back();
+              break;
+            case 'activity':
+              await showActivity(id, id !== review.current?.activity_ref.activity_id);
+              break;
+          }
+        });
+        document.getElementById('book-tabs').addEventListener('keydown', (e) => {
+          const tabs = Array.from(e.currentTarget.querySelectorAll('[role=tab]')),
+            index = tabs.indexOf(e.target);
+          if (index < 0) return;
+          const destination = {
+            ArrowRight: (index + 1) % tabs.length,
+            ArrowLeft: (index + tabs.length - 1) % tabs.length,
+            Home: 0,
+            End: tabs.length - 1,
+          }[e.key];
+          if (destination === undefined) return;
+          e.preventDefault();
+          tabs[destination].click();
+        });
+        document.addEventListener('change', (e) => {
+          if (e.target.id === 'goal-only') {
+            updateView({ goalOnly: e.target.checked });
+          } else if (e.target.id === 'pagepick') {
+            turnPage(e.target.value, 'pagepick');
+          }
+        });
+        document.getElementById('expand').onclick = function () {
+          const layout = document.getElementById('layout');
+          layout.classList.remove('reviewing', 'chat-visible');
+          const wide = layout.classList.toggle('wide');
+          this.textContent = wide ? '返回工作台 ↙' : '展开教材 ↗';
+          this.setAttribute('aria-pressed', String(wide));
+        };
+        if (activity) await showActivity(activity, false);
+        if (byId(linkedTask)) navigate({ screen: 'task', task: linkedTask, method: 0 });
+        else render();
+      }
+      openBook().catch(() => {
+        document.getElementById('panel').textContent = '教材资料读取失败，请刷新重试。';
+      });
+    </script>
+  </body>
+</html>

@@ -25,7 +25,7 @@ def association(identity: UUID, row: MapTask) -> ChapterAssociationView:
 async def published(db: AsyncConnection, book: UUID, identity: UUID) -> Edition:
     value = await read_edition(db, book, identity)
     if value.kind != "extraction" or value.status != "published" or value.tree_id is None:
-        raise RequestError(409, "invalid_reference", "请选择本教材已发布的教学提炼。")
+        raise RequestError(409, "invalid_reference", "请选择本教材已发布的领域模型。")
     return value
 
 
@@ -40,7 +40,7 @@ async def chapters(db: AsyncConnection, book: UUID, identity: UUID) -> list[Chap
     for node in tree.nodes:
         if node.node_kind not in {"unit", "chapter", "section"}:
             continue
-        title = next(
+        title = (node.content or {}).get("text") or next(
             (
                 str((c.content or {}).get("text", ""))
                 for c in children[node.node_id]
@@ -67,7 +67,7 @@ async def chapters(db: AsyncConnection, book: UUID, identity: UUID) -> list[Chap
             ChapterSnapshot(
                 chapter_id=node.node_id,
                 revision=tree.number,
-                title=title,
+                title=str(title),
                 page_refs=[
                     Ref(owner="product", type="material_page", id=str(p))
                     for p in node.covered_page_ids

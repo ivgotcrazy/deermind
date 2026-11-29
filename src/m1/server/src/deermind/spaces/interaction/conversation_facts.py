@@ -34,6 +34,7 @@ RESULT = "interaction.input_results"
 MESSAGE = "interaction.messages"
 ACTIVITY = "interaction.activities"
 REVISION = "interaction.activity_revisions"
+ROUND_REVISION = "interaction.round_revisions"
 ASSIGNMENT = "interaction.message_assignments"
 CONTEXT = "interaction.context_bundles"
 DECISION = "interaction.decision_records"
@@ -84,14 +85,27 @@ class MessageFact(FactModel):
     committed_at: datetime
 
 
-class ActivityFact(FactModel):
+class ActivitySettings(FactModel):
+    config_ref: UUID | None
+    guide_ref: UUID | None = None
+
+    @property
+    def settings_id(self) -> UUID:
+        if (self.config_ref is None) == (self.guide_ref is None):
+            raise ValueError("Expected exactly one fixed activity configuration")
+        if self.guide_ref is not None:
+            return self.guide_ref
+        assert self.config_ref is not None
+        return self.config_ref
+
+
+class ActivityFact(ActivitySettings):
     activity_id: UUID
     scope_id: UUID
     root_id: UUID
     parent_id: UUID | None
     type: ActivityType
     name: str
-    config_ref: UUID
     adoption_ref: UUID
     started_at: datetime
     first_message_ref: UUID
@@ -115,6 +129,17 @@ class RevisionFact(FactModel):
     created_at: datetime
 
 
+class RoundRevision(FactModel):
+    round_id: UUID
+    revision: int
+    state: Literal["open", "paused", "closed"]
+    reason: str
+    source_input_ref: UUID | None
+    source_trigger_ref: UUID | None
+    submission_ref: UUID | None
+    created_at: datetime
+
+
 class AssignmentFact(FactModel):
     message_id: UUID
     activity_id: UUID
@@ -123,7 +148,7 @@ class AssignmentFact(FactModel):
     created_at: datetime
 
 
-class ContextFact(FactModel):
+class ContextFact(ActivitySettings):
     bundle_id: UUID
     scope_id: UUID
     run_ref: UUID
@@ -131,7 +156,6 @@ class ContextFact(FactModel):
     purpose: Literal["explanation", "question_answer"]
     activity_revision_ref: Ref | None
     adoption_ref: UUID
-    config_ref: UUID
     materials: list[dict[str, JsonValue]]
     memory_refs: list[Ref]
     publication_refs: list[Ref]
@@ -187,6 +211,7 @@ class MessageRecorded(EventPayload):
 
 
 class ActivityChanged(EventPayload):
+    round_revision_ref: Ref | None = None
     activity_ref: Ref
     revision_ref: Ref
     parent_ref: Ref | None
@@ -207,6 +232,7 @@ MODELS: dict[str, type[FactModel]] = {
     MESSAGE: MessageFact,
     ACTIVITY: ActivityFact,
     REVISION: RevisionFact,
+    ROUND_REVISION: RoundRevision,
     ASSIGNMENT: AssignmentFact,
     CONTEXT: ContextFact,
     DECISION: DecisionFact,
@@ -238,6 +264,8 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
     elif isinstance(payload, ActivityChanged):
         # 活动变更：记录修订；首版同时落活动主记录。
         expected[REVISION] = (payload.revision_ref, "activity_id")
+        if payload.round_revision_ref:
+            expected[ROUND_REVISION] = (payload.round_revision_ref, "round_id")
         if payload.revision_ref.revision == 1:
             expected[ACTIVITY] = (payload.activity_ref, "activity_id")
     elif isinstance(payload, MessageAssigned):
@@ -273,6 +301,18 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
             )
         ):
             raise ValueError("Interaction record identity differs from payload")
+        if item.record_type == ROUND_REVISION and isinstance(payload, ActivityChanged):
+            revision = RoundRevision.model_validate_json(canonical_json(content.value))
+            expected_state = "paused" if revision.reason == "pause" else "open"
+            if (
+                revision.revision != identity.revision
+                or revision.reason not in {"pause", "resume"}
+                or revision.state != expected_state
+                or not payload.source_input_ref
+                or str(revision.source_input_ref) != payload.source_input_ref.id
+                or revision.submission_ref is not None
+            ):
+                raise ValueError("Round change differs from activity input or position")
 
 
 REGISTRATIONS = [
@@ -289,7 +329,7 @@ REGISTRATIONS = [
         (ACCEPTED, InputAccepted, (INPUT,)),
         (COMPLETED, InputCompleted, (RESULT,)),
         (RECORDED, MessageRecorded, (MESSAGE,)),
-        (CHANGED, ActivityChanged, (ACTIVITY, REVISION)),
+        (CHANGED, ActivityChanged, (ACTIVITY, REVISION, ROUND_REVISION)),
         (ASSIGNED, MessageAssigned, (ASSIGNMENT,)),
         (CONTEXT_PREPARED, ContextPrepared, (CONTEXT,)),
         (DECISION_RECORDED, DecisionRecorded, (DECISION,)),

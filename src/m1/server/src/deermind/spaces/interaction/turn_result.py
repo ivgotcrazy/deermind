@@ -49,6 +49,7 @@ type TurnOutcome = Literal["completed", "needs_input", "blocked", "failed", "can
 class Reply:
     text: str
     content: TeachingCard | DetectionPlanPart | None = None
+    message_activity: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,8 @@ async def _save_result(
     sequence, epoch = await next_position(db, scope)
     current = await history.current(db, scope)
     leaf = current.current_activity
-    activity = leaf.activity_ref.activity_id if leaf else None
+    current_leaf = leaf.activity_ref.activity_id if leaf else None
+    activity = (reply.message_activity if isinstance(reply, Reply) else None) or current_leaf
     messages: list[UUID] = []
     if reply is not None:
         message = facts.MessageFact(
@@ -171,7 +173,7 @@ async def _save_result(
                 commands_to_save.append(assign_message(origin, activity, request_id))
             commands_to_save.append(assign_message(message, activity, request_id))
         messages.append(message.message_id)
-        next_leaf = activity
+        next_leaf = current_leaf
         if leaf is not None and leaf.run_state == "completed":
             # 叶活动已完成，回复后沿返回点回到父活动。
             next_leaf, sequence, notice_id, returning = await return_after_reply(

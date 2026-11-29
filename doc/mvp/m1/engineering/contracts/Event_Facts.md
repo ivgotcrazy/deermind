@@ -1,11 +1,11 @@
 # M1 事件正文与业务投影合同
 
-> **版本**：v0.22<br>
+> **版本**：v0.23<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-28<br>
-> **修订说明**：v0.20 → v0.21，登记教材版本的完整快照、节点投影与防重收据<br>
+> **更新日期**：2026-11-29<br>
+> **修订说明**：登记聊天暂停与恢复检测轮、结束未完成题单的事件<br>
 
 本册定义事件如何保存完整事实、生成业务查询数据，以及怎样安全重建。事件信封和通知载荷见[事件消息](Event_Messages.md)；表字段仍只在[数据库分册](../Database_Design.md)维护。新增的正文DTO和投影接线是本轮详细设计，待审阅；不增加页面或AI Operation。
 
@@ -190,7 +190,8 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | `MaterialImportDeleted` | `product.material_import`[1] | status=deleted；失效来源列在payload，Domain自行消费并另记事实 |
 | `LearningTargetApplied` | 无 | 通知当前采用改变；采用正文由同批LearningSpaceCreated/AdoptionChanged保存，不再复制 |
 | `LearningSpaceEntered` | 无 | 只记录进入；不生成第二份空间或采用记录 |
-| `ActivityChanged` | `interaction.activities`[0..1]；`interaction.activity_revisions`[1]；`interaction.round_revisions`[0..1]；`interaction.plan_progress`[0..n] | 首次活动含activities；暂停/恢复开放轮时含该轮新修订；取消无开放轮题单时含其进度；有开放轮则由DetectionRoundClosed唯一保存该题单进度 |
+| `ActivityChanged` | `interaction.activities`[0..1]；`interaction.activity_revisions`[1]；`interaction.round_revisions`[0..1] | 首次活动携带身份。暂停或恢复同一检测轮时携带该轮新修订。 |
+| `DetectionPlanCancelled` | `interaction.plan_progress`[1] | 在开轮前或两轮之间明确结束检测，保存本版题单剩余项的取消原因。开放轮结束由 DetectionRoundClosed 保存进度。 |
 | `TaskSupplyRequested` | 无 | 供题要求及精确材料引用在类型化payload；不创建实例 |
 | `DomainTaskSupplyCompleted` | `domain.supply_batch`[1] | 批结果含合格实例及未满足项；新实例另由DomainInstanceSaved登记 |
 | `DomainTaskSupplyPrepared` | `domain.artifact`[1..n] | 固定一个输入，另含各已选库存题的用途检查 |
@@ -352,3 +353,4 @@ M1只提供受控维护重建，不新增管理页面。业务生成器先按§3
 | v0.20 | 2026-11-24 | 注明固定版本和最近空间由原有事件投影得出 |
 | v0.21 | 2026-11-27 | 登记教材版本的完整快照、节点投影与防重收据 |
 | v0.22 | 2026-11-28 | 登记原件移除、独立评估套与发布事实。 |
+| v0.23 | 2026-11-29 | 登记聊天暂停与恢复检测轮、结束未完成题单的事件 |

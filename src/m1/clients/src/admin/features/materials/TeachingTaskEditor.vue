@@ -230,7 +230,7 @@ function cancel() {
 <template>
   <LegacyTeachingView v-if="!model" :edition="edition" />
   <div v-else class="teaching-model">
-    <ElTabs v-model="tab" aria-label="提炼内容"
+    <ElTabs v-model="tab" aria-label="模型内容"
       ><ElTabPane label="知识" name="knowledge" /><ElTabPane label="任务" name="tasks"
     /></ElTabs>
     <div class="filters">
@@ -238,7 +238,7 @@ function cancel() {
         v-model="text"
         clearable
         :placeholder="tab === 'knowledge' ? '搜索知识' : '搜索任务'"
-        aria-label="搜索提炼内容"
+        aria-label="搜索模型内容"
       />
       <ElSelect v-model="filter" clearable filterable placeholder="全部章节" aria-label="筛选章节"
         ><ElOption

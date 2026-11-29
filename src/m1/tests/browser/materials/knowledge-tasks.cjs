@@ -140,10 +140,16 @@ async function run(browser) {
     const menu = page.getByRole('navigation', { name: '管理功能' });
     await button(menu, '领域管理').click();
     await button(page, domain.object?.content?.name ?? domain.content.name).click();
-    await page.locator('.scope .el-select').first().click();
-    await page.getByRole('option', { name: fixed.book_name, exact: true }).click();
-    await page.locator('.scope .el-select').last().click();
-    await page.getByRole('option', { name: '教学提炼 v' + fixed.version, exact: true }).click();
+    const courses = await (
+      await page.request.get(origin + '/api/m1/course-catalog', { headers })
+    ).json();
+    const course = courses.find((c) => c.textbook_id === fixed.textbook);
+    await button(page, course.name).click();
+    await button(page.getByRole('navigation', { name: '教材详情视图' }), '领域模型').click();
+    const row = page
+      .getByRole('row')
+      .filter({ has: page.getByText('v' + fixed.version, { exact: true }) });
+    await button(row, '查看').click();
     await button(list, knowledge.name).click();
     assert.equal(await button(dialog, '编辑').count(), 0);
     await button(dialog, baseTask.name).click();

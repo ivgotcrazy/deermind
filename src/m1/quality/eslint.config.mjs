@@ -4,6 +4,11 @@ import vue from 'eslint-plugin-vue';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
+const clientControlRule = {
+  selector: 'VElement[rawName=/^(button|select|input|textarea|dialog|details)$/]',
+  message: '使用当前端的标准控件，共享页面从客户端注入展示组件。',
+};
+
 export default [
   { ignores: ['**/node_modules/**', '**/generated/**', '**/dist/**', '.artifacts/**'] },
   js.configs.recommended,
@@ -33,6 +38,35 @@ export default [
           patterns: [
             { regex: '(^|/)(admin|student)(/|$)', message: 'shared不能依赖两端业务实现。' },
           ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['**/clients/src/{admin,student,shared}/**/*.vue'],
+    ignores: ['**/student/components/ui/**'],
+    rules: {
+      'vue/no-restricted-syntax': ['error', clientControlRule],
+      'no-restricted-globals': ['error', 'confirm', 'alert', 'prompt'],
+      'no-restricted-properties': [
+        'error',
+        ...['confirm', 'alert', 'prompt'].map((property) => ({
+          object: 'window',
+          property,
+          message: '使用当前端的确认弹窗。',
+        })),
+      ],
+    },
+  },
+  {
+    files: ['**/clients/src/admin/**/*.vue'],
+    rules: {
+      'vue/no-restricted-syntax': [
+        'error',
+        clientControlRule,
+        {
+          selector: "VElement[rawName='table']",
+          message: '后台控件统一使用 Element Plus。',
         },
       ],
     },

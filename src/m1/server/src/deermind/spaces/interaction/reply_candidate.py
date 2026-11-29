@@ -1,17 +1,32 @@
 """学习助手候选只表达本增量允许的回复，正式状态由程序决定。"""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from deermind.abstractions.events import FactModel
 from deermind.spaces.interaction.memory_facts import Remember
 from deermind.spaces.interaction.teaching_flow import TeachingProposal
 from deermind.spaces.interaction.teaching_questions import TeachingQuestion
-from pydantic import StringConstraints
+from pydantic import StringConstraints, model_validator
+
+
+class ActivitySignal(FactModel):
+    """本轮原话及其含义，程序复核活动、对象和状态。"""
+
+    action: Literal["finish", "finish_tree", "confirmed", "pause", "resume", "open_round"]
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+    resume_id: str | None = None
+
+    @model_validator(mode="after")
+    def require_resume_target(self) -> Self:
+        if self.action == "resume" and not self.resume_id:
+            raise ValueError("resume 需要已暂停活动的编号。结束子活动并回到父活动应使用 finish。")
+        return self
 
 
 class ReplyCandidate(FactModel):
     intent: Literal[
         "free_chat",
+        "activity_control",
         "clarify",
         "explanation",
         "question_answer",
@@ -24,6 +39,8 @@ class ReplyCandidate(FactModel):
     wording: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4096)]
     topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
     teaching: TeachingProposal | None = None
+    activity_signal: ActivitySignal | None = None
+    ready_for_feedback: bool = False
     question: TeachingQuestion | None = None
     verdict: Literal["correct", "incorrect", "partial", "uncertain"] | None = None
     help_quote: str | None = None

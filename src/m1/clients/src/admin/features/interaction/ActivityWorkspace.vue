@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import {
+  ElButton,
+  ElCheckbox,
+  ElCheckboxGroup,
+  ElInput,
+  ElOption,
+  ElSelect,
+  ElTable,
+  ElTableColumn,
+} from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import type { components, operations } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, put } from '../../../shared/api/http';
@@ -268,18 +278,17 @@ const actions = {
 
 <template>
   <section class="admin-editor activity-workspace" aria-label="交互活动">
-    <h1 class="admin-page-title">交互活动</h1>
+    <nav class="admin-crumb" aria-label="面包屑"><span aria-current="page">交互活动</span></nav>
     <nav class="editor-tabs" aria-label="活动类型">
-      <button
+      <ElButton
         v-for="(label, type) in labels"
         :key="type"
-        type="button"
         :disabled="busy"
         :aria-pressed="activity === type"
         @click="activity = type"
       >
         {{ label }}
-      </button>
+      </ElButton>
     </nav>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="status" role="status">{{ status }}</p>
@@ -289,28 +298,23 @@ const actions = {
         <li v-for="gap in view.gaps" :key="gap.path">{{ gap.message }}</li>
       </ul>
       <nav class="config-views" aria-label="配置内容">
-        <button
+        <ElButton
           v-for="(label, key) in sections"
           :key="key"
-          type="button"
           :disabled="busy || (key !== 'blueprint' && !view)"
           :aria-pressed="section === key"
           @click="section = key"
         >
           {{ label }}
-        </button>
+        </ElButton>
       </nav>
       <section v-show="section === 'blueprint'" class="editor-panel" aria-label="活动蓝图">
         <h3>活动蓝图</h3>
         <div class="flow">
           <div v-for="entry in blueprint.nodes" :key="entry.node_id" class="flow-node">
-            <button
-              type="button"
-              :aria-pressed="node === entry.node_id"
-              @click="selectNode(entry.node_id)"
-            >
+            <ElButton :aria-pressed="node === entry.node_id" @click="selectNode(entry.node_id)">
               {{ entry.name }}
-            </button>
+            </ElButton>
             <span
               v-for="edge in blueprint.transitions.filter(
                 (item) => item.source_node_id === entry.node_id,
@@ -334,22 +338,25 @@ const actions = {
         >
           <fieldset :disabled="busy">
             <div v-if="selected" class="fields node-fields">
-              <label>节点名称 <input v-model="selected.name" required /></label>
-              <label>目的 <input v-model="selected.purpose" required /></label>
-              <label>执行说明 <textarea v-model="selected.execution_guidance" required /></label>
+              <label>节点名称 <ElInput v-model="selected.name" required /></label>
+              <label>目的 <ElInput v-model="selected.purpose" required /></label>
               <label
-                >无法继续时 <textarea v-model="selected.fallback.explanation" required />
+                >执行说明 <ElInput v-model="selected.execution_guidance" type="textarea" required
+              /></label>
+              <label
+                >无法继续时
+                <ElInput v-model="selected.fallback.explanation" type="textarea" required />
               </label>
               <fieldset class="action-choices">
                 <legend>允许动作</legend>
-                <label v-for="(label, action) in actions" :key="action">
-                  <input v-model="selected.allowed_actions" type="checkbox" :value="action" />
-                  {{ label }}
-                </label>
+                <ElCheckboxGroup v-model="selected.allowed_actions"
+                  ><ElCheckbox v-for="(label, action) in actions" :key="action" :value="action">{{
+                    label
+                  }}</ElCheckbox></ElCheckboxGroup
+                >
               </fieldset>
-              <button
+              <ElButton
                 v-if="node !== 'start' && node !== 'end'"
-                type="button"
                 @click="
                   blueprint.nodes = blueprint.nodes.filter((item) => item.node_id !== node);
                   blueprint.transitions = blueprint.transitions.filter(
@@ -359,7 +366,7 @@ const actions = {
                 "
               >
                 删除节点
-              </button>
+              </ElButton>
             </div>
             <div
               v-for="edge in blueprint.transitions.filter((item) => item.source_node_id === node)"
@@ -368,40 +375,37 @@ const actions = {
             >
               <label
                 >转移时机
-                <select v-model="edge.when">
-                  <option v-for="(label, when) in triggers" :key="when" :value="when">
-                    {{ label }}
-                  </option>
-                </select></label
-              >
-              <label>转移条件 <input v-model="edge.condition_text" /></label>
+                <ElSelect v-model="edge.when">
+                  <ElOption
+                    v-for="(label, when) in triggers"
+                    :key="when"
+                    :value="when"
+                    :label="label"
+                  /> </ElSelect
+              ></label>
+              <label>转移条件 <ElInput v-model="edge.condition_text" /></label>
               <label
                 >下一节点
-                <select v-model="edge.target_node_id">
-                  <option
+                <ElSelect v-model="edge.target_node_id">
+                  <ElOption
                     v-for="target in blueprint.nodes.filter((item) => item.node_id !== 'start')"
                     :key="target.node_id"
                     :value="target.node_id"
-                  >
-                    {{ target.name }}
-                  </option>
-                </select></label
-              >
-              <button
-                type="button"
+                    :label="target.name"
+                  /> </ElSelect
+              ></label>
+              <ElButton
                 @click="
                   blueprint.transitions = blueprint.transitions.filter((item) => item !== edge)
                 "
               >
                 移除此转移
-              </button>
+              </ElButton>
             </div>
             <div class="actions">
-              <button type="button" @click="addNode">添加节点</button>
-              <button v-if="node && node !== 'end'" type="button" @click="addTransition">
-                添加转移
-              </button>
-              <button type="submit">保存蓝图</button>
+              <ElButton @click="addNode">添加节点</ElButton>
+              <ElButton v-if="node && node !== 'end'" @click="addTransition"> 添加转移 </ElButton>
+              <ElButton type="primary" native-type="submit">保存蓝图</ElButton>
             </div>
           </fieldset>
         </form>
@@ -410,66 +414,68 @@ const actions = {
         <section v-show="section === 'rules'" class="editor-panel">
           <header class="editor-row">
             <h3>教学规则</h3>
-            <button type="button" class="primary" :disabled="busy" @click="editRule()">
-              新建规则
-            </button>
+            <ElButton type="primary" :disabled="busy" @click="editRule()"> 新建规则 </ElButton>
           </header>
-          <table v-if="view.definition.rules.length" class="admin-data-table config-table">
-            <thead>
-              <tr>
-                <th>规则名称</th>
-                <th>状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="entry in view.definition.rules" :key="entry.ref.id">
-                <td>
-                  <button type="button" @click="editRule(entry)">
-                    {{ entry.definition.name }}
-                  </button>
-                </td>
-                <td>{{ entry.definition.enabled ? '启用' : '停用' }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <ElTable
+            v-if="view.definition.rules.length"
+            class="admin-list-table config-table"
+            :data="view.definition.rules"
+            row-key="ref.id"
+          >
+            <ElTableColumn label="规则名称" min-width="126"
+              ><template #default="{ row: entry }"
+                ><ElButton link type="primary" @click="editRule(entry as Schema['BoundRule'])">
+                  {{ entry.definition.name }}
+                </ElButton></template
+              ></ElTableColumn
+            >
+            <ElTableColumn label="状态" min-width="126"
+              ><template #default="{ row: entry }">{{
+                entry.definition.enabled ? '启用' : '停用'
+              }}</template></ElTableColumn
+            ></ElTable
+          >
           <p v-else>尚未创建规则。</p>
           <form
             v-if="rule"
             class="fields config-form"
             @submit.prevent="save({ config_kind: 'rule', config_ref: ruleRef, definition: rule! })"
           >
-            <label>规则名称 <input v-model="rule.name" required /></label>
-            <label>生效条件 <input v-model="rule.applies_when" required /></label>
-            <label>规则内容 <textarea v-model="rule.requirement" required /></label>
-            <label><input v-model="rule.enabled" type="checkbox" /> 启用规则</label>
-            <button type="submit" :disabled="busy">保存规则</button>
+            <label>规则名称 <ElInput v-model="rule.name" required /></label>
+            <label>生效条件 <ElInput v-model="rule.applies_when" required /></label>
+            <label>规则内容 <ElInput v-model="rule.requirement" type="textarea" required /></label>
+            <ElCheckbox v-model="rule.enabled">启用规则</ElCheckbox>
+            <ElButton type="primary" native-type="submit" :disabled="busy">保存规则</ElButton>
           </form>
         </section>
         <section v-show="section === 'strategies'" class="editor-panel">
           <header class="editor-row">
             <h3>推荐策略</h3>
-            <button type="button" class="primary" :disabled="busy" @click="editStrategy()">
-              新建策略
-            </button>
+            <ElButton type="primary" :disabled="busy" @click="editStrategy()"> 新建策略 </ElButton>
           </header>
-          <table v-if="view.definition.strategies.length" class="admin-data-table config-table">
-            <thead>
-              <tr>
-                <th>策略名称</th>
-                <th>状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="entry in view.definition.strategies" :key="entry.ref.id">
-                <td>
-                  <button type="button" @click="editStrategy(entry)">
-                    {{ entry.definition.name }}
-                  </button>
-                </td>
-                <td>{{ entry.definition.enabled ? '启用' : '停用' }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <ElTable
+            v-if="view.definition.strategies.length"
+            class="admin-list-table config-table"
+            :data="view.definition.strategies"
+            row-key="ref.id"
+          >
+            <ElTableColumn label="策略名称" min-width="126"
+              ><template #default="{ row: entry }"
+                ><ElButton
+                  link
+                  type="primary"
+                  @click="editStrategy(entry as Schema['BoundStrategy'])"
+                >
+                  {{ entry.definition.name }}
+                </ElButton></template
+              ></ElTableColumn
+            >
+            <ElTableColumn label="状态" min-width="126"
+              ><template #default="{ row: entry }">{{
+                entry.definition.enabled ? '启用' : '停用'
+              }}</template></ElTableColumn
+            ></ElTable
+          >
           <p v-else>尚未创建策略。</p>
           <form
             v-if="strategy"
@@ -478,12 +484,12 @@ const actions = {
               save({ config_kind: 'strategy', config_ref: strategyRef, definition: strategy! })
             "
           >
-            <label>策略名称 <input v-model="strategy.name" required /></label>
-            <label>教学目的 <input v-model="strategy.purpose" required /></label>
-            <label>适用情况 <input v-model="strategy.applicability" required /></label>
-            <label>建议做法 <textarea v-model="strategy.approach" required /></label>
-            <label><input v-model="strategy.enabled" type="checkbox" /> 启用推荐策略</label>
-            <button type="submit" :disabled="busy">保存策略</button>
+            <label>策略名称 <ElInput v-model="strategy.name" required /></label>
+            <label>教学目的 <ElInput v-model="strategy.purpose" required /></label>
+            <label>适用情况 <ElInput v-model="strategy.applicability" required /></label>
+            <label>建议做法 <ElInput v-model="strategy.approach" type="textarea" required /></label>
+            <ElCheckbox v-model="strategy.enabled">启用推荐策略</ElCheckbox>
+            <ElButton type="primary" native-type="submit" :disabled="busy">保存策略</ElButton>
           </form>
         </section>
         <section v-show="section === 'binding'" class="editor-panel">
@@ -500,31 +506,38 @@ const actions = {
               <legend>规则与策略的作用范围</legend>
               <label
                 >配置位置
-                <select
-                  :value="bindingNode"
-                  @change="selectBindingScope(($event.target as HTMLSelectElement).value)"
+                <ElSelect
+                  :model-value="bindingNode"
+                  :empty-values="[null, undefined]"
+                  @change="selectBindingScope($event)"
                 >
-                  <option value="">活动级</option>
-                  <option
+                  <ElOption value="" label="活动级" />
+                  <ElOption
                     v-for="entry in view.definition.blueprint.nodes"
                     :key="entry.node_id"
                     :value="entry.node_id"
-                  >
-                    {{ entry.name }}
-                  </option>
-                </select></label
-              >
+                    :label="entry.name"
+                  /> </ElSelect
+              ></label>
               <div v-if="local" class="fields">
-                <label v-for="entry in view.definition.rules" :key="entry.ref.id">
-                  <input v-model="local.rule_ids" type="checkbox" :value="entry.ref.id" />
-                  {{ entry.definition.name }}
-                </label>
-                <label v-for="entry in view.definition.strategies" :key="entry.ref.id">
-                  <input v-model="local.strategy_ids" type="checkbox" :value="entry.ref.id" />
-                  {{ entry.definition.name }}（推荐）
-                </label>
+                <ElCheckboxGroup v-model="local.rule_ids"
+                  ><ElCheckbox
+                    v-for="entry in view.definition.rules"
+                    :key="entry.ref.id"
+                    :value="entry.ref.id"
+                    >{{ entry.definition.name }}</ElCheckbox
+                  ></ElCheckboxGroup
+                >
+                <ElCheckboxGroup v-model="local.strategy_ids"
+                  ><ElCheckbox
+                    v-for="entry in view.definition.strategies"
+                    :key="entry.ref.id"
+                    :value="entry.ref.id"
+                    >{{ entry.definition.name }}（推荐）</ElCheckbox
+                  ></ElCheckboxGroup
+                >
               </div>
-              <button type="submit">保存作用范围</button>
+              <ElButton type="primary" native-type="submit">保存作用范围</ElButton>
             </fieldset>
           </form>
         </section>

@@ -3,4 +3,9 @@ import '../shared/styles/base.css';
 import './learning-theme.css';
 import App from './App.vue';
 
-createApp(App).mount('#app');
+import { Button as Action } from './components/ui/button';
+import Choice from './components/ui/ReadingSelect.vue';
+import Disclosure from './components/ui/ReadingDisclosure.vue';
+import { clientControls } from '../shared/ui/clientControls';
+
+createApp(App).provide(clientControls, { Action, Choice, Disclosure }).mount('#app');

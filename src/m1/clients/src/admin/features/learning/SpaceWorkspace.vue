@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { ElButton, ElInput } from 'element-plus';
+import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ElEmpty, ElButton, ElInput, ElTable, ElTableColumn } from 'element-plus';
+import SpaceEvents from './SpaceEvents.vue';
+import { spacePosition, rememberSpace } from './spaceLocation';
 import EvidenceDrawer from './EvidenceDrawer.vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get } from '../../../shared/api/http';
@@ -9,12 +11,6 @@ import type { DomainSession } from '../domain/api';
 import { methodKey, methodNames } from './methodNames';
 
 type Schema = components['schemas'];
-type EventSummary = {
-  event_id: string;
-  event_type: string;
-  scope_event_seq: number;
-  recorded_at: string;
-};
 const props = defineProps<{ session: DomainSession }>();
 const spaces = ref<Schema['SpaceRow'][]>();
 const search = ref('');
@@ -22,13 +18,20 @@ const next = ref<string>();
 const selected = ref<Schema['SpaceRow']>();
 const adoption = ref<Schema['AdoptionView']>();
 const goal = ref<Schema['SpaceGoalView']>();
+const domainId = ref<string>();
 const methodLabels = ref<Record<string, string>>({});
-const events = ref<EventSummary[]>();
-const nextEvent = ref<number>();
-const upper = ref<number>();
+const position = ref(0);
 const error = ref('');
 const tab = ref<'textbook' | 'goal' | 'events'>('textbook');
-const eventType = ref('');
+type Chosen =
+  | {
+      result_id: string;
+      item_id: string;
+      method_id: string;
+      method_version: number;
+      aspect_code: 'independent' | 'understanding' | 'transfer' | 'retention';
+    }
+  | { event_id: string };
 const drawer = ref<InstanceType<typeof EvidenceDrawer>>();
 const traceTitle = ref('');
 const evidenceSubjects = computed(() => {
@@ -38,7 +41,11 @@ const evidenceSubjects = computed(() => {
       for (const aspect of method.aspects) {
         const name = methodLabels.value[methodKey(method.method_ref)];
         for (const evidence of aspect.evidence_refs) {
-          result[evidence.id] = [aspects[aspect.aspect_code] ?? aspect.aspect_code, name]
+          result[evidence.id] = [
+            adoption.value?.snapshot.items.find((i) => i.item_id === item.item_id)?.title,
+            aspects[aspect.aspect_code] ?? aspect.aspect_code,
+            name,
+          ]
             .filter(Boolean)
             .join(' · ');
         }
@@ -47,23 +54,20 @@ const evidenceSubjects = computed(() => {
   }
   return result;
 });
-function openTrace(
-  selection: { result_id: string; item_id: string } | { event_id: string },
-  title: string,
-) {
+function openTrace(selection: Chosen, title: string, push = true) {
   traceTitle.value = title;
-  drawer.value?.openTrace(selection);
+  if (push)
+    rememberSpace(
+      { trace: JSON.stringify(selection), subject: title, evidence: undefined, source: undefined },
+      true,
+    );
+  const q = spacePosition();
+  void drawer.value?.openTrace(
+    selection,
+    q.get('evidence') || undefined,
+    q.get('source') || undefined,
+  );
 }
-const names: Record<string, string> = {
-  LearningSpaceCreated: '建立学习空间',
-  LearningSpaceEntered: '进入学习空间',
-  LearningSpaceAdoptionChanged: '更新课程采用',
-  LearningTargetApplied: '应用目标依据',
-  GoalEvaluationCompleted: '完成目标计算',
-  BeliefEvaluationCompleted: '完成掌握状态计算',
-  AnswerSubmitted: '提交作答',
-  TeachingOpportunityClosed: '结束教学机会',
-};
 const aspects: Record<string, string> = {
   independent: '独立完成',
   understanding: '理解',
@@ -88,33 +92,126 @@ function state(entry: { readiness: string; attainment?: string | null }) {
   if (entry.attainment === 'needs_strengthening') return '需加强';
   return '待确认';
 }
+let listRequest = 0;
 async function list(cursor?: string) {
+  const ticket = ++listRequest;
   error.value = '';
   try {
     const data = await get('/api/m1/learning-spaces', {
       session: props.session,
-      query: { student_name: search.value, cursor },
+      query: { keyword: search.value, cursor },
     });
+    if (ticket !== listRequest) return;
     spaces.value = cursor ? [...(spaces.value ?? []), ...data.items] : data.items;
     next.value = data.next_cursor ?? undefined;
   } catch (caught) {
-    error.value = (caught as Error).message;
+    if (ticket === listRequest) error.value = (caught as Error).message;
   }
 }
-void list();
+function searchList() {
+  rememberSpace({ q: search.value });
+  void list();
+}
+function leave() {
+  selected.value = undefined;
+  goal.value = undefined;
+  adoption.value = undefined;
+  error.value = '';
+  rememberSpace(
+    {
+      space: undefined,
+      tab: undefined,
+      trace: undefined,
+      subject: undefined,
+      event: undefined,
+      evidence: undefined,
+      source: undefined,
+      type: undefined,
+      day: undefined,
+      number: undefined,
+      activity: undefined,
+    },
+    true,
+  );
+}
+async function restore() {
+  const q = spacePosition();
+  search.value = q.get('q') || '';
+  const space = q.get('space');
+  await list();
+  if (location.hash.split('?')[0] !== '#spaces') return;
+  if (!space) {
+    selected.value = undefined;
+    return;
+  }
+  try {
+    const row =
+      spaces.value?.find((x) => x.space_id === space) ??
+      (await get('/api/m1/learning-spaces', { session: props.session, query: { space_id: space } }))
+        .items[0];
+    if (!row) {
+      error.value = '找不到此学习空间。';
+      selected.value = undefined;
+      return;
+    }
+    if (selected.value?.space_id !== row.space_id) await enter(row, false);
+    const t = q.get('tab');
+    const requestedTab = t === 'goal' || t === 'events' ? t : 'textbook';
+    if (tab.value !== requestedTab) await show(requestedTab, false);
+    position.value++;
+    await nextTick();
+    if (q.has('trace'))
+      openTrace(JSON.parse(q.get('trace')!), q.get('subject') || '评价证据', false);
+    else drawer.value?.dismiss();
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+onMounted(() => {
+  void restore();
+  window.addEventListener('popstate', restore);
+});
+onBeforeUnmount(() => window.removeEventListener('popstate', restore));
 
-async function enter(space: Schema['SpaceRow']) {
+async function enter(space: Schema['SpaceRow'], push = true) {
   selected.value = space;
   adoption.value = undefined;
   goal.value = undefined;
   methodLabels.value = {};
-  events.value = undefined;
-  eventType.value = '';
-  await show('textbook');
+  if (push) rememberSpace({ space: space.space_id, tab: 'textbook' }, true);
+  await show('textbook', false);
+  if (adoption.value) {
+    const fixed = adoption.value as Schema['AdoptionView'];
+    const data = await get('/api/m1/learning-spaces/{space_id}/goal', {
+      session: props.session,
+      params: { space_id: space.space_id },
+    });
+    const labels = await methodNames(
+      props.session,
+      data.domain_id,
+      fixed.snapshot.items.flatMap((i) => i.methods.map((m) => m.method_ref)),
+    );
+    if (selected.value?.space_id === space.space_id) {
+      domainId.value = data.domain_id;
+      methodLabels.value = labels;
+    }
+  }
 }
-async function show(selection: typeof tab.value) {
+async function show(selection: typeof tab.value, push = true) {
   const space_id = selected.value?.space_id;
   if (!space_id) return;
+  if (push && tab.value !== selection)
+    rememberSpace(
+      {
+        tab: selection,
+        trace: undefined,
+        subject: undefined,
+        event: undefined,
+        evidence: undefined,
+        source: undefined,
+      },
+      true,
+    );
   tab.value = selection;
   error.value = '';
   try {
@@ -137,32 +234,6 @@ async function show(selection: typeof tab.value) {
         methodLabels.value = labels;
       }
     }
-    if (selection === 'events') await loadEvents();
-  } catch (caught) {
-    error.value = (caught as Error).message;
-  }
-}
-
-async function loadEvents(after?: number) {
-  const space_id = selected.value?.space_id;
-  if (!space_id) return;
-  error.value = '';
-  if (!after) events.value = undefined;
-  try {
-    const data = await get('/api/m1/learning-spaces/{space_id}/events', {
-      session: props.session,
-      params: { space_id },
-      query: {
-        event_type: eventType.value ? [eventType.value] : undefined,
-        after_seq: after,
-        upper_seq: after ? upper.value : undefined,
-      },
-    });
-    if (selected.value?.space_id !== space_id) return;
-    const items = Array.isArray(data.items) ? (data.items as EventSummary[]) : [];
-    events.value = after ? [...(events.value ?? []), ...items] : items;
-    upper.value = typeof data.upper_seq === 'number' ? data.upper_seq : undefined;
-    nextEvent.value = typeof data.next_after_seq === 'number' ? data.next_after_seq : undefined;
   } catch (caught) {
     error.value = (caught as Error).message;
   }
@@ -171,55 +242,60 @@ async function loadEvents(after?: number) {
 
 <template>
   <section aria-label="学习空间" class="space-workspace">
-    <h1 v-if="!selected" class="admin-page-title">学习空间</h1>
+    <nav v-if="!selected" class="admin-crumb" aria-label="面包屑">
+      <span aria-current="page">学习空间</span>
+    </nav>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="!selected">
-      <form class="admin-list-toolbar" @submit.prevent="list()">
-        <label for="student-search">学生姓名</label>
-        <ElInput id="student-search" v-model="search" placeholder="输入学生姓名" clearable />
+      <form class="admin-list-toolbar" @submit.prevent="searchList">
+        <label for="student-search">查找空间</label>
+        <ElInput
+          id="student-search"
+          v-model="search"
+          placeholder="学生姓名、账号、空间名称、教材或目标"
+          clearable
+        />
         <ElButton type="primary" native-type="submit">搜索</ElButton>
       </form>
-      <p v-if="spaces && !spaces.length">没有符合条件的学习空间。</p>
-      <table v-else-if="spaces" class="admin-data-table">
-        <thead>
-          <tr>
-            <th>学生</th>
-            <th>教材</th>
-            <th>学习目标</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="space in spaces" :key="space.space_id">
-            <td>
-              <button type="button" @click="enter(space)">{{ space.student_name }}</button>
-            </td>
-            <td>{{ space.textbook_title }}</td>
-            <td>
-              {{ space.target_title }} · 课程 v{{ space.application_version }} · 目标 v{{
-                space.target_revision
-              }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ElEmpty
+        v-if="spaces && !spaces.length"
+        description="没有符合条件的学习空间。"
+        :image-size="72"
+      />
+      <ElTable v-else-if="spaces" class="admin-list-table" :data="spaces" row-key="space_id">
+        <ElTableColumn label="学生" min-width="126"
+          ><template #default="{ row: space }"
+            ><ElButton link type="primary" @click="enter(space as Schema['SpaceRow'])">{{
+              space.student_name
+            }}</ElButton
+            ><small class="student-login">{{ space.student_login }}</small></template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="教材" min-width="126"
+          ><template #default="{ row: space }">{{ space.textbook_title }}</template></ElTableColumn
+        >
+        <ElTableColumn label="学习目标" min-width="126"
+          ><template #default="{ row: space }"
+            >{{ space.target_title }} · 课程 v{{ space.application_version }} · 目标 v{{
+              space.target_revision
+            }}</template
+          ></ElTableColumn
+        ><ElTableColumn label="最近学习" min-width="145"
+          ><template #default="{ row }">{{
+            row.last_studied_at ? time(row.last_studied_at) : '暂无学习记录'
+          }}</template></ElTableColumn
+        ></ElTable
+      >
       <ElButton v-if="next" @click="list(next)">更多空间</ElButton>
     </template>
     <template v-else>
       <header class="space-heading">
-        <p class="space-crumb">
-          <ElButton
-            link
-            aria-label="返回空间列表"
-            @click="
-              selected = undefined;
-              goal = undefined;
-              events = undefined;
-            "
-            >学习空间</ElButton
-          >
-          / {{ selected.student_name }}
-        </p>
-        <h1 class="admin-page-title">{{ selected.target_title }}</h1>
+        <nav aria-label="面包屑" class="admin-crumb">
+          <ElButton link aria-label="返回空间列表" @click="leave">学习空间</ElButton>
+          /
+          <span aria-current="page">{{ selected.student_name }} · {{ selected.target_title }}</span>
+        </nav>
+
         <p>{{ selected.student_name }} · {{ selected.textbook_title }}</p>
         <div class="space-versions">
           <span>课程 v{{ selected.application_version }}</span
@@ -227,15 +303,14 @@ async function loadEvents(after?: number) {
         </div>
       </header>
       <nav aria-label="空间详情" class="space-tabs">
-        <button
+        <ElButton
           v-for="(label, key) in labels"
           :key="key"
-          type="button"
           :aria-pressed="tab === key"
           @click="show(key)"
         >
           {{ label }}
-        </button>
+        </ElButton>
       </nav>
       <AdoptedChapter
         v-if="tab === 'textbook' && adoption"
@@ -286,16 +361,6 @@ async function loadEvents(after?: number) {
                   goal.target_title
                 }}
               </h2>
-              <ElButton
-                @click="
-                  openTrace(
-                    { result_id: goal.current.goal_evaluation_id, item_id: item.item_id },
-                    adoption?.snapshot.items.find((entry) => entry.item_id === item.item_id)
-                      ?.title ?? goal.target_title,
-                  )
-                "
-                >查看评价证据</ElButton
-              >
             </header>
             <section
               v-for="(method, index) in item.methods"
@@ -304,62 +369,49 @@ async function loadEvents(after?: number) {
             >
               <p>{{ methodLabels[methodKey(method.method_ref)] ?? '方法 ' + (index + 1) }}</p>
               <div v-for="aspect in method.aspects" :key="aspect.aspect_code" class="aspect-row">
-                <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong>
+                <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong><span
+                  v-if="aspect.p_obs != null && aspect.evidence_refs.length"
+                  >观测概率 {{ (Number(aspect.p_obs) * 100).toFixed(1) }}%</span
+                >
                 <span class="status-badge" :data-kind="aspect.attainment">{{ state(aspect) }}</span>
-                <span>{{ aspect.evidence_refs.length }} 条关联证据</span>
+                <ElButton
+                  v-if="aspect.evidence_refs.length"
+                  link
+                  type="primary"
+                  @click="
+                    openTrace(
+                      {
+                        result_id: goal.current.goal_evaluation_id,
+                        item_id: item.item_id,
+                        method_id: method.method_ref.object_id,
+                        method_version: method.method_ref.version,
+                        aspect_code: aspect.aspect_code as
+                          'independent' | 'understanding' | 'transfer' | 'retention',
+                      },
+                      [
+                        adoption?.snapshot.items.find((i) => i.item_id === item.item_id)?.title,
+                        methodLabels[methodKey(method.method_ref)],
+                        aspects[aspect.aspect_code],
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    )
+                  "
+                  >查看 {{ aspect.evidence_refs.length }} 条评价证据</ElButton
+                ><span v-else>暂无有效证据</span>
               </div>
             </section>
             <p v-if="!item.methods.length">{{ state(item) }}</p>
           </article>
         </template>
       </template>
-      <template v-else-if="tab === 'events'">
-        <div class="admin-list-toolbar">
-          <label
-            >事件类型
-            <select v-model="eventType" @change="loadEvents()">
-              <option value="">全部</option>
-              <option v-for="(label, key) in names" :key="key" :value="key">{{ label }}</option>
-            </select></label
-          >
-        </div>
-        <p v-if="events && !events.length">没有符合条件的空间事件。</p>
-        <table v-else-if="events" class="admin-data-table">
-          <thead>
-            <tr>
-              <th>序号</th>
-              <th>事件</th>
-              <th>发生时间</th>
-              <th>证据</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="event in events" :key="event.event_id">
-              <td>{{ event.scope_event_seq }}</td>
-              <td>{{ names[event.event_type] ?? event.event_type }}</td>
-              <td>
-                {{
-                  new Date(event.recorded_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
-                }}
-              </td>
-              <td>
-                <button
-                  type="button"
-                  @click="
-                    openTrace(
-                      { event_id: event.event_id },
-                      names[event.event_type] ?? event.event_type,
-                    )
-                  "
-                >
-                  查看相关证据
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <ElButton v-if="nextEvent" @click="loadEvents(nextEvent)">更多事件</ElButton>
-      </template>
+      <SpaceEvents
+        v-else-if="tab === 'events'"
+        :position="position"
+        :space="selected.space_id"
+        :session="session"
+        @trace="(id, title) => openTrace({ event_id: id }, title)"
+      />
     </template>
     <EvidenceDrawer
       v-if="selected"
@@ -369,10 +421,25 @@ async function loadEvents(after?: number) {
       :space-id="selected.space_id"
       :subject="traceTitle"
       :evidence-subjects="evidenceSubjects"
+      :method-labels="methodLabels"
+      :domain="domainId"
+      @position="(evidence, source) => rememberSpace({ evidence, source })"
+      @close="
+        rememberSpace({
+          trace: undefined,
+          subject: undefined,
+          evidence: undefined,
+          source: undefined,
+        })
+      "
     />
   </section>
 </template>
 <style scoped>
+.student-login {
+  display: block;
+  color: var(--el-text-color-secondary);
+}
 .space-workspace {
   font-size: 14px;
   line-height: 1.55;

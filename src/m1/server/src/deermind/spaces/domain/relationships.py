@@ -95,7 +95,7 @@ async def validate_relationships(
     if (isinstance(content, TaskDefinition) and (content.task_type or content.knowledge_ref)) or (
         isinstance(content, SolutionDefinition) and content.dependencies is not None
     ):
-        raise relationship_error("/content", "教材模型请在相应教学提炼草稿中维护。")
+        raise relationship_error("/content", "教材模型请在相应领域模型草稿中维护。")
     if isinstance(content, TaskDefinition):
         _check_task_shape(content)
     entries = references(content)

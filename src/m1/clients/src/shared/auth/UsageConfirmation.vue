@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useClientControls } from '../ui/clientControls';
+const { Action } = useClientControls();
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, get, post } from '../api/http';
 import type { components } from '../../../../contracts/generated/http/schema';
@@ -124,22 +126,18 @@ onBeforeUnmount(() => {
         <li v-for="gap in view.gaps" :key="gap.code">{{ gap.message }}</li>
       </ul>
       <div v-if="view.can_confirm && !pending" class="actions">
-        <button type="button" :disabled="busy" @click="confirm('accepted')">我愿意参与测试</button>
-        <button type="button" class="secondary" :disabled="busy" @click="confirm('declined')">
-          暂不使用
-        </button>
+        <Action :disabled="busy" @click="confirm('accepted')">我愿意参与测试</Action>
+        <Action class="secondary" :disabled="busy" @click="confirm('declined')"> 暂不使用 </Action>
       </div>
       <div v-else-if="pending" class="actions">
-        <button type="button" :disabled="busy" @click="checkResult">查询本次确认结果</button>
-        <button type="button" class="secondary" :disabled="busy" @click="submit">
-          用原请求重试
-        </button>
+        <Action :disabled="busy" @click="checkResult">查询本次确认结果</Action>
+        <Action class="secondary" :disabled="busy" @click="submit"> 用原请求重试 </Action>
       </div>
       <p v-else-if="view.allowed">测试确认已完成。聊天与教材将在后续增量接入。</p>
       <p v-else>本人意愿已记录，请等待管理员补齐其余确认。</p>
     </template>
     <p v-else-if="!error" role="status">正在读取使用条件…</p>
-    <button v-if="error && !pending" type="button" @click="emit('changed')">重新检查</button>
+    <Action v-if="error && !pending" @click="emit('changed')">重新检查</Action>
   </section>
 </template>
 
@@ -162,28 +160,7 @@ h2 {
   gap: 0.75rem;
   margin-top: 1.25rem;
 }
-button {
-  padding: 0.625rem 1rem;
-  border: 1px solid var(--color-accent);
-  border-radius: 0.375rem;
-  background: var(--color-accent);
-  color: white;
-  font: inherit;
-  cursor: pointer;
-}
-.secondary {
-  background: white;
-  color: var(--color-accent);
-}
-button:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-button:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
 [role='alert'] {
-  color: #943f31;
+  color: var(--study-error-text, #943f31);
 }
 </style>

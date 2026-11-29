@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { useClientControls } from '../ui/clientControls';
+const { Action, Choice } = useClientControls();
+import { ChevronLeft, ChevronRight } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 import type { BookSession, BookTypes } from './editions';
 const props = defineProps<{ pages: BookTypes['BookPage'][]; url: string; session: BookSession }>();
 const pageId = defineModel<string>({ required: true });
@@ -34,6 +37,12 @@ watch(
   },
   { immediate: true },
 );
+const options = computed(() =>
+  props.pages.map((page, index) => ({
+    value: page.page_id,
+    label: (page.printed ? '书页 ' + page.printed : '原页 ' + (index + 1)) + ' · ' + page.name,
+  })),
+);
 function move(by: number) {
   const next = props.pages[props.pages.findIndex((p) => p.page_id === pageId.value) + by];
   if (next) pageId.value = next.page_id;
@@ -42,27 +51,30 @@ function move(by: number) {
 <template>
   <section class="original-view">
     <div class="paging">
-      <button
-        type="button"
+      <Action
+        class="page-step"
         aria-label="上一页"
         :disabled="!pages.length || pages[0]?.page_id === pageId"
         @click="move(-1)"
       >
-        ‹
-      </button>
-      <select v-model="pageId" aria-label="教材原页">
-        <option v-for="(p, i) in pages" :key="p.page_id" :value="p.page_id">
-          {{ p.printed ? '书页 ' + p.printed : '原页 ' + (i + 1) }} · {{ p.name }}
-        </option>
-      </select>
-      <button
-        type="button"
+        <ChevronLeft :size="16" aria-hidden="true" />
+      </Action>
+      <Choice
+        v-model="pageId"
+        class="page-choice"
+        aria-label="教材原页"
+        placeholder="尚无原页"
+        :disabled="!pages.length"
+        :options="options"
+      />
+      <Action
+        class="page-step"
         aria-label="下一页"
         :disabled="!pages.length || pages.at(-1)?.page_id === pageId"
         @click="move(1)"
       >
-        ›
-      </button>
+        <ChevronRight :size="16" aria-hidden="true" />
+      </Action>
     </div>
     <a v-if="image" :href="image" target="_blank" rel="noopener" title="打开原图"
       ><img :src="image" alt="所选教材原页"
@@ -72,18 +84,19 @@ function move(by: number) {
 </template>
 <style scoped>
 .paging {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.4rem;
   margin-bottom: 0.8rem;
 }
-.paging select {
-  flex: 1;
+.page-choice {
   min-width: 0;
   max-width: 100%;
 }
-.paging button {
-  padding: 0.25rem 0.6rem;
+.paging > :deep([role='combobox']) {
+  min-width: 0;
+  width: 100%;
 }
 .original-view img {
   display: block;

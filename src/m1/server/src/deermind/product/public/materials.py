@@ -55,6 +55,7 @@ class ReceiveFiles(FactModel):
 
 
 class NewMaterial(ReceiveFiles):
+    course_id: JsonUUID
     files: list[MaterialFile] = Field(default_factory=list[MaterialFile], max_length=600)
     domain_ref: MaterialDomainRef
     title: Name
@@ -87,6 +88,7 @@ class TextbookMetadata(FactModel):
 
 
 class TextbookRow(FactModel):
+    course_id: JsonUUID
     textbook_id: UUID
     domain_id: UUID
     import_id: UUID

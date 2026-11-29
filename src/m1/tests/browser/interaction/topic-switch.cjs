@@ -138,21 +138,6 @@ async function run() {
     const scope = await enterCourse(page, title);
     const space = '/learning-spaces/' + scope;
     const chat = page.getByRole('region', { name: '学习对话' });
-    async function control(button) {
-      const posted = page.waitForResponse(
-        (response) =>
-          response.url() === api + space + '/activity-actions' &&
-          response.request().method() === 'POST',
-      );
-      await button.click();
-      const response = await posted;
-      assert.equal(response.status(), 200, await response.text());
-      return (await response.json()).result.current;
-    }
-    let current = (await call('GET', space + '/conversation?view=current')).current;
-    while (current.current_activity) {
-      current = await control(chat.getByRole('button', { name: '结束活动', exact: true }));
-    }
     async function turn(words) {
       await chat.getByLabel('输入消息').fill(words);
       const posted = page.waitForResponse(
@@ -176,6 +161,8 @@ async function run() {
       await page.locator('#study-message-' + receipt.result.message_refs[0]).waitFor();
       return receipt;
     }
+    if ((await call('GET', space + '/conversation?view=current')).current.current_activity)
+      await turn('结束今天这整次学习。');
     const original = await turn('请讲解一个量增加四分之一。我不懂算出增加量后为什么还要加回原量。');
     const first = original.result.current.current_activity;
     assert.equal(first.type, 'explanation');
@@ -200,21 +187,9 @@ async function run() {
         .run_state,
       'paused',
     );
-    const paused = page
-      .getByRole('complementary', { name: '活动目录' })
-      .getByRole('listitem')
-      .filter({ has: page.getByRole('button', { name: first.name, exact: true }) })
-      .first();
-    const resume = paused.getByRole('button', { name: '继续活动', exact: true });
-    await resume.waitFor();
-    assert.ok(await resume.isDisabled());
-    assert.equal(await resume.evaluate((button) => getComputedStyle(button).cursor), 'not-allowed');
     await page.screenshot({ path: path.join(output, 'topic-switch.png'), fullPage: true });
-    assert.equal(
-      (await control(chat.getByRole('button', { name: '结束活动', exact: true }))).current_activity,
-      null,
-    );
-    const resumed = await control(resume);
+    assert.equal((await turn('结束当前活动。')).result.current.current_activity, null);
+    const resumed = (await turn('请继续刚才暂停的四分之一讲解。')).result.current;
     assert.equal(resumed.current_activity.activity_ref.activity_id, first.activity_ref.activity_id);
     await writeFile(
       path.join(output, 'topic-switch.json'),

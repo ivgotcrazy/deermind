@@ -15,6 +15,7 @@ const domains = ref<DomainRow[]>([]),
   book = ref(''),
   edition = ref(''),
   error = ref('');
+const courseNames = ref<Record<string, string>>({});
 const current = computed(() => books.value.find((b) => b.textbook_id === book.value));
 const controller = new AbortController();
 onMounted(async () => {
@@ -46,6 +47,15 @@ watch(
     const ctl = new AbortController();
     cleanup(() => ctl.abort());
     try {
+      const catalog = await get('/api/m1/course-catalog', {
+        session: props.session,
+        signal: ctl.signal,
+        query: { domain: id },
+      });
+      if (!ctl.signal.aborted)
+        courseNames.value = Object.fromEntries(
+          catalog.filter((c) => c.textbook_id).map((c) => [c.textbook_id, c.name]),
+        );
       const found: BookTypes['TextbookListItem'][] = [];
       let cursor: string | undefined;
       do {
@@ -59,7 +69,7 @@ watch(
       } while (cursor);
       if (!ctl.signal.aborted) {
         books.value = found;
-        if (found.length === 1) book.value = found[0]!.textbook_id;
+        if (books.value.length === 1) book.value = books.value[0]!.textbook_id;
       }
     } catch (e) {
       if (!ctl.signal.aborted) error.value = (e as Error).message;
@@ -97,7 +107,7 @@ watch(edition, (id) =>
 );
 </script>
 <template>
-  <div class="scope">
+  <div class="scope admin-list-toolbar">
     <label v-if="!domain"
       >领域<ElSelect v-model="selectedDomain" filterable placeholder="选择领域"
         ><ElOption
@@ -107,23 +117,23 @@ watch(edition, (id) =>
           :value="d.object_ref.object_id" /></ElSelect
     ></label>
     <label
-      >教材<ElSelect v-model="book" filterable :disabled="!selectedDomain" placeholder="选择教材"
+      >课程<ElSelect v-model="book" filterable :disabled="!selectedDomain" placeholder="选择课程"
         ><ElOption
           v-for="b in books"
           :key="b.textbook_id"
-          :label="b.metadata.title"
+          :label="courseNames[b.textbook_id] ?? b.metadata.title"
           :value="b.textbook_id" /></ElSelect
     ></label>
     <label
-      >已发布教学提炼<ElSelect
+      >已发布领域模型<ElSelect
         v-model="edition"
         :disabled="!book"
-        placeholder="选择提炼版本"
-        no-data-text="这本教材还没有已发布提炼"
+        placeholder="选择领域模型版本"
+        no-data-text="这本教材还没有已发布领域模型"
         ><ElOption
           v-for="e in editions"
           :key="e.edition_id"
-          :label="'教学提炼 v' + e.number"
+          :label="'领域模型 v' + e.number"
           :value="e.edition_id" /></ElSelect
     ></label>
   </div>
@@ -131,10 +141,7 @@ watch(edition, (id) =>
 </template>
 <style scoped>
 .scope {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin: 16px 0;
+  align-items: flex-end;
 }
 .scope label {
   display: grid;

@@ -27,10 +27,14 @@ async function imageReady(page) {
   );
 }
 
-async function checkLegacyKnowledge(page, scope, snapshot) {
-  const task = snapshot.teaching.find((item) => item.direct_knowledge.length);
-  const concept = task.direct_knowledge[0];
-  const panel = scope.getByRole('tabpanel', { name: '知识', exact: true });
+async function checkPublishedKnowledge(page, scope, snapshot) {
+  const model = snapshot.teaching;
+  const legacy = Array.isArray(model);
+  const concept = legacy ? model.flatMap((task) => task.direct_knowledge)[0] : model.knowledge[0];
+  const task = legacy
+    ? model.find((item) => item.direct_knowledge.includes(concept))
+    : model.tasks.find((item) => item.knowledge_key === concept.key);
+  const panel = legacy ? scope.getByRole('tabpanel', { name: '知识', exact: true }) : scope;
   assert.equal(await panel.getByText(concept.meaning, { exact: true }).count(), 0);
   await panel
     .getByRole('list', { name: '知识列表' })
@@ -47,32 +51,49 @@ async function checkLegacyKnowledge(page, scope, snapshot) {
 async function admin(browser) {
   const page = await browser.newPage({ viewport: { width: 1029, height: 543 } });
   await login(page, '/admin/', 'ADMIN');
-  await page
-    .getByRole('navigation', { name: '管理功能' })
-    .getByRole('button', { name: '教材管理' })
-    .click();
-  const name = fixed.book_name || '教材版本验收 · 第49–50页';
-  await page.getByRole('searchbox', { name: '教材名称' }).fill(name);
-  await page
-    .getByRole('table', { name: '教材列表' })
-    .getByRole('button', { name, exact: true })
-    .click();
+  const menu = page.getByRole('navigation', { name: '管理功能' });
+  await menu.getByRole('button', { name: '领域管理' }).click();
+  const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
+  const headers = { 'X-Expected-Session': session.session_id };
+  const domains = await (await page.request.get(origin + '/api/m1/domains', { headers })).json();
+  const domainName = domains.items.find((d) => d.object_ref.object_id === fixed.domain).name;
+  const courses = await (
+    await page.request.get(origin + '/api/m1/course-catalog', { headers })
+  ).json();
+  const course = courses.find((c) => c.textbook_id === fixed.textbook);
+  assert.ok(course, '验收教材应已绑定课程');
+  await page.getByRole('button', { name: domainName, exact: true }).click();
+  await page.getByRole('button', { name: course.name, exact: true }).click();
+  assert.equal(await page.getByRole('tab', { name: '课程教材' }).count(), 0);
   const views = page.getByRole('navigation', { name: '教材详情视图' });
   await views.waitFor();
   assert.deepEqual(await views.getByRole('button').allTextContents(), [
     '教材原件',
-    '内容树',
-    '教学提炼',
+    '教材内容',
+    '领域模型',
     '工作台',
   ]);
   await imageReady(page);
   await page.getByRole('button', { name: '删除原件' }).waitFor();
-  await views.getByRole('button', { name: '内容树', exact: true }).click();
-  await page.getByRole('heading', { name: '内容树版本' }).waitFor();
-  await page.getByRole('button', { name: '创建内容树' }).waitFor();
-  await views.getByRole('button', { name: '教学提炼', exact: true }).click();
-  await page.getByRole('heading', { name: '教学提炼版本' }).waitFor();
-  const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
+  await views.getByRole('button', { name: '教材内容', exact: true }).click();
+  await page.getByRole('heading', { name: '教材内容版本' }).waitFor();
+  await page.getByRole('button', { name: '解析教材内容' }).waitFor();
+  const content = await (
+    await page.request.get(
+      origin + '/api/m1/textbooks/' + fixed.textbook + '/editions/' + fixed.tree,
+      { headers },
+    )
+  ).json();
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByText('v' + content.number, { exact: true }) })
+    .getByRole('button', { name: '查看' })
+    .click();
+  const outline = page.getByRole('tree', { name: '教材内容' });
+  await outline.getByRole('treeitem').first().waitFor();
+  assert.equal(await outline.getByRole('button', { name: '编辑', exact: true }).count(), 0);
+  await views.getByRole('button', { name: '领域模型', exact: true }).click();
+  await page.getByRole('heading', { name: '领域模型版本' }).waitFor();
   const snapshot = await (
     await page.request.get(
       origin + '/api/m1/textbooks/' + fixed.textbook + '/editions/' + fixed.extraction,
@@ -83,10 +104,17 @@ async function admin(browser) {
     .getByRole('row')
     .filter({ has: page.getByText('v' + snapshot.number, { exact: true }) });
   await published.getByRole('button', { name: '查看' }).click();
+  await checkPublishedKnowledge(page, page, snapshot);
+  assert.equal(await page.locator('.book-columns').count(), 0);
+  await page.screenshot({
+    animations: 'disabled',
+    path: path.join(screenshots, 'course-model.png'),
+  });
+  await views.getByRole('button', { name: '工作台', exact: true }).click();
   const area = page.locator('.book-columns');
   await area.waitFor();
   const headings = area.getByRole('heading', { level: 3 });
-  assert.deepEqual(await headings.allTextContents(), ['教材原页', '内容树', '教学提炼']);
+  assert.deepEqual(await headings.allTextContents(), ['教材原页', '教材内容', '领域模型']);
   for (const size of [
     { width: 1029, height: 635 },
     { width: 1560, height: 980 },
@@ -105,7 +133,7 @@ async function admin(browser) {
     });
   }
   await imageReady(page);
-  await checkLegacyKnowledge(page, area, snapshot);
+  await checkPublishedKnowledge(page, area, snapshot);
   await page.screenshot({ animations: 'disabled', path: path.join(screenshots, 'admin-book.png') });
   await area.getByRole('tab', { name: '任务', exact: true }).click();
   const title = area.getByRole('button', { name: fixed.task, exact: true });
@@ -114,7 +142,7 @@ async function admin(browser) {
   await publishedTask.getByText('预期产出', { exact: true }).waitFor();
   assert.equal(await publishedTask.getByRole('textbox').count(), 0);
   await page.keyboard.press('Escape');
-  await views.getByRole('button', { name: '教学提炼', exact: true }).click();
+  await views.getByRole('button', { name: '领域模型', exact: true }).click();
   await published.getByRole('button', { name: '复制' }).click();
   const responseForCopy = page.waitForResponse(
     (r) => r.url().endsWith('/' + fixed.extraction) && r.request().method() === 'POST',
@@ -139,7 +167,7 @@ async function admin(browser) {
   await title.click();
   await editing.getByText(newOutput, { exact: true }).waitFor();
   await page.keyboard.press('Escape');
-  await views.getByRole('button', { name: '教学提炼', exact: true }).click();
+  await views.getByRole('button', { name: '领域模型', exact: true }).click();
   await copyRow.getByRole('button', { name: '删除' }).click();
   await page
     .getByRole('dialog', { name: '删除版本' })
@@ -152,7 +180,7 @@ async function admin(browser) {
   );
   assert.equal(response.status(), 200);
   const tree = await response.json();
-  await views.getByRole('button', { name: '内容树', exact: true }).click();
+  await views.getByRole('button', { name: '教材内容', exact: true }).click();
   const draft = page.getByRole('row').filter({ hasText: '草稿' }).first();
   if (await draft.count()) {
     await draft.getByRole('button', { name: '编辑', exact: true }).click();
@@ -188,25 +216,18 @@ async function admin(browser) {
     await confirmation.getByRole('button', { name: '删除', exact: true }).click();
     await outline.getByText(marker, { exact: true }).waitFor({ state: 'detached' });
   }
-  const menu = page.getByRole('navigation', { name: '管理功能' });
-  const headers = { 'X-Expected-Session': session.session_id };
-  const domains = await (await page.request.get(origin + '/api/m1/domains', { headers })).json();
-  const domainName = domains.items.find((d) => d.object_ref.object_id === fixed.domain).name;
-  const version = await (
-    await page.request.get(
-      origin + '/api/m1/textbooks/' + fixed.textbook + '/editions/' + fixed.extraction,
-      { headers },
-    )
-  ).json();
+  if (process.argv.includes('--course-only')) {
+    await page.close();
+    return tree;
+  }
+  const version = snapshot;
   async function selectInScope(index, option) {
     await page.locator('.scope .el-select').nth(index).click();
     await page.getByRole('option', { name: option, exact: true }).click();
   }
-  await menu.getByRole('button', { name: '领域管理' }).click();
-  await page.getByRole('button', { name: domainName, exact: true }).click();
-  await selectInScope(0, name);
-  await selectInScope(1, '教学提炼 v' + version.number);
-  await checkLegacyKnowledge(page, page, version);
+  await views.getByRole('button', { name: '领域模型', exact: true }).click();
+  await published.getByRole('button', { name: '查看' }).click();
+  await checkPublishedKnowledge(page, page, version);
   await page.getByRole('tab', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: fixed.task, exact: true }).click();
   await page.getByRole('dialog').getByText('预期产出', { exact: true }).waitFor();
@@ -217,8 +238,8 @@ async function admin(browser) {
   await page.keyboard.press('Escape');
   await menu.getByRole('button', { name: '评估管理' }).click();
   await selectInScope(0, domainName);
-  await selectInScope(1, name);
-  await selectInScope(2, '教学提炼 v' + version.number);
+  await selectInScope(1, course.name);
+  await selectInScope(2, '领域模型 v' + version.number);
   const suite = page
     .getByRole('row')
     .filter({ hasText: '课堂标准 3' })
@@ -249,7 +270,7 @@ async function admin(browser) {
   await page.locator('#target-domain').selectOption(fixed.domain);
   await page.locator('#target-book').selectOption(fixed.textbook);
   await page.getByRole('button', { name: (fixed.goal_name || '验收目标甲') + ' · v1' }).click();
-  const selection = page.getByRole('combobox', { name: '教学提炼版本' });
+  const selection = page.getByRole('combobox', { name: '领域模型版本' });
   await page.waitForFunction(
     (id) => Array.from(document.querySelectorAll('select')).some((el) => el.value === id),
     fixed.extraction,
@@ -277,9 +298,15 @@ async function student(browser, tree) {
     (n) => n.parent_id === fixed.chapter && n.node_kind === 'heading',
   );
   const label = chapter.content?.text || heading?.content?.text || '节';
+  await reader.getByRole('button', { name: '章节目录', exact: true }).click();
   const directory = reader.getByRole('region', { name: '章节目录' });
   const second = tree.nodes.find((n) => n.node_id === fixed.source);
   const headings = tree.nodes.filter((n) => ['unit', 'chapter', 'section'].includes(n.node_kind));
+  while (await directory.getByRole('button', { name: /^展开 / }).count())
+    await directory
+      .getByRole('button', { name: /^展开 / })
+      .first()
+      .click();
   assert.equal(await directory.getByRole('listitem').count(), headings.length);
   assert.equal(await directory.getByText(second.content.text, { exact: true }).count(), 0);
   const branch = directory.getByRole('button', { name: /^收起 / }).first();
@@ -294,40 +321,46 @@ async function student(browser, tree) {
     animations: 'disabled',
     path: path.join(screenshots, 'student-chapters.png'),
   });
-  await reader.getByRole('button', { name: '本节学习地图' }).click();
-  assert.equal(await reader.getByLabel('章节范围').inputValue(), fixed.chapter);
-  await reader.getByRole('button', { name: fixed.task, exact: true }).click();
-  const dialog = reader.getByRole('dialog');
+  await reader.getByRole('button', { name: '查看本节任务' }).click();
+  assert.ok((await reader.locator('.breadcrumbs').innerText()).includes(label));
+  await reader.getByRole('checkbox', { name: '只看目标要求' }).click();
+  await reader.locator('.task-row').filter({ hasText: fixed.task }).click();
+  const detail = reader.locator('.book-detail');
   if (fixed.prerequisite) {
-    await dialog.getByRole('button', { name: fixed.prerequisite, exact: true }).click();
-    await dialog.getByRole('heading', { name: fixed.prerequisite, exact: true }).waitFor();
-    await dialog.getByRole('button', { name: '返回上一个任务' }).click();
-    await dialog.getByRole('heading', { name: fixed.task, exact: true }).waitFor();
+    await detail.getByRole('button', { name: fixed.prerequisite + ' ›', exact: true }).click();
+    await detail.getByRole('heading', { name: fixed.prerequisite, exact: true }).waitFor();
+    await detail.getByRole('button', { name: '‹ 返回上一级' }).click();
+    await detail.getByRole('heading', { name: fixed.task, exact: true }).waitFor();
   }
   await page.screenshot({
     animations: 'disabled',
     path: path.join(screenshots, 'student-map.png'),
   });
-  await dialog.getByRole('button', { name: '关闭' }).click();
-  await reader.getByRole('button', { name: '章节', exact: true }).click();
-  await directory.getByRole('button', { name: '查看原页' }).click();
+  await detail.getByRole('button', { name: '‹ 返回上一级' }).click();
+  await reader.getByRole('button', { name: '章节目录', exact: true }).click();
+  await directory.getByRole('button', { name: '打开教材原页' }).click();
   const pageSelector = reader.getByRole('combobox', { name: '教材原页' });
-  assert.equal(await pageSelector.inputValue(), chapter.covered_page_ids[0]);
-  await pageSelector.selectOption(tree.pages.at(-1).page_id);
-  assert.equal(
-    await reader.getByRole('combobox', { name: '教材原页' }).inputValue(),
-    tree.pages.at(-1).page_id,
-  );
+  const fitsReader = await reader.locator('.paging').evaluate((bar) => {
+    const bounds = bar.getBoundingClientRect();
+    return [...bar.querySelectorAll('button')].every((button) => {
+      const rect = button.getBoundingClientRect();
+      return rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+    });
+  });
+  assert.ok(fitsReader, '选页和两个翻页按钮应完整显示在教材栏内');
+  const initialPage = tree.pages.find((item) => item.page_id === chapter.covered_page_ids[0]);
+  assert.ok((await pageSelector.innerText()).includes(initialPage.name));
+  await pageSelector.click();
+  const lastPage = tree.pages.at(-1);
+  await page.getByRole('option').filter({ hasText: lastPage.name }).last().click();
+  assert.ok((await pageSelector.innerText()).includes(lastPage.name));
   await imageReady(page);
   assert.equal(await currentActivity.innerText(), before);
   await page.screenshot({
     animations: 'disabled',
     path: path.join(screenshots, 'student-original.png'),
   });
-  await reader.getByText('引用本页原文', { exact: true }).click();
-  await reader.getByRole('combobox', { name: '选择原文' }).selectOption(fixed.source);
-  await reader.getByRole('button', { name: '引用并提问' }).click();
-  await page.locator('.citation').getByText(second.content.text, { exact: true }).waitFor();
+  assert.equal(await reader.getByText('引用本页原文', { exact: true }).count(), 0);
   assert.equal(await directory.count(), 0);
   assert.equal(await currentActivity.innerText(), before);
   await page.close();
@@ -337,8 +370,8 @@ async function student(browser, tree) {
   const browser = await chromium.launch({ executablePath: env.M1_TEST_BROWSER_EXECUTABLE });
   try {
     const tree = await admin(browser);
-    await student(browser, tree);
-    console.log('Admin and student book navigation passed.');
+    if (!process.argv.includes('--course-only')) await student(browser, tree);
+    console.log('Book navigation passed.');
   } finally {
     await browser.close();
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   ElButton,
   ElDialog,
@@ -45,6 +45,13 @@ const page = ref(''),
   busy = ref(false),
   createOpen = ref(false),
   sourceTree = ref('');
+const viewingModel = ref(false);
+watch(
+  () => props.view,
+  () => {
+    viewingModel.value = false;
+  },
+);
 const controller = new AbortController(),
   options = { session: props.session, signal: controller.signal };
 const trees = computed(() => versions.value.filter((v) => v.kind === 'tree'));
@@ -55,7 +62,7 @@ const listed = computed(() => versions.value.filter((v) => v.kind === props.view
 const title = (v: Info) => 'v' + v.number + ' · ' + (v.status === 'published' ? '已发布' : '草稿');
 const treeName = (id?: string | null) => {
   const row = trees.value.find((v) => v.edition_id === id);
-  return row ? '内容树 v' + row.number : '—';
+  return row ? '教材内容 v' + row.number : '—';
 };
 function selectNode(id: string) {
   node.value = id;
@@ -134,7 +141,7 @@ async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
     await ElMessageBox.confirm(
       label +
         '整本' +
-        (v.kind === 'tree' ? '内容树' : '教学提炼') +
+        (v.kind === 'tree' ? '教材内容' : '领域模型') +
         ' v' +
         v.number +
         '？' +
@@ -161,7 +168,8 @@ async function openVersion(v: Info) {
       v.kind === 'tree' ? v.edition_id : v.tree_id!,
       v.kind === 'extraction' ? v.edition_id : undefined,
     );
-    emit('work');
+    if (v.kind === 'extraction' && v.status === 'published') viewingModel.value = true;
+    else emit('work');
   });
 }
 async function generate() {
@@ -175,7 +183,7 @@ async function generate() {
       options,
       props.importId,
       { action, edition_id: source?.edition_id, revision: source?.revision },
-      action === 'tree' ? '解析整本教材内容树。' : '从本版内容树提炼教学任务。',
+      action === 'tree' ? '解析整本教材内容。' : '从本版教材内容提炼教学任务。',
     );
     await refresh(
       action === 'tree' ? id : source?.edition_id,
@@ -199,15 +207,34 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
   <section class="editions">
     <p v-if="error" role="alert" class="problem">{{ error }}</p>
     <p v-if="feedback" role="status">{{ feedback }}</p>
-    <section v-if="view !== 'work'" class="version-list">
+    <section
+      v-if="view === 'extraction' && viewingModel && extraction && tree"
+      class="version-list"
+    >
+      <ElButton link type="primary" @click="viewingModel = false">‹ 返回领域模型列表</ElButton>
+      <h2>领域模型 v{{ extraction.number }}</h2>
+      <p>已发布 · 来源：教材内容 v{{ tree.number }}</p>
+      <TeachingTaskEditor
+        :key="extraction.edition_id"
+        :edition="extraction"
+        :tree="tree"
+        @source="
+          (id: string) => {
+            selectNode(id);
+            emit('work');
+          }
+        "
+      />
+    </section>
+    <section v-else-if="view !== 'work'" class="version-list">
       <header>
         <div>
-          <h2>{{ view === 'tree' ? '内容树版本' : '教学提炼版本' }}</h2>
+          <h2>{{ view === 'tree' ? '教材内容版本' : '领域模型版本' }}</h2>
           <p>
             {{
               view === 'tree'
                 ? '整本解析原件，草稿可在工作台逐节点编辑。'
-                : '从已发布内容树生成教学任务，整本发布后可用于评估和目标。'
+                : '从已发布教材内容生成教学任务，整本发布后可用于评估和目标。'
             }}
           </p>
         </div>
@@ -219,19 +246,19 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
             (view === 'extraction' && !trees.some((v) => v.status === 'published'))
           "
           @click="create"
-          >创建{{ view === 'tree' ? '内容树' : '教学提炼' }}</ElButton
+          >{{ view === 'tree' ? '解析教材内容' : '生成模型草稿' }}</ElButton
         >
       </header>
       <ElTable :data="listed" row-key="edition_id" empty-text="暂无版本"
         ><ElTableColumn label="名称" min-width="150"
           ><template #default>{{
-            bookTitle + (view === 'tree' ? ' · 内容树' : ' · 教学提炼')
+            bookTitle + (view === 'tree' ? ' · 教材内容' : ' · 领域模型')
           }}</template></ElTableColumn
         >
         <ElTableColumn label="版本" width="75"
           ><template #default="{ row }">v{{ row.number }}</template></ElTableColumn
         >
-        <ElTableColumn v-if="view === 'extraction'" label="来源树版本" min-width="110"
+        <ElTableColumn v-if="view === 'extraction'" label="来源教材内容版本" min-width="110"
           ><template #default="{ row }">{{ treeName(row.tree_id) }}</template></ElTableColumn
         >
         <ElTableColumn label="状态" width="90"
@@ -286,10 +313,10 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
         />
       </section>
       <section>
-        <h3>内容树</h3>
+        <h3>教材内容</h3>
         <ElSelect
           v-if="trees.length"
-          aria-label="内容树版本"
+          aria-label="教材内容版本"
           :model-value="tree?.edition_id"
           :disabled="busy"
           @change="(id: string) => act(() => pickTree(id))"
@@ -302,13 +329,13 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
           :save="saveTree"
           :busy="busy"
           @select="selectNode"
-        /><ElEmpty v-else description="尚无内容树" :image-size="60" />
+        /><ElEmpty v-else description="尚无教材内容" :image-size="60" />
       </section>
       <section>
-        <h3>教学提炼</h3>
+        <h3>领域模型</h3>
         <ElSelect
           v-if="extracts.length"
-          aria-label="教学提炼版本"
+          aria-label="领域模型版本"
           :model-value="extraction?.edition_id"
           :disabled="busy"
           @change="
@@ -337,7 +364,9 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
         <ElEmpty
           v-else
           :description="
-            tree?.status === 'draft' ? '发布这版内容树后可创建教学提炼' : '本版内容树暂无教学提炼'
+            tree?.status === 'draft'
+              ? '发布这版教材内容后可创建领域模型'
+              : '本版教材内容暂无领域模型'
           "
           :image-size="60"
         />
@@ -345,16 +374,16 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
     </div>
     <ElDialog
       v-model="createOpen"
-      :title="view === 'tree' ? '创建内容树' : '创建教学提炼'"
+      :title="view === 'tree' ? '解析教材内容' : '生成模型草稿'"
       width="min(470px,92vw)"
       ><p>
         {{
           view === 'tree'
             ? '将重新解析整本原件并保存为新草稿。'
-            : '请选择此次提炼依据的已发布内容树。'
+            : '请选择此次提炼依据的已发布教材内容。'
         }}
       </p>
-      <ElSelect v-if="view === 'extraction'" v-model="sourceTree" aria-label="依据的内容树"
+      <ElSelect v-if="view === 'extraction'" v-model="sourceTree" aria-label="依据的教材内容"
         ><ElOption
           v-for="v in trees.filter((r) => r.status === 'published')"
           :key="v.edition_id"

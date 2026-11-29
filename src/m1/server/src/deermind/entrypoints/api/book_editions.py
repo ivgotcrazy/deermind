@@ -6,6 +6,8 @@ from deermind.entrypoints.api.courses import reader
 from deermind.entrypoints.api.errors import ERRORS
 from deermind.entrypoints.api.materials import material_admin
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.learning.catalog import Catalog
+from deermind.product.public.catalog import CourseRow, GuideRow, SaveCourse, SaveGuide
 from deermind.product.public.material_editions import (
     BookPage,
     Edition,
@@ -20,6 +22,32 @@ from fastapi import APIRouter, Request, Response
 router = APIRouter(prefix="/api/m1", tags=["book-editions"], responses=ERRORS)
 BOOK = "/textbooks/{book}/editions"
 SPACE = "/learning-spaces/{space_id}/book"
+
+
+@router.get("/course-catalog", operation_id="list_course_catalog")
+async def courses(
+    request: Request, response: Response, domain: UUID | None = None
+) -> list[CourseRow]:
+    await material_admin(request, response)
+    return await Catalog(request.app.state.materials).courses(domain)
+
+
+@router.post("/course-catalog", operation_id="save_catalog_course")
+async def save_course(request: Request, response: Response, body: SaveCourse) -> None:
+    session = await material_admin(request, response, writing=True)
+    await Catalog(request.app.state.materials).save(session, body)
+
+
+@router.get("/activity-guides", operation_id="list_activity_guides")
+async def guides(request: Request, response: Response) -> list[GuideRow]:
+    await material_admin(request, response)
+    return await Catalog(request.app.state.materials).guides()
+
+
+@router.post("/activity-guides", operation_id="save_activity_guide")
+async def save_guide(request: Request, response: Response, body: SaveGuide) -> None:
+    session = await material_admin(request, response, writing=True)
+    await Catalog(request.app.state.materials).save(session, body)
 
 
 @router.get(BOOK, operation_id="list_material_editions")
@@ -84,7 +112,7 @@ async def student_book(request: Request, response: Response, space_id: UUID) -> 
         work.space.textbook_id, work.space.target_id, work.space.target_revision
     )
     if value is None:
-        raise RequestError(404, "not_found", "该学习空间采用的课程版本没有已发布的内容树。")
+        raise RequestError(404, "not_found", "该学习空间采用的课程版本没有已发布的教材内容。")
     return value
 
 

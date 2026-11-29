@@ -1,11 +1,11 @@
 # M1 Evaluation API
 
-> **版本**：v0.7<br>
+> **版本**：v0.9<br>
 > **状态**：Claim 定义及评价追溯接口见 OpenAPI，验收进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-28<br>
-> **修订说明**：v0.5 → v0.6，明确证据列表与作答原文的时间依据<br>
+> **更新日期**：2026-11-29<br>
+> **修订说明**：证据详情携带评价输入固定的来源活动和发生时间。<br>
 
 所有写入口只维护评价定义；个人Evidence、Belief和目标结果只能由已登记处理流程产生。查询不重新评价、不改概率。共同认证、回执和错误见[总册](../API_and_Message_Design.md)。
 
@@ -240,7 +240,7 @@ ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gap
 | `next_cursor` | string | 有下一页时返回 | 绑定身份、范围及当前筛选 |
 | `processing` | not_found/pending/completed/failed | processing是 | 查询源事件的评价处理状态，不启动工作 |
 
-摘要中的 `occurred_at` 取固定评价输入中的服务端作答受理时间或教学机会结束时间。`source_activity` 区分有检测轮的作答（detection）、其他作答（answer）和教学机会（teaching）。`timed_event_id` 只在触发事件已列入 source_event_refs 时返回。客户端按北京时间显示，只在打开这个事件的原文时沿用该时间。来源缺失时省略相应值。
+查询目标分项时，method_id、method_version、aspect_code 同时传入，并限定 result_id 和 item_id。事件反查只统计 source_event_refs 明确引用该事件的证据。摘要带有任务、Claim 和方法版本供界面标明评价对象。摘要中的 `occurred_at` 取固定评价输入中的服务端作答受理时间或教学机会结束时间。`source_activity` 区分有检测轮的作答（detection）、其他作答（answer）和教学机会（teaching）。`timed_event_id` 只在触发事件已列入 source_event_refs 时返回。客户端按北京时间显示，只在打开这个事件的原文时沿用该时间。来源缺失时省略相应值。
 
 处理边界：目标→Evidence列表→单Evidence→源事件；来源事件不直接替代目标依据列表。每个view只返回对应字段，其他分支字段省略。
 
@@ -316,6 +316,8 @@ E06的target分支先返回证据摘要，点击后以evidence_ref读取详情�
 | 保存或发布 | POST M/{model} | 核对预期修订。发布须完整覆盖提炼任务、方法和四个评价方面，每个任务获得本套自己的 Claim |
 | 目标选用 | GET /api/m1/evaluation/models/{model}/claims | 已发布标准的成员。目标保存时再次核对标准归属和成员 |
 
+证据详情的 `activity_ref`、`occurred_at` 来自同空间的评价输入，可用于回看来源活动。来源缺失时省略对应字段。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -327,3 +329,5 @@ E06的target分支先返回证据摘要，点击后以evidence_ref读取详情�
 | v0.5 | 2026-11-23 | 登记目标、概率、Evidence 与来源事件的双向查询 |
 | v0.6 | 2026-11-25 | 增加证据来源类别、发生时间与原文时间归属 |
 | v0.7 | 2026-11-28 | 登记按教材提炼生成整套标准、手改、发布与目标选用。 |
+| v0.8 | 2026-11-29 | 明确来源事件反查及目标分项的证据范围。 |
+| v0.9 | 2026-11-29 | 证据详情携带评价输入固定的来源活动和发生时间 |

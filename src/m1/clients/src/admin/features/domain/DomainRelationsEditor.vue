@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from 'element-plus';
 import { ref } from 'vue';
 import type { KnowledgeRef, MemberRef, MemberRow, Prerequisite, SolutionRef, TaskRef } from './api';
 
@@ -77,71 +78,76 @@ function toggleMethod(link: Prerequisite, method: SolutionRef, checked: boolean)
         :key="reference.object_id"
       >
         {{ caption(reference) }}
-        <button
-          type="button"
-          @click="kind === 'task' ? removeMethod(index) : knowledge.splice(index, 1)"
-        >
+        <ElButton @click="kind === 'task' ? removeMethod(index) : knowledge.splice(index, 1)">
           取消关联
-        </button>
+        </ElButton>
       </li>
     </ul>
     <label>
       {{ kind === 'task' ? '选择方法' : '选择知识成分' }}
-      <select v-model="choice">
-        <option :value="null">请选择</option>
+      <ElSelect
+        v-model="choice"
+        value-key="object_id"
+        clearable
+        :value-on-clear="null"
+        placeholder="请选择"
+      >
         <template v-for="row in catalog" :key="row.object_ref.object_id">
-          <option
+          <ElOption
             v-if="row.object_ref.kind === (kind === 'task' ? 'solution' : 'kc')"
             :value="row.object_ref"
-          >
-            {{ row.name }} · v{{ row.object_ref.version }}
-          </option>
+            :label="row.name + ' · v' + row.object_ref.version"
+          />
         </template>
-      </select>
+      </ElSelect>
     </label>
-    <button type="button" :disabled="!choice" @click="addChoice">
+    <ElButton :disabled="!choice" @click="addChoice">
       {{ kind === 'task' ? '关联方法' : '关联知识成分' }}
-    </button>
+    </ElButton>
   </fieldset>
 
   <fieldset v-if="kind === 'task'">
     <legend>先导任务</legend>
     <label>
       选择先导任务
-      <select v-model="prerequisiteChoice">
-        <option :value="null">请选择</option>
+      <ElSelect
+        v-model="prerequisiteChoice"
+        value-key="object_id"
+        clearable
+        :value-on-clear="null"
+        placeholder="请选择"
+      >
         <template v-for="row in catalog" :key="row.object_ref.object_id">
-          <option
+          <ElOption
             v-if="row.object_ref.kind === 'task' && row.object_ref.object_id !== ownerId"
             :value="row.object_ref"
-          >
-            {{ row.name }} · v{{ row.object_ref.version }}
-          </option>
+            :label="row.name + ' · v' + row.object_ref.version"
+          />
         </template>
-      </select>
+      </ElSelect>
     </label>
-    <button type="button" :disabled="!prerequisiteChoice" @click="addPrerequisite">添加先导</button>
+    <ElButton :disabled="!prerequisiteChoice" @click="addPrerequisite">添加先导</ElButton>
     <fieldset v-for="(link, index) in prerequisites" :key="link.task_ref.object_id">
       <legend>{{ caption(link.task_ref) }}</legend>
-      <label>先导理由 <textarea v-model="link.reason" required rows="2" /></label>
+      <label>先导理由 <ElInput v-model="link.reason" type="textarea" required :rows="2" /></label>
       <label>
         适用范围
-        <select v-model="link.applies_to" @change="link.method_refs = []">
-          <option value="all">全部方法</option>
-          <option value="specified">指定方法</option>
-        </select>
+        <ElSelect v-model="link.applies_to" @change="link.method_refs = []">
+          <ElOption value="all" label="全部方法" />
+          <ElOption value="specified" label="指定方法" />
+        </ElSelect>
       </label>
       <template v-if="link.applies_to === 'specified'">
-        <label v-for="method in methods" :key="method.object_id" class="choice">
-          <input
-            type="checkbox"
-            :checked="link.method_refs?.some((ref) => ref.object_id === method.object_id)"
-            @change="toggleMethod(link, method, ($event.target as HTMLInputElement).checked)"
-          />
-          {{ caption(method) }}
-        </label>
+        <ElCheckbox
+          v-for="method in methods"
+          :key="method.object_id"
+          class="choice"
+          :model-value="link.method_refs?.some((ref) => ref.object_id === method.object_id)"
+          @change="toggleMethod(link, method, Boolean($event))"
+          >{{ caption(method) }}</ElCheckbox
+        >
       </template>
-      <button type="button" @click="prerequisites.splice(index, 1)">取消先导</button>
+      <ElButton @click="prerequisites.splice(index, 1)">取消先导</ElButton>
     </fieldset>
   </fieldset>
 </template>

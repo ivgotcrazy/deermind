@@ -130,83 +130,73 @@
   color: var(--el-text-color-regular);
   font-weight: 600;
 }
-.admin-list-toolbar select,
-.space-workspace select {
-  height: 36px;
-  min-width: 180px;
-  max-width: 100%;
-  padding: 0 12px;
-  background: white;
-  border: 1px solid var(--el-border-color);
-  color: var(--el-text-color-regular);
-  font: inherit;
-}
-.admin-list-toolbar .el-input {
+.admin-list-toolbar :is(.el-input, .el-select) {
   width: min(100%, 320px);
 }
 .admin-list-toolbar .el-button,
 .admin-list-toolbar .primary {
   margin-left: auto;
-  border-radius: 0;
 }
-.admin-data-table {
-  width: 100%;
-  border-spacing: 0;
-  background: white;
+/* List pages and version panels use the same Element Plus table density. */
+.admin-main .el-empty {
+  background: var(--el-bg-color);
   border: 1px solid var(--el-border-color);
-  font-size: 14px;
-  line-height: 1.5;
+  border-radius: var(--el-border-radius-base);
 }
-.admin-data-table th,
-.admin-data-table td {
-  padding: 12px 16px;
-  text-align: left;
+.admin-main .editor-panel .el-empty {
+  border: 0;
+}
+.admin-main .el-table {
+  --el-table-header-bg-color: var(--el-fill-color-light);
+  --el-table-header-text-color: var(--el-text-color-regular);
+  --el-table-row-hover-bg-color: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+}
+.admin-main .el-table .cell {
+  padding-inline: 16px;
   overflow-wrap: anywhere;
 }
-.admin-data-table thead th {
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-secondary);
+.admin-main .el-table th.el-table__cell {
+  padding-block: 9px;
   font-size: 13px;
 }
-.admin-data-table tbody :is(th, td) {
-  border-top: 1px solid var(--el-border-color);
+.admin-main .el-table td.el-table__cell {
+  padding-block: 10px;
 }
-.admin-data-table tbody th {
-  color: var(--el-text-color-primary);
-  font-weight: 500;
+.admin-main .el-table .el-button.is-link + .el-button.is-link {
+  margin-inline-start: 12px;
 }
-.admin-data-table td > button,
-.admin-data-table .admin-row-actions > button {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--el-color-primary);
-  font: inherit;
+.admin-main .admin-row-actions > .el-button + .el-button {
+  margin-inline-start: 0;
+}
+.admin-main .el-table .el-button.is-link {
+  white-space: normal;
   text-align: left;
-  cursor: pointer;
 }
-.admin-data-table tbody tr:hover > :is(th, td) {
-  background: #f7f9fc;
+.admin-form-dialog form {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.admin-form-dialog form > label {
+  display: grid;
+  gap: 4px;
+}
+.admin-form-dialog :is(.dialog-actions, .editor-footer, .material-actions) {
+  justify-content: flex-end;
+}
+.admin-main :is(.editor-tabs, .space-tabs, .stepper) > .el-button {
+  margin-inline: 0;
+}
+.admin-main :is(.editor-tabs, .space-tabs) > .el-button {
+  border-radius: 0;
 }
 .admin-row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 16px;
-}
-.admin-data-table .admin-row-actions > button {
-  min-height: 30px;
-  white-space: nowrap;
-}
-.admin-data-table .admin-row-actions > .destructive {
-  color: #aa3830;
-}
-.admin-data-table .admin-row-actions > button:hover:enabled {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.admin-data-table + button {
-  margin-top: 14px;
 }
 .admin-sidebar .admin-nav-group .el-button {
   font-weight: 500;

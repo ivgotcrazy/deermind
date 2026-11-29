@@ -1,0 +1,126 @@
+{
+  ".book-reader nav": [
+    {
+      "y": 139,
+      "w": 412,
+      "h": 33,
+      "size": "16px",
+      "weight": "400"
+    }
+  ],
+  ".task-row": [
+    {
+      "y": 582,
+      "w": 412,
+      "h": 44,
+      "size": "14px",
+      "weight": "500"
+    }
+  ],
+  ".chips": [
+    {
+      "y": 476,
+      "w": 412,
+      "h": 58,
+      "size": "16px",
+      "weight": "400"
+    }
+  ],
+  "#study-input": [
+    {
+      "y": 806,
+      "w": 684,
+      "h": 26,
+      "size": "16px",
+      "weight": "400"
+    }
+  ],
+  ".activity-name": [
+    {
+      "y": 173,
+      "w": 202,
+      "h": 26,
+      "size": "14px",
+      "weight": "600"
+    },
+    {
+      "y": 246,
+      "w": 202,
+      "h": 26,
+      "size": "14px",
+      "weight": "600"
+    }
+  ],
+  ".divider": [
+    {
+      "y": 52,
+      "w": 1,
+      "h": 848,
+      "size": "14px",
+      "weight": "400"
+    },
+    {
+      "y": 52,
+      "w": 1,
+      "h": 848,
+      "size": "14px",
+      "weight": "400"
+    }
+  ],
+  ".book-reader h3": [
+    {
+      "y": 230,
+      "w": 412,
+      "h": 30,
+      "size": "17.92px",
+      "weight": "650"
+    }
+  ],
+  ".book-reader nav button": [
+    {
+      "y": 139,
+      "w": 80,
+      "h": 32,
+      "size": "14px",
+      "weight": "500"
+    },
+    {
+      "y": 139,
+      "w": 80,
+      "h": 32,
+      "size": "14px",
+      "weight": "500"
+    },
+    {
+      "y": 139,
+      "w": 80,
+      "h": 32,
+      "size": "14px",
+      "weight": "500"
+    }
+  ],
+  ".book-reader h3 fonts": [
+    [
+      "Microsoft YaHei UI",
+      11
+    ]
+  ],
+  ".task-row span fonts": [
+    [
+      "Microsoft YaHei UI",
+      11
+    ]
+  ],
+  ".message-list article p fonts": [
+    [
+      "Microsoft YaHei UI",
+      12
+    ]
+  ],
+  ".activity-name fonts": [
+    [
+      "Microsoft YaHei UI",
+      4
+    ]
+  ]
+}

@@ -27,6 +27,7 @@ from deermind.spaces.interaction.public import (
     CONTROL_ACTIVITY,
     ActivityControlReceipt,
     ActivityControlResult,
+    CurrentConversation,
     OpenDetectionRound,
     QuestionPart,
 )
@@ -83,91 +84,9 @@ class DetectionRounds:
             if current.active_input_id:
                 # 空间尚有进行中输入，拒绝并发开轮。
                 raise RequestError(409, "interaction_busy", "正在处理上一条，请稍候。")
-            leaf = current.current_activity
-            # 叶活动必须是活跃的检测活动，且引用与预期修订一致。
-            if (
-                leaf is None
-                or leaf.type != "detection"
-                or leaf.run_state != "active"
-                or leaf.activity_ref != command.activity_ref
-                or leaf.activity_ref.revision != command.expected_activity_revision
-            ):
-                raise RequestError(409, "revision_conflict", "当前检测活动已变化。")
-            state = await history.activity_at(db, scope, leaf.activity_ref.activity_id)
-            config, _course = await self.activity_config(
-                scope,
-                state.identity.adoption_ref,
-                "detection",
-                state.identity.config_ref,
+            opened = await self.open_selected(
+                db, scope, principal, receipt.request_ref, adoption.adoption_ref, command, current
             )
-            # 当前蓝图节点须授权本次开轮动作。
-            if not config or not any(
-                node.node_id == leaf.node_id and command.action in node.allowed_actions
-                for node in config.definition.blueprint.nodes
-            ):
-                raise RequestError(409, "blocked", "当前蓝图节点尚不能开始这一轮。")
-            plan = await self._plan(db, scope, leaf.activity_ref.activity_id, command)
-            if plan.adoption_ref != UUID(adoption.adoption_ref.id):
-                # 题单对应的采用已变更，题单失效。
-                raise RequestError(409, "stale_plan", "学习目标已更新，请重新准备题单。")
-            if command.action == "start_detection":
-                # 首轮开题单须处于 prepared，且当前无进行中轮次。
-                if plan.status != "prepared" or current.current_round is not None:
-                    raise RequestError(409, "stale_plan", "该题单已确认。")
-            elif (
-                plan.status != "confirmed"
-                or current.current_round is None
-                or not current.current_round.can_continue
-            ):
-                # 续做要求题单已确认、存在已闭环且仍有剩余项的轮次。
-                raise RequestError(409, "blocked", "请先结束当前检测轮。")
-            used = set(
-                (
-                    await db.scalars(
-                        text(
-                            "SELECT item_id FROM interaction.detection_rounds "
-                            "WHERE plan_id=:id AND plan_revision=:version"
-                        ),
-                        {"id": command.plan_ref.plan_id, "version": command.plan_ref.revision},
-                    )
-                ).all()
-            )
-            items = [
-                detection_plans.PlanItem.model_validate_json(canonical_json(item))
-                for item in plan.items
-            ]
-            selected = next((item for item in items if item.item_id not in used), None)
-            if selected is None:
-                # 题单项均已使用，题单完成。
-                raise RequestError(409, "stale_plan", "题单已完成。")
-            task = await self.read_question(db, selected.supplied.task_instance_ref)
-            if task is None or task.task_ref != selected.requirement.task_ref:
-                # 题目实例缺失或任务与要求不符，题单失效。
-                raise RequestError(409, "stale_plan", "题目不可用，请重新准备题单。")
-            exposed = await db.scalar(
-                text(
-                    "SELECT 1 FROM interaction.task_uses WHERE scope_id=:scope "
-                    "AND instance_ref->>'id'=:id LIMIT 1"
-                ),
-                {"scope": scope, "id": selected.supplied.task_instance_ref.id},
-            )
-            if exposed:
-                # 题目实例已在本空间用过，避免重复出题。
-                raise RequestError(409, "stale_plan", "该题已使用，请重新准备题单。")
-            sequence, epoch = await next_position(db, scope)
-            opened = self._drafts(
-                scope,
-                command,
-                state,
-                selected,
-                task,
-                adoption.adoption_ref,
-                plan.confirmed_by_input,
-                sequence,
-                epoch + 1,
-            )
-            await service.append(db, scope, principal, receipt.request_ref, opened.events)
-            await store_position(db, scope, leaf.activity_ref.activity_id, sequence, epoch + 1)
             result = ActivityControlResult(
                 current=await history.current(db, scope),
                 outcome="changed",
@@ -188,6 +107,108 @@ class DetectionRounds:
                 [ref("message", opened.message_id)],
                 [opened.activity_ref],
             )
+
+    async def open_selected(
+        self,
+        db: AsyncConnection,
+        scope: UUID,
+        principal: UUID,
+        request: UUID,
+        adoption: Ref,
+        command: OpenDetectionRound,
+        current: CurrentConversation,
+        accepted_input: UUID | None = None,
+    ) -> OpenedRound:
+        """聊天确认和题单按钮共用开轮事务；聊天沿用已受理的输入。"""
+        leaf = current.current_activity
+        # 叶活动必须是活跃的检测活动，且引用与预期修订一致。
+        if (
+            leaf is None
+            or leaf.type != "detection"
+            or leaf.run_state != "active"
+            or leaf.activity_ref != command.activity_ref
+            or leaf.activity_ref.revision != command.expected_activity_revision
+        ):
+            raise RequestError(409, "revision_conflict", "当前检测活动已变化。")
+        state = await history.activity_at(db, scope, leaf.activity_ref.activity_id)
+        config, _course = await self.activity_config(
+            scope,
+            state.identity.adoption_ref,
+            "detection",
+            state.identity.settings_id,
+        )
+        # 当前蓝图节点须授权本次开轮动作。
+        if not config or not any(
+            node.node_id == leaf.node_id and command.action in node.allowed_actions
+            for node in config.definition.blueprint.nodes
+        ):
+            raise RequestError(409, "blocked", "当前蓝图节点尚不能开始这一轮。")
+        plan = await self._plan(db, scope, leaf.activity_ref.activity_id, command)
+        if plan.adoption_ref != UUID(adoption.id):
+            # 题单对应的采用已变更，题单失效。
+            raise RequestError(409, "stale_plan", "学习目标已更新，请重新准备题单。")
+        if command.action == "start_detection":
+            # 首轮开题单须处于 prepared，且当前无进行中轮次。
+            if plan.status != "prepared" or current.current_round is not None:
+                raise RequestError(409, "stale_plan", "该题单已确认。")
+        elif (
+            plan.status != "confirmed"
+            or current.current_round is None
+            or not current.current_round.can_continue
+        ):
+            # 续做要求题单已确认、存在已闭环且仍有剩余项的轮次。
+            raise RequestError(409, "blocked", "请先结束当前检测轮。")
+        used = set(
+            (
+                await db.scalars(
+                    text(
+                        "SELECT item_id FROM interaction.detection_rounds "
+                        "WHERE plan_id=:id AND plan_revision=:version"
+                    ),
+                    {"id": command.plan_ref.plan_id, "version": command.plan_ref.revision},
+                )
+            ).all()
+        )
+        items = [
+            detection_plans.PlanItem.model_validate_json(canonical_json(item))
+            for item in plan.items
+        ]
+        selected = next((item for item in items if item.item_id not in used), None)
+        if selected is None:
+            # 题单项均已使用，题单完成。
+            raise RequestError(409, "stale_plan", "题单已完成。")
+        task = await self.read_question(db, selected.supplied.task_instance_ref)
+        if task is None or task.task_ref != selected.requirement.task_ref:
+            # 题目实例缺失或任务与要求不符，题单失效。
+            raise RequestError(409, "stale_plan", "题目不可用，请重新准备题单。")
+        exposed = await db.scalar(
+            text(
+                "SELECT 1 FROM interaction.task_uses WHERE scope_id=:scope "
+                "AND instance_ref->>'id'=:id LIMIT 1"
+            ),
+            {"scope": scope, "id": selected.supplied.task_instance_ref.id},
+        )
+        if exposed:
+            # 题目实例已在本空间用过，避免重复出题。
+            raise RequestError(409, "stale_plan", "该题已使用，请重新准备题单。")
+        sequence, epoch = await next_position(db, scope)
+        opened = self._drafts(
+            scope,
+            command,
+            state,
+            selected,
+            task,
+            adoption,
+            plan.confirmed_by_input,
+            sequence,
+            epoch + (accepted_input is None),
+            accepted_input,
+        )
+        await self.conversation.append(db, scope, principal, request, opened.events)
+        await store_position(
+            db, scope, leaf.activity_ref.activity_id, sequence, epoch + (accepted_input is None)
+        )
+        return opened
 
     @staticmethod
     async def _plan(
@@ -234,9 +255,11 @@ class DetectionRounds:
         confirmed: UUID | None,
         seq: int,
         epoch: int,
+        accepted_input: UUID | None = None,
     ) -> OpenedRound:
         now = datetime.now(UTC)
-        input_id, message_id, round_id, use_id = uuid4(), uuid4(), uuid4(), uuid4()
+        input_id = accepted_input or uuid4()
+        message_id, round_id, use_id = uuid4(), uuid4(), uuid4()
         activity = command.activity_ref.activity_id
         input_ref, task_ref, round_ref = (
             ref("input", input_id),
@@ -375,7 +398,13 @@ class DetectionRounds:
         ]
         activity_event = activity_change(active.identity, change, command.request_id)
         return OpenedRound(
-            [accepted, activity_event, *shown, task_created, started],
+            [
+                *([] if accepted_input else [accepted]),
+                activity_event,
+                *shown,
+                task_created,
+                started,
+            ],
             input_id,
             message_id,
             round_ref,

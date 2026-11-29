@@ -1,11 +1,11 @@
 # M1 Product API
 
-> **版本**：v0.14<br>
+> **版本**：v0.18<br>
 > **状态**：设计合同；已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-28<br>
-> **修订说明**：v0.13 → v0.14，明确知识与任务共同保存及结构校验<br>
+> **更新日期**：2026-11-30<br>
+> **修订说明**：活动目录返回系统默认版本标记。<br>
 
 共同类型、认证头、回执和错误见[总册](../API_and_Message_Design.md)。本分册定义前后端载荷；内容提取、采用和应用规则仍由Product负责。
 
@@ -24,7 +24,7 @@
 | MaterialMessage | message_id:ID、seq:int、role:user/assistant、body:RichContent、explicit_refs:Ref[]、turn_ref:ID、created_at:Timestamp | 正式正文；进度不反复改写正文 |
 | CandidateBatchView | Product§3.4.3的完整CandidateBatch，另含decision_state:pending/adopted/declined/superseded、decision_revision:Revision | read_set/write_set及coverage沿原结构；不返回私有Prompt |
 | TargetView | target_ref:{target_id,revision}、textbook_id:ID、title:string、items:GoalItem[]、chapter_basis_refs:Ref[]、gaps:Issue[] | GoalItem沿Product§4.2.1；保存不等于应用 |
-| SpaceRow | space_id:ID、student_id:ID、student_name:string、textbook_id:ID、textbook_title:string、target_id:ID、target_title:string、target_revision:int、application_ref:Ref、application_version:int、created_at:Timestamp | 仅本人或获授权管理员；列表不推算掌握率 |
+| SpaceRow | space_id:ID、student_id:ID、student_name:string、student_login:string或null、last_studied_at:Timestamp或null、textbook_id:ID、textbook_title:string、target_id:ID、target_title:string、target_revision:int、application_ref:Ref、application_version:int、created_at:Timestamp | 仅本人或获授权管理员；列表不推算掌握率 |
 | AdoptionView | adoption_ref:Ref、application_ref:Ref、application_version:int、target_basis_ref:Ref、snapshot:CourseSnapshot | 固定采用内容及目标修订 |
 
 表中的content及候选结构直接引用[Product§3.4](../Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)，GoalItem引用[§4.2.1](../Product_Application_Design.md#421-目标条目)。列表行不返回文件系统路径、秘密或整本解析正文。
@@ -646,6 +646,8 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p17"></a>
 ## P17 保存目标
 
+管理员读取 `GET /activity-guides` 获取可查看的版本。返回行的 `is_default` 标识本类活动的系统默认版本。创建目标时预选这些版本，保存目标仍提交原 `ActivityGuide` 字段；`is_default` 仅用于读取目录。
+
 `POST /learning-targets` → `product.save_learning_target`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#42-productsave_learning_target维护目标定义)。
 
 请求字段（路径字段不重复放入正文）：
@@ -653,10 +655,12 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
 | `request_id` | RequestId | 是 | 同一次操作重试沿用；不随重新连接改变 |
-| `action` | create/update | 是 | 新建/追加修订 |
-| `textbook_id` | ID | 是 | 目标所属教材 |
-| `target_id` | ID | update是 | 固定目标身份 |
-| `expected_revision` | Revision | 修改时是 | 要修改的资源修订；冲突后重读，不自动覆盖 |
+| `action` | create/update/delete | 是 | 新建草稿、自动保存修订、删除目标 |
+| `domain_id, textbook_id` | ID 或 null | 创建、更新 | 当前选择；未选可空，课程必须属于已选领域 |
+| `extraction_id, assessment_id` | ID 或 null | 创建、更新 | 领域模型、评估标准版本 |
+| `activity_guides` | ActivityGuide[] | 创建、更新 | 已选活动指引，草稿可少于四类 |
+| `target_id` | ID | 更新、删除 | 固定目标身份 |
+| `expected_revision` | Revision | 更新、删除 | 要修改的资源修订；冲突后重读，不自动覆盖 |
 | `title` | string | 是 | 目标名 |
 | `items` | GoalItem[] | 是 | Product§4.2.1完整条目；Task/方法范围来自教材关联，`task_conditions` 只含文字 `description` |
 
@@ -664,9 +668,9 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
-| `target` | TargetView | 是 | 目标及缺口 |
+| `target` | TargetView | 是 | 含所属领域、published 状态和缺口 |
 
-处理边界：结构合法但尚未配置完整可存草稿；不得将空items当可应用目标。
+处理边界：草稿可部分填写；发布后更新返回 target_published。删除只传 action、request_id、target_id 和 expected_revision；关联空间时返回 target_in_use。
 
 错误：共同错误见[总册§2](../API_and_Message_Design.md#2-认证回执与错误)；invalid_reference；越出教材范围not_ready。
 
@@ -677,6 +681,9 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
   "request_id": "target-01",
   "action": "create",
   "textbook_id": "00000000-0000-4000-8000-000000000001",
+  "extraction_id": null,
+  "assessment_id": null,
+  "activity_guides": [],
   "title": "本册学习目标",
   "items": []
 }
@@ -691,8 +698,8 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
-| `textbook_id` | ID | 列表是 | 教材范围 |
-| `revision` | Revision | 详情可选 | 省略读当前草稿 |
+| `textbook_id` | ID | 列表可选 | 只返回该教材的目标 |
+| `revision` | Revision | 详情可选 | 省略读当前可见修订 |
 | `cursor` | string | 否；首次省略 | 不透明续页游标，绑定筛选、身份及读取范围 |
 | `limit` | int | 否；沿总册分页配置 | 正整数，不超过部署已接收上限 |
 
@@ -893,6 +900,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | --- | --- | --- | --- |
 | `student_id` | ID | 管理员可选 | 学生不得指定他人 |
 | `student_name` | string | 否 | 按学生显示名筛选 |
+| `keyword`、`space_id` | string、ID | 否 | 关键词查学生姓名、登录名、课程、目标及空间名称。space_id 精确定位。 |
 | `textbook_id` | ID | 否 | 组合筛选 |
 | `target_id` | ID | 否 | 组合筛选 |
 | `cursor` | string | 否；首次省略 | 不透明续页游标，绑定筛选、身份及读取范围 |
@@ -927,7 +935,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 
 `GET /learning-spaces/{space_id}/chapters/{chapter_id}` 返回对应采用章节的 `items`，各条 `source_ref` 为对应内容的固定引用。正文从候选事实的固定版本读出。章节越界返回 404。
 
-`GET /learning-spaces/{space_id}/events` 仅供管理员。接受 `event_type`、`after_seq`、`upper_seq` 和 `limit`，返回 `items`、`upper_seq` 和 `next_after_seq`。继续翻页沿用读取上界。列表项只含事件元数据。
+`GET /learning-spaces/{space_id}/events` 仅供管理员。可按事件类型、发生日期（北京时间）、活动编号、事件编号或空间内序号筛选。newest_first 指定倒序，续页沿用 upper_seq 和 next_after_seq。列表按事件给出元数据及实际引用该事件的评价证据数。管理员通过 `GET /learning-spaces/{space_id}/events/{event_id}` 查看业务字段、适用的原始内容及评价变化。查询核对事件所在空间。
 <a id="p25"></a>
 ## P25 空间目标展示
 
@@ -1131,7 +1139,7 @@ E03 的已采用章节正文使用 P24。下列原页及教材阅读合同由学
 
 管理员在 `/api/m1/textbooks/{book}/editions` 列出版本。按版本读取详情，可带 `page_id` 反查原页覆盖节点；`/pages` 提供页清单，`/pages/{page_id}` 返回原图。草稿命令须提交请求编号及预期修订；不可写发布版。提炼引用课程目标的查询位于版本的 `/usage`。
 
-教材助手按 `edition_job.action` 生成内容树（tree）、教学提炼（extract）或评估套（assess）。内容树与提炼草稿分别用 `edit_tree`、`edit_teaching` 提交手工修改。教材目录查询以教材为界，可指定已发布提炼版本，省略时读取该教材最新发布版。edit_teaching 一次提交 teaching.knowledge 与 teaching.tasks。任务的 knowledge_key、方法的 dependencies[].task_key 指向同版稳定 key。非法配对、缺失引用、类型冲突和循环返回 422，过期修订或修改已发布版返回 409。提炼发布时在同一事务写入本版领域定义。目标同时固定 `extraction_id`、`assessment_id` 及套内 Claim 引用。学生从自己空间的 `/api/m1/learning-spaces/{space_id}/book` 读取固定版。
+教材助手按 `edition_job.action` 生成内容树（tree）、教学提炼（extract）或评估套（assess）。内容树与提炼草稿分别用 `edit_tree`、`edit_teaching` 提交手工修改。教材目录查询以教材为界，可指定已发布提炼版本，省略时读取该教材最新发布版。edit_teaching 一次提交 teaching.knowledge 与 teaching.tasks。任务的 knowledge_key、方法的 dependencies[].task_key 指向同版稳定 key。非法配对、缺失引用、类型冲突和循环返回 422，过期修订或修改已发布版返回 409。提炼发布时在同一事务写入本版领域定义。目标同时固定 `extraction_id`、`assessment_id` 及套内 Claim 引用。学生从自己空间的 `/api/m1/learning-spaces/{space_id}/book` 读取固定版。该视图的 `model_keys` 把本版发布的 Task 和方法 ID 对应到教学模型原有的 key，供学生读取定义。
 
 运行字段及错误见[生成的 OpenAPI](../../../../../src/m1/contracts/generated/http/openapi.json)。原页、修正和发布实例见[专题设计](../../design/Material_Content_and_Learning_Map.md)。
 
@@ -1157,3 +1165,7 @@ E03 的已采用章节正文使用 P24。下列原页及教材阅读合同由学
 | v0.12 | 2026-11-27 | 登记教材版本管理、目标选版和学生固定版本读取 |
 | v0.13 | 2026-11-28 | 登记先建教材、单独维护原件、手工编校和版本删除条件。 |
 | v0.14 | 2026-11-28 | 明确知识与任务共同保存及结构校验 |
+| v0.15 | 2026-11-29 | 登记目标草稿、删除命令、发布状态和缺项。 |
+| v0.16 | 2026-11-29 | 补充空间检索、事件详情及证据引用数。 |
+| v0.17 | 2026-11-29 | 学生教材公开发布对象与模型定义的标识对应关系 |
+| v0.18 | 2026-11-30 | 增加活动目录的系统默认版本标记 |

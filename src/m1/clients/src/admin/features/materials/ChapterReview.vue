@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminDisclosure from '../../components/AdminDisclosure.vue';
+import { ElButton, ElDialog, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import RichContent from '../../../shared/content/RichContent.vue';
 import type { RichContent as Body } from '../../../shared/content/types';
@@ -68,7 +70,7 @@ const kinds: Record<string, string> = {
 function prior(item: ReviewItem) {
   return props.previous?.find((row) => row.candidate_id === item.candidate_id);
 }
-const preview = ref<HTMLDialogElement>();
+const preview = ref(false);
 const url = ref('');
 const media = ref('');
 const caption = ref('');
@@ -85,7 +87,7 @@ async function inspect(source: Body['source_refs'][number]) {
   const request = generation;
   previewError.value = '';
   caption.value = '正在读取原页…';
-  preview.value?.showModal();
+  preview.value = true;
   try {
     if (!('file_id' in source.ref)) throw new Error('缺少原件引用。');
     const id = source.ref.file_id;
@@ -116,11 +118,14 @@ async function inspect(source: Body['source_refs'][number]) {
 <template>
   <label v-if="chapters.length"
     >当前章节
-    <select v-model="chapter">
-      <option v-for="option in chapters" :key="option.id" :value="option.id">
-        {{ option.title }}
-      </option>
-    </select>
+    <ElSelect v-model="chapter">
+      <ElOption
+        v-for="option in chapters"
+        :key="option.id"
+        :value="option.id"
+        :label="option.title"
+      />
+    </ElSelect>
   </label>
   <p v-if="!roots.length">本章暂无内容。</p>
   <section v-for="root in roots" :key="root.candidate_id" class="review-family">
@@ -133,69 +138,67 @@ async function inspect(source: Body['source_refs'][number]) {
         <small>{{ kinds[item.kind] }}</small> {{ item.body.title }}
       </h4>
       <template v-if="previous">
-        <details
+        <AdminDisclosure
           v-if="prior(item) && JSON.stringify(prior(item)?.body) !== JSON.stringify(item.body)"
+          title="已修改 · 对照修订前内容"
         >
-          <summary>已修改 · 对照修订前内容</summary>
           <b>{{ prior(item)!.body.title }}</b><RichContent :content="prior(item)!.body.content" />
           <RichContent
             v-for="(aid, i) in prior(item)!.body.teaching_aids"
             :key="i"
             :content="aid"
           />
-        </details>
+        </AdminDisclosure>
         <small v-else>{{ prior(item) ? '沿用原文' : '新增内容' }}</small>
       </template>
       <RichContent :content="item.body.content" :show-source-pages="false" />
-      <details v-if="item.body.teaching_aids?.length">
-        <summary>教学辅助</summary>
+      <AdminDisclosure v-if="item.body.teaching_aids?.length" title="教学辅助">
         <RichContent v-for="(aid, i) in item.body.teaching_aids" :key="i" :content="aid" />
-      </details>
+      </AdminDisclosure>
       <div class="review-actions">
-        <button
-          v-for="s in item.body.content.source_refs"
-          :key="s.source_id"
-          type="button"
-          @click="inspect(s)"
-        >
+        <ElButton v-for="s in item.body.content.source_refs" :key="s.source_id" @click="inspect(s)">
           查看原页 · {{ s.printed_page || s.file_page }}
-        </button>
-        <button v-if="canCorrect" type="button" @click="emit('correct', item, '')">
-          引用此项纠错
-        </button>
+        </ElButton>
+        <ElButton v-if="canCorrect" @click="emit('correct', item, '')"> 引用此项纠错 </ElButton>
         <template v-for="block in item.body.content.blocks" :key="block.block_id">
           <template v-if="['diagram', 'chart', 'table'].includes(block.type)">
-            <button
+            <ElButton
               v-for="s in item.body.content.source_refs.filter((s) =>
                 block.provenance.source_refs.includes(s.source_id),
               )"
               :key="s.source_id"
-              type="button"
               @click="inspect(s)"
             >
               图表原页 · {{ s.printed_page || s.file_page }}
-            </button>
+            </ElButton>
           </template>
-          <button
+          <ElButton
             v-if="canCorrect && ['diagram', 'chart', 'table'].includes(block.type)"
-            type="button"
             @click="emit('correct', item, block.block_id)"
           >
             纠正图表 {{ block.block_id }}
-          </button>
+          </ElButton>
         </template>
       </div>
     </article>
   </section>
-  <dialog ref="preview" aria-label="来源原页" @close="release">
+  <ElDialog
+    v-model="preview"
+    class="admin-form-dialog"
+    title="来源原页"
+    :show-close="false"
+    :close-on-click-modal="false"
+    width="min(560px, 94vw)"
+    @close="release"
+  >
     <header>
       <strong>{{ caption }}</strong>
-      <button type="button" @click="preview?.close()">关闭原页</button>
+      <ElButton @click="preview = false">关闭原页</ElButton>
     </header>
     <p v-if="previewError" role="alert">{{ previewError }}</p>
     <iframe v-else-if="url && media === 'application/pdf'" title="教材原页" :src="url" />
     <img v-else-if="url" :src="url" :alt="caption" />
-  </dialog>
+  </ElDialog>
 </template>
 
 <style scoped>

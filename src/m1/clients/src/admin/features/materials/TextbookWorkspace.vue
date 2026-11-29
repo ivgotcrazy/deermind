@@ -6,11 +6,26 @@ import type { DomainRow, DomainSession } from '../domain/api';
 import DomainCreateDialog from '../domain/DomainCreateDialog.vue';
 import { detail, listTextbooks, readReceipt, receive, upload } from './api';
 import type { MaterialDetail, MaterialFile, ReceiveCommand, TextbookRow } from './api';
-import { ElButton, ElEmpty, ElMessageBox } from 'element-plus';
+import {
+  ElButton,
+  ElEmpty,
+  ElMessageBox,
+  ElDialog,
+  ElInput,
+  ElOption,
+  ElSelect,
+  ElTable,
+  ElTableColumn,
+} from 'element-plus';
 import BookOriginal from './BookOriginal.vue';
 import EditionWorkspace from './EditionWorkspace.vue';
 
-const { session } = defineProps<{ session: DomainSession }>();
+import type { components } from '../../../../../contracts/generated/http/schema';
+const { session, course = undefined } = defineProps<{
+  session: DomainSession;
+  course?: components['schemas']['CourseRow'];
+}>();
+const emit = defineEmits<{ changed: [] }>();
 const lifecycle = new AbortController();
 const books = ref<TextbookRow[]>([]);
 const domains = ref<DomainRow[]>([]);
@@ -24,12 +39,12 @@ const loadingBooks = ref(true);
 let listRequest: AbortController | undefined;
 const bookCursor = ref<string>();
 const selected = ref<MaterialDetail>();
-const dialog = ref<HTMLDialogElement>();
-const deleteDialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
+const deleteDialog = ref(false);
 const bookViews = [
   { id: 'files', label: '教材原件' },
-  { id: 'tree', label: '内容树' },
-  { id: 'extraction', label: '教学提炼' },
+  { id: 'tree', label: '教材内容' },
+  { id: 'extraction', label: '领域模型' },
   { id: 'work', label: '工作台' },
 ] as const;
 const bookView = ref<(typeof bookViews)[number]['id']>('files');
@@ -72,6 +87,7 @@ function message(cause: unknown, fallback: string) {
 }
 
 async function loadBooks(cursor?: string) {
+  if (course) return;
   listRequest?.abort();
   const request = new AbortController();
   listRequest = request;
@@ -118,7 +134,7 @@ async function openDelete(id: string) {
   try {
     deletingBook.value = (await detail(session, id)).import;
     deleteRequest = undefined;
-    deleteDialog.value?.showModal();
+    deleteDialog.value = true;
   } catch (cause) {
     error.value = message(cause, '无法核对要删除的导入。');
   }
@@ -154,10 +170,11 @@ async function removeImport() {
       });
       if (receipt.receipt_state !== 'completed') throw cause;
     }
-    deleteDialog.value?.close();
+    deleteDialog.value = false;
     selected.value = undefined;
     resultNotice.value = '教材导入已删除。';
     await loadBooks();
+    emit('changed');
   } catch (cause) {
     deleteError.value = message(cause, '无法删除此次导入。');
   } finally {
@@ -197,11 +214,13 @@ function open(append: boolean) {
   title.value = '';
   source.value = '';
   edition.value = '';
-  domain.value = append ? (selected.value?.textbook.domain_id ?? '') : domainFilter.value;
+  domain.value = append
+    ? (selected.value?.textbook.domain_id ?? '')
+    : (course?.domain_id ?? domainFilter.value);
   beginningOrder.value = append ? (selected.value?.sources.at(-1)?.order ?? 0) + 1 : 1;
   files.value = [];
   if (fileInput.value) fileInput.value.value = '';
-  dialog.value?.showModal();
+  dialog.value = true;
 }
 
 function choose(event: Event) {
@@ -227,7 +246,7 @@ async function store(command: ReceiveCommand, uploadFailures: string[] = []) {
     result = stored.result;
   }
   pending.value = undefined;
-  dialog.value?.close();
+  dialog.value = false;
   resultNotice.value =
     `已登记 ${result.received.length} 份原件。` +
     (uploadFailures.length ? `未上传：${uploadFailures.join('；')}。` : '') +
@@ -235,6 +254,7 @@ async function store(command: ReceiveCommand, uploadFailures: string[] = []) {
   if (command.kind === 'domain') resultNotice.value = '教材已创建，可以导入原件。';
   await loadBooks();
   await read(result.textbook_id);
+  emit('changed');
 }
 
 async function submit() {
@@ -248,6 +268,7 @@ async function submit() {
     const chosen = domains.value.find((row) => row.object_ref.object_id === domain.value);
     if (!chosen) throw new Error('请先选择有效领域。');
     if (!appending.value) {
+      if (!course) throw new Error('请从所属课程绑定教材。');
       await store({
         kind: 'domain',
         scope: chosen.object_ref.object_id,
@@ -255,6 +276,7 @@ async function submit() {
           request_id: crypto.randomUUID(),
           files: [],
           domain_ref: chosen.object_ref,
+          course_id: course.course_id,
           title: title.value,
           source: source.value || title.value,
           edition: edition.value || null,
@@ -345,7 +367,9 @@ onMounted(async () => {
   void loadBooks();
   try {
     domains.value = (await listDomains(session, lifecycle.signal)).items;
-    const book = new URLSearchParams(window.location.search).get('textbook');
+    const book = course
+      ? course.textbook_id
+      : new URLSearchParams(window.location.search).get('textbook');
     if (book) {
       await show(book);
       if (new URLSearchParams(window.location.search).has('extraction')) bookView.value = 'work';
@@ -362,124 +386,147 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="admin-editor material-workspace" aria-label="教材管理">
-    <h1 v-if="!hasBook" class="admin-page-title">教材管理</h1>
+    <nav v-if="!hasBook && !course" class="admin-crumb" aria-label="面包屑">
+      <span aria-current="page">教材管理</span>
+    </nav>
+    <nav v-if="!course && selected" aria-label="面包屑" class="admin-crumb">
+      <ElButton
+        aria-label="返回教材列表"
+        :disabled="busy"
+        @click="
+          selected = undefined;
+          resultNotice = '';
+          loadBooks();
+        "
+      >
+        教材管理
+      </ElButton>
+      / <span aria-current="page">{{ selected.textbook.metadata.title }}</span>
+    </nav>
     <p v-if="resultNotice" role="status">{{ resultNotice }}</p>
-    <p v-if="error && !dialog?.open" role="alert">{{ error }}</p>
+    <p v-if="error && !dialog" role="alert">{{ error }}</p>
 
-    <template v-if="!hasBook">
+    <template v-if="course || selected">
+      <p v-if="course && selected" class="course-book">
+        绑定教材 · {{ selected.textbook.metadata.title }}
+      </p>
+      <nav class="editor-tabs" aria-label="教材详情视图">
+        <ElButton
+          v-for="view in bookViews"
+          :key="view.id"
+          :aria-pressed="bookView === view.id"
+          :disabled="!hasBook && view.id !== 'files'"
+          @click="bookView = view.id"
+        >
+          {{ view.label }}
+        </ElButton>
+      </nav>
+    </template>
+    <ElEmpty
+      v-if="course && !hasBook"
+      :description="course.textbook_id ? '正在读取教材…' : '这门课程尚未绑定教材'"
+      :image-size="76"
+      ><ElButton v-if="!course.textbook_id" type="primary" @click="open(false)"
+        >绑定教材</ElButton
+      ></ElEmpty
+    >
+    <template v-else-if="!hasBook">
       <form class="admin-list-toolbar textbook-filters" @submit.prevent="loadBooks()">
         <label for="textbook-domain">领域</label>
-        <select id="textbook-domain" v-model="domainFilter" aria-label="按领域查找">
-          <option value="">全部领域</option>
-          <option
+        <ElSelect
+          id="textbook-domain"
+          v-model="domainFilter"
+          :empty-values="[null, undefined]"
+          aria-label="按领域查找"
+        >
+          <ElOption value="" label="全部领域" />
+          <ElOption
             v-for="row in domains"
             :key="row.object_ref.object_id"
             :value="row.object_ref.object_id"
-          >
-            {{ row.name }}
-          </option>
-        </select>
+            :label="row.name"
+          />
+        </ElSelect>
         <label for="textbook-name">教材名称</label
-        ><input
+        ><ElInput
           id="textbook-name"
           v-model="filter"
           type="search"
           maxlength="512"
           placeholder="按教材名称搜索"
         />
-        <button type="submit" class="secondary" :disabled="busy">搜索</button>
-        <button type="button" class="primary toolbar-end" :disabled="busy" @click="open(false)">
+        <ElButton type="primary" native-type="submit" :disabled="busy">搜索</ElButton>
+        <ElButton class="primary toolbar-end" :disabled="busy" @click="open(false)">
           创建教材
-        </button>
+        </ElButton>
       </form>
       <p v-if="listError" role="alert">{{ listError }}</p>
-      <table v-if="books.length" class="admin-data-table" aria-label="教材列表">
-        <thead>
-          <tr>
-            <th>教材名称</th>
-            <th>所属领域</th>
-            <th>版次</th>
-            <th>来源</th>
-            <th>导入进度</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="book in books" :key="book.textbook_id">
-            <td>
-              <button type="button" :disabled="busy" @click="show(book.textbook_id)">
-                {{ book.metadata.title }}
-              </button>
-            </td>
-            <td>{{ domainNames.get(book.domain_id) ?? '领域不可用' }}</td>
-            <td>{{ book.metadata.edition || '—' }}</td>
-            <td>{{ book.metadata.source }}</td>
-            <td>{{ stages[book.processing] }}</td>
-            <td>
-              <button type="button" :disabled="busy" @click="show(book.textbook_id)">
-                查看教材
-              </button>
-              <ElButton link type="danger" :disabled="busy" @click="openDelete(book.textbook_id)"
-                >删除</ElButton
-              >
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ElTable
+        v-if="books.length"
+        class="admin-list-table"
+        aria-label="教材列表"
+        :data="books"
+        row-key="textbook_id"
+      >
+        <ElTableColumn label="教材名称" min-width="126"
+          ><template #default="{ row: book }"
+            ><ElButton link type="primary" :disabled="busy" @click="show(book.textbook_id)">
+              {{ book.metadata.title }}
+            </ElButton></template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="所属领域" min-width="126"
+          ><template #default="{ row: book }">{{
+            domainNames.get(book.domain_id) ?? '领域不可用'
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="版次" min-width="126"
+          ><template #default="{ row: book }">{{
+            book.metadata.edition || '—'
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="来源" min-width="126"
+          ><template #default="{ row: book }">{{ book.metadata.source }}</template></ElTableColumn
+        >
+        <ElTableColumn label="导入进度" min-width="126"
+          ><template #default="{ row: book }">{{
+            stages[(book as TextbookRow).processing]
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="操作" min-width="168"
+          ><template #default="{ row: book }"
+            ><ElButton link type="primary" :disabled="busy" @click="show(book.textbook_id)">
+              查看教材
+            </ElButton>
+            <ElButton link type="danger" :disabled="busy" @click="openDelete(book.textbook_id)"
+              >删除</ElButton
+            ></template
+          ></ElTableColumn
+        ></ElTable
+      >
       <p v-else-if="loadingBooks" class="editor-empty" role="status">正在读取教材…</p>
       <p v-else-if="!listError" class="editor-empty" role="status">
         {{
           filter.trim() ? '没有符合条件的教材。' : domainFilter ? '该领域暂无教材。' : '暂无教材。'
         }}
       </p>
-      <button
-        v-if="bookCursor"
-        type="button"
-        :disabled="busy || loadingBooks"
-        @click="loadBooks(bookCursor)"
-      >
+      <ElButton v-if="bookCursor" :disabled="busy || loadingBooks" @click="loadBooks(bookCursor)">
         更多教材
-      </button>
+      </ElButton>
     </template>
 
     <template v-else-if="selected">
-      <p class="admin-crumb">
-        <button
-          type="button"
-          aria-label="返回教材列表"
-          :disabled="busy"
-          @click="
-            selected = undefined;
-            resultNotice = '';
-            loadBooks();
-          "
-        >
-          教材管理
-        </button>
-        / {{ selected.textbook.metadata.title }}
-      </p>
-      <h1 class="admin-page-title">{{ selected.textbook.metadata.title }}</h1>
-      <p>
-        所属领域 · {{ domainNames.get(selected.textbook.domain_id) ?? '领域不可用' }} ·
-        {{ selected.textbook.metadata.source
-        }}<span v-if="selected.textbook.metadata.edition">
-          · {{ selected.textbook.metadata.edition }}</span
-        >
-      </p>
-      <nav class="editor-tabs" aria-label="教材详情视图">
-        <button
-          v-for="view in bookViews"
-          :key="view.id"
-          type="button"
-          :aria-pressed="bookView === view.id"
-          @click="bookView = view.id"
-        >
-          {{ view.label }}
-        </button>
-      </nav>
       <section v-if="bookView === 'files'" class="editor-panel originals" aria-label="教材原件">
         <div class="material-actions">
           <h3>教材原件</h3>
+          <ElButton
+            v-if="course"
+            link
+            type="danger"
+            :disabled="busy"
+            @click="openDelete(selected.textbook.textbook_id)"
+            >删除教材</ElButton
+          >
           <ElButton
             v-if="selected.sources.length"
             text
@@ -511,66 +558,64 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <dialog ref="deleteDialog" aria-label="删除教材">
+    <ElDialog
+      v-model="deleteDialog"
+      class="admin-form-dialog"
+      title="删除教材"
+      :show-close="false"
+      :close-on-click-modal="false"
+      width="min(560px, 94vw)"
+    >
       <form class="material-form" @submit.prevent="removeImport">
-        <h3>删除教材</h3>
         <p>
           确认删除《{{
             deletingBook?.textbook.metadata.title
-          }}》？已有发布的内容树或学习空间时无法删除。
+          }}》？已有发布的教材内容或学习空间时无法删除。
         </p>
         <p v-if="deleteError" role="alert">{{ deleteError }}</p>
         <footer class="editor-footer">
-          <button
-            type="button"
-            class="secondary"
-            :disabled="deleting"
-            @click="deleteDialog?.close()"
-          >
-            取消</button
-          ><button type="submit" :disabled="deleting">确认删除</button>
+          <ElButton :disabled="deleting" @click="deleteDialog = false"> 取消</ElButton
+          ><ElButton type="primary" native-type="submit" :disabled="deleting">确认删除</ElButton>
         </footer>
       </form>
-    </dialog>
-    <dialog ref="dialog" aria-labelledby="material-editor-title" @cancel.prevent>
+    </ElDialog>
+    <ElDialog
+      v-model="dialog"
+      class="admin-form-dialog"
+      :title="appending ? '导入原件' : '创建教材'"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+      width="min(560px, 94vw)"
+    >
       <form class="material-form" @submit.prevent="submit">
-        <h3 id="material-editor-title">{{ appending ? '导入原件' : '创建教材' }}</h3>
         <template v-if="!appending">
-          <div class="upload-domain">
+          <div v-if="!course" class="upload-domain">
             <label
               >所属领域
-              <select v-model="domain" required :disabled="busy || Boolean(pending)">
-                <option value="">请选择领域</option>
-                <option
+              <ElSelect v-model="domain" required :disabled="busy || Boolean(pending)">
+                <ElOption value="" label="请选择领域" />
+                <ElOption
                   v-for="row in domains"
                   :key="row.object_ref.object_id"
                   :value="row.object_ref.object_id"
-                >
-                  {{ row.name }}
-                </option>
-              </select></label
-            >
-            <button
-              type="button"
-              class="secondary"
-              :disabled="busy || !!pending"
-              @click="domainDialog?.open()"
-            >
+                  :label="row.name"
+                /> </ElSelect
+            ></label>
+            <ElButton :disabled="busy || !!pending" @click="domainDialog?.open()">
               新建领域
-            </button>
+            </ElButton>
           </div>
-          <button
+          <ElButton
             v-if="domain && !domainNames.has(domain)"
-            type="button"
-            class="secondary"
             :disabled="busy"
             @click="selectCreatedDomain(domain)"
           >
             重新读取所属领域
-          </button>
+          </ElButton>
           <label
             >教材名称
-            <input
+            <ElInput
               v-model.trim="title"
               required
               maxlength="512"
@@ -578,54 +623,57 @@ onBeforeUnmount(() => {
           /></label>
           <label
             >来源说明
-            <input v-model.trim="source" maxlength="512" :disabled="busy || Boolean(pending)"
+            <ElInput v-model.trim="source" maxlength="512" :disabled="busy || Boolean(pending)"
           /></label>
           <label
             >版次
-            <input v-model.trim="edition" maxlength="512" :disabled="busy || Boolean(pending)"
+            <ElInput v-model.trim="edition" maxlength="512" :disabled="busy || Boolean(pending)"
           /></label>
         </template>
-        <label v-if="appending"
-          >教材文件
+        <div v-if="appending">
+          <ElButton :disabled="busy || Boolean(pending)" @click="fileInput?.click()"
+            >选择教材文件</ElButton
+          >
+          <!-- eslint-disable-next-line vue/no-restricted-syntax -- 原生文件选择器由选择教材文件按钮触发。 -->
           <input
             ref="fileInput"
+            hidden
+            aria-label="教材文件"
             type="file"
             accept="application/pdf,image/png,image/jpeg"
             multiple
             :disabled="busy || Boolean(pending)"
             @change="choose"
-        /></label>
+          />
+        </div>
         <ol v-if="files.length" class="upload-order" aria-label="原件顺序">
           <li v-for="(file, index) in files" :key="file.name + index">
             {{ file.name }}
-            <button
-              type="button"
-              :disabled="busy || !!pending || index === 0"
-              @click="moveFile(index, -1)"
-            >
+            <ElButton :disabled="busy || !!pending || index === 0" @click="moveFile(index, -1)">
               上移
-            </button>
-            <button
-              type="button"
+            </ElButton>
+            <ElButton
               :disabled="busy || !!pending || index === files.length - 1"
               @click="moveFile(index, 1)"
             >
               下移
-            </button>
+            </ElButton>
           </li>
         </ol>
         <p v-if="progress" role="status">{{ progress }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="material-actions">
-          <button type="button" :disabled="busy || Boolean(pending)" @click="dialog?.close()">
-            取消
-          </button>
-          <button type="submit" :disabled="busy || (!pending && !domainNames.has(domain))">
+          <ElButton :disabled="busy || Boolean(pending)" @click="dialog = false"> 取消 </ElButton>
+          <ElButton
+            type="primary"
+            native-type="submit"
+            :disabled="busy || (!pending && !domainNames.has(domain))"
+          >
             {{ pending ? '继续本次登记' : appending ? '导入原件' : '创建教材' }}
-          </button>
+          </ElButton>
         </div>
       </form>
-    </dialog>
+    </ElDialog>
     <DomainCreateDialog
       ref="domainDialog"
       :session="session"
@@ -675,6 +723,11 @@ onBeforeUnmount(() => {
 .material-list span {
   margin-left: auto;
   color: var(--el-text-color-secondary);
+}
+.course-book {
+  color: var(--el-text-color-secondary);
+  font-size: 14px;
+  margin: 4px 0 16px;
 }
 .material-workspace > .editor-tabs {
   margin: 20px 0 16px;

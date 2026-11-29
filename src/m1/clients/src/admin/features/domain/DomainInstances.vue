@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import AdminDisclosure from '../../components/AdminDisclosure.vue';
+import {
+  ElMessageBox,
+  ElButton,
+  ElDialog,
+  ElInput,
+  ElInputNumber,
+  ElOption,
+  ElSelect,
+} from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get, post, postAccepted } from '../../../shared/api/http';
@@ -15,7 +25,7 @@ const rows = ref<Schema['InstanceView'][]>();
 const cursor = ref<string | null>(null);
 const selected = ref<Schema['InstanceView']>();
 const tasks = ref<Schema['MemberRow'][]>([]);
-const dialog = ref<HTMLDialogElement>();
+const dialog = ref(false);
 const original = ref<Schema['InstanceView']>();
 const task = ref('');
 const title = ref('');
@@ -63,7 +73,7 @@ async function open(current?: Schema['InstanceView']) {
   prompt.value = '';
   note.value = '';
   error.value = '';
-  dialog.value?.showModal();
+  dialog.value = true;
   try {
     tasks.value = (
       await get('/api/m1/domains/{domain_id}/objects', {
@@ -81,7 +91,7 @@ async function save(command: Schema['InstanceCommand']) {
     const response = await post(endpoint, command, opts);
     selected.value = response.result;
     version.value = response.result.instance_ref.version;
-    dialog.value?.close();
+    dialog.value = false;
     status.value = '';
     await load();
   } catch (cause) {
@@ -182,7 +192,16 @@ async function submit() {
 }
 
 async function retire(instance: Schema['InstanceView']) {
-  if (busy.value || !window.confirm('移除此题目？历史版本和引用会保留。')) return;
+  if (busy.value) return;
+  try {
+    await ElMessageBox.confirm('移除此题目？历史版本和引用会保留。', '移除题目', {
+      confirmButtonText: '移除',
+      cancelButtonText: '取消',
+      type: 'warning',
+    });
+  } catch {
+    return;
+  }
   busy.value = true;
   await save({
     action: 'soft_delete',
@@ -204,73 +223,76 @@ onBeforeUnmount(() => {
   <section class="editor-panel" aria-label="题目实例">
     <div class="editor-row">
       <h3>题目实例</h3>
-      <button type="button" class="primary" @click="open()">添加题目</button>
+      <ElButton type="primary" @click="open()">添加题目</ElButton>
     </div>
-    <p v-if="error && !dialog?.open" role="alert">{{ error }}</p>
+    <p v-if="error && !dialog" role="alert">{{ error }}</p>
     <p v-if="rows && !rows.length">暂无题目实例。</p>
     <ul class="editor-records">
       <li v-for="item in rows" :key="item.instance_ref.object_id">
-        <button
-          type="button"
-          class="secondary"
+        <ElButton
           @click="
             selected = item;
             version = item.instance_ref.version;
           "
         >
           {{ item.content.title }} · v{{ item.instance_ref.version }}
-        </button>
-        <button type="button" class="secondary" @click="open(item)">编辑</button>
-        <button type="button" class="secondary" @click="retire(item)">移除</button>
+        </ElButton>
+        <ElButton @click="open(item)">编辑</ElButton>
+        <ElButton @click="retire(item)">移除</ElButton>
       </li>
     </ul>
-    <button v-if="cursor" type="button" class="secondary" @click="load(cursor)">更多题目</button>
+    <ElButton v-if="cursor" @click="load(cursor)">更多题目</ElButton>
     <article v-if="selected">
       <h4>{{ selected.content.title }} · v{{ selected.instance_ref.version }}</h4>
       <p v-if="selected.is_deleted">已移除</p>
       <form class="version-picker" @submit.prevent="readOlder">
-        <label>历史版本 <input v-model.number="version" type="number" min="1" required /></label>
-        <button type="submit" class="secondary">读取版本</button>
+        <label>历史版本 <ElInputNumber v-model="version" :min="1" required /></label>
+        <ElButton type="primary" native-type="submit">读取版本</ElButton>
       </form>
       <RichContent :content="selected.content.statement" />
-      <details
+      <AdminDisclosure
         v-for="reference in selected.content.reference_solutions"
         :key="reference.reference_id"
+        :title="'题内参考 · 方法 v' + reference.solution_ref.version"
       >
-        <summary>题内参考 · 方法 v{{ reference.solution_ref.version }}</summary>
         <RichContent :content="reference.content" />
-      </details>
+      </AdminDisclosure>
     </article>
-    <dialog ref="dialog" aria-label="维护题目">
+    <ElDialog
+      v-model="dialog"
+      class="admin-form-dialog"
+      :title="original ? '编辑题目' : '添加题目'"
+      :show-close="false"
+      :close-on-click-modal="false"
+      width="min(560px, 94vw)"
+    >
       <form @submit.prevent="submit">
-        <h3>{{ original ? '编辑题目' : '添加题目' }}</h3>
-        <label>题目名称 <input v-model.trim="title" required :disabled="busy" /></label>
+        <label>题目名称 <ElInput v-model.trim="title" required :disabled="busy" /></label>
         <template v-if="!original">
           <label
             >任务
-            <select v-model="task" :disabled="busy" required>
-              <option value="">请选择</option>
-              <option
+            <ElSelect v-model="task" :disabled="busy" required>
+              <ElOption value="" label="请选择" />
+              <ElOption
                 v-for="item in tasks"
                 :key="item.object_ref.object_id"
                 :value="item.object_ref.object_id"
-              >
-                {{ item.name }}
-              </option>
-            </select></label
-          >
-          <label>题面 <textarea v-model.trim="prompt" :disabled="busy" required /></label>
+                :label="item.name"
+              /> </ElSelect
+          ></label>
+          <label
+            >题面 <ElInput v-model.trim="prompt" type="textarea" :disabled="busy" required
+          /></label>
         </template>
-        <label>修改说明 <input v-model.trim="note" :disabled="busy" required /></label>
+        <label>修改说明 <ElInput v-model.trim="note" :disabled="busy" required /></label>
         <p v-if="busy" role="status">{{ status }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <footer class="editor-footer">
-          <button type="button" class="secondary" :disabled="busy" @click="dialog?.close()">
-            取消</button
-          ><button type="submit" :disabled="busy">检查并保存</button>
+          <ElButton :disabled="busy" @click="dialog = false"> 取消</ElButton
+          ><ElButton type="primary" native-type="submit" :disabled="busy">检查并保存</ElButton>
         </footer>
       </form>
-    </dialog>
+    </ElDialog>
   </section>
 </template>
 

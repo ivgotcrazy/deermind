@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { components } from '../../../../../contracts/generated/http/schema';
 import RichContent from '../../../shared/content/RichContent.vue';
+import ReadingDisclosure from '../../components/ui/ReadingDisclosure.vue';
+import Textarea from '../../components/ui/Textarea.vue';
 import { Button } from '../../components/ui/button';
 
 defineProps<{
@@ -17,13 +19,12 @@ const emit = defineEmits<{ submit: [] }>();
   <section class="question-card" :aria-label="question.title">
     <h4>{{ question.title }}</h4>
     <RichContent :content="question.statement" />
-    <details v-if="question.worked_solution">
-      <summary>查看解法</summary>
+    <ReadingDisclosure v-if="question.worked_solution" title="查看解法">
       <RichContent :content="question.worked_solution" />
-    </details>
+    </ReadingDisclosure>
     <form v-if="canAnswer" @submit.prevent="emit('submit')">
       <label :for="`answer-${question.task_use_ref.id}`">你的作答</label>
-      <textarea
+      <Textarea
         :id="`answer-${question.task_use_ref.id}`"
         v-model="answer"
         rows="3"

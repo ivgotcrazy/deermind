@@ -64,6 +64,14 @@ class StudentContext:
         """只从固定输入与当前活动取材。"""
         async with self.engine.begin() as db:
             work = await store.active(db, self.registry, run, "step")
+            grant = await store.authorization(db, work.execution_id)
+            adoption_id = UUID(grant.basis_refs[0].id)
+        _, adopted_course = await self.activity_config(
+            work.scope_id, adoption_id, "free_chat", None
+        )
+        activity_guides = {guide.activity: guide.body for guide in adopted_course.activity_guides}
+        detection_guide = {k: v for k, v in activity_guides.items() if k == "detection"}
+        async with self.engine.begin() as db:
             submission = await read_answer_context(db, UUID(work.input_ref.id))
             if submission is not None:
                 # 本轮输入是作答提交，走进答反馈分支。
@@ -80,7 +88,13 @@ class StudentContext:
                 related = await question(db, submission.instance_ref) if question else None
                 fixed = related.model_dump(mode="json") if related else None
                 return (
-                    canonical_json({"mode": "answer_feedback", "question": fixed})
+                    canonical_json(
+                        {
+                            "mode": "answer_feedback",
+                            "question": fixed,
+                            "activity_guides": detection_guide if submission.round_id else {},
+                        }
+                    )
                     + "\n本轮输入（JSON）\n"
                     + canonical_json(submission.answer)
                 )
@@ -89,14 +103,17 @@ class StudentContext:
                 {"id": UUID(work.input_ref.id)},
             )
             current = await history.current(db, work.scope_id)
+            lifecycle = await history.lifecycle_context(db, work.scope_id, current)
             assessment = current.current_round
             if post_close and (assessment is None or assessment.state != "closed"):
                 # 检测后求助要求轮次已闭环。
                 raise RuntimeError("Post-round help requires a closed round")
             if assessment and not post_close:
-                detection: dict[str, JsonValue] = {
+                detection: dict[str, object] = {
                     "mode": "detection_message",
+                    "lifecycle": lifecycle,
                     "round_state": assessment.state,
+                    "activity_guides": detection_guide,
                 }
                 if (
                     assessment.state == "open"
@@ -124,7 +141,6 @@ class StudentContext:
                 )
                 if source is not None:
                     fixed_question = await question(db, Ref.model_validate(source))
-            grant = await store.authorization(db, work.execution_id)
             leaf = current.current_activity
             active = (
                 await history.activity_at(db, work.scope_id, leaf.activity_ref.activity_id)
@@ -190,7 +206,6 @@ class StudentContext:
         source = StudentInput.model_validate_json(canonical_json(raw))
         contexts: list[dict[str, JsonValue]] = []
         quoted: list[dict[str, JsonValue]] = []
-        adoption_id = UUID(grant.basis_refs[0].id)
         for reference in source.explicit_refs:
             parts = await self.read_chapter(work.scope_id, adoption_id, reference)
             if len(canonical_json(parts).encode()) <= 16 * 1024:
@@ -210,6 +225,9 @@ class StudentContext:
                     }
                 )
         adoption = active.identity.adoption_ref if active else adoption_id
+        lifecycle["enabled"] = any(
+            r.type == "activity_guide" for r in adopted_course.activity_config_refs
+        )
         if active is None or active.identity.type != "detection" or post_close:
             # 非检测活动或检测后求助，准备讲解/问答教学上下文。
             kinds: tuple[ActivityType, ...] = ("explanation", "question_answer")
@@ -222,7 +240,7 @@ class StudentContext:
                         work.scope_id,
                         adoption,
                         kind,
-                        position.identity.config_ref if position else None,
+                        position.identity.settings_id if position else None,
                     )
                     if config is not None and not config.gaps:
                         # 配置完整无缺口，才打包教学上下文。
@@ -258,6 +276,7 @@ class StudentContext:
         return (
             canonical_json(
                 {
+                    "lifecycle": lifecycle,
                     "mode": "post_detection_help" if post_close else "conversation",
                     "question": fixed_question.model_dump(mode="json") if fixed_question else None,
                     "quoted_material": quoted,
@@ -267,6 +286,7 @@ class StudentContext:
                     else None,  # 无叶活动时活动字段留空
                     "recent": list(reversed(history_text)),
                     "teaching_contexts": contexts,
+                    "activity_guides": activity_guides,
                     "published_mastery": mastery,
                     **(
                         {"readable_materials": [item.model_dump(mode="json") for item in readable]}
@@ -349,7 +369,12 @@ class StudentContext:
             purpose=kind,
             activity_revision_ref=current_ref,
             adoption_ref=adoption,
-            config_ref=UUID(config.config_ref.id),
+            config_ref=UUID(config.config_ref.id)
+            if config.config_ref.type == "activity_config"
+            else None,
+            guide_ref=UUID(config.config_ref.id)
+            if config.config_ref.type == "activity_guide"
+            else None,
             materials=[{"ref": value.model_dump(mode="json")} for value in source_refs],
             memory_refs=memory_refs,
             publication_refs=[],

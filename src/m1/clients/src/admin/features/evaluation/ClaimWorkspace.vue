@@ -203,7 +203,12 @@ async function save(action: 'save' | 'publish') {
 </script>
 <template>
   <section class="admin-editor">
-    <h1 class="admin-page-title">评估管理</h1>
+    <nav class="admin-crumb" aria-label="面包屑">
+      <template v-if="selected"
+        ><ElButton link type="primary" @click="selected = undefined">评估管理</ElButton> /
+        <span aria-current="page">{{ selected.name }}</span></template
+      ><span v-else aria-current="page">评估管理</span>
+    </nav>
     <BookModelScope :session="session" @change="scope" />
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error && !editOpen" role="alert">{{ error }}</p>
@@ -211,7 +216,7 @@ async function save(action: 'save' | 'publish') {
       <header class="panel-heading">
         <div>
           <h2>{{ selected ? selected.name : '评估标准' }}</h2>
-          <p v-if="source">基于教学提炼 v{{ source.number }} · {{ tasks.length }} 项任务</p>
+          <p v-if="source">基于领域模型 v{{ source.number }} · {{ tasks.length }} 项任务</p>
         </div>
         <div v-if="selected">
           <ElButton @click="selected = undefined">返回版本列表</ElButton
@@ -241,8 +246,8 @@ async function save(action: 'save' | 'publish') {
           >
         </div>
       </header>
-      <ElEmpty v-if="!source" description="先选择领域、教材和已发布的教学提炼" :image-size="72" />
-      <ElTable v-else-if="!selected" :data="models" empty-text="这版提炼尚无评估标准"
+      <ElEmpty v-if="!source" description="先选择领域、课程和已发布的领域模型" :image-size="72" />
+      <ElTable v-else-if="!selected" :data="models" empty-text="这版领域模型尚无评估标准"
         ><ElTableColumn prop="name" label="评估标准" min-width="150" /><ElTableColumn
           label="版本"
           width="80"
