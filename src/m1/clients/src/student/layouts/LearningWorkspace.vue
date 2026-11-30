@@ -2,7 +2,7 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose } from '@lucide/vue';
 import { useEventListener, useMediaQuery } from '@vueuse/core';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../contracts/generated/http/schema';
 import { ApiError, get, post } from '../../shared/api/http';
 import AdoptedChapter from '../../shared/content/AdoptedChapter.vue';
@@ -13,12 +13,14 @@ import ActivityHistoryPanel from '../features/conversation/ActivityHistoryPanel.
 import DetectionPlanCard from '../features/conversation/DetectionPlanCard.vue';
 import QuestionCard from '../features/conversation/QuestionCard.vue';
 import StudyComposer from '../features/conversation/StudyComposer.vue';
-import TutorText from '../features/conversation/TutorText.vue';
+
 import {
   activityClock,
   activityDay,
   activityLabels,
 } from '../features/conversation/activityLabels';
+
+const TutorText = defineAsyncComponent(() => import('../features/conversation/TutorText.vue'));
 
 type Schema = components['schemas'];
 const { opened, session, accountId, realtime } = defineProps<{
@@ -337,7 +339,7 @@ async function readMessages(
   signal = controller.signal,
 ) {
   const request = ++navigation;
-  // 活动回看从该活动的第一条消息开始，后续页沿服务端游标读取。
+  // 服务端按消息序号返回整棵活动子树，客户端只续读同一条时间线。
   const result = await get(conversation, {
     ...options,
     signal,
@@ -365,13 +367,6 @@ async function readMessages(
 
 async function locate(activity: Schema['ActivityView'], fromEvidence = false) {
   compactView.value = undefined;
-  if (
-    !fromEvidence &&
-    activity.activity_ref.activity_id === active.value?.current_activity?.activity_ref.activity_id
-  ) {
-    await returnToCurrent();
-    return;
-  }
   const previous = history.value;
   const previousMode = evidenceReview.value;
   const pane = chatContent.value;
@@ -1005,7 +1000,12 @@ void refresh();
                   v-else-if="part.type === 'text' && message.role === 'assistant'"
                   :text="part.text"
                 />
-                <p v-else>{{ part.text }}</p>
+                <p
+                  v-else
+                  :class="{ 'history-transition': history && part.type === 'activity_notice' }"
+                >
+                  {{ part.text }}
+                </p>
               </template>
             </article>
             <Button
@@ -1347,6 +1347,17 @@ void refresh();
 .past-state {
   color: var(--muted-foreground);
   font: var(--study-font-meta);
+}
+.history-transition {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--primary);
+}
+.history-transition::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
 }
 .message-list .selected {
   scroll-margin-top: 0.5rem;

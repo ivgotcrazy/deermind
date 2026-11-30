@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { Check, ChevronDown, ChevronRight } from '@lucide/vue';
+import { Check, ChevronRight } from '@lucide/vue';
 import { ApiError, get } from '../../shared/api/http';
 import {
   outline,
@@ -12,6 +12,7 @@ import { Button } from './ui/button';
 import ReadingSelect from './ui/ReadingSelect.vue';
 import { CheckboxRoot, CheckboxIndicator } from 'reka-ui';
 import BookTaskDetail from '../features/book/BookTaskDetail.vue';
+import BookDirectory from '../features/book/BookDirectory.vue';
 import { states, taskProgress, type State } from '../features/book/taskProgress';
 
 import OriginalPage from '../../shared/book/OriginalPage.vue';
@@ -32,12 +33,13 @@ const book = ref<BookTypes['StudentBook']>(),
   tab = ref('任务列表');
 const filter = ref(''),
   page = ref(''),
-  selected = ref(''),
   stack = ref<{ task: MapTask; method: string }[]>([]);
 const retry = ref(0),
-  collapsed = ref(new Set<string>()),
   goalOnly = ref(true),
   status = ref('all');
+const tasksFromDirectory = ref(false);
+let directoryOffset = 0;
+let directoryControl: HTMLElement | null = null;
 const goal = ref<BookTypes['SpaceGoalView']>(),
   goalError = ref(''),
   goalRetry = ref(0);
@@ -116,8 +118,10 @@ watch(
     legacy.value = false;
     error.value = '';
     page.value = '';
-    selected.value = '';
-    collapsed.value.clear();
+    tasksFromDirectory.value = false;
+    directoryOffset = 0;
+    directoryControl = null;
+    originalFrom.value = '';
     goalOnly.value = true;
     status.value = 'all';
     filter.value = '';
@@ -147,9 +151,6 @@ watch(
           data.tree.pages.find((p) => p.page_id === saved)?.page_id ??
           data.tree.pages[0]?.page_id ??
           '';
-        collapsed.value = new Set(
-          sections.value.filter((r) => r.hasChildren).map((r) => r.node.node_id),
-        );
       }
     } catch (e) {
       if (!c.signal.aborted) {
@@ -177,13 +178,6 @@ const sections = computed(() => {
   }
   return chapters;
 });
-const directory = computed(() =>
-  sections.value.filter((r) => !r.ancestors.some((id) => collapsed.value.has(id))),
-);
-function toggleBranch(id: string) {
-  if (collapsed.value.has(id)) collapsed.value.delete(id);
-  else collapsed.value.add(id);
-}
 const allTasks = computed(() => book.value?.extraction.entries ?? []);
 const parents = computed(() => new Map(rows.value.map((r) => [r.node.node_id, r.node.parent_id])));
 function inside(chapter: string, ancestor: string) {
@@ -339,25 +333,35 @@ function pageLabel(id: string) {
   return index >= 0 ? pages[index]!.printed || String(index + 1) : '';
 }
 function scope(id: string) {
+  tasksFromDirectory.value = tab.value === '章节目录' || (tasksFromDirectory.value && !!id);
   filter.value = id;
   stack.value = [];
-  tab.value = '任务列表';
-  toTop();
+  showTab('任务列表');
 }
 function open(task: MapTask) {
   stack.value.push({ task, method: task.method_refs[0]?.object_id ?? '' });
   toTop();
 }
 function original(id: string) {
-  originalFrom.value = tab.value;
+  const from = tab.value;
   if (id) page.value = id;
-  tab.value = '原始教材';
-  toTop();
+  showTab('原始教材');
+  originalFrom.value = from;
 }
-function showTab(name: string) {
+function showTab(name: string, restoreFocus = false) {
+  const pane = reader.value?.closest('.reader-content');
+  if (tab.value === '章节目录' && name !== tab.value) {
+    directoryOffset = pane?.scrollTop ?? 0;
+    const focused = document.activeElement;
+    directoryControl =
+      focused instanceof HTMLElement && focused.closest('.directory') ? focused : null;
+  }
   originalFrom.value = '';
   tab.value = name;
-  toTop();
+  nextTick(() => {
+    pane?.scrollTo({ top: name === '章节目录' ? directoryOffset : 0 });
+    if (name === '章节目录' && restoreFocus) directoryControl?.focus({ preventScroll: true });
+  });
 }
 </script>
 <template>
@@ -380,6 +384,14 @@ function showTab(name: string) {
     </nav>
     <template v-if="tab === '任务列表'">
       <div v-if="!current && filter" class="breadcrumbs">
+        <Button
+          v-if="tasksFromDirectory"
+          variant="ghost"
+          size="sm"
+          class="book-link directory-back"
+          @click="showTab('章节目录', true)"
+          >‹ 返回章节目录</Button
+        >
         <Button variant="ghost" size="sm" class="book-link" @click="scope('')">全书</Button>
         <template v-for="id in sectionsById.get(filter)?.ancestors" :key="id">
           /
@@ -479,61 +491,29 @@ function showTab(name: string) {
             ><ChevronRight class="row-arrow" aria-hidden="true" :size="14"
           /></Button>
         </section>
-        <p v-if="!shown.length" class="quiet">当前范围和筛选下没有任务。</p>
+        <p v-if="!shown.length" class="quiet">
+          当前范围和筛选下没有任务。
+          <Button
+            v-if="tasksFromDirectory && tasks.length"
+            variant="ghost"
+            size="sm"
+            class="book-link"
+            @click="
+              goalOnly = false;
+              status = 'all';
+            "
+            >显示{{ scopeLabel }}全部任务</Button
+          >
+        </p>
       </template>
     </template>
-    <section v-else-if="tab === '章节目录'" aria-label="章节目录">
-      <h3>{{ adoption.snapshot.textbook_title }}</h3>
-      <p v-if="!directory.length">暂无章节目录。</p>
-      <ul>
-        <li
-          v-for="r in directory"
-          :key="r.node.node_id"
-          :style="{ paddingInlineStart: Math.min(5, r.ancestors.length) * 12 + 'px' }"
-        >
-          <div class="chapter-row">
-            <Button
-              v-if="r.hasChildren"
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="(collapsed.has(r.node.node_id) ? '展开 ' : '收起 ') + r.title"
-              :aria-expanded="!collapsed.has(r.node.node_id)"
-              @click="toggleBranch(r.node.node_id)"
-              ><component
-                :is="collapsed.has(r.node.node_id) ? ChevronRight : ChevronDown"
-                :size="16"
-            /></Button>
-            <Button
-              class="directory-name"
-              variant="ghost"
-              :aria-expanded="selected === r.node.node_id"
-              @click="
-                selected = selected === r.node.node_id ? '' : r.node.node_id;
-                if (r.hasChildren && selected) collapsed.delete(selected);
-              "
-              >{{ r.title }}</Button
-            >
-          </div>
-          <div v-if="selected === r.node.node_id" class="section-actions">
-            <Button variant="outline" size="sm" @click="scope(selected)">查看本节任务</Button
-            ><Button
-              v-if="r.node.covered_page_ids[0]"
-              variant="ghost"
-              size="sm"
-              @click="original(r.node.covered_page_ids[0])"
-              >打开教材原页</Button
-            >
-          </div>
-        </li>
-      </ul>
-    </section>
-    <section v-else>
+    <section v-else-if="tab === '原始教材'">
       <Button
         v-if="originalFrom"
         variant="ghost"
         size="sm"
         class="book-link"
-        @click="showTab(originalFrom)"
+        @click="showTab(originalFrom, true)"
         >‹
         {{
           originalFrom === '任务列表' && current ? '返回任务详情' : '返回' + originalFrom
@@ -546,6 +526,20 @@ function showTab(name: string) {
         :session="session"
       />
     </section>
+    <KeepAlive>
+      <BookDirectory
+        v-if="tab === '章节目录'"
+        :key="book.tree.edition_id"
+        :title="adoption.snapshot.textbook_title"
+        :sections="sections"
+        :pages="book.tree.pages"
+        :entries="allTasks"
+        :state-of="state"
+        :notice="evaluationNotice"
+        @original="original"
+        @tasks="scope"
+      />
+    </KeepAlive>
   </div>
 </template>
 <style scoped>
@@ -557,8 +551,6 @@ function showTab(name: string) {
   min-width: 0;
 }
 .book-reader nav,
-.section-actions,
-.chapter-row,
 .check {
   display: flex;
   align-items: center;
@@ -683,9 +675,6 @@ progress::-webkit-progress-value {
   border-color: var(--primary);
   color: var(--primary-foreground);
 }
-.section-actions {
-  flex-wrap: wrap;
-}
 .task-group {
   margin-top: 1.15rem;
 }
@@ -702,7 +691,6 @@ progress::-webkit-progress-value {
   white-space: nowrap;
 }
 .chapter-heading,
-.directory-name,
 .task-row {
   white-space: normal;
   height: auto;
@@ -760,16 +748,8 @@ progress::-webkit-progress-value {
 .chapter-source {
   margin-inline-start: 0.6rem;
 }
-ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-li {
-  border-bottom: 1px solid var(--border);
-  padding-block: 0.3rem;
-}
-.section-actions {
-  padding: 0.2rem 0 0.6rem;
+.directory-back {
+  display: flex;
+  margin-bottom: 0.35rem;
 }
 </style>

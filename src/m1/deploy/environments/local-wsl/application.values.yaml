@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:activity-directory-v1
-  client: deermind/client:book-task-list-v3
+  server: deermind/server:subtree-review-v1
+  client: deermind/client:subtree-review-v1
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files

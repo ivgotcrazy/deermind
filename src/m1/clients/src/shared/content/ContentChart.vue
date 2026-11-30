@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { useClientControls } from '../ui/clientControls';
 const { Disclosure } = useClientControls();
-import { computed } from 'vue';
+import { useElementSize } from '@vueuse/core';
+import { computed, useTemplateRef } from 'vue';
 import ContentTable from './ContentTable.vue';
 import type { Chart, DataTable } from './types';
 
-const { chart, table } = defineProps<{ chart: Chart; table: DataTable }>();
+const {
+  chart,
+  table,
+  fitWidth = false,
+} = defineProps<{ chart: Chart; table: DataTable; fitWidth?: boolean }>();
 
-const plot = { left: 63, right: 610, top: 39, bottom: 236 };
+const { width } = useElementSize(useTemplateRef('figure'));
 const pieCenter = { x: 166, y: 147, radius: 105 };
 const piePalette = ['#32644d', '#a44b38', '#517391', '#8b6330', '#5c5277', '#69793e'];
 
@@ -22,7 +27,17 @@ function values(column: string): string[] | undefined {
 }
 
 const categories = computed(() => values(chart.category_column));
+// Keep labels at reading size. Scroll only if the individual categories actually need the space.
+const minimumWidth = computed(() => {
+  const labels = categories.value ?? [];
+  const labelWidth = Math.max(36, ...labels.map((label) => Array.from(label).length * 14 + 12));
+  return Math.max(220, 70 + labels.length * labelWidth);
+});
+const canvasWidth = computed(() =>
+  fitWidth ? Math.max(minimumWidth.value, Math.min(640, width.value)) : 640,
+);
 const cartesian = computed(() => {
+  const plot = { left: 63, right: canvasWidth.value - 30, top: 39, bottom: 236 };
   const { axis, series } = chart;
   const names = categories.value;
   if (chart.kind === 'pie' || !axis || !names?.length) return null;
@@ -68,6 +83,7 @@ const cartesian = computed(() => {
     traces.push({ ...item, points, path: points.map(({ x, y }) => `${x},${y}`).join(' ') });
   }
   return {
+    plot,
     categories: names.map((label, index) => ({ label, x: xAt(index) })),
     ticks,
     traces,
@@ -114,7 +130,7 @@ const pie = computed(() => {
 </script>
 
 <template>
-  <figure :data-chart="chart.kind" :data-relationship="chart.relationship">
+  <figure ref="figure" :data-chart="chart.kind" :data-relationship="chart.relationship">
     <figcaption>
       {{ chart.caption }}<span v-if="chart.unit" class="unit">（{{ chart.unit }}）</span>
     </figcaption>
@@ -125,13 +141,29 @@ const pie = computed(() => {
       :aria-label="chart.caption"
       tabindex="0"
     >
-      <svg role="img" :aria-label="chart.caption" :viewBox="pie ? '0 0 480 294' : '0 0 640 282'">
+      <svg
+        role="img"
+        :aria-label="chart.caption"
+        :viewBox="pie ? '0 0 480 294' : '0 0 ' + canvasWidth + ' 282'"
+        :style="fitWidth ? { minWidth: minimumWidth + 'px' } : undefined"
+      >
         <title>{{ chart.caption }}</title>
         <g v-if="cartesian">
           <text x="12" y="21" class="axis-label">{{ chart.axis?.label }}</text>
           <g v-for="tick in cartesian.ticks" :key="tick.label">
-            <line :x1="plot.left" :x2="plot.right" :y1="tick.y" :y2="tick.y" class="gridline" />
-            <text :x="plot.left - 10" :y="tick.y + 4" text-anchor="end" class="axis-label">
+            <line
+              :x1="cartesian.plot.left"
+              :x2="cartesian.plot.right"
+              :y1="tick.y"
+              :y2="tick.y"
+              class="gridline"
+            />
+            <text
+              :x="cartesian.plot.left - 10"
+              :y="tick.y + 4"
+              text-anchor="end"
+              class="axis-label"
+            >
               {{ tick.label }}
             </text>
           </g>
@@ -139,7 +171,7 @@ const pie = computed(() => {
             v-for="(category, index) in cartesian.categories"
             :key="index"
             :x="category.x"
-            :y="plot.bottom + 27"
+            :y="cartesian.plot.bottom + 27"
             text-anchor="middle"
             class="axis-label"
           >

@@ -316,12 +316,12 @@ async function student(browser, tree) {
     assert.ok((await directory.getByRole('listitem').count()) < headings.length);
     await directory.getByRole('button', { name: '展开 ' + branchName, exact: true }).click();
   }
-  await directory.getByRole('button', { name: label, exact: true }).click();
+  const section = directory.locator('[data-section="' + fixed.chapter + '"]');
   await page.screenshot({
     animations: 'disabled',
     path: path.join(screenshots, 'student-chapters.png'),
   });
-  await reader.getByRole('button', { name: '查看本节任务' }).click();
+  await section.getByRole('button', { name: /，(目标任务|可选学习)/ }).click();
   assert.ok((await reader.locator('.breadcrumbs').innerText()).includes(label));
   await reader.getByRole('checkbox', { name: '只看目标要求' }).click();
   await reader.locator('.task-row').filter({ hasText: fixed.task }).click();
@@ -338,7 +338,7 @@ async function student(browser, tree) {
   });
   await detail.getByRole('button', { name: '‹ 返回上一级' }).click();
   await reader.getByRole('button', { name: '章节目录', exact: true }).click();
-  await directory.getByRole('button', { name: '打开教材原页' }).click();
+  await section.getByRole('button', { name: /，(原件)?第 / }).click();
   const pageSelector = reader.getByRole('combobox', { name: '教材原页' });
   const fitsReader = await reader.locator('.paging').evaluate((bar) => {
     const bounds = bar.getBoundingClientRect();

@@ -377,11 +377,12 @@ async def messages(
     cursor: str | None,
     limit: int,
 ) -> MessagePage:
-    """顺序补读或者从活动首条消息附近查询。"""
+    """顺序补读空间消息，或按同一顺序回看指定活动及其全部后代。"""
     if activity is not None:
         # 指定活动时先校验其属于当前空间。
         await activity_at(db, scope, activity)
-    token = _token(str(account), str(scope), "messages", str(activity), str(anchor))
+    stream = "activity_subtree" if activity is not None else "messages"
+    token = _token(str(account), str(scope), stream, str(activity), str(anchor))
     position = _cursor(token, cursor)
     upper = (await current(db, scope)).latest_message_seq
     if position is not None:
@@ -410,10 +411,25 @@ async def messages(
     if after > upper:
         # 起点已越过当前消息上界，请求非法。
         raise RequestError(400, "invalid_request", "消息起点超过当前记录范围。")
+    # 活动目录的展开状态与回看范围无关；普通聊天仍直接扫描空间消息序号。
+    subtree = (
+        """
+        WITH RECURSIVE branch(activity_id) AS (
+            SELECT activity_id FROM interaction.activities
+            WHERE scope_id=:scope AND activity_id=:activity
+            UNION ALL
+            SELECT child.activity_id FROM interaction.activities child
+            JOIN branch ON child.parent_id=branch.activity_id WHERE child.scope_id=:scope
+        )
+    """
+        if activity is not None
+        else ""
+    )
+    in_branch = "AND a.activity_id IN (SELECT activity_id FROM branch) " if subtree else ""
     rows = (
         await db.scalars(
             text(
-                "SELECT (to_jsonb(m)-'source_event_id'-'scope_id'-'source_input_ref'"
+                subtree + "SELECT (to_jsonb(m)-'source_event_id'-'scope_id'-'source_input_ref'"
                 "-'source_trigger_ref') || jsonb_build_object('activity_ref',"
                 "CASE WHEN a.activity_id IS NULL THEN NULL ELSE "
                 "jsonb_build_object('activity_id',a.activity_id,'revision',h.revision) END) "
@@ -421,8 +437,8 @@ async def messages(
                 "LEFT JOIN interaction.message_assignments a USING(message_id) "
                 "LEFT JOIN interaction.activity_heads h USING(activity_id) "
                 "WHERE m.scope_id=:scope AND m.message_seq>:after AND m.message_seq<=:upper "
-                "AND (CAST(:activity AS uuid) IS NULL OR a.activity_id=:activity) "
-                "ORDER BY m.message_seq LIMIT :limit"
+                + in_branch
+                + "ORDER BY m.message_seq LIMIT :limit"
             ),
             {
                 "scope": scope,

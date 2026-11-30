@@ -177,15 +177,11 @@ async function walk(browser) {
       .first()
       .click();
   const node = book.tree.nodes.find((n) => n.node_id === task.chapter_id);
-  const label =
-    node.content?.text ||
-    book.tree.nodes.find((n) => n.parent_id === node.node_id && n.node_kind === 'heading')?.content
-      ?.text;
-  await button(label, directory).click();
-  await button('打开教材原页', directory).click();
+  const section = directory.locator('[data-section="' + node.node_id + '"]');
+  await section.getByRole('button', { name: /，(原件)?第 / }).click();
   await reader.getByAltText('所选教材原页').evaluate((i) => i.decode());
   await button('章节目录', reader).click();
-  await button('查看本节任务', directory).click();
+  await section.getByRole('button', { name: /，(目标任务|可选学习)/ }).click();
   assert.equal(await toggle.isChecked(), false, '从章节进入时保留筛选');
   await reader.locator('.task-row').filter({ hasText: task.name }).click();
   const methodIndex = task.method_refs.findIndex(
