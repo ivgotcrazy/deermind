@@ -678,7 +678,11 @@ function markPublished() {
         </ElTable>
         <ElEmpty
           v-else
-          :description="search || filterDomain || filterCourse ? '没有匹配的学习目标' : '还没有学习目标，可从右上角开始创建。'"
+          :description="
+            search || filterDomain || filterCourse
+              ? '没有匹配的学习目标'
+              : '还没有学习目标，可从右上角开始创建。'
+          "
           :image-size="84"
         />
       </section>

@@ -8,7 +8,7 @@ type Passage =
   | { kind: 'bars'; chart: Chart; table: DataTable }
   | { kind: 'unplotted'; source: string };
 
-// Only this renderer produces HTML. Neither model-supplied HTML nor remote media are enabled.
+// 模型文本先经 Markdown 转义；数学公式按非信任模式生成 MathML。
 const md = new MarkdownIt({ html: false, breaks: true, linkify: false })
   .disable(['link', 'image', 'autolink'])
   .use(katex, { delimiters: 'all', output: 'mathml', trust: false, maxExpand: 150, maxSize: 8 });
@@ -16,7 +16,7 @@ md.renderer.rules.table_open = () =>
   '<div class="reading-table" role="region" aria-label="对照表" tabindex="0"><table>';
 md.renderer.rules.table_close = () => '</table></div>';
 
-// Earlier replies used a labelled calculation on a separate line.
+// 历史回复曾把算式单列并加上标签，回看时仍按算式排版。
 md.renderer.rules.text = (tokens, index) => {
   const value = tokens[index]!.content;
   const escaped = md.utils.escapeHtml(value);

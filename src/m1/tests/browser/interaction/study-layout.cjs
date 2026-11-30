@@ -57,7 +57,11 @@ async function checkHeader(page, evidence, space) {
   const reader = header.getByRole('button', { name: '展开教材' });
   const picker = page.getByRole('dialog', { name: '切换学习空间' });
 
-  const viewports = [[1360, 52], [390, 56], [320, 56]];
+  const viewports = [
+    [1360, 52],
+    [390, 56],
+    [320, 56],
+  ];
   for (const [width, expectedHeight] of viewports) {
     await page.setViewportSize({ width, height: 920 });
     const bar = await header.boundingBox();
@@ -68,7 +72,10 @@ async function checkHeader(page, evidence, space) {
     assert.equal(bar.width, width);
     assert.ok(anchor.x + anchor.width <= readerBox.x && tools.x + tools.width <= width);
     assert.ok(Math.abs(anchor.y + anchor.height / 2 - (tools.y + tools.height / 2)) < 1);
-    assert.equal(await switcher.getAttribute('title'), `${space.textbook_title} · ${space.target_title}`);
+    assert.equal(
+      await switcher.getAttribute('title'),
+      `${space.textbook_title} · ${space.target_title}`,
+    );
     if (width < 400) {
       const label = switcher.locator('.space-name');
       assert.ok(await label.evaluate((text) => text.scrollWidth > text.clientWidth));
@@ -114,13 +121,24 @@ async function run() {
     await page.getByRole('button', { name: /退出登录/ }).waitFor();
 
     const chapters = ['原量与新量', '用两种方法解题'].map((title) => ({
-      title, chapter_id: randomUUID(), revision: 1, page_refs: [], content_refs: [], associations: [],
+      title,
+      chapter_id: randomUUID(),
+      revision: 1,
+      page_refs: [],
+      content_refs: [],
+      associations: [],
     }));
     const targetTitle = '增加四分之一——说明原量、增加量和新量之间的关系，并用两种方法验证计算结果';
     const space = {
-      space_id: randomUUID(), student_id: randomUUID(), student_name: '合成学生',
-      textbook_id: randomUUID(), textbook_title: '分数学习样例', target_id: randomUUID(),
-      target_title: targetTitle, target_revision: 1, application_version: 1,
+      space_id: randomUUID(),
+      student_id: randomUUID(),
+      student_name: '合成学生',
+      textbook_id: randomUUID(),
+      textbook_title: '分数学习样例',
+      target_id: randomUUID(),
+      target_title: targetTitle,
+      target_revision: 1,
+      application_version: 1,
       application_ref: { owner: 'product', type: 'course_application', id: randomUUID() },
       created_at: new Date().toISOString(),
     };
@@ -132,9 +150,15 @@ async function run() {
       const id = randomUUID();
       return {
         activity_ref: { activity_id: id, revision: 1 },
-        type: kind, name, started_at: space.created_at, parent_id: parent ?? null,
-        root_id: parent ?? id, node_id: 'start', run_state: state,
-        first_message_ref: randomUUID(), has_children: hasChildren,
+        type: kind,
+        name,
+        started_at: space.created_at,
+        parent_id: parent ?? null,
+        root_id: parent ?? id,
+        node_id: 'start',
+        run_state: state,
+        first_message_ref: randomUUID(),
+        has_children: hasChildren,
       };
     };
     const prior = activity('先前的讲解', 'explanation', null, 'completed', true);
@@ -144,26 +168,41 @@ async function run() {
       await page.route('**/api/m1/learning-spaces/*/conversation?*', (route) => {
         const query = new URL(route.request().url()).searchParams;
         if (query.get('view') === 'current') {
-          return route.fulfill({ json: { current: {
-            current_activity: active, path: [active],
-            active_input_id: work.state === 'accepted' ? work.input : null,
-            allowed_actions: work.state === 'accepted' ? [] : ['pause', 'finish'],
-            latest_message_seq: work.message ? 3 : 2,
-          } } });
+          return route.fulfill({
+            json: {
+              current: {
+                current_activity: active,
+                path: [active],
+                active_input_id: work.state === 'accepted' ? work.input : null,
+                allowed_actions: work.state === 'accepted' ? [] : ['pause', 'finish'],
+                latest_message_seq: work.message ? 3 : 2,
+              },
+            },
+          });
         }
         if (query.get('view') === 'activity_tree') {
           const items = query.get('activity_ref') ? [child] : [active, prior];
           return route.fulfill({ json: { items, next_cursor: null } });
         }
         const items = [child, active].map((item, index) => ({
-            message_id: item.first_message_ref, message_seq: index + 1, role: 'system',
-            parts: [{ type: 'activity_notice', part_id: 'notice', text: '开始「' + item.name + '」。' }],
-            activity_ref: item.activity_ref, committed_at: item.started_at,
+          message_id: item.first_message_ref,
+          message_seq: index + 1,
+          role: 'system',
+          parts: [
+            { type: 'activity_notice', part_id: 'notice', text: '开始「' + item.name + '」。' },
+          ],
+          activity_ref: item.activity_ref,
+          committed_at: item.started_at,
         }));
         if (work.message) items.push(work.message);
-        return route.fulfill({ json: {
-          items, next_cursor: null, last_seq: items.length, upper_seq: items.length,
-        } });
+        return route.fulfill({
+          json: {
+            items,
+            next_cursor: null,
+            last_seq: items.length,
+            upper_seq: items.length,
+          },
+        });
       });
     }
     if (withTurn) {
@@ -174,7 +213,10 @@ async function run() {
         work.request = submitted.request_id;
         work.input = randomUUID();
         work.message = {
-          message_id: randomUUID(), message_seq: 3, role: 'student', activity_ref: null,
+          message_id: randomUUID(),
+          message_seq: 3,
+          role: 'student',
+          activity_ref: null,
           committed_at: space.created_at,
           parts: [{ type: 'text', part_id: 'text', text: submitted.input.text }],
         };
@@ -182,56 +224,92 @@ async function run() {
       });
       await page.route('**/api/m1/requests/receipt?*', (route) => {
         assert.equal(new URL(route.request().url()).searchParams.get('request_id'), work.request);
-        return route.fulfill({ json: {
-          receipt_state: work.state, business_state: work.state === 'completed' ? 'cancelled' : null,
-        } });
+        return route.fulfill({
+          json: {
+            receipt_state: work.state,
+            business_state: work.state === 'completed' ? 'cancelled' : null,
+          },
+        });
       });
       await page.route('**/api/m1/learning-spaces/*/activity-actions', (route) => {
         const command = route.request().postDataJSON();
         assert.equal(command.action, 'stop_reply');
         assert.equal(command.target_input_id, work.input);
         work.state = 'completed';
-        return route.fulfill({ json: { request_ref: randomUUID(), result: {
-          outcome: 'stopped', committed_refs: [], current: {
-            current_activity: active, path: [active], active_input_id: null,
-            allowed_actions: ['pause', 'finish'], latest_message_seq: 3,
+        return route.fulfill({
+          json: {
+            request_ref: randomUUID(),
+            result: {
+              outcome: 'stopped',
+              committed_refs: [],
+              current: {
+                current_activity: active,
+                path: [active],
+                active_input_id: null,
+                allowed_actions: ['pause', 'finish'],
+                latest_message_seq: 3,
+              },
+            },
           },
-        } } });
+        });
       });
     }
     const writes = [];
     page.on('request', (request) => {
       const route = new URL(request.url()).pathname;
-      if (request.method() === 'POST' && /\/(inputs|activity-actions|learning-spaces\/open)$/.test(route)) {
+      if (
+        request.method() === 'POST' &&
+        /\/(inputs|activity-actions|learning-spaces\/open)$/.test(route)
+      ) {
         writes.push(route);
       }
     });
     await page.route('**/api/m1/course-options', (route) =>
-      route.fulfill({ json: { items: [], next_cursor: null } }));
+      route.fulfill({ json: { items: [], next_cursor: null } }),
+    );
     await page.route('**/api/m1/learning-spaces', (route) =>
-      route.fulfill({ json: { items: [space], next_cursor: null, recent_space_id: space.space_id } }));
+      route.fulfill({
+        json: { items: [space], next_cursor: null, recent_space_id: space.space_id },
+      }),
+    );
     await page.route('**/api/m1/learning-spaces/open', (route) =>
-      route.fulfill({ json: {
-        request_ref: randomUUID(),
-        result: { ...workspace, created: false, entry_event_ref: randomUUID() },
-      } }));
+      route.fulfill({
+        json: {
+          request_ref: randomUUID(),
+          result: { ...workspace, created: false, entry_event_ref: randomUUID() },
+        },
+      }),
+    );
     await page.route('**/api/m1/learning-spaces/*/workspace', (route) =>
-      route.fulfill({ json: workspace }));
+      route.fulfill({ json: workspace }),
+    );
     await page.route('**/api/m1/learning-spaces/*/chapters/*', (route) => {
       const id = new URL(route.request().url()).pathname.split('/').at(-1);
       const chapter = chapters.find((entry) => entry.chapter_id === id);
       assert.ok(chapter);
-      return route.fulfill({ json: { items: [{
-        title: chapter.title + '（正文）',
-        content: {
-          schema_version: '1', role: 'definition', data_tables: [], source_refs: [],
-          blocks: [{
-            block_id: 'p-1', type: 'paragraph',
-            provenance: { source_refs: [], transformation: 'generated' },
-            payload: { spans: [{ type: 'text', text: '增加量等于原量乘增加比例。' }] },
-          }],
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              title: chapter.title + '（正文）',
+              content: {
+                schema_version: '1',
+                role: 'definition',
+                data_tables: [],
+                source_refs: [],
+                blocks: [
+                  {
+                    block_id: 'p-1',
+                    type: 'paragraph',
+                    provenance: { source_refs: [], transformation: 'generated' },
+                    payload: { spans: [{ type: 'text', text: '增加量等于原量乘增加比例。' }] },
+                  },
+                ],
+              },
+            },
+          ],
         },
-      }] } });
+      });
     });
 
     await page.reload();
@@ -248,7 +326,9 @@ async function run() {
     await input.waitFor();
     const inputBounds = await input.boundingBox();
     assert.ok(inputBounds && inputBounds.y + inputBounds.height <= 920);
-    const displayed = page.getByText(withHistory || withTurn ? '开始「当前讲解」。' : '暂无聊天记录。');
+    const displayed = page.getByText(
+      withHistory || withTurn ? '开始「当前讲解」。' : '暂无聊天记录。',
+    );
     await displayed.waitFor();
     const writesBeforeReading = writes.length;
     const dialogue = page.getByRole('region', { name: '学习对话' });
@@ -267,7 +347,10 @@ async function run() {
 
     await page.getByRole('button', { name: '收起目录', exact: true }).click();
     await directory.waitFor({ state: 'hidden' });
-    assert.ok((await dialogue.boundingBox()).width > fullLayout.width + 200, '收起目录释放整列宽度');
+    assert.ok(
+      (await dialogue.boundingBox()).width > fullLayout.width + 200,
+      '收起目录释放整列宽度',
+    );
     const showDirectory = page.getByRole('button', { name: '展开目录', exact: true });
     await showDirectory.waitFor();
     assert.ok(await showDirectory.evaluate((control) => control === document.activeElement));
@@ -307,7 +390,10 @@ async function run() {
       await directory.getByRole('button', { name: '展开先前的讲解' }).click();
       await directory.getByRole('button', { name: child.name }).click();
       await page.locator('#study-message-' + child.first_message_ref + '.selected').waitFor();
-      await page.getByRole('region', { name: '学习对话' }).getByText(active.name, { exact: true }).waitFor();
+      await page
+        .getByRole('region', { name: '学习对话' })
+        .getByText(active.name, { exact: true })
+        .waitFor();
       assert.equal(writes.length, writesBeforeReading);
       await page.screenshot({ path: path.join(evidence, 'activity-history.png'), fullPage: true });
       await page.getByRole('button', { name: '回到当前' }).click();
@@ -333,9 +419,11 @@ async function run() {
       await input.press('Enter');
       const stop = page.getByRole('button', { name: '停止本次回复' });
       await stop.waitFor();
-      assert.ok(await sendButton.evaluate(
-        (button) => button === document.querySelector('[aria-label="停止本次回复"]'),
-      ));
+      assert.ok(
+        await sendButton.evaluate(
+          (button) => button === document.querySelector('[aria-label="停止本次回复"]'),
+        ),
+      );
       assert.equal((await stop.boundingBox()).x, sendBounds.x);
       await page.getByText('为什么需要加回原量？', { exact: true }).waitFor();
       await input.fill('下一条草稿');
@@ -344,12 +432,18 @@ async function run() {
       assert.equal(await input.inputValue(), '下一条草稿');
       assert.equal(writes.filter((route) => route.endsWith('/inputs')).length, 1);
       await page.screenshot({ path: path.join(evidence, 'student-input.png'), fullPage: true });
-      console.log('Verified lost acceptance receipt, exact-once send, stopped reply and preserved draft.');
+      console.log(
+        'Verified lost acceptance receipt, exact-once send, stopped reply and preserved draft.',
+      );
     }
     await checkHeader(page, evidence, space);
     assert.deepEqual(errors, []);
-    console.log('Verified single-row header, long title, picker anchoring, account and textbook controls.');
-    console.log('Verified default panes, chapter reading, draft preservation and layout after re-entry.');
+    console.log(
+      'Verified single-row header, long title, picker anchoring, account and textbook controls.',
+    );
+    console.log(
+      'Verified default panes, chapter reading, draft preservation and layout after re-entry.',
+    );
   } finally {
     await browser.close();
   }

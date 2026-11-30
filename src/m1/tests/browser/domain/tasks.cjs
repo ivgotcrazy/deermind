@@ -43,7 +43,12 @@ async function fillTask(dialog, name, fields) {
 }
 
 async function main() {
-  assert.ok(domainName && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    domainName &&
+      evidence &&
+      process.env.M1_TEST_DOMAIN_LOGIN &&
+      process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -57,13 +62,22 @@ async function main() {
     await page.getByRole('button', { name: '新建领域' }).waitFor();
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const root = await save(page, session, {
-      request_id: randomUUID(), object_kind: 'domain', action: 'create',
-      definition: { name: domainName }, change_note: 'E02-04 合成领域验收',
+      request_id: randomUUID(),
+      object_kind: 'domain',
+      action: 'create',
+      definition: { name: domainName },
+      change_note: 'E02-04 合成领域验收',
     });
     const domainId = root.result.object_ref.object_id;
     await page.reload();
-    await page.getByRole('table', { name: '领域列表' }).getByRole('button', { name: domainName }).click();
-    await page.getByRole('navigation', { name: '领域对象' }).getByRole('button', { name: '任务' }).click();
+    await page
+      .getByRole('table', { name: '领域列表' })
+      .getByRole('button', { name: domainName })
+      .click();
+    await page
+      .getByRole('navigation', { name: '领域对象' })
+      .getByRole('button', { name: '任务' })
+      .click();
     const create = page.getByRole('button', { name: '新建任务', exact: true });
     const dialog = page.getByRole('dialog');
     await create.click();
@@ -85,7 +99,10 @@ async function main() {
     const before = (await read(page, session, originalPath)).object;
     assert.equal(before.object_ref.version, 1);
     assert.equal(Object.hasOwn(before.content, 'parameters'), false);
-    assert.deepEqual(before.gaps.map((gap) => gap.path), ['/method_refs']);
+    assert.deepEqual(
+      before.gaps.map((gap) => gap.path),
+      ['/method_refs'],
+    );
 
     await create.click();
     await fillTask(dialog, calculation, { 认知责任: '将题目给出的速度和时间代入，计算路程。' });
@@ -102,8 +119,12 @@ async function main() {
     await conditions.fill(draft);
     await dialog.getByLabel('变更原因').fill('并发修订验证');
     const committed = await save(page, session, {
-      request_id: randomUUID(), object_kind: 'task', action: 'update',
-      object_ref: before.object_ref, expected_version: 1, change_note: '另一操作先保存边界',
+      request_id: randomUUID(),
+      object_kind: 'task',
+      action: 'update',
+      object_ref: before.object_ref,
+      expected_version: 1,
+      change_note: '另一操作先保存边界',
       definition: { ...before.content, boundaries: null },
     });
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
@@ -119,11 +140,29 @@ async function main() {
     assert.deepEqual(history, before);
     assert.equal(pageErrors.length, 0);
     await page.screenshot({ path: path.join(evidence, 'task-history.png'), fullPage: true });
-    await writeFile(path.join(evidence, 'results.json'), JSON.stringify({
-      domainName, domainId, taskVersion1: before.object_ref, taskVersion2: committed.result.object_ref,
-      draftGaps: (await read(page, session, `${catalog}/${list.items.find((item) => item.name === calculation).object_ref.object_id}`)).object.gaps,
-    }, null, 2));
-    console.log('E02-04 browser: distinct tasks, draft gaps, textual conditions, edit conflict and v1 verified');
+    await writeFile(
+      path.join(evidence, 'results.json'),
+      JSON.stringify(
+        {
+          domainName,
+          domainId,
+          taskVersion1: before.object_ref,
+          taskVersion2: committed.result.object_ref,
+          draftGaps: (
+            await read(
+              page,
+              session,
+              `${catalog}/${list.items.find((item) => item.name === calculation).object_ref.object_id}`,
+            )
+          ).object.gaps,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      'E02-04 browser: distinct tasks, draft gaps, textual conditions, edit conflict and v1 verified',
+    );
   } finally {
     await browser.close();
   }

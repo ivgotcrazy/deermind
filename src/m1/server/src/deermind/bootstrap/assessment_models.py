@@ -1,4 +1,4 @@
-"""Wire assessment authoring to the selected textbook edition and its request receipts."""
+"""连接教材提炼版本、评估标准编辑和请求收据。"""
 
 from uuid import UUID
 
@@ -16,10 +16,13 @@ from sqlalchemy import text
 
 
 class AssessmentAuthoring:
+    """将评估标准的编辑与发布绑定到选定的教材提炼版本。"""
+
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
 
     async def list(self, book: UUID, extraction: UUID) -> list[AssessmentModel]:
+        """仅列出所选教材已发布提炼版本下的评估标准。"""
         async with self.materials.engine.connect() as db:
             source = await read_edition(db, book, extraction)
             if source.kind != "extraction" or source.status != "published":
@@ -29,6 +32,7 @@ class AssessmentAuthoring:
     async def save(
         self, principal: UUID, book: UUID, extraction: UUID, model: UUID, body: AssessmentCommand
     ) -> AssessmentModel:
+        """在同一事务内核对草稿版本、保存修改和收据；重试读取原结果。"""
         actor = Ref(owner="product", type="account", id=str(principal))
         async with self.materials.engine.begin() as db:
             receipt = await claim_request(
@@ -108,6 +112,7 @@ class AssessmentAuthoring:
             return result
 
     async def members(self, model: UUID) -> list[ClaimRow]:
+        """读取指定评估模型的 Claim 条目。"""
         async with self.materials.engine.connect() as db:
             rows = await db.execute(
                 text(

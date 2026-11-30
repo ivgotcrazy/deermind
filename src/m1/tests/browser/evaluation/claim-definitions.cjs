@@ -21,7 +21,11 @@ async function run() {
     await menu.waitFor();
     const root = origin + '/api/m1';
     const session = await (await page.request.get(root + '/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     async function read(url) {
       const response = await page.request.get(root + url, { headers });
       assert.equal(response.status(), 200, await response.text());
@@ -34,7 +38,12 @@ async function run() {
     }
     async function define(object_kind, definition, domain_id) {
       const result = await post('/domain-definitions', {
-        request_id: randomUUID(), object_kind, definition, domain_id, action: 'create', change_note: 'E03-01 集群验证',
+        request_id: randomUUID(),
+        object_kind,
+        definition,
+        domain_id,
+        action: 'create',
+        change_note: 'E03-01 集群验证',
       });
       return result.result.object_ref;
     }
@@ -44,13 +53,19 @@ async function run() {
     const first = await define('solution', { name: '先求增加量' }, domain);
     const second = await define('solution', { name: '先求增加后的倍数' }, domain);
     const unrelated = await define('solution', { name: '已知面积求边长' }, domain);
-    const task = await define('task', { name: '一个量增加四分之一', method_refs: [first, second] }, domain);
+    const task = await define(
+      'task',
+      { name: '一个量增加四分之一', method_refs: [first, second] },
+      domain,
+    );
     await define('task', { name: '一个与分数无关的任务', method_refs: [unrelated] }, domain);
     const route = '/evaluation/claim-commands';
     await menu.getByRole('button', { name: '评估管理' }).click();
     const workspace = page.getByRole('region', { name: '评估管理' });
     await workspace.getByLabel('领域').selectOption(domain);
-    const createForm = workspace.getByRole('button', { name: '创建 Claim', exact: true }).locator('..');
+    const createForm = workspace
+      .getByRole('button', { name: '创建 Claim', exact: true })
+      .locator('..');
     await createForm.getByLabel('任务').selectOption(task.object_id);
     await createForm.getByLabel('名称').fill('四分之一的两种方法');
     await createForm.getByLabel('说明').fill('考察学生使用已知原量和增加比例求新量。');
@@ -62,7 +77,10 @@ async function run() {
     assert.equal(items.length, 1);
     const { claim_id: claimId } = items[0].claim_ref;
     const fixed = (await read(`/evaluation/claims/${claimId}?revision=1`)).claim;
-    assert.deepEqual(fixed.definition.methods.map((entry) => entry.method_ref), [first, second]);
+    assert.deepEqual(
+      fixed.definition.methods.map((entry) => entry.method_ref),
+      [first, second],
+    );
     assert.equal(fixed.definition.aspects.length, 4);
     assert.equal(fixed.gaps.length, 10);
 
@@ -80,39 +98,81 @@ async function run() {
     await workspace.getByRole('status').filter({ hasText: '第 3 版' }).waitFor();
     const prepare = (await read(`/evaluation/claims/${claimId}`)).claim;
     const criterion = prepare.definition.criteria[0].criterion_id;
-    assert.deepEqual(prepare.definition.methods.map((entry) => entry.criterion_ids), [[criterion], []]);
+    assert.deepEqual(
+      prepare.definition.methods.map((entry) => entry.criterion_ids),
+      [[criterion], []],
+    );
 
     function update(action, fields, revision = 3) {
-      return { request_id: randomUUID(), action, domain_id: domain, task_ref: task,
-        claim_id: claimId, expected_revision: revision, ...fields };
+      return {
+        request_id: randomUUID(),
+        action,
+        domain_id: domain,
+        task_ref: task,
+        claim_id: claimId,
+        expected_revision: revision,
+        ...fields,
+      };
     }
-    const foreign = await post(route, update('set_method_criteria', {
-      method_ref: unrelated, criterion_ids: [criterion],
-    }), 409);
+    const foreign = await post(
+      route,
+      update('set_method_criteria', {
+        method_ref: unrelated,
+        criterion_ids: [criterion],
+      }),
+      409,
+    );
     assert.equal(foreign.error.code, 'invalid_reference');
-    const foreignCriterion = await post(route, update('set_method_criteria', {
-      method_ref: first, criterion_ids: [randomUUID()],
-    }), 409);
+    const foreignCriterion = await post(
+      route,
+      update('set_method_criteria', {
+        method_ref: first,
+        criterion_ids: [randomUUID()],
+      }),
+      409,
+    );
     assert.equal(foreignCriterion.error.code, 'invalid_reference');
     const linked = await post(route, update('remove_criterion', { criterion_id: criterion }), 409);
     assert.equal(linked.error.code, 'criterion_in_use');
-    const noChange = update('set_method_criteria', { method_ref: first, criterion_ids: [criterion] });
+    const noChange = update('set_method_criteria', {
+      method_ref: first,
+      criterion_ids: [criterion],
+    });
     const unchanged = await post(route, noChange);
     assert.equal(unchanged.result.changed, false);
     assert.deepEqual(await post(route, noChange), unchanged);
 
-    const aspect = update('save_aspect_rule', { method_ref: second, rule: {
-      aspect_code: 'independent', judgement_basis: '独立完成列式和计算。', evidence_requirements: ['有求新量的作答'],
-      condition_schema: { type: 'object', properties: { help: { type: 'string', enum: ['none'] } } }, default_values: { help: 'none' },
-    } });
+    const aspect = update('save_aspect_rule', {
+      method_ref: second,
+      rule: {
+        aspect_code: 'independent',
+        judgement_basis: '独立完成列式和计算。',
+        evidence_requirements: ['有求新量的作答'],
+        condition_schema: {
+          type: 'object',
+          properties: { help: { type: 'string', enum: ['none'] } },
+        },
+        default_values: { help: 'none' },
+      },
+    });
     const saved = await post(route, aspect);
     assert.equal(saved.result.claim_ref.revision, 4);
-    const conflict = await post(route, update('set_method_criteria', { method_ref: second, criterion_ids: [criterion] }), 409);
+    const conflict = await post(
+      route,
+      update('set_method_criteria', { method_ref: second, criterion_ids: [criterion] }),
+      409,
+    );
     assert.equal(conflict.error.code, 'revision_conflict');
     assert.deepEqual(await post(route, aspect), saved);
-    const receipt = await read('/requests/receipt?' + new URLSearchParams({
-      action: 'evaluation.manage_claim', resource_kind: 'domain', resource_id: domain, request_id: aspect.request_id,
-    }));
+    const receipt = await read(
+      '/requests/receipt?' +
+        new URLSearchParams({
+          action: 'evaluation.manage_claim',
+          resource_kind: 'domain',
+          resource_id: domain,
+          request_id: aspect.request_id,
+        }),
+    );
     assert.equal(receipt.receipt_ref, saved.request_ref);
     assert.deepEqual(receipt.result, saved.result);
     assert.deepEqual((await read(`/evaluation/claims/${claimId}?revision=1`)).claim, fixed);
@@ -135,27 +195,57 @@ async function run() {
     await basics.waitFor({ state: 'hidden' });
     const narrowed = (await read(`/evaluation/claims/${claimId}`)).claim;
     assert.equal(narrowed.claim_ref.revision, 5);
-    assert.deepEqual(narrowed.definition.aspects.map((entry) => entry.code), ['independent', 'understanding', 'transfer']);
-    assert.equal((await read(`/evaluation/claims/${claimId}?revision=4`)).claim.definition.aspects.length, 4);
-    const revisedTask = (await post('/domain-definitions', {
-      request_id: randomUUID(), object_kind: 'task', action: 'update',
-      object_ref: task, expected_version: 1, change_note: '保留两种直接方法',
-      definition: { name: '一个量增加四分之一（第二版）', method_refs: [first, second] },
-    })).result.object_ref;
-    const newClaim = (await post(route, {
-      request_id: randomUUID(), action: 'create_claim', domain_id: domain, task_ref: revisedTask,
-      title: '第二版任务的 Claim', description: '采用新版任务另行配置。', aspects: fixed.definition.aspects,
-    })).result.claim_ref;
+    assert.deepEqual(
+      narrowed.definition.aspects.map((entry) => entry.code),
+      ['independent', 'understanding', 'transfer'],
+    );
+    assert.equal(
+      (await read(`/evaluation/claims/${claimId}?revision=4`)).claim.definition.aspects.length,
+      4,
+    );
+    const revisedTask = (
+      await post('/domain-definitions', {
+        request_id: randomUUID(),
+        object_kind: 'task',
+        action: 'update',
+        object_ref: task,
+        expected_version: 1,
+        change_note: '保留两种直接方法',
+        definition: { name: '一个量增加四分之一（第二版）', method_refs: [first, second] },
+      })
+    ).result.object_ref;
+    const newClaim = (
+      await post(route, {
+        request_id: randomUUID(),
+        action: 'create_claim',
+        domain_id: domain,
+        task_ref: revisedTask,
+        title: '第二版任务的 Claim',
+        description: '采用新版任务另行配置。',
+        aspects: fixed.definition.aspects,
+      })
+    ).result.claim_ref;
     const fresh = (await read(`/evaluation/claims/${newClaim.claim_id}`)).claim;
     assert.notEqual(newClaim.claim_id, claimId);
     assert.equal(fresh.definition.task_ref.version, 2);
     assert.deepEqual(fresh.definition.criteria, []);
-    assert.equal((await read(`/evaluation/claims/${claimId}`)).claim.definition.task_ref.version, 1);
-    await writeFile(path.join(evidence, 'claim-revisions.json'), JSON.stringify({ fixed, current, receipt, narrowed, fresh }, null, 2));
-    console.log('E03-01 Claim versions, independent method rules, stale and foreign references verified.');
+    assert.equal(
+      (await read(`/evaluation/claims/${claimId}`)).claim.definition.task_ref.version,
+      1,
+    );
+    await writeFile(
+      path.join(evidence, 'claim-revisions.json'),
+      JSON.stringify({ fixed, current, receipt, narrowed, fresh }, null, 2),
+    );
+    console.log(
+      'E03-01 Claim versions, independent method rules, stale and foreign references verified.',
+    );
   } finally {
     await browser.close();
   }
 }
 
-run().catch((error) => { console.error(error); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

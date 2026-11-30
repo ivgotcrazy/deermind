@@ -297,6 +297,7 @@ class FileUploads:
         self, source: BinaryIO, media: OriginalMedia, size: int, upload_id: UUID
     ) -> tuple[int, FileObject]:
         """线程内完成内容检查并保存原件；shield 保护取消场景下不丢已落盘结果。"""
+
         def validate() -> tuple[int, FileObject]:
             pages = self.inspect(source, media)
             saved = self.files.save(source, max_bytes=size)

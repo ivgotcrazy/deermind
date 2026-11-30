@@ -27,10 +27,10 @@ from deermind.bootstrap.evaluation import (
     configure_targets,
 )
 from deermind.bootstrap.materials import (
+    configure_book_services,
     configure_chapter_associations,
     configure_domain_analysis,
     configure_domain_intake,
-    configure_editions,
     configure_instances,
     configure_intake_processing,
     configure_material_adoptions,
@@ -168,9 +168,11 @@ def create_app(
                 materials, app.state.uploads = configure_materials(engine, settings, domain)
                 app.state.materials = materials
                 app.state.assessments = AssessmentAuthoring(materials)
-                app.state.material_editions, app.state.render_book_page = configure_editions(
-                    materials
-                )
+                (
+                    app.state.course_catalog,
+                    app.state.material_editions,
+                    app.state.render_book_page,
+                ) = configure_book_services(materials)
 
                 # ── 学习目标与课程空间 ──
                 # 学习目标定义：基于教材接收与主张定义解析条件。

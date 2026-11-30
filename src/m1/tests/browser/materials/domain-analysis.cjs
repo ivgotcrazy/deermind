@@ -10,18 +10,26 @@ const evidence = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
 
 function paragraph(text) {
   return {
-    schema_version: '1', role: 'definition', data_tables: [], source_refs: [],
-    blocks: [{
-      block_id: 'text', type: 'paragraph',
-      provenance: { source_refs: [], transformation: 'generated' },
-      payload: { spans: [{ type: 'text', text }] },
-    }],
+    schema_version: '1',
+    role: 'definition',
+    data_tables: [],
+    source_refs: [],
+    blocks: [
+      {
+        block_id: 'text',
+        type: 'paragraph',
+        provenance: { source_refs: [], transformation: 'generated' },
+        payload: { spans: [{ type: 'text', text }] },
+      },
+    ],
   };
 }
 
 async function run() {
   assert.equal(process.env.M1_E02_REAL_MODEL, 'C03');
-  assert.ok(label && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    label && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   const { chromium } = require('playwright');
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -33,7 +41,11 @@ async function run() {
     await page.getByRole('button', { name: '登录' }).click();
     await page.getByRole('navigation', { name: '管理功能' }).waitFor();
     const session = await (await api.get(origin + '/api/m1/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     const domains = await (await api.get(origin + '/api/m1/domains', { headers })).json();
     const domain = domains.items.find((item) => item.name === label).object_ref.object_id;
     const base = origin + '/api/m1/domains/' + domain;
@@ -46,10 +58,19 @@ async function run() {
       const existing = listed.items.find((entry) => entry.name === name);
       if (existing) return existing.object_ref;
       const response = await api.post(origin + '/api/m1/domain-definitions', {
-        headers, data: {
-          request_id: randomUUID(), action: 'create', object_kind: 'task',
-          domain_id: domain, change_note: 'E02 C03 归类验收定义',
-          definition: { name, ...Object.fromEntries(Object.entries(values).map(([field, text]) => [field, paragraph(text)])) },
+        headers,
+        data: {
+          request_id: randomUUID(),
+          action: 'create',
+          object_kind: 'task',
+          domain_id: domain,
+          change_note: 'E02 C03 归类验收定义',
+          definition: {
+            name,
+            ...Object.fromEntries(
+              Object.entries(values).map(([field, text]) => [field, paragraph(text)]),
+            ),
+          },
         },
       });
       assert.equal(response.status(), 200, await response.text());
@@ -77,15 +98,20 @@ async function run() {
       const same = await api.post(base + endpoint, { headers, data: command });
       assert.deepEqual(await same.json(), accepted);
       const query = new URLSearchParams({
-        action, resource_kind: 'domain', resource_id: domain, request_id: command.request_id,
+        action,
+        resource_kind: 'domain',
+        resource_id: domain,
+        request_id: command.request_id,
       });
-      for (const _ of Array(145)) {
+      for (let attempt = 0; attempt < 145; attempt++) {
         const response = await api.get(origin + '/api/m1/requests/receipt?' + query, { headers });
         assert.equal(response.status(), 200, await response.text());
         const result = await response.json();
         if (result.receipt_state !== 'accepted') {
           assert.equal(result.receipt_state, 'completed', JSON.stringify(result));
-          const read = await api.get(base + '/artifacts/' + result.result.check_ref.id, { headers });
+          const read = await api.get(base + '/artifacts/' + result.result.check_ref.id, {
+            headers,
+          });
           assert.equal(read.status(), 200, await read.text());
           return result.result;
         }
@@ -94,20 +120,40 @@ async function run() {
       throw new Error('Analysis did not finish within test window');
     }
 
-    const extracted = await analysis('/definition-candidates', 'domain.extract_template', { template_kind: 'task' });
-    await writeFile(path.join(evidence, 'C03-extracted-definition.json'), JSON.stringify(extracted, null, 2));
+    const extracted = await analysis('/definition-candidates', 'domain.extract_template', {
+      template_kind: 'task',
+    });
+    await writeFile(
+      path.join(evidence, 'C03-extracted-definition.json'),
+      JSON.stringify(extracted, null, 2),
+    );
     assert.ok(extracted.proposed_definition?.name || extracted.output.unresolved.length);
     assert.ok(extracted.output.results.length >= 2);
-    const positive = await analysis('/classification-checks', 'domain.classify_instance', { task_ref: matching });
-    await writeFile(path.join(evidence, 'C03-matching-definition.json'), JSON.stringify(positive, null, 2));
+    const positive = await analysis('/classification-checks', 'domain.classify_instance', {
+      task_ref: matching,
+    });
+    await writeFile(
+      path.join(evidence, 'C03-matching-definition.json'),
+      JSON.stringify(positive, null, 2),
+    );
     assert.equal(positive.output.results[0].result, 'matched', JSON.stringify(positive));
-    const negative = await analysis('/classification-checks', 'domain.classify_instance', { task_ref: unrelated });
-    await writeFile(path.join(evidence, 'C03-mismatched-definition.json'), JSON.stringify(negative, null, 2));
+    const negative = await analysis('/classification-checks', 'domain.classify_instance', {
+      task_ref: unrelated,
+    });
+    await writeFile(
+      path.join(evidence, 'C03-mismatched-definition.json'),
+      JSON.stringify(negative, null, 2),
+    );
     assert.equal(negative.output.results[0].result, 'mismatch', JSON.stringify(negative));
-    console.log('E02-12/13 C03: definition proposal, reuse suggestions and matching/mismatching checks verified');
+    console.log(
+      'E02-12/13 C03: definition proposal, reuse suggestions and matching/mismatching checks verified',
+    );
   } finally {
     await browser.close();
   }
 }
 
-run().catch((error) => { console.error(error); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -32,7 +32,8 @@ main() {
       : "${M1_NAMESPACE:?Explicit test namespace required}"
       if [[ "$1" == target ]]; then
         python3 tests/deployment/test_target.py
-      elif [[ "$1" == database || "$1" == facts || "$1" == files || "$1" == reads || "$1" == rebuild || "$1" == auth || "$1" == usage || "$1" == receipts || "$1" == delivery || "$1" == execution || "$1" == waits || "$1" == ai || "$1" == payload || "$1" == content || "$1" == domain ]]; then
+      elif [[ "$1" != application && "$1" != components ]]; then
+        # 外层 case 已限定分组；target 已处理，其余专题共用数据库测试入口。
         : "${M1_POSTGRES_RELEASE:?Explicit PostgreSQL release required}"
         : "${M1_DATABASE_SECRET:?Explicit database secret name required}"
         : "${M1_TEST_NODE:?Explicit test node required}"

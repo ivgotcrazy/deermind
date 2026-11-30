@@ -258,7 +258,10 @@ async function run() {
       },
     };
     if (evidenceDir) {
-      await writeFile(path.join(evidenceDir, 'browser.json'), JSON.stringify(output, null, 2) + '\n');
+      await writeFile(
+        path.join(evidenceDir, 'browser.json'),
+        JSON.stringify(output, null, 2) + '\n',
+      );
     }
     console.log(JSON.stringify(output));
   } finally {

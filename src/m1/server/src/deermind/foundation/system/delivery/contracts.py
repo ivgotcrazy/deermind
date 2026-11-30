@@ -1,7 +1,8 @@
 """进程内订阅合同及严格通知格式；通知不携带正文或读取授权。
 
 分层定位：foundation（公共运行底座 / 事件交接）
-对外契约：Subscription 登记订阅者与事务回调；SubscriptionRegistry 提供类型匹配；specifications 向技术适配暴露订阅描述。
+对外契约：Subscription 登记订阅者与事务回调；
+SubscriptionRegistry 提供类型匹配；specifications 向技术适配暴露订阅描述。
 边界约束：只维护订阅快照与匹配规则，不含投递、重试或网络传输实现。
 """
 

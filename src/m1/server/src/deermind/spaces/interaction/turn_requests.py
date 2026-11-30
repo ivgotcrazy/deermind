@@ -302,7 +302,10 @@ class TurnRequests:
             event_access(scope, principal),
             (accepted,)
             if isinstance(command, AnswerCommand)
-            else (accepted, message_event(user_message, None, command.request_id)),  # 普通输入另落学生消息事件
+            else (
+                accepted,
+                message_event(user_message, None, command.request_id),
+            ),  # 普通输入另落学生消息事件
         )
         async with self.engine.begin() as db:
             receipt = await service.receipts.claim_request(
@@ -526,7 +529,9 @@ class TurnRequests:
                 outcome = ActivityControlResult(
                     current=current,
                     outcome="stopped" if stopped.state == "cancelled" else "already_committed",
-                    committed_refs=[stopped.result_ref] if stopped.result_ref else [],  # 已落回执则带回引用
+                    committed_refs=[stopped.result_ref]
+                    if stopped.result_ref
+                    else [],  # 已落回执则带回引用
                 )
                 now = datetime.now(UTC)
                 _, epoch = await next_position(db, scope)

@@ -8,7 +8,9 @@ const { chromium } = require('playwright');
 async function run() {
   const origin = process.env.M1_TEST_DOMAIN_ORIGIN;
   const evidence = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
-  assert.ok(origin && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    origin && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   const page = await browser.newPage({ viewport: { width: 1360, height: 1020 } });
@@ -21,13 +23,17 @@ async function run() {
     await nav.waitFor();
     const root = origin + '/api/m1';
     const session = await (await page.request.get(root + '/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     async function call(method, pathname, data, status = 200) {
       const response = await page.request.fetch(root + pathname, { method, headers, data });
       assert.equal(response.status(), status, await response.text());
       return response.json();
     }
-    const read = pathname => call('GET', pathname);
+    const read = (pathname) => call('GET', pathname);
     const post = (pathname, data, status) => call('POST', pathname, data, status);
     const { items: books } = await read('/textbooks?limit=100');
     let book, selectedChapters;
@@ -43,8 +49,12 @@ async function run() {
     const { domain_id, textbook_id } = book;
     async function define(kind, definition) {
       const result = await post('/domain-definitions', {
-        request_id: randomUUID(), object_kind: kind, definition, domain_id,
-        action: 'create', change_note: 'E03-03 走查',
+        request_id: randomUUID(),
+        object_kind: kind,
+        definition,
+        domain_id,
+        action: 'create',
+        change_note: 'E03-03 走查',
       });
       return result.result.object_ref;
     }
@@ -54,27 +64,38 @@ async function run() {
       await define('solution', { name: '先求新量倍数 ' + stamp }),
     ];
     const task_ref = await define('task', {
-      name: '已知原量和增加比例 ' + stamp, method_refs: methods,
+      name: '已知原量和增加比例 ' + stamp,
+      method_refs: methods,
       applicability: {
         schema_version: '1',
         role: 'definition',
-        blocks: [{
-          block_id: 'condition', type: 'paragraph',
-          payload: { spans: [{ type: 'text', text: '增加比例是小于 1 的正分数。' }] },
-          provenance: { source_refs: [], transformation: 'generated' },
-        }],
-        data_tables: [], source_refs: [],
+        blocks: [
+          {
+            block_id: 'condition',
+            type: 'paragraph',
+            payload: { spans: [{ type: 'text', text: '增加比例是小于 1 的正分数。' }] },
+            provenance: { source_refs: [], transformation: 'generated' },
+          },
+        ],
+        data_tables: [],
+        source_refs: [],
       },
     });
-    const chapters = selectedChapters.map(chapter => chapter.chapter_id);
+    const chapters = selectedChapters.map((chapter) => chapter.chapter_id);
     for (const [index, chapter] of chapters.entries())
       await post(`/textbooks/${textbook_id}/chapters/${chapter}/associations`, {
-        request_id: randomUUID(), action: 'add', task_ref,
+        request_id: randomUUID(),
+        action: 'add',
+        task_ref,
         method_refs: chapters.length === 1 ? methods : [methods[index]],
       });
     const { result: claim } = await post('/evaluation/claim-commands', {
-      request_id: randomUUID(), action: 'create_claim', domain_id, task_ref,
-      title: '评价两种方法 ' + stamp, description: '独立回答并解释使用的比例关系。',
+      request_id: randomUUID(),
+      action: 'create_claim',
+      domain_id,
+      task_ref,
+      title: '评价两种方法 ' + stamp,
+      description: '独立回答并解释使用的比例关系。',
       aspects: [
         { code: 'independent', label: '独立', description: '独立列式' },
         { code: 'understanding', label: '理解', description: '解释列式' },
@@ -84,31 +105,71 @@ async function run() {
     });
     const claim_ref = claim.claim_ref;
     const item = {
-      title: '四分之一', claim_ref, chapter_refs: chapters, method_mode: 'each',
+      title: '四分之一',
+      claim_ref,
+      chapter_refs: chapters,
+      method_mode: 'each',
       task_conditions: { description: '只考察增加四分之一' },
       methods: methods.map((method_ref, index) => ({
-        method_ref, chapter_refs: [chapters[index] ?? chapters[0]],
+        method_ref,
+        chapter_refs: [chapters[index] ?? chapters[0]],
         aspects: [{ aspect_ref: { claim_ref, aspect_code: 'independent' }, condition_values: {} }],
       })),
     };
-    const command = { request_id: randomUUID(), action: 'create', textbook_id, title: '四分之一 ' + stamp, items: [item] };
+    const command = {
+      request_id: randomUUID(),
+      action: 'create',
+      textbook_id,
+      title: '四分之一 ' + stamp,
+      items: [item],
+    };
     const route = '/learning-targets';
     const initial = await post(route, command);
     const original = initial.result.target;
     assert.deepEqual(original.items[0].task_conditions, item.task_conditions);
     assert.deepEqual(await post(route, command), initial);
-    assert.deepEqual(original.items[0].methods.map(m => m.chapter_refs), [[chapters[0]], [chapters[1] ?? chapters[0]]]);
+    assert.deepEqual(
+      original.items[0].methods.map((m) => m.chapter_refs),
+      [[chapters[0]], [chapters[1] ?? chapters[0]]],
+    );
     const target_id = original.target_ref.target_id;
-    const rev = { ...command, request_id: randomUUID(), action: 'update', target_id, expected_revision: 1 };
-    const falseOrigin = { ...item, methods: [{ ...item.methods[0], chapter_refs: [chapters[1] ?? randomUUID()] }, item.methods[1]] };
+    const rev = {
+      ...command,
+      request_id: randomUUID(),
+      action: 'update',
+      target_id,
+      expected_revision: 1,
+    };
+    const falseOrigin = {
+      ...item,
+      methods: [
+        { ...item.methods[0], chapter_refs: [chapters[1] ?? randomUUID()] },
+        item.methods[1],
+      ],
+    };
     const bad = await post(route, { ...rev, items: [falseOrigin] }, 409);
     assert.equal(bad.error.code, 'invalid_reference');
-    const inventedValue = { ...item, task_conditions: { ...item.task_conditions, parameter_values: { 比例: 0.25 } } };
-    const rejected = await post(route, { ...rev, request_id: randomUUID(), items: [inventedValue] }, 400);
+    const inventedValue = {
+      ...item,
+      task_conditions: { ...item.task_conditions, parameter_values: { 比例: 0.25 } },
+    };
+    const rejected = await post(
+      route,
+      { ...rev, request_id: randomUUID(), items: [inventedValue] },
+      400,
+    );
     assert.equal(rejected.error.code, 'invalid_request');
-    const updated = await post(route, { ...rev, request_id: randomUUID(), items: [{
-      ...item, item_id: original.items[0].item_id, method_mode: 'any_one',
-    }] });
+    const updated = await post(route, {
+      ...rev,
+      request_id: randomUUID(),
+      items: [
+        {
+          ...item,
+          item_id: original.items[0].item_id,
+          method_mode: 'any_one',
+        },
+      ],
+    });
     assert.equal(updated.result.target.target_ref.revision, 2);
     assert.equal(updated.result.target.items[0].method_mode, 'any_one');
     assert.deepEqual((await read(`${route}/${target_id}?revision=1`)).target, original);
@@ -121,16 +182,29 @@ async function run() {
     assert.equal(await workspace.getByLabel('达标方式').inputValue(), 'any_one');
     assert.equal(await workspace.getByLabel('任务范围').inputValue(), '只考察增加四分之一');
     await page.screenshot({ path: path.join(evidence, 'target-two-chapters.png'), fullPage: true });
-    await writeFile(path.join(evidence, 'target-two-chapters.json'), JSON.stringify({
-      textbook_id, domain_id, import_id: book.import_id, chapter_refs: chapters, target: updated.result.target,
-    }, null, 2));
-    console.log(`Verified method scope (${chapters.length} chapter(s)), textual conditions, historical revisions and target UI.`);
+    await writeFile(
+      path.join(evidence, 'target-two-chapters.json'),
+      JSON.stringify(
+        {
+          textbook_id,
+          domain_id,
+          import_id: book.import_id,
+          chapter_refs: chapters,
+          target: updated.result.target,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      `Verified method scope (${chapters.length} chapter(s)), textual conditions, historical revisions and target UI.`,
+    );
   } finally {
     await browser.close();
   }
 }
 
-run().catch(error => {
+run().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -164,7 +164,8 @@ class EventReader:
             parameters["upper"] = upper
             statement = (
                 "SELECT event_id, event_type, schema_version, scope_kind, scope_id, "
-                "scope_event_seq, occurred_at, recorded_at, time_basis, owner_ref, subject_refs, producer, payload->'activity_ref'->>'id' AS activity_id "
+                "scope_event_seq, occurred_at, recorded_at, time_basis, owner_ref, subject_refs, "
+                "producer, payload->'activity_ref'->>'id' AS activity_id "
                 "FROM runtime.events WHERE "
                 + " AND ".join(clauses)
                 + (" ORDER BY scope_event_seq DESC" if descending else " ORDER BY scope_event_seq")

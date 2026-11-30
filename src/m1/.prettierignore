@@ -6,3 +6,5 @@
 **/package-lock.json
 **/templates/**
 **/*.md
+# 部署验收留档保存采集时的内容。
+deploy/environments/*/evidence/**

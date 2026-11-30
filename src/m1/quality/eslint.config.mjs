@@ -30,6 +30,21 @@ export default [
     languageOptions: { globals: globals.node },
   },
   {
+    files: ['tests/browser/**/*.cjs'],
+    // Playwright 的用例在 Node 中运行，传给 page.evaluate 的回调在页面中运行。
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        ...globals.node,
+        window: 'readonly',
+        document: 'readonly',
+        getComputedStyle: 'readonly',
+        innerWidth: 'readonly',
+      },
+    },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
     files: ['clients/shared/**/*.{ts,vue}', '**/shared/**/*.{ts,vue}'],
     rules: {
       'no-restricted-imports': [

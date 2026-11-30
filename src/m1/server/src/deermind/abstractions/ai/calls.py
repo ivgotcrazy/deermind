@@ -21,6 +21,7 @@ class AIRejected(ValueError):
 
 class CallService(Protocol):
     """AI 调用账本端口：准备调用、剩余时限、预约/结算模型请求、候选落盘、失败与材料读写。"""
+
     async def prepare(self, incoming: CallInput | PromptCallInput) -> CallHandle: ...
     async def remaining(self, handle: CallHandle) -> float: ...
     async def reserve(

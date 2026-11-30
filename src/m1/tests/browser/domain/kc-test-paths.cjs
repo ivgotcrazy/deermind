@@ -14,11 +14,18 @@ const reason = '这一任务只要求计算结果，没有要求解释路程如�
 
 function textBody(text) {
   return {
-    schema_version: '1', role: 'definition', source_refs: [], data_tables: [],
-    blocks: [{
-      block_id: 'p1', type: 'paragraph', payload: { spans: [{ type: 'text', text }] },
-      provenance: { transformation: 'generated', source_refs: [], note: '' },
-    }],
+    schema_version: '1',
+    role: 'definition',
+    source_refs: [],
+    data_tables: [],
+    blocks: [
+      {
+        block_id: 'p1',
+        type: 'paragraph',
+        payload: { spans: [{ type: 'text', text }] },
+        provenance: { transformation: 'generated', source_refs: [], note: '' },
+      },
+    ],
   };
 }
 
@@ -26,7 +33,9 @@ async function save(page, session, body) {
   const response = await page.request.post(origin + '/api/m1/domain-definitions', {
     data: { request_id: randomUUID(), change_note: 'E02-06 浏览器验收', ...body },
     headers: {
-      Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token,
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
     },
   });
   assert.equal(response.status(), 200, await response.text());
@@ -34,7 +43,12 @@ async function save(page, session, body) {
 }
 
 async function main() {
-  assert.ok(domainName && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    domainName &&
+      evidence &&
+      process.env.M1_TEST_DOMAIN_LOGIN &&
+      process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -46,7 +60,9 @@ async function main() {
     await page.getByRole('button', { name: '新建领域' }).waitFor();
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const root = await save(page, session, {
-      action: 'create', object_kind: 'domain', definition: { name: domainName },
+      action: 'create',
+      object_kind: 'domain',
+      definition: { name: domainName },
     });
     const domain_id = root.object_id;
     async function create(kind, definition) {
@@ -80,8 +96,14 @@ async function main() {
       method_refs: [method],
     });
     await page.reload();
-    await page.getByRole('table', { name: '领域列表' }).getByRole('button', { name: domainName }).click();
-    await page.getByRole('navigation', { name: '领域对象' }).getByRole('button', { name: '任务', exact: true }).click();
+    await page
+      .getByRole('table', { name: '领域列表' })
+      .getByRole('button', { name: domainName })
+      .click();
+    await page
+      .getByRole('navigation', { name: '领域对象' })
+      .getByRole('button', { name: '任务', exact: true })
+      .click();
 
     const paths = page.getByRole('region', { name: '知识成分及检验路径' });
     const dialog = page.getByRole('dialog');
@@ -103,15 +125,22 @@ async function main() {
     await page.screenshot({ path: path.join(evidence, 'insufficient-path.png'), fullPage: true });
 
     await page.getByRole('button', { name: /解释 d=v×t v1/ }).click();
-    await page.getByRole('region', { name: /解释 d=v×t v1/ }).getByRole('button', { name: '核对检验路径' }).waitFor();
+    await page
+      .getByRole('region', { name: /解释 d=v×t v1/ })
+      .getByRole('button', { name: '核对检验路径' })
+      .waitFor();
     await fillCheck();
     let original;
-    await page.route('**/kc-test-paths', async (route) => {
-      const response = await route.fetch();
-      assert.equal(response.status(), 200, await response.text());
-      original = (await response.json()).result.confirmation_ref;
-      await route.abort();
-    }, { times: 1 });
+    await page.route(
+      '**/kc-test-paths',
+      async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200, await response.text());
+        original = (await response.json()).result.confirmation_ref;
+        await route.abort();
+      },
+      { times: 1 },
+    );
     await dialog.getByRole('button', { name: '保存确认' }).click();
     await paths.getByRole('status').filter({ hasText: '检验路径已确认。' }).waitFor();
     assert.ok(original);
@@ -120,7 +149,10 @@ async function main() {
     await page.screenshot({ path: path.join(evidence, 'confirmed-path.png'), fullPage: true });
 
     const revision = await save(page, session, {
-      action: 'update', object_kind: 'task', object_ref: good, expected_version: 1,
+      action: 'update',
+      object_kind: 'task',
+      object_ref: good,
+      expected_version: 1,
       definition: { ...explanation, completion_conditions: textBody('补充速度与时间单位应相容。') },
     });
     assert.equal(revision.version, 2);
@@ -132,10 +164,23 @@ async function main() {
     await focus.getByRole('button', { name: '查看版本' }).click();
     await paths.getByText('查看已确认的检验依据').click();
     await paths.getByText(observed, { exact: true }).waitFor();
-    await writeFile(path.join(evidence, 'results.json'), JSON.stringify({
-      domainName, domainId: domain_id, original, version1: good, version2: revision,
-    }, null, 2));
-    console.log('E02-06 browser: only linked, insufficient basis, recovered confirmation and fixed history verified');
+    await writeFile(
+      path.join(evidence, 'results.json'),
+      JSON.stringify(
+        {
+          domainName,
+          domainId: domain_id,
+          original,
+          version1: good,
+          version2: revision,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      'E02-06 browser: only linked, insufficient basis, recovered confirmation and fixed history verified',
+    );
   } finally {
     await browser.close();
   }

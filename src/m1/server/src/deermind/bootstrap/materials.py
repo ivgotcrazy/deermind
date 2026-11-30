@@ -11,6 +11,7 @@ from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.files.uploads import FileUploads
 from deermind.infrastructure.files.local import LocalFiles
 from deermind.infrastructure.files.originals import inspect_original, render_original_page
+from deermind.product.learning.catalog import Catalog
 from deermind.product.materials.adoption import MaterialAdoptions
 from deermind.product.materials.assistant import MaterialAssistant
 from deermind.product.materials.chapter_associations import ChapterAssociations
@@ -45,9 +46,11 @@ def configure_materials(
     return materials, uploads
 
 
-def configure_editions(
+def configure_book_services(
     materials: MaterialReceiving,
-) -> tuple[MaterialEditions, Callable[[BookPage], Awaitable[bytes]]]:
+) -> tuple[Catalog, MaterialEditions, Callable[[BookPage], Awaitable[bytes]]]:
+    """把课程目录、教材版本与原页读取绑定到同一份教材服务。"""
+
     async def render(page: BookPage) -> bytes:
         stream, media_type, _, _ = await materials.open_original(page.source_id, page.file_id)
 
@@ -57,7 +60,7 @@ def configure_editions(
 
         return await asyncio.to_thread(render_and_close)
 
-    return MaterialEditions(materials), render
+    return Catalog(materials), MaterialEditions(materials), render
 
 
 def configure_material_assistant(

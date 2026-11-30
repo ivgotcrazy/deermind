@@ -85,7 +85,9 @@ async function run() {
     await detail.getByText(answer, { exact: true }).waitFor();
     const currentScope = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('space');
     const api = origin + '/api/m1/learning-spaces';
-    const session = await page.request.get(origin + '/api/m1/auth/session', { headers: { Origin: origin } });
+    const session = await page.request.get(origin + '/api/m1/auth/session', {
+      headers: { Origin: origin },
+    });
     assert.equal(session.status(), 200);
     const headers = { Origin: origin, 'X-Expected-Session': (await session.json()).session_id };
     const read = (url) => page.request.get(url, { headers });

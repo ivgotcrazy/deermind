@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 从 M1 根目录运行静态检查；不安装工具、不自动修复源码、不连接集群。
-# 用法：check.sh（不接受参数）。工具安装方式见 quality/README.md。
+# 用法：check.sh；check.sh browser [测试文件...]。工具安装方式见 quality/README.md。
 # 任一步失败即非零退出；正式应用尚不存在的检查明确标为 PENDING。
 set -euo pipefail
 
@@ -108,15 +108,25 @@ check_client() {
 
 # 统一工作目录与工具入口，然后依次执行检查；不提供自动修复模式。
 main() {
-  if (($# != 0)); then
-    echo 'Usage: check.sh (read-only; no arguments)' >&2
-    return 1
-  fi
-
   local root
   root=$(cd "$(dirname "$0")/.." && pwd)
   cd "$root"
   export PATH="$root/quality/node_modules/.bin:$PATH"
+
+  if [[ ${1:-} == browser ]]; then
+    shift
+    if (($# == 0)); then
+      set -- 'tests/browser/**/*.cjs'
+    fi
+    local status=0
+    prettier --check -- "$@" || status=1
+    eslint --config quality/eslint.config.mjs --max-warnings 0 -- "$@" || status=1
+    return "$status"
+  fi
+  if (($# != 0)); then
+    echo 'Usage: check.sh [browser [test files...]]' >&2
+    return 1
+  fi
 
   local tool
   for tool in python3 node ruff pyright prettier eslint vue-tsc shellcheck shfmt yamllint helm; do

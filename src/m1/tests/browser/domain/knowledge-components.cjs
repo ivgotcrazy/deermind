@@ -26,7 +26,10 @@ const definition = {
             type: 'math',
             expression: {
               op: 'fraction',
-              args: [{ op: 'number', value: '1' }, { op: 'number', value: '4' }],
+              args: [
+                { op: 'number', value: '1' },
+                { op: 'number', value: '4' },
+              ],
             },
           },
         ],
@@ -38,7 +41,11 @@ const definition = {
 async function save(page, session, body) {
   const response = await page.request.post(origin + writePath, {
     data: body,
-    headers: { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token },
+    headers: {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    },
   });
   assert.equal(response.status(), 200, await response.text());
   return response.json();
@@ -54,7 +61,12 @@ async function read(page, session, pathName, params) {
 }
 
 async function main() {
-  assert.ok(domainName && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    domainName &&
+      evidence &&
+      process.env.M1_TEST_DOMAIN_LOGIN &&
+      process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -67,8 +79,11 @@ async function main() {
     await page.getByRole('button', { name: '新建领域' }).waitFor();
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const root = await save(page, session, {
-      request_id: randomUUID(), object_kind: 'domain', action: 'create',
-      definition: { name: domainName }, change_note: 'E02-03 合成条目验收',
+      request_id: randomUUID(),
+      object_kind: 'domain',
+      action: 'create',
+      definition: { name: domainName },
+      change_note: 'E02-03 合成条目验收',
     });
     const domainId = root.result.object_ref.object_id;
     await page.reload();
@@ -81,12 +96,16 @@ async function main() {
     await dialog.getByLabel('正例', { exact: true }).fill('一块纸平均分为四份。');
     await dialog.getByLabel('变更原因').fill('首次收录');
     let dropped;
-    await page.route('**' + writePath, async (route) => {
-      const response = await route.fetch();
-      assert.equal(response.status(), 200, await response.text());
-      dropped = (await response.json()).result.object_ref;
-      await route.abort();
-    }, { times: 1 });
+    await page.route(
+      '**' + writePath,
+      async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200, await response.text());
+        dropped = (await response.json()).result.object_ref;
+        await route.abort();
+      },
+      { times: 1 },
+    );
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText('知识成分已保存。').waitFor();
     assert.ok(dropped);
@@ -96,8 +115,12 @@ async function main() {
     assert.equal(first.object_ref.version, 1);
 
     const formula = await save(page, session, {
-      request_id: randomUUID(), object_kind: 'kc', action: 'create', domain_id: domainId,
-      definition: { ...first.content, name: '四分之一', definition }, change_note: '附结构化公式',
+      request_id: randomUUID(),
+      object_kind: 'kc',
+      action: 'create',
+      domain_id: domainId,
+      definition: { ...first.content, name: '四分之一', definition },
+      change_note: '附结构化公式',
     });
     const formulaPath = `${catalog}/${formula.result.object_ref.object_id}`;
     const originalFormula = (await read(page, session, formulaPath)).object.content.definition;
@@ -130,11 +153,24 @@ async function main() {
     assert.deepEqual(old.content.definition, originalFormula);
     assert.equal(old.is_identity_deleted, true);
     await page.screenshot({ path: path.join(evidence, 'knowledge-history.png'), fullPage: true });
-    await writeFile(path.join(evidence, 'results.json'), JSON.stringify({
-      domainName, domainId, createRecovered: dropped, updated: revised.object_ref,
-      history: old.object_ref, historicalSourceEvent: old.source_event_id,
-    }, null, 2));
-    console.log('E02-03 browser: lost response recovered, rich content preserved, soft delete and history verified');
+    await writeFile(
+      path.join(evidence, 'results.json'),
+      JSON.stringify(
+        {
+          domainName,
+          domainId,
+          createRecovered: dropped,
+          updated: revised.object_ref,
+          history: old.object_ref,
+          historicalSourceEvent: old.source_event_id,
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(
+      'E02-03 browser: lost response recovered, rich content preserved, soft delete and history verified',
+    );
   } finally {
     await browser.close();
   }

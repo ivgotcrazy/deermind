@@ -12,7 +12,11 @@ async function chapterScans(page) {
       ['速度表示单位时间内通过的路程。'],
       ['匀速运动的路程等于速度乘以时间。'],
       ['例题 小车每分钟行驶 2 米，行驶 3 分钟。'],
-      ['接上页例题：小车一共行驶多少米？', '解法一：2 + 2 + 2 = 6（米）。', '解法二：2 × 3 = 6（米）。'],
+      [
+        '接上页例题：小车一共行驶多少米？',
+        '解法一：2 + 2 + 2 = 6（米）。',
+        '解法二：2 × 3 = 6（米）。',
+      ],
     ];
     return pages.map((lines, i) => {
       const canvas = document.createElement('canvas');
@@ -29,8 +33,10 @@ async function chapterScans(page) {
       return canvas.toDataURL('image/png').split(',')[1];
     });
   });
-  return [1, 2, 3, 5, 4].map(n => ({
-    name:`chapter-${n}.png`,mimeType:'image/png',buffer:Buffer.from(images[n-1],'base64'),
+  return [1, 2, 3, 5, 4].map((n) => ({
+    name: `chapter-${n}.png`,
+    mimeType: 'image/png',
+    buffer: Buffer.from(images[n - 1], 'base64'),
   }));
 }
 

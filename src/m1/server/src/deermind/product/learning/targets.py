@@ -147,7 +147,8 @@ class TargetDefinitions:
                         "product.application_head a WHERE a.target_id=h.target_id) AS published "
                         "FROM product.learning_target h "
                         "JOIN product.learning_target_version v USING(target_id) "
-                        "WHERE h.target_id=:id AND (NOT h.deleted OR CAST(:revision AS bigint) IS NOT NULL) "
+                        "WHERE h.target_id=:id AND (NOT h.deleted OR CAST(:revision AS bigint) "
+                        "IS NOT NULL) "
                         "AND v.revision=COALESCE(:revision,h.head_revision)"
                     ),
                     {"id": target_id, "revision": revision},
@@ -182,7 +183,8 @@ class TargetDefinitions:
                 await db.execute(
                     text(
                         "SELECT target_id,head_revision FROM product.learning_target "
-                        "WHERE NOT deleted AND (CAST(:book AS uuid) IS NULL OR textbook_id=:book) AND "
+                        "WHERE NOT deleted AND (CAST(:book AS uuid) IS NULL OR "
+                        "textbook_id=:book) AND "
                         "(CAST(:after AS uuid) IS NULL OR target_id>:after) "
                         "ORDER BY target_id LIMIT :limit"
                     ),

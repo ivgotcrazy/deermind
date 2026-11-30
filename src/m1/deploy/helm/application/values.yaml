@@ -5,6 +5,7 @@ auth:
   origins: []
   localHttp: false
   trustedProxies: []
+# 开启时仅运行 Temporal 命名空间初始化任务，常规应用部署使用默认值。
 initializeNamespace: false
 nodeSelector: {}
 filesClaim: ''

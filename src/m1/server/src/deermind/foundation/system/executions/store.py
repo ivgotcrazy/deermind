@@ -320,7 +320,8 @@ async def active(
         or saved.implementation_ref != run.implementation_ref  # 实现引用漂移
         or saved.ai_config_ref != run.ai_config_ref  # 配置引用漂移
         or current.deadline_at != run.deadline_at  # 尝试期限与受理记录不一致
-        or current.deadline_at <= await connection.scalar(text("SELECT clock_timestamp()"))  # 尝试已过期
+        or current.deadline_at
+        <= await connection.scalar(text("SELECT clock_timestamp()"))  # 尝试已过期
     ):
         raise ValueError("Execution attempt is stale, stopped, or expired")
     await check(connection, registry, saved, action)

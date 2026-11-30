@@ -1,7 +1,8 @@
 """HTTP 与消息共用的安全错误；不得携带原请求、凭据或内部异常。
 
 分层定位：foundation（公共运行底座 / 公开错误合同）
-对外契约：Issue/ErrorDetail/ErrorResponse 定义可公开的错误结构；RequestError 供处理方携带状态码与业务码。
+对外契约：Issue/ErrorDetail/ErrorResponse 定义可公开的错误结构；
+RequestError 供处理方携带状态码与业务码。
 边界约束：仅传入可公开文本；原始请求、凭据与内部异常栈不得外泄。
 """
 

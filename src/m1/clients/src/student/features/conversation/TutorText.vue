@@ -10,7 +10,7 @@ const passages = computed(() => readTutorText(text));
 <template>
   <div class="tutor-reading">
     <template v-for="(part, index) in passages" :key="index">
-      <!-- html comes exclusively from the HTML-disabled Markdown renderer. -->
+      <!-- eslint-disable-next-line vue/no-v-html -- 仅渲染 readTutorText 生成的片段；更换渲染器时须复核 HTML 转义及公式信任设置。 -->
       <div v-if="part.kind === 'prose'" class="reading-prose" v-html="part.html"></div>
       <figure v-else-if="part.kind === 'fraction'" class="fraction">
         <figcaption>{{ part.caption }}</figcaption>

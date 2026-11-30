@@ -345,6 +345,8 @@ def _path_draft(
 
 
 class KCTestPaths:
+    """维护领域内知识成分的直接检验路径及确认收据。"""
+
     def __init__(
         self, engine: AsyncEngine, events: EventStore, attachments: FactAttachments
     ) -> None:
@@ -360,7 +362,7 @@ class KCTestPaths:
         request: UUID,
         body: ConfirmKCPathRequest,
     ) -> None:
-        """Use the same path checks and fact projection as an individual confirmation."""
+        """在调用方事务内完成路径校验、事件追加与投影，随调用方一同提交或回滚。"""
         issues = await _check_path(db, domain, body)
         if issues:
             raise RequestError(422, "invalid_teaching", "直接检验路径缺少依据。", issues=issues)
@@ -383,6 +385,7 @@ class KCTestPaths:
     async def confirm(
         self, actor_id: UUID, domain: UUID, body: ConfirmKCPathRequest
     ) -> ConfirmKCPathResponse:
+        """按领域与请求编号确认路径；重复请求核对原输入后返回已有收据。"""
         key = _key(actor_id, domain, body.request_id)
         normalized = canonical_json(body.model_dump(mode="json", exclude={"request_id"}))
         digest = sha256(normalized.encode()).hexdigest()
@@ -503,6 +506,7 @@ class KCTestPaths:
     async def read_receipt(
         self, principal: UUID, query: ReceiptQuery
     ) -> ReceiptView[ConfirmKCPathResult]:
+        """按发起人、领域与请求编号读取本次确认的收据。"""
         if query.action != CONFIRM_PATH_ACTION or query.resource_kind != "domain":
             # 收据只对本动作、本领域开放查询。
             raise RequestError(400, "invalid_request", "该路径确认收据不可查询。")

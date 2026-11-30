@@ -42,7 +42,11 @@ async function run() {
     const api = origin + '/api/m1';
     const root = api + '/learning-spaces/' + scope;
     const session = await (await page.request.get(api + '/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     const chat = page.getByRole('region', { name: '学习对话' });
     async function current() {
       const response = await page.request.get(root + '/conversation?view=current', { headers });
@@ -50,27 +54,37 @@ async function run() {
       return (await response.json()).current;
     }
     async function control(button) {
-      const changed = page.waitForResponse(response => response.url() === root + '/activity-actions' && response.request().method() === 'POST');
+      const changed = page.waitForResponse(
+        (response) =>
+          response.url() === root + '/activity-actions' && response.request().method() === 'POST',
+      );
       await chat.getByRole('button', { name: button, exact: true }).last().click();
       const response = await changed;
       assert.equal(response.status(), 200, await response.text());
       return (await response.json()).result.current;
     }
     const wait = async (request, action) => {
-      const query = new URLSearchParams({ action, request_id: request, resource_kind: 'learning_space', resource_id: scope });
+      const query = new URLSearchParams({
+        action,
+        request_id: request,
+        resource_kind: 'learning_space',
+        resource_id: scope,
+      });
       let receipt;
       for (let attempt = 0; attempt < 245; attempt++) {
         const response = await page.request.get(api + '/requests/receipt?' + query, { headers });
         assert.ok(response.ok(), await response.text());
         receipt = await response.json();
         if (receipt.receipt_state === 'completed') return receipt;
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       throw new Error('Learning work did not finish: ' + JSON.stringify(receipt));
     };
     async function turn(wording, afterAcceptance = async () => {}) {
       await chat.getByLabel('输入消息').fill(wording);
-      const sent = page.waitForResponse(response => response.url() === root + '/inputs' && response.status() === 202);
+      const sent = page.waitForResponse(
+        (response) => response.url() === root + '/inputs' && response.status() === 202,
+      );
       await chat.getByRole('button', { name: '发送', exact: true }).click();
       const command = (await sent).request().postDataJSON();
       await afterAcceptance();
@@ -87,8 +101,14 @@ async function run() {
       assert.equal(lesson.type, 'explanation');
       const followup = await turn(scenario.question);
       assert.equal(followup.result?.outcome, 'completed', JSON.stringify(followup));
-      assert.equal(followup.result.current.current_activity.parent_id, lesson.activity_ref.activity_id);
-      assert.equal((await control('结束活动')).current_activity.activity_ref.activity_id, lesson.activity_ref.activity_id);
+      assert.equal(
+        followup.result.current.current_activity.parent_id,
+        lesson.activity_ref.activity_id,
+      );
+      assert.equal(
+        (await control('结束活动')).current_activity.activity_ref.activity_id,
+        lesson.activity_ref.activity_id,
+      );
       await chat.getByRole('button', { name: '准备检测', exact: true }).click();
       const confirm = chat.getByRole('button', { name: '确认并开始', exact: true }).last();
       await confirm.waitFor({ timeout: 220_000 });
@@ -97,40 +117,79 @@ async function run() {
       assert.equal(testing.current_round.state, 'open');
 
       const refreshes = [];
-      const watchRefresh = request => refreshes.push({
-        path: new URL(request.url()).pathname, method: request.method(),
-      });
+      const watchRefresh = (request) =>
+        refreshes.push({
+          path: new URL(request.url()).pathname,
+          method: request.method(),
+        });
       page.on('request', watchRefresh);
       await page.reload();
       await chat.getByLabel('你的作答').waitFor();
       page.off('request', watchRefresh);
-      assert.ok(refreshes.some(item => item.method === 'GET' && item.path === '/api/m1/learning-spaces/' + scope + '/workspace'));
-      assert.ok(!refreshes.some(item => item.method === 'POST' && item.path === '/api/m1/learning-spaces/open'));
-      assert.equal((await current()).current_round.round_ref.id, testing.current_round.round_ref.id);
+      assert.ok(
+        refreshes.some(
+          (item) =>
+            item.method === 'GET' &&
+            item.path === '/api/m1/learning-spaces/' + scope + '/workspace',
+        ),
+      );
+      assert.ok(
+        !refreshes.some(
+          (item) => item.method === 'POST' && item.path === '/api/m1/learning-spaces/open',
+        ),
+      );
+      assert.equal(
+        (await current()).current_round.round_ref.id,
+        testing.current_round.round_ref.id,
+      );
       let raceResult;
       const help = await turn('请给这一题一点提示，我不知道第一步怎么算。', async () => {
         if (index !== 0) return;
         const round = testing.current_round;
-        const raced = await page.request.post(root + '/answers', { headers, data: {
-          request_id: randomUUID(), submission_id: randomUUID(), answer: { text: '0' },
-          activity_ref: testing.current_activity.activity_ref, task_use_ref: round.task_use_ref,
-          round_ref: round.round_ref, expected_round_revision: round.round_ref.revision,
-        } });
+        const raced = await page.request.post(root + '/answers', {
+          headers,
+          data: {
+            request_id: randomUUID(),
+            submission_id: randomUUID(),
+            answer: { text: '0' },
+            activity_ref: testing.current_activity.activity_ref,
+            task_use_ref: round.task_use_ref,
+            round_ref: round.round_ref,
+            expected_round_revision: round.round_ref.revision,
+          },
+        });
         assert.equal(raced.status(), 409, await raced.text());
         raceResult = (await raced.json()).error.code;
         assert.ok(['interaction_busy', 'round_closed'].includes(raceResult));
       });
       assert.equal(help.result?.outcome, 'completed', JSON.stringify(help));
-      assert.equal(help.result.current.current_activity.parent_id, testing.current_activity.activity_ref.activity_id);
+      assert.equal(
+        help.result.current.current_activity.parent_id,
+        testing.current_activity.activity_ref.activity_id,
+      );
       const closed = await control('结束活动');
       assert.equal(closed.current_round.state, 'closed');
       assert.equal(closed.current_round.can_continue, false);
       await control('结束活动');
       await control('结束活动');
       assert.equal(await chat.getByText(/已掌握|未掌握|掌握概率/).count(), 0);
-      results.push({ scenario: scenario.name, initial, followup, testing, help, raceResult, closed });
-      await page.screenshot({ path: path.join(out, 'quarter-case-' + (index + 1) + '.png'), fullPage: true });
-      await writeFile(path.join(out, 'quarter-learning-path.json'), JSON.stringify({ scope, results }, null, 2));
+      results.push({
+        scenario: scenario.name,
+        initial,
+        followup,
+        testing,
+        help,
+        raceResult,
+        closed,
+      });
+      await page.screenshot({
+        path: path.join(out, 'quarter-case-' + (index + 1) + '.png'),
+        fullPage: true,
+      });
+      await writeFile(
+        path.join(out, 'quarter-learning-path.json'),
+        JSON.stringify({ scope, results }, null, 2),
+      );
     }
     console.log('Verified all three quarter-learning paths on the existing K3s cluster.');
   } finally {
@@ -138,4 +197,7 @@ async function run() {
   }
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

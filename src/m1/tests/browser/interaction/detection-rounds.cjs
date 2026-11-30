@@ -19,7 +19,11 @@ async function run() {
     await page.getByRole('button', { name: '退出登录' }).waitFor();
     const scope = await enterCourse(page, /E04 合成教材/);
     const received = await (await page.request.get(origin + '/api/m1/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': received.session_id, 'X-CSRF-Token': received.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': received.session_id,
+      'X-CSRF-Token': received.csrf_token,
+    };
     const root = origin + '/api/m1/learning-spaces/' + scope;
     async function state() {
       const got = await page.request.get(root + '/conversation?view=current', { headers });
@@ -29,7 +33,9 @@ async function run() {
     let current = await state();
     while (current.current_activity) {
       assert.ok(!current.current_round);
-      const acted = page.waitForResponse(item => item.url() === root + '/activity-actions' && item.request().method() === 'POST');
+      const acted = page.waitForResponse(
+        (item) => item.url() === root + '/activity-actions' && item.request().method() === 'POST',
+      );
       await page.getByRole('button', { name: '结束活动', exact: true }).click();
       const ended = await acted;
       assert.equal(ended.status(), 200, await ended.text());
@@ -41,8 +47,12 @@ async function run() {
     current = await state();
     assert.equal(current.current_round, null);
 
-    const sent = page.waitForRequest(item => item.url() === root + '/activity-actions' && item.method() === 'POST');
-    const accepted = page.waitForResponse(item => item.url() === root + '/activity-actions' && item.request().method() === 'POST');
+    const sent = page.waitForRequest(
+      (item) => item.url() === root + '/activity-actions' && item.method() === 'POST',
+    );
+    const accepted = page.waitForResponse(
+      (item) => item.url() === root + '/activity-actions' && item.request().method() === 'POST',
+    );
     await confirm.click();
     const command = (await sent).postDataJSON();
     const result = await accepted;
@@ -54,24 +64,43 @@ async function run() {
     const again = await page.request.post(root + '/activity-actions', { headers, data: command });
     assert.equal(again.status(), 200, await again.text());
     assert.deepEqual((await again.json()).result.current.current_round, first.current_round);
-    const bad = { ...command, request_id: randomUUID(), activity_ref: first.current_activity.activity_ref,
-      expected_activity_revision: first.current_activity.activity_ref.revision };
-    const stale = await page.request.post(root + '/activity-actions', { headers, data: {
-      ...bad, plan_ref: { ...command.plan_ref, revision: command.plan_ref.revision + 1 },
-    } });
+    const bad = {
+      ...command,
+      request_id: randomUUID(),
+      activity_ref: first.current_activity.activity_ref,
+      expected_activity_revision: first.current_activity.activity_ref.revision,
+    };
+    const stale = await page.request.post(root + '/activity-actions', {
+      headers,
+      data: {
+        ...bad,
+        plan_ref: { ...command.plan_ref, revision: command.plan_ref.revision + 1 },
+      },
+    });
     assert.equal(stale.status(), 409, await stale.text());
-    const tooEarly = await page.request.post(root + '/activity-actions', { headers, data: {
-      ...bad, request_id: randomUUID(), action: 'continue_detection',
-    } });
+    const tooEarly = await page.request.post(root + '/activity-actions', {
+      headers,
+      data: {
+        ...bad,
+        request_id: randomUUID(),
+        action: 'continue_detection',
+      },
+    });
     assert.equal(tooEarly.status(), 409, await tooEarly.text());
     assert.equal((await state()).current_round.round_ref.id, first.current_round.round_ref.id);
 
     await page.screenshot({ path: path.join(out, 'detection-round.png'), fullPage: true });
-    await writeFile(path.join(out, 'detection-round.json'), JSON.stringify({ scope, command, first }, null, 2));
+    await writeFile(
+      path.join(out, 'detection-round.json'),
+      JSON.stringify({ scope, command, first }, null, 2),
+    );
     console.log('Verified one confirmed round, original replay and early continuation rejection.');
   } finally {
     await browser.close();
   }
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

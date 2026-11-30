@@ -84,7 +84,6 @@ async def activity_at(db: AsyncConnection, scope: UUID, activity: UUID) -> Activ
         .one_or_none()
     )
     if row is None:
-        # 指定空间内不存在该活动，按 404 处理。
         raise RequestError(404, "not_found", "找不到这个活动。")
     return _state(row)
 
@@ -122,10 +121,8 @@ async def current(db: AsyncConnection, scope: UUID) -> CurrentConversation:
         )
     ).one_or_none()
     leaf = row.current_leaf_ref if row else None
-    # 有叶活动时沿递归路径取根到叶的当前修订，否则路径为空。
     path = [state.view() for state in await lineage(db, scope, leaf)] if leaf else []
     active = row.active_input_id if row else None
-    # 仅当叶活动为检测活动时，查询其当前轮次视图。
     round_view = await current_round(db, leaf) if leaf and path[-1].type == "detection" else None
     return CurrentConversation(
         current_activity=path[-1] if path else None,
@@ -200,7 +197,6 @@ async def current_round(db: AsyncConnection, activity_id: UUID) -> DetectionRoun
         )
     ).one_or_none()
     if row is None:
-        # 活动下没有检测轮次，返回空视图。
         return None
     return DetectionRoundView(
         round_ref=Ref(
@@ -216,7 +212,6 @@ async def current_round(db: AsyncConnection, activity_id: UUID) -> DetectionRoun
 
 def _cursor(token: str, cursor: str | None) -> str | None:
     if cursor is None:
-        # 首页无游标，直接返回。
         return None
     prefix, separator, value = cursor.partition(".")
     # 游标摘要须与当前查询维度匹配，且三段完整，否则判无效。
@@ -333,7 +328,6 @@ async def directory(
         await activity_at(db, scope, parent)
     token = _token(str(account), str(scope), "activity_tree", str(parent))
     position = _cursor(token, cursor)
-    # 顶层按时间新到旧，展开子级按早到晚。
     operator, direction = (">", "ASC") if parent else ("<", "DESC")
     values: dict[str, object] = {"scope": scope, "parent": parent, "limit": limit + 1}
     clause = " WHERE a.scope_id=:scope AND a.parent_id IS NOT DISTINCT FROM CAST(:parent AS uuid)"
@@ -362,7 +356,6 @@ async def directory(
         .all()
     )
     items = [_state(row).view() for row in rows[:limit]]
-    # 实际取回超过页大小说明仍有下一页，生成续页游标。
     next_cursor = f"{token}.{items[-1].activity_ref.activity_id}" if len(rows) > limit else None
     return ActivityPage(items=await _with_topics(db, scope, items), next_cursor=next_cursor)
 
@@ -391,9 +384,9 @@ async def messages(
         if len(pair) != 2 or any(not entry.isascii() or not entry.isdigit() for entry in pair):
             raise RequestError(400, "invalid_cursor", "消息续页位置不正确。")
         after, fixed_upper = map(int, pair)
-        # 续页上界在分页期间固定，须落在合法序号区间内。
         if not 0 <= after <= fixed_upper <= upper:
             raise RequestError(400, "invalid_cursor", "消息续页范围不正确。")
+        # 续页沿用首屏上界，避免回看期间的新消息混入本次结果。
         upper = fixed_upper
     elif anchor is not None:
         anchor_seq = await db.scalar(
@@ -404,12 +397,10 @@ async def messages(
             {"scope": scope, "id": anchor},
         )
         if not isinstance(anchor_seq, int):
-            # 锚点消息不存在，按 404 处理。
             raise RequestError(404, "not_found", "找不到这条聊天记录。")
-        # 以锚点为中心向前回退一段，作为首屏起点。
+        # 给锚点前的对话预留部分首屏，方便读者理解这条消息的上下文。
         after = max(0, anchor_seq - max(1, limit // 3))
     if after > upper:
-        # 起点已越过当前消息上界，请求非法。
         raise RequestError(400, "invalid_request", "消息起点超过当前记录范围。")
     # 活动目录的展开状态与回看范围无关；普通聊天仍直接扫描空间消息序号。
     subtree = (
@@ -450,7 +441,6 @@ async def messages(
         )
     ).all()
     items = [MessageView.model_validate_json(canonical_json(row)) for row in rows[:limit]]
-    # 空页时回退到起点作为游标基准。
     last = items[-1].message_seq if items else after
     return MessagePage(
         items=items,

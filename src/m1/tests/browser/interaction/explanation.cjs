@@ -19,12 +19,18 @@ async function run() {
     await page.getByRole('button', { name: '退出登录' }).waitFor();
     await enterCourse(page, new RegExp(course));
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     const root = origin + '/api/m1';
     const input = page.getByLabel('输入消息');
     const send = page.getByRole('button', { name: '发送', exact: true });
     async function turn(words, expected) {
-      const response = page.waitForResponse(item => item.url().endsWith('/inputs') && item.request().method() === 'POST');
+      const response = page.waitForResponse(
+        (item) => item.url().endsWith('/inputs') && item.request().method() === 'POST',
+      );
       await input.fill(words);
       await send.click();
       const receiptResponse = await response;
@@ -32,14 +38,19 @@ async function run() {
       const accepted = await receiptResponse.json();
       const command = receiptResponse.request().postDataJSON();
       const scope = new URL(receiptResponse.url()).pathname.split('/').at(-2);
-      const query = new URLSearchParams({ action: 'interaction.handle_input', resource_kind: 'learning_space', resource_id: scope, request_id: command.request_id });
+      const query = new URLSearchParams({
+        action: 'interaction.handle_input',
+        resource_kind: 'learning_space',
+        resource_id: scope,
+        request_id: command.request_id,
+      });
       let receipt;
       for (let attempt = 0; attempt < 130; attempt++) {
         const original = await page.request.get(root + '/requests/receipt?' + query, { headers });
         assert.equal(original.status(), 200, await original.text());
         receipt = await original.json();
         if (receipt.receipt_state === 'completed') break;
-        await new Promise(resolve => setTimeout(resolve, 1200));
+        await new Promise((resolve) => setTimeout(resolve, 1200));
       }
       assert.equal(receipt?.receipt_state, 'completed', JSON.stringify(receipt));
       assert.equal(receipt.execution_ref, accepted.execution_ref);
@@ -85,19 +96,32 @@ async function run() {
     assert.notEqual(latest.id, fixed.config_ref.id);
     await admin.close();
     const second = await turn('我没懂，能换一种说法，区分原量和增加量吗？', 'completed');
-    assert.equal(second.current.current_activity.activity_ref.activity_id,
-      first.current.current_activity.activity_ref.activity_id);
+    assert.equal(
+      second.current.current_activity.activity_ref.activity_id,
+      first.current.current_activity.activity_ref.activity_id,
+    );
     assert.match(second.wording, /增加量|原量/);
-    const tree = await page.request.get(root + '/learning-spaces/' + first.scope + '/conversation?view=activity_tree', { headers });
+    const tree = await page.request.get(
+      root + '/learning-spaces/' + first.scope + '/conversation?view=activity_tree',
+      { headers },
+    );
     assert.ok(tree.ok());
     const roots = (await tree.json()).items;
-    assert.ok(roots.some(item => item.type === 'explanation'));
-    assert.ok(!roots.some(item => item.type === 'free_chat' && item.run_state === 'active'));
+    assert.ok(roots.some((item) => item.type === 'explanation'));
+    assert.ok(!roots.some((item) => item.type === 'free_chat' && item.run_state === 'active'));
     await page.screenshot({ path: path.join(out, 'lesson.png'), fullPage: true });
-    await writeFile(path.join(out, 'live-lesson.json'), JSON.stringify({ first, second, latest }, null, 2));
-    console.log('Verified a real lesson, follow-up with the same activity, and handoff from free chat.');
+    await writeFile(
+      path.join(out, 'live-lesson.json'),
+      JSON.stringify({ first, second, latest }, null, 2),
+    );
+    console.log(
+      'Verified a real lesson, follow-up with the same activity, and handoff from free chat.',
+    );
   } finally {
     await browser.close();
   }
 }
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

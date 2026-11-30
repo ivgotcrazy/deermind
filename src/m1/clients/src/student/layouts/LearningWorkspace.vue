@@ -338,8 +338,8 @@ async function readMessages(
   cursor?: string,
   signal = controller.signal,
 ) {
+  // 快速切换活动时旧请求可能更晚返回，只有最新一次读取可以更新消息和滚动位置。
   const request = ++navigation;
-  // 服务端按消息序号返回整棵活动子树，客户端只续读同一条时间线。
   const result = await get(conversation, {
     ...options,
     signal,
@@ -370,6 +370,7 @@ async function locate(activity: Schema['ActivityView'], fromEvidence = false) {
   const previous = history.value;
   const previousMode = evidenceReview.value;
   const pane = chatContent.value;
+  // 只在离开实时对话时记位置，回看其他活动时继续保留最初的返回点。
   if (!previous && pane?.clientHeight)
     liveReadingOffset =
       pane.scrollHeight - pane.scrollTop - pane.clientHeight > 2 ? pane.scrollTop : undefined;

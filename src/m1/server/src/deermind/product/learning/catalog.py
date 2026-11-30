@@ -63,10 +63,13 @@ GUIDE_EVENT = EventRegistration(
 
 
 class Catalog:
+    """管理课程目录与活动指引，沿用教材服务的身份校验和事件存储。"""
+
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
 
     async def courses(self, domain: UUID | None) -> list[CourseRow]:
+        """列出未删除的课程和当前关联教材，可按领域筛选。"""
         async with self.materials.engine.connect() as db:
             rows = await db.execute(
                 text("""
@@ -84,6 +87,7 @@ class Catalog:
             return [CourseRow.model_validate(dict(row)) for row in rows.mappings()]
 
     async def guides(self) -> list[GuideRow]:
+        """列出可见指引版本，同名指引按版本从新到旧排列。"""
         async with self.materials.engine.connect() as db:
             rows = await db.execute(
                 text(
@@ -94,6 +98,7 @@ class Catalog:
             return [GuideRow.model_validate(dict(row)) for row in rows.mappings()]
 
     async def save(self, session: SessionView, cmd: SaveCourse | SaveGuide) -> None:
+        """校验管理员身份，在同一事务中保存目录变更事件及投影。"""
         principal = self.materials.administrator(session)
         if isinstance(cmd, SaveCourse):
             value = CourseRecord(**cmd.model_dump(exclude={"request_id"}))

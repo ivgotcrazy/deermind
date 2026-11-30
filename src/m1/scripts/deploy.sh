@@ -10,7 +10,6 @@ fail() {
   exit 1
 }
 
-# 校验输入和目标后才执行 Helm；错误由工具输出并沿原退出码返回。
 main() {
   local kubeconfig=''
   local context=''
@@ -65,7 +64,7 @@ main() {
   fi
   command -v helm >/dev/null || fail 'helm is required'
 
-  # 复用只读预检，避免各部署入口对目标就绪产生不同判断。
+  # 预检和 Helm 必须使用同一组目标参数，否则检查通过的集群可能与实际部署的不同。
   bash "$(dirname "$0")/check-target.sh" \
     --kubeconfig "$kubeconfig" \
     --context "$context" \

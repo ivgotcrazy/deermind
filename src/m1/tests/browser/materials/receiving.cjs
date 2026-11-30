@@ -24,14 +24,19 @@ function twoPagePdf() {
     result += `${index + 1} 0 obj\n${object}\nendobj\n`;
   }
   const xref = Buffer.byteLength(result);
-  const entries = offsets.slice(1).map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n');
+  const entries = offsets
+    .slice(1)
+    .map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n');
   return Buffer.from(
-    result + `xref\n0 5\n0000000000 65535 f \n${entries.join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    result +
+      `xref\n0 5\n0000000000 65535 f \n${entries.join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
   );
 }
 
 async function run() {
-  assert.ok(label && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    label && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -42,14 +47,27 @@ async function run() {
     await page.getByRole('button', { name: '登录' }).click();
     await page.getByRole('button', { name: '新建领域' }).waitFor();
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
-    const headers = { Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token };
+    const headers = {
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
+    };
     const lacking = await page.request.post(origin + '/api/m1/file-uploads', {
-      data: { request_id: randomUUID(), purpose: 'material_source', original_name: 'no-domain.pdf',
-        declared_media_type: 'application/pdf', declared_byte_size: 10 }, headers,
+      data: {
+        request_id: randomUUID(),
+        purpose: 'material_source',
+        original_name: 'no-domain.pdf',
+        declared_media_type: 'application/pdf',
+        declared_byte_size: 10,
+      },
+      headers,
     });
     assert.equal(lacking.status(), 400);
 
-    await page.getByRole('navigation', { name: '管理功能' }).getByRole('button', { name: '教材管理' }).click();
+    await page
+      .getByRole('navigation', { name: '管理功能' })
+      .getByRole('button', { name: '教材管理' })
+      .click();
     const domainFilter = page.getByRole('combobox', { name: '按领域查找' });
     assert.equal(await domainFilter.inputValue({ timeout: 5000 }), '');
     await page.getByRole('button', { name: '上传教材' }).click();
@@ -75,13 +93,21 @@ async function run() {
     await domainEditor.getByLabel('覆盖范围（选填）').fill('测试教材');
     await domainEditor.getByLabel('领域说明（选填）').fill('教材导入交互验收');
     await page.screenshot({ path: path.join(evidence, 'textbook-create-domain.png') });
-    const created = page.waitForResponse((response) => response.url().endsWith('/domain-definitions') && response.ok());
+    const created = page.waitForResponse(
+      (response) => response.url().endsWith('/domain-definitions') && response.ok(),
+    );
     await domainEditor.getByRole('button', { name: '创建并选用' }).click();
     const domain = (await (await created).json()).result.object_ref;
-    await owner.locator('option:checked').filter({ hasText: domainName }).waitFor({ state: 'attached' });
+    await owner
+      .locator('option:checked')
+      .filter({ hasText: domainName })
+      .waitFor({ state: 'attached' });
     assert.equal(await owner.inputValue(), domain.object_id);
     assert.equal(await dialog.getByLabel('教材文件').evaluate((input) => input.files.length), 2);
-    const domainView = await page.request.get(origin + '/api/m1/domains/' + domain.object_id + '/objects/' + domain.object_id, { headers });
+    const domainView = await page.request.get(
+      origin + '/api/m1/domains/' + domain.object_id + '/objects/' + domain.object_id,
+      { headers },
+    );
     assert.ok(domainView.ok());
     const content = (await domainView.json()).object.content;
     assert.equal(content.coverage.blocks[0].payload.spans[0].text, '测试教材');
@@ -100,7 +126,10 @@ async function run() {
     await page.getByRole('status').filter({ hasText: '损坏原件.pdf' }).waitFor();
     await page.unroute('**/api/m1/material-imports');
     assert.ok(command && stored);
-    const duplicate = await page.request.post(origin + '/api/m1/material-imports', { data: command, headers });
+    const duplicate = await page.request.post(origin + '/api/m1/material-imports', {
+      data: command,
+      headers,
+    });
     assert.equal(duplicate.status(), 200, await duplicate.text());
     assert.deepEqual(await duplicate.json(), stored);
     await page.getByRole('button', { name: '教材原件', exact: true }).click();
@@ -119,18 +148,28 @@ async function run() {
     await appendix.getByLabel('教材文件').setInputFiles({
       name: '附页.png',
       mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==', 'base64'),
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8//8/AwMDEwMDAwMDAwAkBgMB/DXemwAAAABJRU5ErkJggg==',
+        'base64',
+      ),
     });
     await appendix.getByRole('button', { name: '补充原件' }).click();
     await page.getByText('1 页 · 顺序 2').waitFor();
-    const current = await page.request.get(origin + '/api/m1/textbooks/' + stored.result.textbook_id, { headers });
+    const current = await page.request.get(
+      origin + '/api/m1/textbooks/' + stored.result.textbook_id,
+      { headers },
+    );
     assert.equal(current.status(), 200, await current.text());
     const view = (await current.json()).import;
     assert.equal(view.source_revision, 2);
     assert.equal(view.content_revision, 0);
     assert.equal(view.sources[0].source_ref.id, stored.result.received[0].id);
     const wrongFile = await page.request.get(origin + '/api/m1/resource-files', {
-      params: { owner_ref: JSON.stringify(view.sources[0].source_ref), storage_ref: view.sources[1].receipt.storage_ref, view: 'source' },
+      params: {
+        owner_ref: JSON.stringify(view.sources[0].source_ref),
+        storage_ref: view.sources[1].receipt.storage_ref,
+        view: 'source',
+      },
       headers,
     });
     assert.equal(wrongFile.status(), 404);
@@ -156,8 +195,13 @@ async function run() {
     await page.screenshot({ path: path.join(evidence, 'textbook-domain-upload.png') });
     await dialog.getByRole('button', { name: '取消' }).click();
     await nameSearch.fill('从其他领域查找同名教材');
-    const otherDomain = await domainFilter.locator('option').evaluateAll((options, id) =>
-      options.map((option) => option.value).find((value) => value && value !== id), domain.object_id);
+    const otherDomain = await domainFilter
+      .locator('option')
+      .evaluateAll(
+        (options, id) =>
+          options.map((option) => option.value).find((value) => value && value !== id),
+        domain.object_id,
+      );
     if (otherDomain) {
       await domainFilter.selectOption(otherDomain);
       await nameSearch.fill(label);
@@ -167,10 +211,15 @@ async function run() {
     await domainFilter.selectOption('');
     await table.getByRole('button').first().waitFor();
     await page.screenshot({ path: path.join(evidence, 'textbook-domain-list.png') });
-    console.log('Verified domain filtering, inline domain creation, upload and receipt recovery, detail, retained filters, appendix and source download.');
+    console.log(
+      'Verified domain filtering, inline domain creation, upload and receipt recovery, detail, retained filters, appendix and source download.',
+    );
   } finally {
     await browser.close();
   }
 }
 
-run().catch((error) => { console.error(error); process.exitCode = 1; });
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

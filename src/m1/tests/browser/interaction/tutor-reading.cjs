@@ -197,10 +197,13 @@ async function review(page) {
     assert.ok((await reply.innerText()).includes('<b>不加粗</b>'));
     await page.setViewportSize({ width: 360, height: 800 });
     await reply.scrollIntoViewIfNeeded();
-    assert.ok(await reply.locator('.reading-table').evaluate(el => {
-      el.scrollLeft = el.scrollWidth;
-      return el.scrollLeft > 0;
-    }), '宽对照表可在消息内横滑');
+    assert.ok(
+      await reply.locator('.reading-table').evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft > 0;
+      }),
+      '宽对照表可在消息内横滑',
+    );
     const completeChart = await reply.locator('.plot-scroll').evaluate((el) => {
       const bounds = el.getBoundingClientRect();
       return (

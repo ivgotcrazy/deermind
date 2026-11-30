@@ -1,4 +1,4 @@
-// 在已有「线段图」验收活动中，沿学生入口回看折叠的子活动。全程只读。
+// 在已有「线段图」验收活动中，验证目录折叠时的完整回看。使用合成账号登录并保存本机截图，复用已有聊天记录。
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -65,6 +65,7 @@ async function review(page) {
   const expectedOwners = new Set(lineage.slice(index).map((a) => a.activity_ref.activity_id));
   const owners = new Set(all.map((m) => m.activity_ref.activity_id));
   assert.deepEqual(owners, expectedOwners);
+  // 用全空间记录独立核对这棵子树，避免页面和子树接口同时漏掉一条消息却仍通过。
   const stream = await get(
     '/conversation?view=messages&limit=100&after_seq=' + (all[0].message_seq - 1),
   );

@@ -68,7 +68,11 @@ async function run() {
         request_id: randomUUID(),
         textbook_id,
         title: '课程验收 ' + randomUUID().slice(0, 6),
-        items: target.items.map(({ item_id, ...item }) => ({ ...item, method_mode: 'any_one' })),
+        items: target.items.map((source) => {
+          const item = { ...source, method_mode: 'any_one' };
+          delete item.item_id;
+          return item;
+        }),
       })
     ).result.target;
     const target_id = target.target_ref.target_id;

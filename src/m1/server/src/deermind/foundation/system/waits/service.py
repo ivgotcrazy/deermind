@@ -48,7 +48,8 @@ class Waits:
             or reserve_seconds <= 0  # 命中后留给接续动作的预算为正
             or condition.result_key
             and condition.result_key.scope_id != condition.scope_id  # 结果键归属同一范围
-            or not set(condition.equals) <= {"event_id", "producer", "correlation_id"}  # 相等条件只允许固定字段
+            or not set(condition.equals)
+            <= {"event_id", "producer", "correlation_id"}  # 相等条件只允许固定字段
         ):
             raise ValueError("Invalid wait condition or continuation budget")
         digest = steps.input_hash(condition.model_dump(mode="json"))

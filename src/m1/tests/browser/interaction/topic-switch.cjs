@@ -42,7 +42,11 @@ async function applyFixture(admin) {
       request_id: randomUUID(),
       textbook_id: textbook,
       title,
-      items: prior.items.map(({ item_id, ...item }) => item),
+      items: prior.items.map((source) => {
+        const item = { ...source };
+        delete item.item_id;
+        return item;
+      }),
     })
   ).result.target;
   const material = await admin.call(

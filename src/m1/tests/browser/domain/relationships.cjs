@@ -11,22 +11,35 @@ const domainName = process.env.M1_TEST_RICH_DOMAIN_NAME;
 
 function textBody(text) {
   return {
-    schema_version: '1', role: 'definition', source_refs: [], data_tables: [],
-    blocks: [{
-      block_id: 'p1', type: 'paragraph', payload: { spans: [{ type: 'text', text }] },
-      provenance: { transformation: 'generated', source_refs: [], note: '' },
-    }],
+    schema_version: '1',
+    role: 'definition',
+    source_refs: [],
+    data_tables: [],
+    blocks: [
+      {
+        block_id: 'p1',
+        type: 'paragraph',
+        payload: { spans: [{ type: 'text', text }] },
+        provenance: { transformation: 'generated', source_refs: [], note: '' },
+      },
+    ],
   };
 }
 
 async function save(page, session, kind, definition, domainId) {
   const response = await page.request.post(origin + '/api/m1/domain-definitions', {
     data: {
-      request_id: randomUUID(), action: 'create', object_kind: kind, definition,
-      ...(domainId ? { domain_id: domainId } : {}), change_note: 'E02-05 浏览器验收',
+      request_id: randomUUID(),
+      action: 'create',
+      object_kind: kind,
+      definition,
+      ...(domainId ? { domain_id: domainId } : {}),
+      change_note: 'E02-05 浏览器验收',
     },
     headers: {
-      Origin: origin, 'X-Expected-Session': session.session_id, 'X-CSRF-Token': session.csrf_token,
+      Origin: origin,
+      'X-Expected-Session': session.session_id,
+      'X-CSRF-Token': session.csrf_token,
     },
   });
   assert.equal(response.status(), 200, await response.text());
@@ -34,7 +47,12 @@ async function save(page, session, kind, definition, domainId) {
 }
 
 async function main() {
-  assert.ok(domainName && evidence && process.env.M1_TEST_DOMAIN_LOGIN && process.env.M1_TEST_DOMAIN_PASSWORD);
+  assert.ok(
+    domainName &&
+      evidence &&
+      process.env.M1_TEST_DOMAIN_LOGIN &&
+      process.env.M1_TEST_DOMAIN_PASSWORD,
+  );
   await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.M1_TEST_BROWSER_EXECUTABLE });
   try {
@@ -50,13 +68,24 @@ async function main() {
     const root = await save(page, session, 'domain', { name: domainName });
     const domainId = root.object_id;
     for (const name of ['分数的意义', '求一个数的几分之几', '同一参照量的分率相加']) {
-      await save(page, session, 'kc', {
-        name, definition: textBody(name), applicability: textBody('可确定参照整体。'),
-      }, domainId);
+      await save(
+        page,
+        session,
+        'kc',
+        {
+          name,
+          definition: textBody(name),
+          applicability: textBody('可确定参照整体。'),
+        },
+        domainId,
+      );
     }
     await save(page, session, 'task', { name: '识别参照整体' }, domainId);
     await page.reload();
-    await page.getByRole('table', { name: '领域列表' }).getByRole('button', { name: domainName }).click();
+    await page
+      .getByRole('table', { name: '领域列表' })
+      .getByRole('button', { name: domainName })
+      .click();
     const navigation = page.getByRole('navigation', { name: '领域对象' });
     await navigation.getByRole('button', { name: '方法', exact: true }).click();
     const dialog = page.getByRole('dialog');
@@ -76,8 +105,13 @@ async function main() {
       for (const ref of refs) await detail.getByText(`${ref} · v1`, { exact: true }).waitFor();
     }
 
-    await createMethod('先求增加量', '用原量乘四分之一，再加回原量。', ['分数的意义', '求一个数的几分之几']);
-    await createMethod('直接乘新比例', '把原量看作一份，新量是原量的四分之五。', ['同一参照量的分率相加']);
+    await createMethod('先求增加量', '用原量乘四分之一，再加回原量。', [
+      '分数的意义',
+      '求一个数的几分之几',
+    ]);
+    await createMethod('直接乘新比例', '把原量看作一份，新量是原量的四分之五。', [
+      '同一参照量的分率相加',
+    ]);
     await navigation.getByRole('button', { name: '任务', exact: true }).click();
     await page.getByRole('button', { name: '新建任务' }).click();
     await dialog.getByLabel('名称', { exact: true }).fill('增加四分之一');
@@ -99,13 +133,20 @@ async function main() {
     await scope.getByText('识别参照整体 · v1', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(evidence, 'task-relations.png'), fullPage: true });
     await filter.selectOption({ label: '直接乘新比例 · v1' });
-    await scope.getByText('同一参照量的分率相加 · v1（直接乘新比例 · v1）', { exact: true }).waitFor();
+    await scope
+      .getByText('同一参照量的分率相加 · v1（直接乘新比例 · v1）', { exact: true })
+      .waitFor();
     await scope.getByText('识别参照整体 · v1', { exact: true }).waitFor({ state: 'hidden' });
     assert.equal(await scope.getByText('分数的意义', { exact: false }).count(), 0);
     assert.equal(pageErrors.length, 0);
     await page.screenshot({ path: path.join(evidence, 'filtered-relations.png'), fullPage: true });
-    await writeFile(path.join(evidence, 'results.json'), JSON.stringify({ domainName, domainId }, null, 2));
-    console.log('E02-05 browser: two methods, direct knowledge, scoped prerequisite and filters verified');
+    await writeFile(
+      path.join(evidence, 'results.json'),
+      JSON.stringify({ domainName, domainId }, null, 2),
+    );
+    console.log(
+      'E02-05 browser: two methods, direct knowledge, scoped prerequisite and filters verified',
+    );
   } finally {
     await browser.close();
   }

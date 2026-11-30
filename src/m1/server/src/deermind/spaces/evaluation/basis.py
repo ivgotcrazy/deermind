@@ -30,6 +30,8 @@ def _missing() -> RequestError:
 
 
 class EvaluationBasis:
+    """按空间核对评价结果、原始证据与来源事件的关联。"""
+
     def __init__(self, engine: AsyncEngine, reader: EventReader) -> None:
         self.engine, self.reader = engine, reader
 
@@ -40,12 +42,16 @@ class EvaluationBasis:
         rows = (
             await db.execute(
                 text("""
-            SELECT v.definition->>'title' AS task_title,e.claim_id,e.claim_revision,e.method_id,e.method_version,e.evidence_id,e.aspect_code,e.qualification,e.verdict,e.reason,e.source_refs,
+            SELECT v.definition->>'title' AS task_title,e.claim_id,e.claim_revision,
+                e.method_id,e.method_version,
+                e.evidence_id,e.aspect_code,e.qualification,e.verdict,e.reason,e.source_refs,
                 CAST(i.input->>'occurred_at' AS timestamptz) AS occurred_at,
                 CASE WHEN i.source_kind='answer' AND i.input->>'round_ref' IS NOT NULL
                      THEN 'detection' ELSE i.source_kind END AS source_activity,
                 i.trigger_event_id
-            FROM evaluation.evidence e JOIN evaluation.claim_version v ON v.claim_id=e.claim_id AND v.revision=e.claim_revision LEFT JOIN evaluation.evaluation_input i
+            FROM evaluation.evidence e
+            JOIN evaluation.claim_version v ON v.claim_id=e.claim_id AND v.revision=e.claim_revision
+            LEFT JOIN evaluation.evaluation_input i
                 ON i.scope_id=e.scope_id AND i.input_id=e.input_ref
             WHERE e.scope_id=:scope AND evidence_id=ANY(CAST(:refs AS uuid[]))
                 AND (CAST(:after AS uuid) IS NULL OR evidence_id>:after)
@@ -196,6 +202,7 @@ class EvaluationBasis:
         )
 
     async def reference_counts(self, scope: UUID, events: list[UUID]) -> dict[str, int]:
+        """按空间统计各来源事件被评价证据引用的数量。"""
         async with self.engine.connect() as db:
             rows = await db.execute(
                 text("""
@@ -209,11 +216,13 @@ class EvaluationBasis:
             return {str(row.id): row[1] for row in rows}
 
     async def update_details(self, scope: UUID, event: UUID) -> list[dict[str, JsonValue]]:
+        """读取与来源事件关联的评价变化，目标变化按该次记录固定的前一版本比较。"""
         async with self.engine.connect() as db:
             rows = await db.scalars(
                 text("""
                 SELECT to_jsonb(r) FROM (
-                    SELECT b.claim_id,b.claim_revision,method_id,method_version,aspect_code, m.name AS standard_name,m.number AS standard_number,
+                    SELECT b.claim_id,b.claim_revision,method_id,method_version,aspect_code,
+                        m.name AS standard_name,m.number AS standard_number,
                         update_kind,p_obs_before,p_obs_after,p_current_before,p_current_after,
                         algorithm_ref,parameter_ref FROM evaluation.belief_revision b
                     JOIN evaluation.claim c ON c.claim_id=b.claim_id
@@ -234,8 +243,10 @@ class EvaluationBasis:
                     'after',g.result->>'attainment','readiness',g.result->>'readiness',
                     'standard_name',m.name,'standard_number',m.number)
                 FROM evaluation.goal_evaluation g
-                LEFT JOIN evaluation.goal_evaluation p ON p.scope_id=g.scope_id AND p.goal_evaluation_id=g.previous_current_ref
-                LEFT JOIN evaluation.claim c ON c.claim_id=CAST(g.result->'items'->0->'claim_ref'->>'claim_id' AS uuid)
+                LEFT JOIN evaluation.goal_evaluation p ON p.scope_id=g.scope_id
+                    AND p.goal_evaluation_id=g.previous_current_ref
+                LEFT JOIN evaluation.claim c
+                    ON c.claim_id=CAST(g.result->'items'->0->'claim_ref'->>'claim_id' AS uuid)
                 LEFT JOIN evaluation.assessment_model m ON m.model_id=c.model_id
                 WHERE g.scope_id=:scope AND g.source_event_id=:event
             """),
@@ -335,6 +346,7 @@ class EvaluationBasis:
         )
 
     async def processing(self, scope: UUID, trigger: UUID) -> BasisView:
+        """读取指定触发事件在本空间的评价处理情况。"""
         async with self.engine.connect() as db:
             row = await db.scalar(
                 text("""
