@@ -1,9 +1,4 @@
-"""等待 Activity 使用的底座事务服务；不依赖 Temporal。
-
-分层定位：foundation（公共运行底座 / 等待适配）
-对外契约：WaitActions 把等待探测/接续动作包装为带超时的独立事务服务。
-边界约束：本层只转发到 Waits 底座服务，不直接访问等待表，也不引入 Temporal 适配细节。
-"""
+"""等待 Activity 使用的底座事务服务；不依赖 Temporal。"""
 
 import asyncio
 

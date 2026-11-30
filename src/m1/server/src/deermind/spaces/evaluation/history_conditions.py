@@ -1,4 +1,4 @@
-"""Verify historical conditions from the bounded sources of this assessment."""
+"""在本次评价允许读取的历史材料范围内核验条件。"""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -25,6 +25,8 @@ type Key = tuple[UUID, int, UUID, int, str]
 
 @dataclass(frozen=True)
 class History:
+    """按固定 Claim、方法及方面保存可核实的历史条件和对照题材料。"""
+
     checks: dict[Key, ConditionFact]
     comparison: tuple[EvaluationMaterial, ...] = ()
 
@@ -67,6 +69,7 @@ async def collect(
     read_source: ReadSource,
     read_prior: ReadPriorQuestions | None,
 ) -> History:
+    """核对保持期与迁移条件，缺少历史依据时由调用方保留判断为未知。"""
     question = next((item for item in bundle.source.materials if item.role == "question"), None)
     # 缺题干或无轮次引用，无法回溯历史，直接返回空结论。
     if question is None or bundle.source.round_ref is None:
@@ -93,7 +96,7 @@ async def collect(
             },
         )
     ).all()
-    # 历史记录超出上限，避免大范围回溯，直接放弃历史条件判定。
+    # 上限按整个空间中更早的合格证据计算，超限时不使用截断的历史推导条件。
     if len(rows) > MAX_HISTORY:
         return History({})
     checks: dict[Key, ConditionFact] = {}
@@ -117,7 +120,7 @@ async def collect(
             anchor = None
             earlier_success = None
             for row in history:
-                # 只认作答类、早于本次准备时间、且观测概率有效的记录。
+                # 只使用有观测后验且观测时间早于本次准备的作答。
                 if not (
                     row.source_kind == "answer"
                     and row.last_observed_at is not None

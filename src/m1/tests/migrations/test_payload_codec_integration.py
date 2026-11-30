@@ -1,4 +1,4 @@
-"""Exercise the deployed codec with isolated databases, files, and real Temporal histories."""
+"""在独立测试库和目录内直接检查 Temporal 历史，验证载荷外置、恢复和内存占用。"""
 
 import asyncio
 import hashlib
@@ -50,7 +50,7 @@ RPC_TIMEOUT = timedelta(seconds=8)
 
 
 def recorded_payloads(history: WorkflowHistory) -> list[Payloads]:
-    """Read persisted payload wrappers without passing them through the codec."""
+    """绕过解码器读持久化的载荷封装，检查历史里实际保存的引用。"""
     result: list[Payloads] = []
     for event in history.events:
         match event.event_type:
@@ -77,7 +77,7 @@ def references(payloads: list[Payloads]) -> list[PayloadReference]:
 
 
 def worker_peak_kib(pid: int) -> int:
-    """Linux records a process high-water mark even after large batches are released."""
+    """读取 Linux 进程的内存高水位，载荷释放后仍可测得峰值。"""
     stats = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
     hwm = next(row for row in stats.splitlines() if row.startswith("VmHWM:"))
     return int(hwm.split()[1])
@@ -106,7 +106,7 @@ class PayloadCodecIntegrationTests(DatabaseTestCase):
         return identifier
 
     def request_bytes(self, start: Mock) -> int:
-        """Measure the exact protobuf passed to the SDK workflow service."""
+        """按实际传给 SDK 的 protobuf 大小核对编码后的请求。"""
         call = start.call_args
         assert call is not None
         request = call.args[0]
@@ -150,7 +150,7 @@ class PayloadCodecIntegrationTests(DatabaseTestCase):
         started = clock()
         process.start()
         try:
-            # Include cold Python and SDK imports in the test Pod's readiness window.
+            # 首次启动还要加载 Python 和 SDK，Worker 就绪超时须包含这段时间。
             async with asyncio.timeout(60):
                 while not ready.is_file():
                     self.assertTrue(process.is_alive(), f"Worker exited {process.exitcode}")
@@ -220,7 +220,7 @@ class PayloadCodecIntegrationTests(DatabaseTestCase):
                 ["model_request", "call_tool", "model_request"],
             )
 
-            # Image, tool result and both model turns crossed a real SDK boundary.
+            # 从真实 SDK 历史取证，同时覆盖图像、工具结果和两次模型交互。
             self.assertGreaterEqual(len(references(batches)), 5)
             self.assertLessEqual(max(batch.ByteSize() for batch in batches), 1024 * 1024)
             print(
@@ -270,7 +270,7 @@ class PayloadCodecIntegrationTests(DatabaseTestCase):
                 if event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
             ]
             self.assertEqual(len(activity_results), 1)
-            # Same complete original Payload is reused in the start input, Activity and result.
+            # 启动、Activity 和结果共用同一原始载荷，重复引用应指向同一份文件。
             persisted = references(recorded_payloads(history))
             self.assertGreaterEqual(len(persisted), 4)
             self.assertEqual(len({ref.storage_ref for ref in persisted}), 1)

@@ -1,4 +1,4 @@
-"""Validate the authoring graph and freeze edition-local Domain definitions."""
+"""校验教材教学图，在发布时为该版本构造领域定义及直接检验路径。"""
 
 from graphlib import CycleError, TopologicalSorter
 from uuid import UUID, uuid5
@@ -22,10 +22,12 @@ from deermind.spaces.domain.public import (
 
 
 def invalid(message: str) -> RequestError:
+    """将教学图或内容校验失败映射为可展示的编辑错误。"""
     return RequestError(422, "invalid_teaching", message)
 
 
 def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
+    """核对原文归属和知识任务配对，返回先导任务在前的发布顺序。"""
     tasks = {t.key: t for t in model.tasks}
     knowledge = {k.key for k in model.knowledge}
     if len(tasks) != len(model.tasks) or len(knowledge) != len(model.knowledge):
@@ -73,16 +75,19 @@ def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
 
 
 def published_task_id(edition: UUID, key: str) -> UUID:
+    """在提炼版本的命名空间内由草稿局部键派生任务身份。"""
     return uuid5(edition, "task:" + key)
 
 
 def published_method_id(task_id: UUID, key: str) -> UUID:
+    """在所属任务的命名空间内由方法局部键派生正式身份。"""
     return uuid5(task_id, key)
 
 
 def build_teaching(
     edition: UUID, model: TeachingModel, nodes: list[ContentNode]
 ) -> tuple[list[MapTask], list[tuple[MemberRef, DefinitionContent]], list[ConfirmKCPathRequest]]:
+    """返回章节目录、待发布的领域成员及固定检验路径，供教材发布事务写入。"""
     order = validate_model(model, nodes)
     if not order:
         raise invalid("请先添加教学任务。")
@@ -162,6 +167,7 @@ def build_teaching(
                     ),
                 )
             )
+            # 只有知识任务直接检验对应知识，复合任务的方法依赖单独记录。
             if direct:
                 if not task.insufficient_example.strip():
                     raise invalid(f"请补充《{task.name}》的证据不足示例。")

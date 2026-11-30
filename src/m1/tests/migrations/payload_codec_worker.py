@@ -1,4 +1,4 @@
-"""Isolated Temporal workflows for E01-16. Model and tool responses are synthetic."""
+"""在隔离的 Temporal 工作流中用合成数据模拟图像、工具结果和模型回复。"""
 
 import asyncio
 import hashlib
@@ -93,8 +93,7 @@ class ProbeActivities:
 
     @activity.defn(name="test.codec.recorded")
     async def recorded(self, image: bytes) -> bytes:
-        # One marker per actual Activity execution, so replay can be checked independently
-        # of the stored Temporal completion event.
+        # 每次真正执行 Activity 才写标记，可用来区分历史回放与重新执行。
         marker = self.root / "recorded-calls"
         with marker.open("a", encoding="utf-8") as output:
             output.write(f"{hashlib.sha256(image).hexdigest()}\n")

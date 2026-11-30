@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 用树形目录浏览活动，展开分页子树与打开活动回看是独立操作。
 import { ChevronRight } from '@lucide/vue';
 import { computed } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';

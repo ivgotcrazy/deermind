@@ -1,4 +1,4 @@
-"""Explicit worker assembly; the SDK rejects duplicate workflow/activity names."""
+"""为共享 Worker 登记业务和探测入口，重复的 Workflow 或 Activity 名称由 SDK 检查。"""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor

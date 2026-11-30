@@ -25,6 +25,7 @@ RECORD = "evaluation.claim_version"
 RECORD_ID = "claim-version"
 
 
+# 保存该次修订的完整方法、判据与缺口，旧目标仍可引用历史修订。
 class ClaimVersion(FactModel):
     model_id: UUID | None = None
     claim_id: UUID
@@ -48,6 +49,7 @@ class ClaimChanged(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """校验唯一 Claim 版本记录与事件中的任务、领域、修订及请求相符。"""
     # 变更事件恰好携带一条版本记录。
     if not isinstance(payload, ClaimChanged) or len(payload.records) != 1:
         raise ValueError("Claim change must carry a complete version")
@@ -78,6 +80,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(connection: AsyncConnection, event: StoredEvent) -> None:
+    """按已保存的 Claim 事件更新版本快照和当前查询记录。"""
     payload = event.payload
     assert isinstance(payload, ClaimChanged)
     item = payload.records[0].content

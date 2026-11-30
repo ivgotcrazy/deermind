@@ -1,4 +1,4 @@
-"""Keep the evaluation cursor in original learning-space event order."""
+"""按学习空间的源事件顺序推进评价游标。"""
 
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
+# 携带学习空间自己的源序号，完成本次评价后据此推进扫描位置。
 class SourceEvent(FactModel):
     event_id: UUID
     event_type: str
@@ -18,6 +19,7 @@ class SourceEvent(FactModel):
 async def next_source(
     db: AsyncConnection, reader: EventReader, scope: UUID, types: tuple[str, ...]
 ) -> SourceEvent | None:
+    """锁住空间游标，在同一事务中选出游标之后最早的可评价事件。"""
     args = {"scope": scope}
     await db.execute(
         text("""
@@ -47,11 +49,9 @@ async def next_source(
         connection=db,
     )
     items = page["items"]
-    # 无后续事件，游标保持原位。
     if not isinstance(items, list) or not items:
         return None
     item = items[0]
-    # 元数据条目结构不符，判源事件无效。
     if not isinstance(item, dict):
         raise ValueError("Evaluation source metadata is invalid")
     return SourceEvent(
@@ -62,6 +62,7 @@ async def next_source(
 
 
 async def begin(db: AsyncConnection, scope: UUID, event: SourceEvent) -> None:
+    """与受理执行共同登记在办源事件，完成前保持扫描位置不动。"""
     await db.execute(
         text("""
         UPDATE evaluation.evaluation_progress
@@ -72,6 +73,7 @@ async def begin(db: AsyncConnection, scope: UUID, event: SourceEvent) -> None:
 
 
 async def protect(db: AsyncConnection, scope: UUID, trigger: UUID) -> None:
+    """锁定游标并确认当前触发身份，防止过期执行发布结果或推进别人的游标。"""
     active = await db.scalar(
         text("""
         SELECT active_trigger_event_id FROM evaluation.evaluation_progress
@@ -79,12 +81,12 @@ async def protect(db: AsyncConnection, scope: UUID, trigger: UUID) -> None:
     """),
         {"scope": scope},
     )
-    # 当前活动触发事件与本次核对的触发不一致，说明源已被更替，拒绝继续收尾。
     if active != trigger:
         raise ValueError("This evaluation is not the active source for its space")
 
 
 async def finish(db: AsyncConnection, scope: UUID) -> None:
+    """将扫描位置推进至在办事件；调用方须已核对并锁定该事件的游标。"""
     await db.execute(
         text("""
         UPDATE evaluation.evaluation_progress SET scanned_through_seq=active_source_seq,

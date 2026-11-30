@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 在教材任务中对照方法、前置任务和目标评价，并提供学习入口。
 import { computed } from 'vue';
 import type { BookSession, BookTypes, MapTask } from '../../../shared/book/editions';
 import { Button } from '../../components/ui/button';

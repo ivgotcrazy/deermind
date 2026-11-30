@@ -1,4 +1,4 @@
-"""Exercise startup rejection, SDK connection rejection and the storage probe."""
+"""用启动配置、SDK 连接错误与文件探针检验服务的启动边界。"""
 
 import json
 import logging
@@ -60,7 +60,7 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_api_requires_usable_storage(self) -> None:
         app = create_app()
         with patch.dict("os.environ", {}, clear=True):
-            # Offline schema export must not require a running database or mount.
+            # 导出合同不需要运行中的数据库或挂载卷；启动服务才检查这些依赖。
             self.assertIn("/health/ready", app.openapi()["paths"])
             with self.assertRaises(ValidationError):
                 async with app.router.lifespan_context(app):

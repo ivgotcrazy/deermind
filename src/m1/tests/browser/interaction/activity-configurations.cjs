@@ -1,4 +1,4 @@
-// Exercise the activity configuration UI and immutable revisions against the K3s release.
+// 在 K3s 修改活动配置并回读原版本，核对新修订不会覆盖旧定义。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 学生登录提交后清除密码，认证失败时将焦点归还密码框。
 import { nextTick, ref, watch } from 'vue';
 import Input from './components/ui/Input.vue';
 import { Button } from './components/ui/button';

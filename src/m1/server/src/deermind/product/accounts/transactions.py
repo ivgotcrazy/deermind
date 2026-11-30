@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 async def lock_accounts(connection: AsyncConnection, ids: set[UUID]) -> None:
+    """在当前事务中按固定顺序锁定相关账号，供凭据和会话变更共同使用。"""
     for identity in sorted(ids, key=str):
         # 按编号排序加锁，保证跨账号锁顺序一致，避免死锁。
         await connection.execute(
@@ -42,6 +43,7 @@ async def authorize(connection: AsyncConnection, session: SessionView, *, admin:
 
 
 async def database_time(connection: AsyncConnection) -> datetime:
+    """读取数据库时钟，供同一账号操作统一判定时间和有效期。"""
     now = await connection.scalar(text("SELECT clock_timestamp()"))
     if not isinstance(now, datetime):
         # 库时钟须返回时间值，否则无法落时间戳。
@@ -62,6 +64,7 @@ async def append_account_event(
     revision: int | None = None,
     schema_version: int = 1,
 ) -> UUID:
+    """按账号作用域的当前事件序号追加事实，提交由调用方控制。"""
     seq = await connection.scalar(
         text(
             "SELECT last_seq FROM runtime.scope_event_heads "

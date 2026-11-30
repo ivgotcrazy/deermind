@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 展示检测题单和覆盖缺口，由外层决定能否确认开始检测。
 import { FileText } from '@lucide/vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { Button } from '../../components/ui/button';

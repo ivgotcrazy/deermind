@@ -1,3 +1,4 @@
+/** 创建教学模型的本地草稿条目，沿方法依赖查找前置及引用方。 */
 import type { BookTypes } from '../../../shared/book/editions';
 
 export type Model = BookTypes['TeachingModel'];

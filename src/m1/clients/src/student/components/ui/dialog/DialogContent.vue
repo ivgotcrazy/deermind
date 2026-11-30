@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 在 Portal 中组合遮罩、正文及关闭按钮，内容属性和事件传给弹窗正文。
 import type { DialogContentEmits, DialogContentProps } from 'reka-ui';
 import type { HTMLAttributes } from 'vue';
 import { X } from '@lucide/vue';

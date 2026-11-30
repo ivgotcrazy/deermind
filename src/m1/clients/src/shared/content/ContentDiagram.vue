@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 根据正文对象及关系绘制示意图，并以文本列出关系。
 import { computed, useId } from 'vue';
 import type { Diagram } from './types';
 

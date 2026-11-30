@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 编辑教材提取版的知识和教学任务，草稿保存在编辑副本中。
 import { computed, ref, toRaw, watch } from 'vue';
 import {
   ElButton,
@@ -140,6 +141,7 @@ function create(kind: 'knowledge' | 'composite') {
   open.value = true;
   trail.value = [];
 }
+// 交换两项任务的知识关联，确保原先配对的知识仍有对应任务。
 function pairWith(key: string) {
   const a = task.value,
     b = lookup(key);
@@ -188,6 +190,7 @@ async function persist() {
     busy.value = false;
   }
 }
+// 先查找引用此任务的方法；仍被依赖时保留任务，并列出需要修改的引用方。
 async function removeSelected() {
   if (!model.value || !task.value || !props.save) return;
   const current = task.value;

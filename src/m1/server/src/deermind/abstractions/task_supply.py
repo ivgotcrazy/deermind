@@ -1,9 +1,4 @@
-"""Interaction 和 Domain 共享的供题请求及结果事实。
-
-分层定位：abstractions（跨层合同）
-对外契约：供题请求/完成事件正文，及已供题目、未满足项结构。
-边界约束：只定义事件正文与结构，不含选题、生成与核验实现。
-"""
+"""Interaction 和 Domain 共享的供题请求及结果事实。"""
 
 from typing import Annotated, Literal
 from uuid import UUID

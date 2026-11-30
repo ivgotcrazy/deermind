@@ -1,10 +1,4 @@
-"""事务外准备事实附件；先存字节和文件登记，再供业务事务引用。
-
-分层定位：foundation（公共运行底座 / 事件附件）
-对外契约：FactAttachments 提供 JSON 附件保存、按所有者读取与事件正文外置准备。
-边界约束：访问范围先由事件登记校验；只返回身份引用，不授予裸 file_id 读取权限；
-大正文在事务外固化，不在持锁时写文件。
-"""
+"""事务外准备事实附件；先存字节和文件登记，再供业务事务引用。"""
 
 import asyncio
 import hashlib
@@ -51,7 +45,6 @@ class FactAttachments:
     ) -> Ref:
         """为已授权所有者保存固定JSON附件；只返回身份，不授予读取权限。"""
         encoded = canonical_json(content).encode("utf-8")
-        # 上限未配置或编码后超出上限，拒绝落附件。
         if max_bytes <= 0 or len(encoded) > max_bytes:
             raise ValueError("Fact attachment exceeds its limit")
         file = await self._save(encoded, actor, source, artifact_key)
@@ -91,13 +84,11 @@ class FactAttachments:
         # 逐条事件外置其过大正文；validate_inline 已先核验完整 DTO。
         for draft, (_, payload) in zip(drafts, validated, strict=True):
             records: list[FactRecord] = []
-            # 逐条事实记录判断保留内联还是转为文件附件。
             for record in payload.records:
                 # 准备阶段只接受内联正文，残留未解附件说明前置校验未过。
                 if not isinstance(record.content, InlineContent):
                     raise ValueError("Preparation requires a complete inline DTO")
                 content = canonical_json(record.content.value).encode("utf-8")
-                # 小正文保留内联，直接收进记录。
                 if len(content) <= INLINE_LIMIT:
                     records.append(record)
                     continue
@@ -146,7 +137,6 @@ class FactAttachments:
         )
         # 实际回读核验后才登记FileReceived，不能只凭写入返回值宣称完整保存。
         restored = await asyncio.to_thread(self.files.read, saved, max_bytes=len(content))
-        # 回读字节与原正文不符，判存储不一致，放弃登记。
         if restored != content:
             raise OSError("Prepared attachment does not match its DTO")
         file = FileObject(
@@ -167,7 +157,6 @@ class FactAttachments:
         except IntegrityError:
             # 并发以已提交登记为准，复用前重新核验。
             existing = await self.registry.by_artifact(artifact_key)
-            # 冲突后仍查不到登记记录，属异常，向上抛。
             if existing is None:
                 raise
             return await asyncio.to_thread(self._check_existing, existing, content, digest, source)

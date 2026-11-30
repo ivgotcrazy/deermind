@@ -37,6 +37,7 @@ PURPOSE = Purpose(
 
 
 def analysis_config() -> ExecutionConfig | None:
+    """复用已启用教材模型的连接配置，为领域分析固定独立的用途与预算。"""
     base = material_config()
     if base is None:
         # 未配置模型/预算，领域分析暂不可用。
@@ -64,6 +65,7 @@ def analysis_config() -> ExecutionConfig | None:
     )
 
 
+# 包含可追溯材料引用的领域分析输入，供后续步骤按固定用途送模。
 class AnalysisInput(FactModel):
     instructions: str
     prompt: str
@@ -72,10 +74,13 @@ class AnalysisInput(FactModel):
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
 class DomainAnalysisWorkflow(PydanticAIWorkflow):
+    """编排领域分析的受理、候选生成与保存。"""
+
     agent: ClassVar[Agent[CallHandle, BaseModel]]
 
     @workflow.run
     async def run(self, body: str) -> str:
+        """使用已登记的分析用途生成候选，失败时经生命周期入口留痕。"""
         run = RunInput.model_validate_json(body)
         try:
             await workflow.execute_activity("runtime.execution_started", body, **STEP_OPTIONS)
@@ -109,6 +114,8 @@ class DomainAnalysisWorkflow(PydanticAIWorkflow):
 
 
 class DomainAnalysisActivities:
+    """在 Activity 内读取领域材料并提交已验证的分析结果。"""
+
     def __init__(self, service: DomainAnalysis, calls: Calls) -> None:
         self.service = service
         self.calls = calls
@@ -119,6 +126,7 @@ class DomainAnalysisActivities:
 
     @activity.defn(name="domain.analysis_input")
     async def prepare(self, body: str) -> str:
+        """从固定输入建立材料和定义定位表，供候选引用核对。"""
         run = RunInput.model_validate_json(body)
         value = await self.service.input(run)
         materials, definitions = location_tables(value.payload)
@@ -140,6 +148,7 @@ class DomainAnalysisActivities:
 
     @activity.defn(name="domain.analysis_finish")
     async def finish(self, body: str, key: str) -> None:
+        """核对执行状态后读取本次候选，已完成的工作保留原结果。"""
         run = RunInput.model_validate_json(body)
         async with self.service.engine.connect() as connection:
             saved = await store.load(connection, run.execution_id)

@@ -1,4 +1,4 @@
-"""Publishing a book fixes local task identities and the criteria that assess them."""
+"""核对教材发布后固定的任务身份以及同一提炼版本上的评估标准。"""
 
 import unittest
 from datetime import UTC, datetime

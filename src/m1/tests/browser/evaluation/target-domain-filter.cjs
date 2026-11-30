@@ -1,4 +1,4 @@
-// Exercise the deployed target manager without creating textbooks or learning targets.
+// 在已部署后台联动筛选领域和课程，沿用已有教材和目标。
 const assert = require('node:assert/strict');
 const { mkdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -89,7 +89,7 @@ async function run() {
       await capture('target-empty-domain');
     }
 
-    // Provide two paginated choices and an empty target list without writing fixture data.
+    // 替身提供分页的领域选项和空目标列表，避免向集群写测试数据。
     await domain.selectOption('');
     await page.route('**/api/m1/textbooks?**', (route) => {
       const query = new URL(route.request().url()).searchParams;

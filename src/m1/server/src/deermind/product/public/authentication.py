@@ -31,6 +31,7 @@ class UsageGap(AuthModel):
     message: str
 
 
+# 会话对外只返回账号与使用缺口，登录秘密通过 Cookie 传递。
 class AccountView(AuthModel):
     account_id: UUID
     display_name: str
@@ -63,6 +64,8 @@ class AuthError(RequestError):
 
 @dataclass(frozen=True)
 class LoginResult:
+    """供入口拆分会话响应与 Cookie 令牌；令牌不进入对象的调试表示。"""
+
     view: SessionView
     token: str = field(repr=False)
 
@@ -72,6 +75,14 @@ class Authentication(Protocol):
 
     async def sign_in(
         self, login: str, password: str, source: str, old_token: str | None
-    ) -> LoginResult: ...
-    async def session(self, token: str | None, expected: str | None = None) -> SessionView: ...
-    async def sign_out(self, token: str | None, expected: str | None, csrf: str | None) -> None: ...
+    ) -> LoginResult:
+        """登录成功时返回供浏览器设置的秘密令牌，换号时撤销此浏览器原有的有效会话。"""
+        ...
+
+    async def session(self, token: str | None, expected: str | None = None) -> SessionView:
+        """读取当前有效会话，传入 expected 时同时检查会话是否已被替换。"""
+        ...
+
+    async def sign_out(self, token: str | None, expected: str | None, csrf: str | None) -> None:
+        """核对会话和 CSRF 后撤销登录，已无有效登录时视为退出完成。"""
+        ...

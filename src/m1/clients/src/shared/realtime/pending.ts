@@ -1,4 +1,4 @@
-/** Unconfirmed submissions belong to one account in one browser tab. */
+/** 在当前标签页按账号保存待核对的命令，供刷新后查询原收据。 */
 
 import { isResource, object } from './protocol';
 import type { Command, ReceiptView } from './protocol';
@@ -31,6 +31,7 @@ function command(value: unknown): value is Command {
   );
 }
 
+/** 仅恢复本账号可补查的命令；存储不可用或 JSON 损坏时由调用方报告。 */
 export function restorePending(accountId: string): PendingRequest[] {
   const raw = sessionStorage.getItem(STORAGE_KEY);
   if (!raw) return [];
@@ -48,6 +49,7 @@ export function restorePending(accountId: string): PendingRequest[] {
   return requests;
 }
 
+/** 刷新会丢失发送帧的确认状态，持久化时把仍在发送的命令记作待核对。 */
 export function persistPending(accountId: string, requests: Iterable<PendingRequest>): void {
   const entries = [...requests].filter((entry) => awaitingReceipt(entry.state));
   if (!entries.length) {

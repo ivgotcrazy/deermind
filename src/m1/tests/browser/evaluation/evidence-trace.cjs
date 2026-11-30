@@ -1,4 +1,4 @@
-// Verify both audit paths against submitted answers and Evaluation's published evidence.
+// 在已有作答的空间双向核对评价证据和原始事件，并用另一空间验证读取边界。
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -110,6 +110,7 @@ async function run() {
       (await exact.json()).items.map((item) => item.event_id),
       [event],
     );
+    // 使用真实存在的事件和另一个空间，404 才能证明系统检查了空间归属。
     const otherSpaces = await read(api);
     assert.equal(otherSpaces.status(), 200);
     const other = (await otherSpaces.json()).items.find((space) => space.space_id !== currentScope);

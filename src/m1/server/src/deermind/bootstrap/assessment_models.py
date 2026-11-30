@@ -62,6 +62,7 @@ class AssessmentAuthoring:
             )
             if saved is None or source.status != "published" or source.kind != "extraction":
                 raise RequestError(404, "not_found", "找不到该领域模型版本的评估标准。")
+            # 重试返回原命令保存的版本，当前草稿可能已被后续命令修改。
             if receipt.result_ref:
                 event_id = UUID(receipt.result_ref.id)
                 facts = await self.materials.reader.read_facts(

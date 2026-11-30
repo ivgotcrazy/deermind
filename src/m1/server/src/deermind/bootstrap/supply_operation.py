@@ -44,6 +44,7 @@ CHECK = Purpose(
 
 
 def supply_config() -> ExecutionConfig | None:
+    """复用教材模型连接，分别固定新题生成和独立核验的用途。"""
     base = material_config()
     if base is None:
         # 未配置模型/预算，供题生成与检查暂不可用。
@@ -67,11 +68,14 @@ def supply_config() -> ExecutionConfig | None:
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
 class SupplyWorkflow(PydanticAIWorkflow):
+    """编排供题生成和独立检查，业务接受由提交步骤决定。"""
+
     generate: ClassVar[Agent[CallHandle, BaseModel]]
     check: ClassVar[Agent[CallHandle, BaseModel]]
 
     @workflow.run
     async def run(self, raw: str) -> str:
+        """同一执行中先生成再核验候选，失败经生命周期入口留痕。"""
         run = RunInput.model_validate_json(raw)
         try:
             await workflow.execute_activity("runtime.execution_started", raw, **STEP_OPTIONS)
@@ -133,6 +137,8 @@ class SupplyWorkflow(PydanticAIWorkflow):
 
 
 class SupplyActivities:
+    """读取供题依据、准备独立检查并按固定执行保存结果。"""
+
     def __init__(self, service: GenerateSupply, calls: Calls) -> None:
         self.service = service
         self.calls = calls
@@ -143,10 +149,12 @@ class SupplyActivities:
 
     @activity.defn(name="domain.supply_context")
     async def prepare(self, raw: str) -> str:
+        """返回本次供题工作的固定依据。"""
         return (await self.service.basis(RunInput.model_validate_json(raw))).model_dump_json()
 
     @activity.defn(name="domain.supply_review_context")
     async def review(self, raw: str, candidate: str) -> str:
+        """以已保存的新题候选及供题依据准备独立核验材料。"""
         run = RunInput.model_validate_json(raw)
         basis = await self.service.basis(run)
         content = await self.calls.candidate_content(run, UUID(candidate))
@@ -154,6 +162,7 @@ class SupplyActivities:
 
     @activity.defn(name="domain.supply_commit")
     async def commit(self, raw: str, candidate: str, selected: str) -> None:
+        """在未完成的工作上读取生成和检查候选，提交供题结论。"""
         run = RunInput.model_validate_json(raw)
         async with self.service.engine.connect() as db:
             execution = await store.load(db, run.execution_id)

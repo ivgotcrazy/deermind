@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 学生阅读区的可折叠说明，通过 Reka 触发器同步展开状态与键盘操作。
 import { CollapsibleRoot, CollapsibleTrigger, CollapsibleContent } from 'reka-ui';
 import { ChevronDown } from '@lucide/vue';
 import { Button } from './button';

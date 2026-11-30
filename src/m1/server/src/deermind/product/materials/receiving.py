@@ -68,10 +68,12 @@ _SOURCE_VIEW = (
 
 
 def import_ref(identity: UUID) -> Ref:
+    """用导入编号标识教材接收范围，教材和各个原件另有身份。"""
     return Ref(owner="product", type="material_import", id=str(identity))
 
 
 def cursor_position(cursor: str | None, token: str) -> UUID | None:
+    """核对游标绑定的查询范围，从中恢复上页最后一个对象身份。"""
     if cursor is None:
         return None
     prefix, _, value = cursor.partition(".")
@@ -85,6 +87,7 @@ def cursor_position(cursor: str | None, token: str) -> UUID | None:
 
 
 async def require_empty_domain(db: AsyncConnection, domain_id: UUID) -> None:
+    """检查领域是否仍被有效课程或教材占用，供删除领域前核对。"""
     if await db.scalar(
         text("SELECT 1 FROM product.course WHERE domain_id=:id AND NOT deleted"), {"id": domain_id}
     ):
@@ -102,6 +105,8 @@ async def require_empty_domain(db: AsyncConnection, domain_id: UUID) -> None:
 
 
 class MaterialReceiving:
+    """登记管理员核验过的教材原件，并按所属导入提供回执、原件和元数据。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -122,6 +127,7 @@ class MaterialReceiving:
 
     @staticmethod
     def administrator(session: SessionView) -> UUID:
+        """仅从已认证的管理员会话取操作者编号。"""
         if session.account.role != "admin":
             # 教材管理仅限管理员。
             raise RequestError(403, "forbidden", "只有管理员可以管理教材。")
@@ -130,6 +136,7 @@ class MaterialReceiving:
     async def read_import(
         self, connection: AsyncConnection, identity: UUID, *, lock: bool = False
     ) -> RowMapping:
+        """按导入身份读取有效教材记录，写入前可要求锁定导入行。"""
         statement = _IMPORT + (" FOR UPDATE OF i" if lock else "")
         row = (await connection.execute(text(statement), {"id": identity})).mappings().one_or_none()
         if row is None:
@@ -140,6 +147,7 @@ class MaterialReceiving:
     async def authorize_upload(
         self, session: SessionView, domain: MaterialDomainRef, identity: UUID | None
     ) -> None:
+        """核对管理员、领域以及补件所属导入，使上传用途与教材一致。"""
         self.administrator(session)
         try:
             detail = await self.domain.read_object(
@@ -218,6 +226,7 @@ class MaterialReceiving:
     async def read_receipt(
         self, principal: UUID, _session_id: UUID, query: ReceiptQuery
     ) -> ReceiptView[MaterialResult]:
+        """按操作人、用途和导入范围回读原件登记的原请求结果。"""
         row = await self._receipt_row(principal, query.resource_id, query.request_id)
         if row is None:
             # 无收据记录，按未找到返回。
@@ -240,6 +249,7 @@ class MaterialReceiving:
     async def receive(
         self, session: SessionView, body: NewMaterial | AppendMaterial, identity: UUID | None = None
     ) -> MaterialReceipt:
+        """核验原件后登记或补件，通过原请求收据回读已受理或已拒绝的结果。"""
         principal = self.administrator(session)
         normalized = body.model_dump(mode="json")
         creating = isinstance(body, NewMaterial)
@@ -503,6 +513,7 @@ class MaterialReceiving:
         cursor: str | None,
         limit: int,
     ) -> TextbookList:
+        """按管理员与领域、名称筛选分页读取教材及处理状态。"""
         principal = self.administrator(session)
         token = sha256(canonical_json([str(principal), str(domain_id), name]).encode()).hexdigest()
         after = cursor_position(cursor, token)
@@ -540,6 +551,7 @@ class MaterialReceiving:
     async def detail(
         self, session: SessionView, textbook_id: UUID, cursor: str | None, limit: int
     ) -> MaterialDetail:
+        """按所选教材分页读取来源记录，同时提供可确认的删除范围。"""
         principal = self.administrator(session)
         token = sha256(canonical_json([str(principal), str(textbook_id)]).encode()).hexdigest()
         after = cursor_position(cursor, token)
@@ -620,10 +632,12 @@ class MaterialReceiving:
     async def download(
         self, session: SessionView, source_id: UUID, file_id: UUID
     ) -> tuple[BinaryIO, str, int, str]:
+        """核对管理员会话后打开指定来源的原件，流由调用方关闭。"""
         self.administrator(session)
         return await self.open_original(source_id, file_id)
 
     async def open_original(self, source_id: UUID, file_id: UUID) -> tuple[BinaryIO, str, int, str]:
+        """核对登记摘要、原件类别与媒体类型后打开原件，返回流及下载元数据。"""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(

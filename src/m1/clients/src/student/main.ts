@@ -1,3 +1,4 @@
+/** 学生端 Vue 入口，装配阅读主题和共用页面所需的学生控件。 */
 import { createApp } from 'vue';
 import '../shared/styles/base.css';
 import './learning-theme.css';

@@ -1,3 +1,4 @@
+/** 将教材版本的内容树、提取任务和章节关联整理为两端共用的阅读结构。 */
 import type { components } from '../../../../contracts/generated/http/schema';
 import { get } from '../api/http';
 
@@ -69,6 +70,7 @@ export function sectionOf(nodes: Node[], id: string): string {
   return '';
 }
 
+/** 传入提取版编号，沿它固定的树版本组织章节，保留任务关联所依据的提取修订。 */
 export async function fixedChapters(session: BookSession, book: string, id: string) {
   const extraction = await get(editionPath, { session, params: { book, edition: id } });
   const tree = await get(editionPath, { session, params: { book, edition: extraction.tree_id! } });

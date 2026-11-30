@@ -1,3 +1,4 @@
+// 从学生端准备题单，区分可确认的方案和当前选定方法没有适用题目的情况。
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');

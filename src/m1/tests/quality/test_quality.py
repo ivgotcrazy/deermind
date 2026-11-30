@@ -1,4 +1,4 @@
-"""Prove the checks reject defects, rather than merely accepting clean files."""
+"""用故意违规的最小样例验证静态检查会拒绝错误。"""
 
 import json
 import os

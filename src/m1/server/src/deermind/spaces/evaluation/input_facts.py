@@ -26,6 +26,7 @@ PREPARED = "EvaluationInputPrepared"
 INPUT = "evaluation.evaluation_input"
 
 
+# 引用与摘要共同定位触发时所取原文，评价输入另行固定领域版本。
 class MaterialLocator(FactModel):
     role: EvaluationMaterialRole
     ref: EventPartRef
@@ -43,6 +44,7 @@ class CandidateMethod(FactModel):
     chapter_sources: list[Ref]
 
 
+# 候选范围保留原任务、Claim 及可归因的方法版本，后续解释从此范围选择。
 class CandidateTask(FactModel):
     task_ref: TaskRef
     claim_ref: ClaimRef
@@ -87,6 +89,7 @@ class InputPrepared(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对输入记录的所有者、空间与触发事件，并要求源序号为正。"""
     # 正文类型、所有者引用、触发事件与记录基数须一致。
     if (
         not isinstance(payload, InputPrepared)
@@ -100,7 +103,7 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
     if record.record_type != INPUT or not isinstance(record.content, InlineContent):
         raise ValueError("Evaluation input requires its complete record")
     body = InputRecord.model_validate_json(canonical_json(record.content.value))
-    # 输入标识、所有者、范围、触发事件与源序号必须与事件逐项对得上。
+    # 输入记录按事件确定空间和触发身份，源序号须能用于有序扫描。
     if (
         str(body.input_id) != record.record_id
         or record.record_id != draft.owner_ref.id
@@ -117,6 +120,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """依一次输入准备事实保存有界材料记录，并用应用收据防止重复投影。"""
     async with application(db, INPUT, 1, event.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:

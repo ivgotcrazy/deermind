@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按章节对照本批与前批候选，支持从候选的来源引用查看原件。
 import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { ElButton, ElDialog, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
@@ -82,6 +83,7 @@ function release() {
   url.value = '';
 }
 onBeforeUnmount(release);
+// 切换预览会使前次读取失效。晚到的原件 URL 仍需释放。
 async function inspect(source: Body['source_refs'][number]) {
   release();
   const request = generation;

@@ -1,4 +1,4 @@
-// Isolated E01-18 browser test with the fixture API and the same-origin HTTPS proxy.
+// 经同源 HTTPS 代理连接隔离夹具，核对基础链中断后浏览器拿到的最终结果。
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { writeFile } = require('node:fs/promises');
@@ -153,7 +153,7 @@ async function run() {
     assert.ok(cookie?.secure && cookie.httpOnly);
     await control(context, { busy: false, drop_next_receipt: false, restart_worker: false });
 
-    // Repeating the same request after completion returns the saved result and identities.
+    // 完成后重放原请求，比较业务编号才能确认复用了原结果。
     const normal = scenario(page, 'normal');
     const normalId = await normal.id();
     const notification = observed.sockets.at(-1).waitForEvent('framereceived', {
@@ -206,7 +206,7 @@ async function run() {
     assert.equal(duplicate.receipt_ref, first.receipt_ref);
     assert.equal(duplicate.execution_ref, first.execution_ref);
 
-    // Drop the socket after the server has saved acceptance and before its reply reaches Chromium.
+    // 在服务端已保存受理、浏览器尚未收到答复之间断开连接，制造不确定的提交结果。
     const lost = scenario(page, 'lost');
     const lostId = await lost.id();
     await control(context, { drop_next_receipt: true });
@@ -227,7 +227,7 @@ async function run() {
     const recovered = await readReceipt(context, lostId);
     const lostEvents = await assertResult(recovered, observed);
 
-    // Worker replacement is independent from the browser connection and submission.
+    // 单独更换 Worker，以区分执行恢复与浏览器重新提交。
     const worker = scenario(page, 'worker');
     const workerId = await worker.id();
     const workerConnectionCount = observed.sockets.length;
@@ -241,7 +241,7 @@ async function run() {
     const resumed = await readReceipt(context, workerId);
     const workerEvents = await assertResult(resumed, observed);
 
-    // A pre-admission refusal must leave no receipt until the user sends again.
+    // 受理前被拒绝时没有收据，只有学生再次发送才产生新的提交。
     const busy = scenario(page, 'busy');
     const busyId = await busy.id();
     await control(context, { busy: true });

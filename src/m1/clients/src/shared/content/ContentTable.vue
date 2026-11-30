@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按正文列定义展示数据，区分待填、原文缺失与识别不清的单元格。
 import type { DataTable } from './types';
 
 defineProps<{ table: DataTable; caption: string }>();

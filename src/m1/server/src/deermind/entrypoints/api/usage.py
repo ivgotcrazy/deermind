@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request, Response
 router = APIRouter(prefix="/api/m1", tags=["usage"])
 
 
+# 读取 Cookie 会话所属账号的使用条件和确认状态。
 @router.get(
     "/usage-conditions",
     response_model=UsageView,
@@ -32,6 +33,7 @@ async def conditions(request: Request, response: Response) -> UsageView:
     return await service.view(session)
 
 
+# 按预期会话和 CSRF 提交学生本人的确认。
 @router.post(
     "/usage-confirmations",
     response_model=ConfirmUsageResponse,

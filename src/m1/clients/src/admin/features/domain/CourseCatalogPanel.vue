@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按领域维护课程目录，打开课程时将名称传给外层导航。
 import { ref, onMounted } from 'vue';
 import {
   ElButton,

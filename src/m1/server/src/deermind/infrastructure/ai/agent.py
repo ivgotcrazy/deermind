@@ -43,6 +43,7 @@ class ToolContext(TemporalRunContext[CallHandle]):
 
     @classmethod
     def serialize_run_context(cls, ctx: RunContext[Any]) -> dict[str, Any]:
+        """按最后一条模型响应固定工具序号，使重试能定位同一动作。"""
         # Any仅用于SDK序列化扩展点；位置由程序从本轮已保存模型响应计算。
         result = super().serialize_run_context(ctx)
         responses = [message for message in ctx.messages if isinstance(message, ModelResponse)]
@@ -159,7 +160,7 @@ def build_agent(
             != purpose.prompt_ref
             or binding.schema_ref != purpose.schema_ref
         ):
-            # 模型标识、用途或合同/提示词/schema 引用与本 Agent 登记不符，拒绝解析。
+            # 提示词允许恢复已受理的旧版本，其余身份字段及候选 Schema 须与登记一致。
             raise AIRejected("configuration_unavailable")
         return ControlledModel(ctx.deps, calls, credentials, factory=factory)
 

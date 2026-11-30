@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按行预览指引正文，带井号的标题单列，其他内容作为文本显示。
 import { computed } from 'vue';
 const props = defineProps<{ body: string }>();
 const lines = computed(() =>

@@ -1,4 +1,4 @@
-"""Derive a goal from the fixed adoption and preserve every completed calculation."""
+"""按空间采用的目标推导达成情况，保留每次完成计算的依据。"""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -35,10 +35,13 @@ TRIGGER = "LearningTargetApplied"
 
 
 def result_ref(identity: UUID) -> Ref:
+    """标识一次已经保存的目标评价，独立于空间当前结果指针。"""
     return Ref(owner="evaluation", type="goal_evaluation", id=str(identity))
 
 
 class GoalResults:
+    """基于已采用的目标和掌握快照计算结果，分别记录历史结果与当前适用性。"""
+
     def __init__(
         self,
         store: EventStore,
@@ -62,6 +65,7 @@ class GoalResults:
 
     @staticmethod
     async def progress(db: AsyncConnection, scope: UUID) -> Literal["pending", "failed"] | None:
+        """按当前在办源事件查询评价进度，区分待办、失败和无在办执行。"""
         row = (
             await db.execute(
                 text("""
@@ -81,6 +85,7 @@ class GoalResults:
         return "failed" if row.state in {"failed", "cancelled"} else "pending"
 
     async def receive(self, db: AsyncConnection, notice: EventNotice) -> Acceptance:
+        """按触发事件计算并保存目标判断，过期依据的结果仅留历史。"""
         scope, cause = notice.scope_id, notice.event_id
         is_mastery = notice.event_type == mastery_facts.COMPLETED
         data = await self.reader.read_facts(
@@ -253,6 +258,7 @@ class GoalResults:
     async def read_snapshot(
         db: AsyncConnection, scope: UUID, pinned: Ref | None
     ) -> mastery_facts.MasterySnapshot | None:
+        """给定固定引用时按空间回读该快照，否则读取当前掌握头。"""
         # 指定了快照引用时按编号回读，否则取范围当前头快照。
         if pinned:
             row = await db.scalar(
@@ -342,6 +348,7 @@ class GoalResults:
     async def current(
         db: AsyncConnection, scope: UUID, target_basis: UUID
     ) -> GoalEvaluation | None:
+        """读取该空间与所选目标依据对应的当前判断，尚未发布时返回空。"""
         raw: JsonValue = await db.scalar(
             text(
                 "SELECT to_jsonb(g)-'source_event_id' FROM evaluation.goal_current c "
@@ -356,7 +363,7 @@ class GoalResults:
     async def current_reference(
         db: AsyncConnection, scope: UUID, target_basis: UUID
     ) -> UUID | None:
-        """Identify the current result without expanding the target decision."""
+        """读取当前结果的引用，供调用方固定后续查询的版本。"""
         return await db.scalar(
             text(
                 "SELECT current_result_ref FROM evaluation.goal_current "
@@ -369,7 +376,7 @@ class GoalResults:
     async def fixed_result(
         db: AsyncConnection, scope: UUID, target_basis: UUID, identity: UUID
     ) -> GoalEvaluation | None:
-        """Read a previously published result for the specified adopted target."""
+        """按指定的目标采用记录读取已发布的计算结果。"""
         raw: JsonValue = await db.scalar(
             text(
                 "SELECT to_jsonb(g)-'source_event_id' FROM evaluation.goal_evaluation g "

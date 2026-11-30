@@ -265,6 +265,7 @@ def reset(server_image: str | None = None) -> None:
     print(f"重置本机开发库 {DB}，镜像 {image}", flush=True)
     try:
         maintenance_pod(image)
+        # 镜像和工作区用迁移文件全文算摘要，先核对两者，避免停服务后才发现镜像过期。
         run_in_pod("check", local_migration_digest())
         stop_writers()
         print("API 和 Worker 已停止，正在清理旧工作和消息。", flush=True)
@@ -282,6 +283,7 @@ def reset(server_image: str | None = None) -> None:
         )
         if counts != "2|0|0|0":
             raise RuntimeError("初始化后账号、教材、空间或目标数量不符合预期")
+        # 到这里账号和空库都已核对，才允许写入方接流量；初始化中途失败应保持停写。
         kube("scale", *APPS, "--replicas=1")
         for app in APPS:
             kube("rollout", "status", app, "--timeout=180s")

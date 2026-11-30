@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request, Response
 router = APIRouter(prefix="/api/m1/interaction/activity-configs", tags=["interaction"])
 
 
+# 只对管理员公开所选活动类型的配置，可按指定引用读取。
 @router.get(
     "/{activity_type}",
     response_model=ConfigView,
@@ -34,6 +35,7 @@ async def read_config(
     return await service.detail(activity_type, config_ref)
 
 
+# 写配置时核对会话和 CSRF，并将实际管理员身份传给保存服务。
 @router.put(
     "/{activity_type}",
     response_model=ConfigReceipt,

@@ -1,6 +1,8 @@
+/** 在管理端地址片段中记录空间、事件和证据位置，供前进、后退或刷新时恢复。 */
 export function spacePosition() {
   return new URLSearchParams(location.hash.split('?')[1] ?? '');
 }
+/** 合并当前片段参数，空值删除该项。默认替换位置，显式导航才增加历史条目。 */
 export function rememberSpace(values: Record<string, string | undefined>, push = false) {
   const query = spacePosition();
   for (const [key, value] of Object.entries(values)) {

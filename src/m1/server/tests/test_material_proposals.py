@@ -46,6 +46,7 @@ class MaterialProposalTests(unittest.TestCase):
                 }
             )
 
+        # 相邻窗口故意重复同一批页：每个窗口都要交代覆盖情况，合并后每页只计一次。
         batches = [chunk(pages[:6]), chunk(pages[2:]), chunk(pages[6:])]
         result = merge_proposals(batches, pages, neighbors=True)
         self.assertEqual([p.source_id for p in result.coverage], [p.source_id for p in pages])

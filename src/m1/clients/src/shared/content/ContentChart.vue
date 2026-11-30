@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 依据正文中的数据表绘图，无法忠实表现刻度或数据时保留表格读法。
 import { useClientControls } from '../ui/clientControls';
 const { Disclosure } = useClientControls();
 import { useElementSize } from '@vueuse/core';
@@ -27,7 +28,7 @@ function values(column: string): string[] | undefined {
 }
 
 const categories = computed(() => values(chart.category_column));
-// Keep labels at reading size. Scroll only if the individual categories actually need the space.
+// 按类别文字预留横向空间，较窄的阅读栏仍可滚动查看完整标签。
 const minimumWidth = computed(() => {
   const labels = categories.value ?? [];
   const labelWidth = Math.max(36, ...labels.map((label) => Array.from(label).length * 14 + 12));

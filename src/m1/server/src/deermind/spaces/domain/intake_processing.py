@@ -44,6 +44,8 @@ from deermind.spaces.domain.public import (
 
 @dataclass(frozen=True)
 class Plan:
+    """保存锁前准备的关联结果与待写事件，锁内重算后才能提交。"""
+
     result: IntakeActionResult
     drafts: list[EventDraft]
     instance_version: facts.InstanceVersion | None = None
@@ -61,6 +63,8 @@ def _record(name: str, identity: str, body: dict[str, object]) -> FactRecord:
 
 
 class IntakeProcessing:
+    """将管理员确认的入库计划转为领域事实，与待办修订在同一事务内保存。"""
+
     def __init__(self, analysis: DomainAnalysis) -> None:
         self.analysis = analysis
         self.intake = analysis.intake
@@ -71,6 +75,7 @@ class IntakeProcessing:
         connection: AsyncConnection,
         notice: EventNotice,
     ) -> Acceptance:
+        """在受影响领域逐一作废来自被删除教材的待办，保留来源事件。"""
         selected = {"source": f"{notice.scope_id}:%"}
         domains = (
             await connection.scalars(
@@ -415,6 +420,7 @@ class IntakeProcessing:
         ), ref
 
     async def parent_instance(self, connection: AsyncConnection, item: IntakeItem) -> InstanceView:
+        """从父待办的处理结果或已有实例引用解析父题版本。"""
         reference = item.parent_instance_ref
         if reference is None and item.parent_item_id is not None:
             pending = await self.intake.item(connection, item.domain_id, item.parent_item_id)
@@ -430,6 +436,7 @@ class IntakeProcessing:
         return parent
 
     async def read_parent(self, domain_id: UUID, item_id: UUID) -> InstanceView:
+        """在本领域回读题内参考所依赖的父题实例。"""
         async with self.engine.connect() as connection:
             item = await self.intake.item(connection, domain_id, item_id)
             return await self.parent_instance(connection, item)
@@ -530,6 +537,7 @@ class IntakeProcessing:
         principal: UUID,
         command: IntakeAction,
     ) -> IntakeActionReceipt:
+        """按固定来源准备处理计划，在领域锁内复核后共同写入对象、待办结果与收据。"""
         identity = uuid5(domain_id, f"{PROCESS_INTAKE}:{principal}:{command.request_id}")
         normalized = {**command.model_dump(mode="json"), "item_id": str(item_id)}
         signature = digest(normalized)
@@ -635,7 +643,7 @@ class IntakeProcessing:
                     # 待办处理结果投影到 intake_item。
                     await facts.project_items(connection, event)
                 elif event.draft.event_type == facts.SAVED:
-                    # 定义保存事件：先校验实例内容，再落实例投影。
+                    # 实例事实可能引用同批发布的定义，写实例投影前用当前事务中的定义核对。
                     assert plan.instance_version is not None
                     await validate_instance(connection, domain_id, plan.instance_version.content)
                     await facts.project_instance(connection, event, plan.instance_version)
@@ -659,6 +667,7 @@ class IntakeProcessing:
         _session: UUID,
         query: ReceiptQuery,
     ) -> ReceiptView[IntakeActionResult]:
+        """按领域、操作人和原请求找到待办处理的结果事实。"""
         domain = query.resource_id
         identity = uuid5(domain, f"{PROCESS_INTAKE}:{principal}:{query.request_id}")
         async with self.engine.connect() as connection:

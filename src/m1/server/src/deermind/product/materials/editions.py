@@ -1,4 +1,4 @@
-"""Manage whole-book drafts and immutable published editions."""
+"""管理整本教材的草稿、发布版本及其引用关系。"""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -37,6 +37,7 @@ _COLUMNS = "edition_id,textbook_id,kind,number,tree_id,status,revision,created_a
 
 
 async def pages_of(db: AsyncConnection, book: UUID) -> list[BookPage]:
+    """按原件登记顺序展开该教材的物理页和印刷页标。"""
     rows = await db.execute(
         text("""
         SELECT s.* FROM product.material_source s JOIN product.textbook t USING(import_id)
@@ -61,6 +62,7 @@ async def pages_of(db: AsyncConnection, book: UUID) -> list[BookPage]:
 async def read_edition(
     db: AsyncConnection, book: UUID, edition: UUID, page: UUID | None = None
 ) -> Edition:
+    """从指定教材回读未丢弃的版本，给定页码身份时仅展开覆盖该页的节点。"""
     row = (
         (
             await db.execute(
@@ -104,22 +106,26 @@ async def read_edition(
         )
     )
 
+    # 只有进入编辑流程的旧草稿才转换结构，已发布版本继续按原样读取。
     if result.status == "draft" and isinstance(result.teaching, list):
         return result.model_copy(update={"teaching": copy_legacy(result.teaching)})
     return result
 
 
 class MaterialEditions:
+    """按教材读写内容树与提炼版，已发布内容通过复制建立下一份草稿。"""
+
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
         self.engine = materials.engine
 
     async def pages(self, book: UUID) -> list[BookPage]:
+        """读取指定教材已登记的物理页，顺序沿用原件登记顺序。"""
         async with self.engine.connect() as db:
             return await pages_of(db, book)
 
     async def for_target(self, book: UUID, target: UUID, revision: int) -> StudentBook | None:
-
+        """沿目标修订绑定的提炼版及其内容树回读，缺少绑定时返回空。"""
         async with self.engine.connect() as db:
             identity = await db.scalar(
                 text(
@@ -150,6 +156,7 @@ class MaterialEditions:
             )
 
     async def listing(self, book: UUID) -> list[EditionInfo]:
+        """列出该教材尚未丢弃的版本元数据，不展开整棵内容树。"""
         async with self.engine.connect() as db:
             rows = await db.execute(
                 text(
@@ -161,10 +168,12 @@ class MaterialEditions:
             return [EditionInfo.model_validate(dict(row)) for row in rows.mappings()]
 
     async def detail(self, book: UUID, edition: UUID, page: UUID | None = None) -> Edition:
+        """按教材身份和版本身份回读，可只展开覆盖单页的节点。"""
         async with self.engine.connect() as db:
             return await read_edition(db, book, edition, page)
 
     async def usage(self, book: UUID, edition: UUID) -> list[EditionUsage]:
+        """按目标修订列出引用此提炼版的使用位置。"""
         async with self.engine.connect() as db:
             rows = await db.execute(
                 text("""
@@ -188,7 +197,7 @@ class MaterialEditions:
             ]
 
     async def catalog(self, book: UUID, edition: UUID | None) -> list[MapTask]:
-        """Read this book's published catalogue. Explicit versions never fall back to latest."""
+        """读取本书的已发布目录。省略版本时才选取最新发布版。"""
         async with self.engine.connect() as db:
             if edition is None:
                 edition = await db.scalar(
@@ -206,6 +215,7 @@ class MaterialEditions:
             return value.entries
 
     async def persist(self, db: AsyncConnection, actor: Ref, value: Edition, request: UUID) -> None:
+        """将完整版本写成教材事件并投影，事务由调用方管理。"""
         scope = ("textbook", value.textbook_id)
         event = uuid4()
         owner = Ref(
@@ -240,6 +250,7 @@ class MaterialEditions:
     async def command(
         self, session: SessionView, book: UUID, identity: UUID, cmd: EditionCommand
     ) -> EditionInfo:
+        """按管理员提交的基线修订编辑教材，在同一事务中落版本事实、投影和收据。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
         async with self.engine.begin() as db:
@@ -265,6 +276,7 @@ class MaterialEditions:
                     .mappings()
                     .one()
                 )
+                # 重试时教材可能已再次修订，返回原命令的状态和收据登记的修订号。
                 status = {"publish": "published", "discard": "discarded"}.get(cmd.action, "draft")
                 return EditionInfo.model_validate(
                     {**dict(row), "status": status, "revision": receipt.result_ref.revision}
@@ -277,6 +289,7 @@ class MaterialEditions:
             ).one_or_none()
             if not imported:
                 raise RequestError(404, "not_found", "教材不存在。")
+            # 同一本教材的命令锁住导入行后再读修订，复制草稿也在此锁内分配版号。
             await self.materials.read_import(db, imported.import_id, lock=True)
             value = await read_edition(db, book, identity)
             if value.revision != cmd.revision:
@@ -328,6 +341,7 @@ class MaterialEditions:
                         entries, members, paths = build_teaching(
                             value.edition_id, value.teaching, tree.nodes
                         )
+                        # 领域成员和检验路径随教材版本共同提交，发布引用才能在提交后解析。
                         await self.materials.domain.publish_members(
                             db,
                             imported.domain_id,
@@ -379,6 +393,7 @@ class MaterialEditions:
 async def new_draft(
     db: AsyncConnection, template: Edition, identity: UUID, *, base: UUID | None = None
 ) -> Edition:
+    """在调用方的教材写事务中从模板创建独立的新草稿和版号。"""
     number = await db.scalar(
         text(
             "SELECT coalesce(max(number),0)+1 FROM product.material_edition "

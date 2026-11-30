@@ -1,4 +1,4 @@
-// Exercise the deployed admin wizard with an actual published course and assessment.
+// 以已发布课程和评估标准走完学习目标向导，检查保存后的要求。
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { mkdirSync } = require('node:fs');

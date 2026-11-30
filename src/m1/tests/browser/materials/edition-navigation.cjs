@@ -1,4 +1,4 @@
-// Verify the published fixture through both deployed clients. Each role uses its own browser context.
+// 使用两个独立浏览器上下文，在管理端与学生端核对同一已发布教材版本。
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { readFileSync, mkdirSync } = require('node:fs');

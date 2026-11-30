@@ -13,6 +13,7 @@ from pydantic import Field
 CHAPTER_ACTION = "product.save_chapter_association"
 
 
+# 新增时由服务端分配身份，更新或移除须带回所见关联及其修订。
 class ChapterAssociationCommand(FactModel):
     request_id: RequestId
     action: Literal["add", "update", "remove"]
@@ -44,13 +45,17 @@ class ChapterAssociationList(FactModel):
 
 
 class ChapterAssociationService(Protocol):
+    """按教材章节管理任务和方法的采用，修订或移除时核对现有关联版本。"""
+
     async def decide(
         self,
         session: SessionView,
         textbook_id: UUID,
         chapter_id: UUID,
         command: ChapterAssociationCommand,
-    ) -> ChapterAssociationReceipt: ...
+    ) -> ChapterAssociationReceipt:
+        """保存所选任务与方法的决定，返回其版本、知识来源及本次请求收据。"""
+        ...
 
     async def list(
         self,

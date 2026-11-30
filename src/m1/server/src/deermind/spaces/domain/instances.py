@@ -28,6 +28,7 @@ async def load_instance(
     identity: UUID,
     version: int | None = None,
 ) -> InstanceView:
+    """在指定领域读取题目版本及其删除标记；省略版本时沿身份头读取。"""
     row = (
         await connection.execute(
             text(
@@ -40,7 +41,6 @@ async def load_instance(
         )
     ).one_or_none()
     if row is None:
-        # 实例不存在或指定版本已删除。
         raise RequestError(404, "not_found", "找不到此题目实例。")
     return InstanceView(
         instance_ref=InstanceRef(object_id=identity, version=row.version),
@@ -54,6 +54,7 @@ async def require_definition(
     domain_id: UUID,
     reference: TaskRef | SolutionRef | KnowledgeRef,
 ) -> dict[str, object]:
+    """只接受该领域中确实存在且可采用的固定定义。"""
     value = await connection.scalar(
         text(
             "SELECT v.content FROM domain.object_identity i "
@@ -102,6 +103,7 @@ async def validate_instance(
     domain_id: UUID,
     instance: TaskInstance,
 ) -> None:
+    """核对题干、答案及题内解法与其任务、方法和知识引用一致。"""
     if instance.statement.role != "statement" or not instance.statement.blocks:
         # 题面须为 statement 且含正文块。
         raise RequestError(400, "invalid_request", "题面正文必填。")
@@ -175,6 +177,7 @@ def instance_event(
     action: Literal["create", "update", "soft_delete"],
     checks: list[Ref],
 ) -> tuple[EventDraft, facts.InstanceVersion]:
+    """准备一次题目版本事实，保留前序版本以便追加时核对。"""
     version = previous.version + 1 if previous else 1
     reference = InstanceRef(object_id=identity, version=version)
     value = facts.InstanceVersion(

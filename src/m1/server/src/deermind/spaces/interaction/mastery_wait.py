@@ -1,4 +1,4 @@
-"""Wait for the publication of the exact answer needed by a follow-up."""
+"""等待指定作答的掌握结果发布，供后续反馈使用。"""
 
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
@@ -27,6 +27,8 @@ PROBE = Ref(owner="interaction", type="wait_policy", id="answer_mastery", revisi
 
 
 def policy(find: Callable[[AsyncConnection, UUID, UUID], Awaitable[Match | None]]) -> Policy:
+    """等待同空间、同触发的掌握发布，超时保存专门的等待结果引用。"""
+
     async def probe(db: AsyncConnection, work: Execution, condition: Condition) -> Match | None:
         key = condition.result_key
         # 等待结果必须是本空间 evaluation 产出的信念结果。
@@ -68,6 +70,7 @@ async def wait_for_mastery(
     run: RunInput,
     waits: Waits,
 ) -> MasteryFollowUp | None:
+    """在末轮已关闭且采用仍一致时登记掌握等待，并保留执行剩余时间。"""
     async with conversation.engine.begin() as db:
         work = await store.active(db, registry, run, "step")
         current = await history.current(db, work.scope_id)
@@ -130,6 +133,7 @@ async def follow_up_context(
     reference: Ref,
     question: ReadQuestion,
 ) -> str:
+    """按原等待的轮次和采用组织反馈，避免把旧评价用于新的检测。"""
     async with context.engine.begin() as db:
         work = await store.active(db, context.registry, saved.waiting.run, "step")
         # 跟进上下文所属轮次已变化，不沿用旧掌握上下文。
@@ -161,6 +165,7 @@ async def complete_mastery_follow_up(
     saved: MasteryFollowUp,
     wording: str | None,
 ) -> None:
+    """将指定作答的反馈保存到原回合，轮次已切换时提示其归属。"""
     run = saved.waiting.run
     async with conversation.engine.begin() as db:
         work = await store.lock_owned(db, registry, run.execution_id)

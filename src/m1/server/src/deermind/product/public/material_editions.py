@@ -1,4 +1,4 @@
-"""Contracts for the textbook editor and the fixed student reading edition."""
+"""教材编辑所用的版本合同及学生按目标版本读取的教材视图。"""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -32,6 +32,7 @@ type NodeKind = Literal[
 type EditionKind = Literal["tree", "extraction"]
 
 
+# index 是原件中的物理页，printed 是原书印刷页标，两者可不同。
 class BookPage(FactModel):
     page_id: UUID
     source_id: UUID
@@ -41,6 +42,7 @@ class BookPage(FactModel):
     printed: str | None
 
 
+# 同一父级下的 sibling_order 决定阅读次序，覆盖原页供回查出处。
 class ContentNode(FactModel):
     node_id: JsonUUID
     parent_id: JsonUUID | None
@@ -83,6 +85,7 @@ class TeachingConcept(FactModel):
     test_method: Name
 
 
+# 旧提炼版按任务嵌套方法和知识；复制为新草稿时才转换为下方的局部键模型。
 class TeachingTask(FactModel):
     chapter_id: JsonUUID
     name: Name
@@ -131,11 +134,13 @@ class ModelTask(FactModel):
     methods: list[ModelMethod]
 
 
+# 草稿中的 key 用于同版互引，发布时才映射成领域对象的固定编号。
 class TeachingModel(FactModel):
     knowledge: list[ModelKnowledge]
     tasks: list[ModelTask]
 
 
+# number 是教材同类版本的版号，revision 识别该版草稿的并发编辑。
 class EditionInfo(FactModel):
     edition_id: UUID
     textbook_id: UUID
@@ -185,6 +190,7 @@ class EditionUsage(FactModel):
     title: str
 
 
+# 目标固定提炼版，再由该版定位对应内容树及教学模型局部键。
 class StudentBook(FactModel):
     tree: Edition
     extraction: Edition

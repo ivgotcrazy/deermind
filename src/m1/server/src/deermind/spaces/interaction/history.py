@@ -136,6 +136,8 @@ async def current(db: AsyncConnection, scope: UUID) -> CurrentConversation:
 
 
 class LifecycleContext(TypedDict):
+    """为动作识别提供当前活动、返回位置和可恢复清单，正式提交时仍须复核。"""
+
     enabled: bool
     current: str
     path: list[str]
@@ -178,6 +180,7 @@ async def lifecycle_context(
 
 
 async def current_round(db: AsyncConnection, activity_id: UUID) -> DetectionRoundView | None:
+    """回读活动的最近检测轮与题单进度，用剩余项判断能否继续。"""
     row = (
         await db.execute(
             text(

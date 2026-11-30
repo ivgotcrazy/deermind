@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 读取旧版教学任务数组，供管理员回看历史知识及其关联任务。
 import { computed, ref } from 'vue';
 import { ElTabs, ElTabPane, ElButton, ElDrawer, ElEmpty } from 'element-plus';
 import type { Edition, BookTypes } from '../../../shared/book/editions';

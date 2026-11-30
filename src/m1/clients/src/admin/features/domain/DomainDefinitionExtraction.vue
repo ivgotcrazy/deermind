@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 从待入库条目提取定义候选，管理员采用后才发起独立的定义写入。
 import { ElButton, ElDialog } from 'element-plus';
 import { onBeforeUnmount, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -39,6 +40,7 @@ function showError(cause: unknown) {
   error.value = cause instanceof Error ? cause.message : '无法完成本次操作。';
 }
 
+// 受理阶段仅轮询原请求，完成后由管理员单独决定是否采用候选。
 async function receipt() {
   if (!requestId || lifecycle.signal.aborted) return;
   try {

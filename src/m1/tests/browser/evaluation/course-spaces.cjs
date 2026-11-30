@@ -1,4 +1,4 @@
-// Walk real course applications and their asynchronous goal results in the M1 K3s cluster.
+// 在 K3s 确认课程应用后进入学习空间，等异步评价完成再核对目标结果。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
@@ -242,7 +242,7 @@ async function run() {
     await dialog.waitFor({ state: 'hidden' });
     assert.deepEqual(await head(), applied.application_ref);
     await confirmApplication.click();
-    // The POST really commits before the lost response forces a receipt lookup.
+    // 先让服务端提交成功再丢弃响应，使浏览器必须补查已存在的收据。
     await admin.page.route(
       '**/api/m1/course-applications/confirmations',
       async (route) => {

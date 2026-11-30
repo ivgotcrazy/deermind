@@ -1,4 +1,4 @@
-// Verify manual graph editing against a disposable copy on the target cluster.
+// 在教材版本的测试副本上手工编辑知识任务和方法依赖，核对发布前的图结构。
 const assert = require('node:assert/strict');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');

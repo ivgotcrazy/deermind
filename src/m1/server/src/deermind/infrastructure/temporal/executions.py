@@ -25,6 +25,7 @@ class Transport:
         self.limits = limits
 
     async def start(self, command: Dispatch) -> str:
+        """以已保存的工作流编号启动；同号已启动时核对固定输入后复用。"""
         remaining = (command.run.deadline_at - datetime.now(UTC)).total_seconds()
         if remaining <= 0:
             # 已过运行截止时间，不再启动新执行。
@@ -95,6 +96,7 @@ class Transport:
             ).cancel(rpc_timeout=timedelta(seconds=self.limits.request_seconds))
 
     async def running(self, command: Dispatch) -> bool:
+        """核对工作流输入后查询是否运行，查无执行时报告 ExecutionNotFound。"""
         try:
             description = await self.client.get_workflow_handle(command.workflow_id).describe(
                 rpc_timeout=timedelta(seconds=self.limits.request_seconds)
@@ -113,6 +115,7 @@ class Transport:
         return description.status == WorkflowExecutionStatus.RUNNING
 
     async def cancel(self, command: Dispatch) -> None:
+        """按既有身份取消工作流，查无执行时交给交接层核对。"""
         try:
             await self._cancel(command)
         except RPCError as error:
@@ -130,6 +133,7 @@ class Lifecycle:
 
     @activity.defn(name="runtime.execution_started")
     async def started(self, body: str) -> None:
+        """解析固定执行输入，将状态或授权拒绝转换为不可重试错误。"""
         run = RunInput.model_validate_json(body)
         try:
             await self.service.started(run)
@@ -143,6 +147,7 @@ class Lifecycle:
 
     @activity.defn(name="runtime.execution_completed")
     async def completed(self, body: str, result: str) -> None:
+        """解析结果引用并委托业务收尾，固定状态不符时停止 Activity 重试。"""
         run = RunInput.model_validate_json(body)
         try:
             await self.service.completed(run, Ref.model_validate_json(result))
@@ -156,4 +161,5 @@ class Lifecycle:
 
     @activity.defn(name="runtime.execution_failed")
     async def failed(self, body: str, error_code: str) -> None:
+        """将稳定错误码随尝试身份交给生命周期服务。"""
         await self.service.failed(RunInput.model_validate_json(body), error_code)

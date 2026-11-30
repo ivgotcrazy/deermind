@@ -1,11 +1,4 @@
-"""AI 工具的登记、授权闸门与调用留痕；工具真正的业务读取/写入由各工具所有者闭包处理。
-
-分层定位：foundation（AI 底座）
-对外契约：`Tool` 供装配层登记；`Tools` 实现 `ToolService`，向适配层（infrastructure/ai/agent.py）
-提供公开描述与受控调用。
-边界约束：本层只做身份核验、授权闸门、幂等留痕与预算记账；教材、学生、评价等业务规则
-放在工具自身的 `check`/`invoke` 闭包中，不在此判断。
-"""
+"""AI 工具的登记、授权闸门与调用留痕；工具真正的业务读取/写入由各工具所有者闭包处理。"""
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
@@ -181,7 +174,6 @@ class Tools:
                     started_at=timestamp,
                     finished_at=None if allowed else timestamp,
                 )
-                # 授权通过记 started 待执行；拒绝记 denied 并立即结束，不留待执行状态。
                 await store.record(
                     connection,
                     execution,
@@ -206,7 +198,6 @@ class Tools:
         result: ToolResult | None = None
         try:
             if parsed is None:
-                # 参数校验失败：返回 invalid_arguments，不调用工具实现。
                 result = ToolResult(
                     status="invalid_arguments", data={}, source_refs=[], owner_receipt_ref=None
                 )

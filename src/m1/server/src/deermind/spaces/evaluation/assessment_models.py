@@ -1,4 +1,4 @@
-"""Generate, revise and publish a complete set of task criteria for one book model."""
+"""核对并发布某一教材提炼版本下整套任务的评价定义。"""
 
 from uuid import UUID, uuid4, uuid5
 
@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 def item(kind: str, identifier: str, model: FactModel) -> FactRecord:
+    """将标准快照编码为内联事件记录，使用传入的稳定记录编号。"""
     return FactRecord(
         record_id=identifier,
         record_type=kind,
@@ -48,6 +49,7 @@ EVENT = "AssessmentModelSaved"
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对整套评估标准记录与事件的模型、提炼版本引用一致。"""
     if len(payload.records) != 1:
         raise ValueError("Expected one assessment model snapshot")
     rec = payload.records[0]
@@ -66,6 +68,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """按事件收据更新评估标准的查询快照。"""
     rec = event.payload.records[0]
     assert isinstance(rec.content, InlineContent)
     async with application(db, "evaluation.assessment_models", 1, event.draft.event_id) as needed:
@@ -97,6 +100,7 @@ async def save_fact(
     owner: Ref,
     payload: EventPayload,
 ) -> StoredEvent:
+    """在调用方事务中准备并追加评价事件，以作用域序号防止并发错序。"""
     scope = (kind, scope_id)
     access = ProducerAccess("evaluation", actor, frozenset({scope}))
     draft = EventDraft(
@@ -118,6 +122,7 @@ async def store_model(
     request: UUID,
     model: AssessmentModel,
 ) -> UUID:
+    """保存评估标准的事件及投影，返回用于追溯本次变更的事件编号。"""
     payload = EventPayload(records=[item(RECORD, str(model.model_id), model)])
     event = await save_fact(
         db,
@@ -143,6 +148,7 @@ async def store_model(
 def definitions(
     model: AssessmentModel, domain: UUID, expected: dict[TaskRef, list[SolutionRef]]
 ) -> list[tuple[ClaimRef, ClaimDefinition]]:
+    """按所选提炼版核对任务、方法和评价方面的覆盖，再生成固定版本的 Claim。"""
     by_task = {entry.task_id: entry for entry in model.claims}
     if (
         len(by_task) != len(model.claims)
@@ -162,6 +168,7 @@ def definitions(
             raise RequestError(
                 422, "incomplete", f"《{standard.title}》的判据须覆盖本任务的全部方法。"
             )
+        # 同一套标准中的任务与方法决定 Claim 和判据的身份，回读时可稳定定位。
         claim_id = uuid5(model.model_id, str(task.object_id))
         criteria: list[ExecutionCriterion] = []
         method_defs: list[MethodDefinition] = []
@@ -232,6 +239,7 @@ async def publish_claims(
     domain: UUID,
     expected: dict[TaskRef, list[SolutionRef]],
 ) -> None:
+    """在调用方事务中追加每个 Claim 的事实并更新投影，任一失败均由调用方回滚。"""
     for ref, definition in definitions(model, domain, expected):
         version = facts.ClaimVersion(
             model_id=model.model_id,
@@ -270,6 +278,7 @@ async def publish_claims(
 
 
 async def read_models(db: AsyncConnection, extraction: UUID) -> list[AssessmentModel]:
+    """仅列出指定提炼版本下的标准，按版号从新到旧返回。"""
     rows = await db.scalars(
         text(
             "SELECT to_jsonb(m)-'source_event_id' FROM evaluation.assessment_model m WHERE "
@@ -283,6 +292,7 @@ async def read_models(db: AsyncConnection, extraction: UUID) -> list[AssessmentM
 async def require_members(
     db: AsyncConnection, extraction: UUID, model: UUID, claims: set[ClaimRef]
 ) -> None:
+    """要求目标引用的每个 Claim 修订都属于所选提炼版下同一套已发布标准。"""
     rows = await db.execute(
         text(
             "SELECT c.claim_id,c.head_revision FROM evaluation.assessment_model m "

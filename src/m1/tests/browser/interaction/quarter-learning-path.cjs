@@ -1,3 +1,4 @@
+// 在分率应用题上验证检测与求助并发时的关轮结果，区分作答反馈和掌握评价。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

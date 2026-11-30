@@ -1,8 +1,6 @@
-"""E01-03 checks against an explicitly selected, already deployed test cluster.
+"""在指定的已部署集群验证应用入口和 Worker；仅创建短时探针工作与文件。
 
-Creates only a short-lived test workflow and probe files. No business data is
-written. kubectl port-forward is stopped when the HTTP checks finish.
-"""
+HTTP 检查结束后释放本次端口转发。"""
 
 import json
 import os
@@ -22,7 +20,7 @@ ENABLED = os.environ.get("M1_APPLICATION_TESTS") == "1"
 
 @unittest.skipUnless(ENABLED, "Set M1_APPLICATION_TESTS=1 for the test cluster")
 class ApplicationTests(unittest.TestCase):
-    """Require real package, SDK and browser assets; a mocked response cannot pass."""
+    """核对已部署的包、SDK 和浏览器资源，端口转发仅在用例内存活。"""
 
     @classmethod
     def setUpClass(cls) -> None:

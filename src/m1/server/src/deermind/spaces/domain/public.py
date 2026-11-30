@@ -63,6 +63,8 @@ class IntakeDetail(FactModel):
 
 
 class DomainIntakeQueries(Protocol):
+    """在指定领域内回读待办及其教材来源。"""
+
     async def list_items(
         self,
         domain_id: UUID,
@@ -80,9 +82,12 @@ class DomainIntakeQueries(Protocol):
         import_id: UUID,
         candidate_id: UUID,
         revision: int,
-    ) -> IntakeDetail: ...
+    ) -> IntakeDetail:
+        """按导入、候选及修订找到尚未移除的题目待办，供题内参考绑定父题。"""
+        ...
 
 
+# 领域、知识成分、任务与解法各有类型标签，读取关系时同时核对对象身份和版本。
 class DomainRef(FactModel):
     kind: Literal["domain"] = "domain"
     object_id: JsonUuid
@@ -112,6 +117,7 @@ type ObjectRef = DomainRef | MemberRef
 
 
 def definition_content(content: RichContent | None, title: str) -> RichContent | None:
+    """可选的领域正文须使用定义角色，管理入口尚未授权外部来源。"""
     if content is None:
         # 可空字段直接放行。
         return None
@@ -154,6 +160,7 @@ class KnowledgeComponent(FactModel):
         return definition_content(content, cls.__name__)
 
 
+# 任务先导可对整个任务或所选方法生效，回读依赖时沿固定版本筛选。
 class Prerequisite(FactModel):
     task_ref: TaskRef
     reason: NonBlank
@@ -196,6 +203,7 @@ class TaskDefinition(FactModel):
 
 
 def task_gaps(content: TaskDefinition) -> list[Issue]:
+    """汇总任务定义尚缺的教学字段，供保存和课程检查分别呈现。"""
     fields = (
         ("responsibility", content.responsibility, "认知责任"),
         ("expected_output", content.expected_output, "预期表现"),
@@ -234,6 +242,7 @@ class SolutionDefinition(FactModel):
 
 
 def solution_gaps(content: SolutionDefinition) -> list[Issue]:
+    """汇总解法内容和知识依赖中的缺口，供课程按用途判定就绪。"""
     fields = (
         ("approach", content.approach, "方法思路"),
         ("rationale", content.rationale, "方法依据"),
@@ -308,6 +317,7 @@ class _TaskRequest(FactModel):
     change_note: NonBlank
 
 
+# 任务与解法的新建可引用分析候选，服务端在持锁保存时核对该候选。
 class CreateTaskRequest(_TaskRequest):
     action: Literal["create"]
     domain_id: JsonUuid
@@ -466,6 +476,7 @@ class MemberRow(FactModel):
     source_event_id: UUID
 
 
+# read_token 固定目录修订和查询条件，条件或目录变化时须从头读取。
 class MemberList(FactModel):
     items: list[MemberRow]
     next_cursor: str | None
@@ -527,6 +538,7 @@ class KnowledgeSources(FactModel):
     uses: list[KnowledgeUse]
 
 
+# 确认绑定固定 KC、任务与解法，还须记录可观察表现及不能构成直接证据的情形。
 class ConfirmKCPathRequest(FactModel):
     request_id: RequestId
     kc_ref: KnowledgeRef
@@ -559,6 +571,7 @@ class KCPathView(FactModel):
     source_event_id: UUID
 
 
+# 方法与知识的来源保留各自版本，解释时可据此追溯已确认的直接检验路径。
 class TaskDependencies(FactModel):
     task_ref: TaskRef
     method_refs: list[SolutionRef]
@@ -582,7 +595,9 @@ class DomainService(Protocol):
         cursor: str | None,
         limit: int,
         kinds: list[MemberKind] | None,
-    ) -> MemberList: ...
+    ) -> MemberList:
+        """按目录修订和筛选条件分页，目录变更时原游标失效。"""
+        ...
 
     async def read_object(
         self,
@@ -590,11 +605,15 @@ class DomainService(Protocol):
         domain_id: UUID,
         object_id: UUID,
         version: int | None = None,
-    ) -> ObjectDetail: ...
+    ) -> ObjectDetail:
+        """指定版本时按领域回读该版本的正式内容。"""
+        ...
 
     async def save_definition(
         self, session: SessionView, body: SaveRequest
-    ) -> CreateDomainResponse: ...
+    ) -> CreateDomainResponse:
+        """保存领域或成员修订，同一请求编号重用时核对输入和原收据。"""
+        ...
 
     async def read_dependencies(
         self,
@@ -603,7 +622,9 @@ class DomainService(Protocol):
         task_id: UUID,
         version: int,
         solution_ids: list[UUID] | None,
-    ) -> TaskDependencies: ...
+    ) -> TaskDependencies:
+        """按固定任务版本返回先导条件及所选方法的知识来源。"""
+        ...
 
     async def read_receipt(
         self, principal_id: UUID, session_id: UUID, query: ReceiptQuery
@@ -611,7 +632,9 @@ class DomainService(Protocol):
 
     async def confirm_kc_path(
         self, session: SessionView, domain_id: UUID, body: ConfirmKCPathRequest
-    ) -> ConfirmKCPathResponse: ...
+    ) -> ConfirmKCPathResponse:
+        """验证固定 Task、Solution 与 KC 的直接检验关系，保存核对依据。"""
+        ...
 
     async def read_path_receipt(
         self, principal_id: UUID, session_id: UUID, query: ReceiptQuery
@@ -676,6 +699,7 @@ class DraftDefinition(FactModel):
     evidence: list[ShortText] = Field(max_length=12)
 
 
+# 模型输出仅作建议，正式定义或题目实例须由后续入库决定保存。
 class AnalysisOutput(FactModel):
     draft: DraftDefinition | None
     results: list[Assessment] = Field(max_length=10)
@@ -694,12 +718,16 @@ class AnalysisArtifactView(FactModel):
 
 
 class DomainAnalysisService(Protocol):
+    """领域分析固定题目和定义版本，保存建议产物，留待后续入库决定。"""
+
     async def accept(
         self,
         domain_id: UUID,
         principal: UUID,
         command: "ExtractDefinition | CheckClassification | CheckManualInstance",
-    ) -> AnalysisAcceptance: ...
+    ) -> AnalysisAcceptance:
+        """受理定义提取或实例归类请求，返回本次执行的身份。"""
+        ...
 
     async def artifact(self, domain_id: UUID, identity: UUID) -> AnalysisArtifactView: ...
 
@@ -725,6 +753,7 @@ class ReferenceSolution(FactModel):
     source_refs: list[SourceRef]
 
 
+# 题内参考保留对应解法版本和来源，人工维护实例时据此复核归属。
 class TaskInstance(FactModel):
     title: NonBlank
     task_ref: TaskRef
@@ -740,6 +769,7 @@ class CheckManualInstance(FactModel):
     object_ref: InstanceRef | None = None
 
 
+# 正常处理核对待办修订；连带丢弃子项或补录任务方法需显式确认。
 class IntakeAction(FactModel):
     request_id: RequestId
     expected_revision: Version
@@ -799,6 +829,8 @@ class InstanceList(FactModel):
 
 
 class DomainInstanceService(Protocol):
+    """管理领域题目的固定版本，修订和删除保留可追溯引用。"""
+
     async def list_instances(
         self,
         domain_id: UUID,
@@ -817,6 +849,8 @@ class DomainInstanceService(Protocol):
 
 
 class DomainIntakeActions(Protocol):
+    """将待办决定与适用的领域成员或实例事实共同保存。"""
+
     async def process(
         self,
         domain_id: UUID,
@@ -829,6 +863,8 @@ class DomainIntakeActions(Protocol):
 
 
 class BookDomainService[Tx](DomainService, Protocol):
+    """教材发布与领域成员共用调用方提供的事务。"""
+
     async def publish_members(
         self,
         db: Tx,
@@ -838,6 +874,10 @@ class BookDomainService[Tx](DomainService, Protocol):
         edition: UUID,
         members: list[tuple[MemberRef, DefinitionContent]],
         paths: list[ConfirmKCPathRequest],
-    ) -> None: ...
+    ) -> None:
+        """按传入的依赖顺序保存领域成员，再确认引用这些成员的直接检验路径。"""
+        ...
 
-    async def lock_active_domain(self, connection: Tx, domain_id: UUID) -> None: ...
+    async def lock_active_domain(self, connection: Tx, domain_id: UUID) -> None:
+        """在调用方事务中确认领域仍有效并锁住其记录。"""
+        ...

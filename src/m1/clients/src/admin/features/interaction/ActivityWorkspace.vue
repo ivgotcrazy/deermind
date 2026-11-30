@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 编辑活动蓝图、节点与教学规则绑定，按所读配置修订提交变更。
 import {
   ElButton,
   ElCheckbox,
@@ -103,6 +104,7 @@ function draft(type: Activity): Blueprint {
   };
 }
 
+// 按发起读取时的活动类型接收结果；该类型尚无配置时才从本地蓝图起草。
 async function load() {
   const type = activity.value;
   try {

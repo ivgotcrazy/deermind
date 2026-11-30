@@ -17,6 +17,7 @@ from deermind.spaces.interaction.public import (
 
 
 def guide_config(kind: ActivityType, guide: ActivityGuide, reference: Ref) -> ConfigView | None:
+    """将目标固定的已发布指引绑定到对应活动，身份、类型或版本不符时返回空。"""
     names = {
         "explanation": "explanation",
         "question_answer": "question",

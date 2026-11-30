@@ -1,4 +1,4 @@
-// 在既有 K3s 管理端复验两个 Task、参数和版本冲突。
+// 用两个匀速运动任务核对文字约束和版本冲突，同时确认页面与回读结果均无结构化参数。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

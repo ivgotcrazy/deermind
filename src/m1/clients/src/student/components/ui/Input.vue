@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 学生表单的单行输入控件，使用字符串模型并保留原生输入属性。
 defineOptions({ name: 'StudentInput' });
 const value = defineModel<string>();
 </script>

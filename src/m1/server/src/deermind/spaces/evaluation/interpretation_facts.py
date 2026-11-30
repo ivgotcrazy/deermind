@@ -22,6 +22,7 @@ PREPARED = "EvaluationInterpretationPrepared"
 TABLE = "evaluation.interpretation"
 
 
+# 程序核验后的解释与所用评价输入固定绑定，供掌握批次恢复读取。
 class InterpretationRecord(FactModel):
     interpretation_id: UUID
     input_ref: UUID
@@ -38,6 +39,7 @@ class InterpretationPrepared(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对单份解释的身份、固定输入引用及所属事件。"""
     # 正文类型与记录基数须符合约定：恰好一条解释记录。
     if not isinstance(payload, InterpretationPrepared) or len(payload.records) != 1:
         raise ValueError("A prepared interpretation must carry exactly one record")
@@ -68,6 +70,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """保存程序核验后的解释记录，供掌握更新按同一输入回读。"""
     async with application(db, TABLE, 1, event.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 读取可选课程及已有空间，凭打开请求的结果进入对应学习空间。
 import { BookOpen, ChevronDown, PanelRightOpen, UserRound, X } from '@lucide/vue';
 import { DialogClose } from 'reka-ui';
 import { computed, onUnmounted, ref } from 'vue';
@@ -135,7 +136,7 @@ async function initialize() {
   }
 }
 
-/** Keep the original command until it was acknowledged or explicitly rejected. */
+/** 保留原请求，以便响应丢失后查询收据或用相同参数重试。 */
 async function send(command: SpaceRequest) {
   pending.value = command;
   busy.value = true;

@@ -1,4 +1,4 @@
-"""Prepare a fixed course view; evaluating a course never evaluates a student."""
+"""核对课程材料能支持哪些学习活动，并列出目标评价所缺的定义。"""
 
 from collections.abc import Awaitable, Callable, Mapping
 from uuid import UUID
@@ -24,6 +24,7 @@ type MethodCheck = Callable[
 
 
 def issue(code: str, path: str, message: str) -> Issue:
+    """将课程检查缺口定位到具体字段，供调用方汇总各用途的就绪情况。"""
     return Issue(code=code, path=path, message=message)
 
 
@@ -40,6 +41,7 @@ async def prepare_course(
     configs: Mapping[str, ConfigView],
     methods: MethodCheck,
 ) -> tuple[CourseSnapshot, list[Issue]]:
+    """按章节用途、目标方法和活动配置组装课程快照，并单列阻断发布的问题。"""
     checks: list[PurposeCheck] = []
     blockers: list[Issue] = []
     evaluation: list[EvaluationGap] = []

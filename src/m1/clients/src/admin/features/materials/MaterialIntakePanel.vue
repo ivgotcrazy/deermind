@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 将选中的已采用材料提交领域入库，分别跟踪请求受理与后续投递。
 import { ElButton, ElCheckbox, ElCheckboxGroup } from 'element-plus';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -78,6 +79,7 @@ async function update() {
   }
 }
 
+// 同批题目以候选版本绑定；单独提交题内参考时须查回已入库的父项。
 async function prepareCommand(): Promise<Schema['SubmitDomainIntake']> {
   const bindings: Schema['ParentBinding'][] = [];
   for (const item of chosen.value.filter((candidate) => candidate.kind === 'reference')) {

@@ -1,4 +1,4 @@
-# Confirmed E01-01/E01-02 components; no application dependency lock yet.
+# 固定集群、基础服务镜像与 Chart 的来源和校验值，应用依赖另由各自的锁文件维护。
 schema_version: 1
 k3s:
   version: v1.37.2+k3s1

@@ -1,9 +1,4 @@
-"""等待与发布结果的数据合同。
-
-分层定位：abstractions（跨层合同）
-对外契约：ResultKey、Publication、ResultView、Condition、Wait、Handling 及等待服务端口 Protocol。
-边界约束：只定义等待条件、结果视图与接口，不含等待匹配与恢复实现。
-"""
+"""等待与发布结果的数据合同。"""
 
 from datetime import datetime
 from typing import Literal, Protocol
@@ -103,5 +98,10 @@ class WaitCall(FactModel):
 class WaitService(Protocol):
     """等待服务端口：探测条件是否满足、处理命中并提交恢复动作。"""
 
-    async def probe(self, call: WaitCall) -> Wait: ...
-    async def handle(self, call: WaitCall) -> Handling: ...
+    async def probe(self, call: WaitCall) -> Wait:
+        """在指定执行尝试下核对等待，返回当前决定。"""
+        ...
+
+    async def handle(self, call: WaitCall) -> Handling:
+        """按已落定的等待决定处理接续，返回处理状态及收据。"""
+        ...

@@ -37,6 +37,8 @@ type ReadDomain = Callable[
 
 @dataclass(frozen=True)
 class EvaluationMaterials:
+    """把同次评价的固定输入、触发原文、领域定义与所用目标汇集供解释读取。"""
+
     record: input_facts.InputRecord
     source: EvaluationSource
     claims: list[ClaimView]
@@ -88,6 +90,7 @@ def _domain_ref(reference: TaskRef | SolutionRef) -> Ref:
 async def find_prepared(
     db: AsyncConnection, scope: UUID, trigger: UUID
 ) -> input_facts.InputRecord | None:
+    """按空间和触发事件找回已冻结的评价输入，供重试复用。"""
     row = await db.scalar(
         text(
             "SELECT to_jsonb(i)-'source_event_id' FROM evaluation.evaluation_input i "
@@ -102,6 +105,8 @@ async def find_prepared(
 
 
 class EvaluationInputs:
+    """从学习空间的触发事实和采用记录准备有界输入，供同次评价重复读取。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -118,6 +123,7 @@ class EvaluationInputs:
         self.prior_questions = prior_questions
 
     async def prepare(self, scope: UUID, trigger: UUID) -> EvaluationMaterials:
+        """从作答或教学源事实固定当时的采用、Claim 和材料范围，相同触发复用同一输入。"""
         source = await self.sources(scope, trigger)
         # 回读到的来源事件范围与触发标识须与请求一致。
         if source.scope_id != scope or source.trigger_event_id != trigger:

@@ -1,4 +1,4 @@
-"""Check direct Python imports; runtime data access still needs review and tests."""
+"""检查源码可解析的导入依赖；运行时的数据访问边界另外用测试核对。"""
 
 import ast
 import importlib.util
@@ -11,11 +11,13 @@ BUSINESS = ("deermind.product", "deermind.spaces.")
 
 
 def owner(module: str) -> str:
+    """取业务边界名称；spaces 下各子模块分别拥有自己的公开合同。"""
     parts = module.split(".")
     return ".".join(parts[:3] if module.startswith("deermind.spaces.") else parts[:2])
 
 
 def violation(source: str, target: str) -> str | None:
+    """给出单条导入违反的边界；允许的导入返回 None。"""
     if source.startswith("deermind.abstractions"):
         if target.startswith("deermind.") and not target.startswith("deermind.abstractions."):
             return "独立抽象不能导入项目实现"
@@ -63,9 +65,11 @@ def violation(source: str, target: str) -> str | None:
 
 
 def inspect_imports(module: str, code: str, *, package: bool = False) -> list[str]:
+    """定位单个模块中的非法导入；包入口按包本身解析相对名称。"""
     problems: list[str] = []
     tree = ast.parse(code)
     dynamic_names = {"__import__", "importlib.import_module"}
+    # 先收集 importlib 的别名，再识别调用；导入也可能藏在函数体内。
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "importlib":
             dynamic_names.update(
@@ -122,6 +126,7 @@ def abstraction_cycles(files: list[Path]) -> list[str]:
                     base = importlib.util.resolve_name("." * node.level + base, parent)
                 graph[module].add(base)
                 graph[module].update(base + "." + alias.name for alias in node.names)
+    # 同一路径上再次遇到模块才算环；不同路径共享已检查的合同是合法依赖。
     done: set[str] = set()
     active: list[str] = []
     problems: list[str] = []

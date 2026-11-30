@@ -33,6 +33,7 @@ def subscriptions(
     *,
     entries: Registry | None = None,
 ) -> SubscriptionRegistry:
+    """固定事件和范围到订阅版本的映射，在 Worker 装配时绑定业务回调。"""
     shared = entries or registry()
     scope = frozenset({"material_import"})
     items = [

@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 
 @dataclass(frozen=True)
 class AuthConfig:
+    """限定浏览器登录来源、回环 HTTP 例外及可采信转发信息的代理。"""
+
     origins: frozenset[str]
     local_http: bool
     trusted_proxies: tuple[IPv4Network | IPv6Network, ...] = ()
@@ -35,10 +37,12 @@ class AuthConfig:
 
     @property
     def cookie_name(self) -> str:
+        """本机 HTTP 模式使用专用 Cookie 名，正常部署使用受主机约束的名称。"""
         return "dm_session_local" if self.local_http else "__Host-dm_session"
 
     @classmethod
     def from_environment(cls) -> "AuthConfig":
+        """读取来源白名单、可信代理及回环例外，非法配置阻止启动。"""
         mode = os.environ.get("M1_AUTH_LOCAL_HTTP", "false")
         if mode not in {"true", "false"}:
             # 本地 HTTP 开关只接受布尔字面量，避免宽松解析。

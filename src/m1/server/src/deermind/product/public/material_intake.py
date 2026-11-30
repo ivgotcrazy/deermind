@@ -19,6 +19,7 @@ class SubmitDomainIntake(FactModel):
     parent_bindings: list[ParentBinding] = Field(default=[], max_length=50)
 
 
+# 领域受理结果、通知投递和等待各自推进，投递成功不表示领域已经受理。
 class IntakeSubmissionView(FactModel):
     submission_id: UUID
     trigger_event_ref: UUID
@@ -36,9 +37,13 @@ class IntakeAccepted(FactModel):
 
 
 class MaterialIntakeService(Protocol):
+    """提交已经采用的教材候选，按原提交身份跟踪领域侧的受理和投递状态。"""
+
     async def submit(
         self, session: SessionView, import_id: UUID, command: SubmitDomainIntake
-    ) -> IntakeAccepted: ...
+    ) -> IntakeAccepted:
+        """登记候选及父题的固定引用，返回请求收据和当前提交状态。"""
+        ...
 
     async def detail(
         self, session: SessionView, import_id: UUID, submission_id: UUID

@@ -1,10 +1,4 @@
-"""登记和接收有限流式上传，文件完整发布后才保存完成状态。
-
-分层定位：foundation（公共运行底座 / 文件上传）
-对外契约：FileUploads 受理上传登记、流式接收、内容校验与完成/失败状态落定。
-边界约束：业务用途权限由入口核对；本层只持短事务与有限文件资源，并发接收受信号量限制；
-完整通过校验并登记后才置 ready。
-"""
+"""登记和接收有限流式上传，文件完整发布后才保存完成状态。"""
 
 import asyncio
 import hashlib
@@ -25,11 +19,9 @@ from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-# 允许上传的原始文件媒体类型。
 type OriginalMedia = Literal["application/pdf", "image/png", "image/jpeg"]
 # 兼容宽松 UUID 解析的字段类型。
 type JsonUUID = Annotated[UUID, Field(strict=False)]
-# 各媒体类型的单文件大小上限。
 MAX_BYTES: dict[str, int] = {
     "application/pdf": 512 * 1024 * 1024,
     "image/png": 32 * 1024 * 1024,
@@ -55,7 +47,6 @@ class UploadView(FactModel):
     error: ErrorDetail | None = None
 
 
-# 按上传编号与上传人查询上传记录及其已登记文件的 SQL。
 _UPLOAD = text(
     "SELECT u.*, f.byte_size, f.sha256 FROM runtime.file_uploads u "
     "LEFT JOIN runtime.file_objects f USING (file_id) "
@@ -106,10 +97,8 @@ class FileUploads:
         import_id: UUID | None,
     ) -> UploadView:
         """登记一次上传申请；同请求键幂等返回，异范围、异名称/类型/大小判冲突。"""
-        # 大小必须为正且不超过该媒体类型的单文件上限。
         if not 0 < size <= MAX_BYTES[media]:
             raise RequestError(413, "payload_too_large", "文件大小超出此格式的上限。")
-        # 有关联导入记录时记其引用，否则留空。
         resource = (
             Ref(owner="product", type="material_import", id=str(import_id)).model_dump_json(
                 exclude_none=True
@@ -200,7 +189,6 @@ class FileUploads:
     ) -> UploadView:
         """复用原上传身份，核对实际大小及内容，保存已完成收据。"""
         upload_id: UUID = row["upload_id"]
-        # 实际类型与登记类型不符，拒绝接收。
         if media != row["declared_media_type"]:
             raise RequestError(415, "unsupported_media_type", "文件类型与登记不符。")
         # 并发接收槽已满，按限流拒绝，避免暂存文件与内存失控。
@@ -242,7 +230,6 @@ class FileUploads:
                     received = 0
                     renew_at = time.monotonic() + 30
                     digest = hashlib.sha256()
-                    # 逐片读取上传流，累计字节并按需续期租约。
                     while True:
                         try:
                             # 单片读取超时，防止上游长期不发数据。
@@ -251,7 +238,6 @@ class FileUploads:
                         except StopAsyncIteration:
                             break
                         received += len(chunk)
-                        # 累计字节超过声明大小即拒绝，不继续落盘。
                         if received > size:
                             raise RequestError(413, "payload_too_large", "上传超过声明的字节数。")
                         if ready:
@@ -263,7 +249,6 @@ class FileUploads:
                             if time.monotonic() >= renew_at:
                                 await self._renew(upload_id, attempt)
                                 renew_at = time.monotonic() + 30
-                    # 实际字节与声明大小不一致，文件不完整。
                     if received != size:
                         raise RequestError(
                             422, "source_unavailable", "文件字节不完整，请重新上传。"
@@ -315,7 +300,6 @@ class FileUploads:
         # 线程读完后才能关闭暂存文件；取消仍会丢弃本次结果。
         job = asyncio.create_task(asyncio.to_thread(validate))
         try:
-            # shield 保护：外层取消不打断线程内已开始的检查与保存。
             return await asyncio.shield(job)
         except asyncio.CancelledError:
             # 被取消时等待线程收尾，避免暂存文件与任务泄漏，再向上抛取消。

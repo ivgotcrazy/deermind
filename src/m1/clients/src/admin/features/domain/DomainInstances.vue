@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护领域题目实例，创建和修改须取得本次归类检查的引用。
 import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import {
   ElMessageBox,
@@ -101,6 +102,7 @@ async function save(command: Schema['InstanceCommand']) {
   }
 }
 
+// 检查与保存使用不同请求编号。全部匹配后，保存命令带上本次检查的引用。
 async function awaitCheck(requestId: string, command: Schema['InstanceCommand']) {
   if (lifecycle.signal.aborted) return;
   try {

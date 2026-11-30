@@ -1,9 +1,4 @@
-"""业务命令的收据身份及已保存的结果引用。
-
-分层定位：abstractions（跨层合同）
-对外契约：CommandReceipt 与 ReceiptCommands 端口，供受理防重与结果补读使用。
-边界约束：只定义收据身份与命令接口，不含幂等判定与存储实现。
-"""
+"""业务命令的收据身份及已保存的结果引用。"""
 
 from dataclasses import dataclass
 from typing import Protocol
@@ -35,14 +30,18 @@ class ReceiptCommands[Connection](Protocol):
         request_id: str,
         normalized_input: dict[str, JsonValue],
         reserved_ref: UUID | None = None,
-    ) -> CommandReceipt: ...
+    ) -> CommandReceipt:
+        """在业务事务内认领请求，同一主体、动作和范围重试时须提供相同输入。"""
+        ...
 
     async def complete_request(
         self,
         connection: Connection,
         receipt: CommandReceipt,
         result: Ref,
-    ) -> CommandReceipt: ...
+    ) -> CommandReceipt:
+        """在业务写入的同一事务将结果引用绑定到已认领的请求。"""
+        ...
 
     async def find_completed_request(
         self,
@@ -52,4 +51,6 @@ class ReceiptCommands[Connection](Protocol):
         scope: UUID,
         request_id: str,
         normalized_input: dict[str, JsonValue] | None = None,
-    ) -> CommandReceipt | None: ...
+    ) -> CommandReceipt | None:
+        """只读取已完成的请求，可同时核对归一化输入。"""
+        ...

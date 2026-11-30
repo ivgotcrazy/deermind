@@ -74,10 +74,12 @@ class ControlledModel(Model[None]):
 
     @property
     def model_name(self) -> str:
+        """返回本次工作固定的模型名。"""
         return self.handle.binding.profile.model
 
     @property
     def system(self) -> str:
+        """向 SDK 声明本适配器使用 OpenAI 协议。"""
         return "openai"
 
     async def request(

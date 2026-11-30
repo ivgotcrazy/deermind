@@ -44,6 +44,7 @@ def _reach(start: str, edges: dict[str, set[str]]) -> set[str]:
 
 
 def validate_blueprint(blueprint: BlueprintDefinition) -> None:
+    """校验蓝图的可达性、转移顺序和节点授权，避免活动进入无出口节点。"""
     ids = {node.node_id for node in blueprint.nodes}
     # 节点集合必须包含 start/end，且节点编号不重复。
     if not {"start", "end"} <= ids or len(ids) != len(blueprint.nodes):
@@ -84,6 +85,7 @@ def validate_blueprint(blueprint: BlueprintDefinition) -> None:
 
 
 def validate_bindings(config: ResolvedActivityConfig) -> list[Issue]:
+    """校验绑定使用的规则、策略及节点都可在本配置中定位。"""
     # 绑定覆盖的节点须都在蓝图节点集合内。
     if not config.binding.nodes.keys() <= {node.node_id for node in config.blueprint.nodes}:
         raise RequestError(409, "invalid_reference", "节点规则或策略引用了不存在的节点。")

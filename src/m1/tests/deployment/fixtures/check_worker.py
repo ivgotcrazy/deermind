@@ -1,4 +1,4 @@
-"""Run over kubectl stdin inside the API container; inspect real SDK assembly."""
+"""经 kubectl 标准输入在 API 容器内检查真实 Worker 装配和 SDK 的重复登记校验。"""
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor

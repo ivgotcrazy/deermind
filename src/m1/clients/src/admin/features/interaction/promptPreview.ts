@@ -1,3 +1,4 @@
+/** 活动指引编辑与目标配置共用的活动类型、版本状态和显示名称。 */
 import type { components } from '../../../../../contracts/generated/http/schema';
 export const activities = [
   { id: 'explanation', name: '讲解' },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 为阅读区提供单选控件，触发器留在正文，选项由弹层展示。
 import { Check, ChevronDown } from '@lucide/vue';
 import {
   SelectRoot,

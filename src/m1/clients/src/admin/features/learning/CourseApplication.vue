@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 检查学习目标的章节与课程依据，使用本次检查引用确认发布。
 import { ElAlert, ElButton, ElDialog, ElTable, ElTableColumn, ElTag } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -170,6 +171,7 @@ async function inspect() {
   }
 }
 
+// 确认请求同时带上检查引用及当时的采用版本。结果不明时保留原请求供收据核对。
 async function apply() {
   if (!check.value?.can_apply) return;
   pending.value ??= {

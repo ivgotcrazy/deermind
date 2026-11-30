@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 通过 Reka 标题节点为学生弹窗提供可访问名称。
 import type { DialogTitleProps } from 'reka-ui';
 import type { HTMLAttributes } from 'vue';
 import { reactiveOmit } from '@vueuse/core';

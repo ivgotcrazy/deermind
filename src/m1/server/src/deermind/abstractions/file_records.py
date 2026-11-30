@@ -1,9 +1,4 @@
-"""文件登记数据与事件正文；无存储及投影实现。
-
-分层定位：abstractions（跨层合同）
-对外契约：FileObject 文件登记记录与 FileReceived 事件正文。
-边界约束：只定义文件身份与事件结构，不含字节存储与授权核验。
-"""
+"""文件登记数据与事件正文；无存储及投影实现。"""
 
 from datetime import datetime
 from typing import Annotated, Literal

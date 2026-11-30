@@ -1,9 +1,4 @@
-"""在现有文件区持久化运行载荷，按固定身份读取。
-
-分层定位：foundation（公共运行底座 / 运行载荷存储）
-对外契约：RuntimePayloadFiles 保存 SDK 运行载荷并按已登记身份与摘要读取。
-边界约束：载荷为 protobuf 编码；相同产物按 artifact_key 复用，读取前核验后端、类别、格式与摘要。
-"""
+"""在现有文件区持久化运行载荷，按固定身份读取。"""
 
 import asyncio
 import hashlib
@@ -17,7 +12,6 @@ from deermind.abstractions.files import FileStorage
 from deermind.foundation.system.files.registry import FileRegistry
 from sqlalchemy.exc import IntegrityError
 
-# 载荷媒体类型、编码格式身份与登记执行者身份。
 MEDIA_TYPE = "application/x-protobuf"
 FORMAT = Ref(owner="runtime", type="encoding", id="temporal-payload-protobuf", version=1)
 ACTOR = Ref(owner="runtime", type="service", id="temporal-payload-codec")
@@ -37,7 +31,6 @@ class RuntimePayloadFiles:
             raise ValueError("Invalid SDK payload bytes or hash")
         key = f"sdk-payload:v1:{sha256}"
         existing = await self.registry.by_artifact(key)
-        # 无既有登记：保存字节并构造载荷文件记录。
         if existing is None:
             saved = await asyncio.to_thread(
                 self.files.save, io.BytesIO(content), max_bytes=len(content)

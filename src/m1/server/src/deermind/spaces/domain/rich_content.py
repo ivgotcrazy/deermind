@@ -39,6 +39,7 @@ def invalid(title: str, path: Location, message: LiteralString) -> NoReturn:
 
 
 def identifiers(values: Iterable[str], path: Location, field: str) -> set[str]:
+    """要求同组身份唯一，出错位置保留重复项的下标。"""
     seen: set[str] = set()
     for index, value in enumerate(values):
         if value in seen:
@@ -48,6 +49,7 @@ def identifiers(values: Iterable[str], path: Location, field: str) -> set[str]:
     return seen
 
 
+# 文件来源绑定字节摘要，事件来源用事件编号、记录号及路径精确定位。
 class FileSource(FactModel):
     type: Literal["file"]
     file_id: JsonUuid
@@ -98,6 +100,7 @@ class MathSymbol(FactModel):
     name: NonEmpty
 
 
+# 分组和二元运算保留原式结构，顺序由参数列表明确。
 class MathGroup(FactModel):
     op: Literal["group"]
     args: Annotated[list[MathExpression], Field(min_length=1, max_length=1)]
@@ -148,6 +151,7 @@ class ProvidedCell(FactModel):
     value: str
 
 
+# 学生作答留白、原件缺值与无法识读用不同状态，均不冒充已知数值。
 class MissingCell(FactModel):
     state: Literal["response_blank", "source_missing", "unreadable"]
 
@@ -167,6 +171,7 @@ class DataRow(FactModel):
     cells: dict[NonEmpty, DataCell]
 
 
+# 图和表按 data_id 复用这一份带来源的数据，列键也用于核对行与坐标轴。
 class DataTable(FactModel):
     data_id: NonEmpty
     columns: Annotated[list[DataColumn], Field(min_length=1)]
@@ -194,6 +199,7 @@ class DataTable(FactModel):
 
 
 def check_decimal_cell(value: str, path: Location) -> None:
+    """按教材十进制文本格式验证数值，并保留原字段的报错路径。"""
     if fullmatch(_DECIMAL_PATTERN, value) is None:
         invalid("DataTable", path, "数值单元格必须使用十进制字符串。")
 
@@ -283,6 +289,7 @@ class DiagramPoint(FactModel):
     position: Position
 
 
+# 几何布局与对象及关系分别登记，校验时按身份对应。
 class DiagramLayout(FactModel):
     view_box: Rectangle
     boxes: list[DiagramBox]
@@ -381,12 +388,14 @@ type ContentBlock = Annotated[
 
 
 def check_sources(refs: list[str], known: set[str], path: Location) -> None:
+    """要求各来源编号已在正文的来源清单中声明。"""
     for index, reference in enumerate(refs):
         if reference not in known:
             invalid("RichContent", (*path, index), "来源未在当前正文中登记。")
 
 
 def check_chart_data(chart: Chart, table: DataTable, path: Location) -> None:
+    """按图绑定的数据表检查类别、系列与数值列。"""
     columns = {column.key: column for column in table.columns}
     category = columns.get(chart.category_column)
     if category is None or category.value_type != "text":
@@ -487,6 +496,7 @@ class RichContent(FactModel):
 
 
 def paragraph(text: str, role: Literal["statement", "reference", "definition"]) -> RichContent:
+    """用单段文本构造指定语义角色的富文本内容。"""
     return RichContent.model_validate(
         {
             "schema_version": "1",

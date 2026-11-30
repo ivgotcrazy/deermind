@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 组织空间所采用的教材原页、章节任务和目标进度，支持按任务回到原页。
 import { computed, nextTick, ref, watch } from 'vue';
 import { Check, ChevronRight } from '@lucide/vue';
 import { ApiError, get } from '../../shared/api/http';
@@ -105,7 +106,7 @@ watch(page, (id) => {
     try {
       localStorage.setItem(storageKey(), id);
     } catch {
-      /* Storage is optional. */
+      /* 禁用存储时仍可在当前页面翻页。 */
     }
   }
 });
@@ -134,6 +135,7 @@ watch(
         signal: c.signal,
       });
       if (!c.signal.aborted) {
+        // 先核对采用的提取版本及其树版本，避免把新目录套到旧任务上。
         if (
           data.tree.edition_id !== data.extraction.tree_id ||
           (props.adoption.snapshot.extraction_id &&
@@ -145,7 +147,7 @@ watch(
         try {
           saved = localStorage.getItem(storageKey());
         } catch {
-          /* Read from the first page. */
+          /* 无法恢复上次页码时从当前版本的第一页读起。 */
         }
         page.value =
           data.tree.pages.find((p) => p.page_id === saved)?.page_id ??
@@ -162,7 +164,7 @@ watch(
   { immediate: true },
 );
 const rows = computed(() => outline(book.value?.tree.nodes ?? []));
-// Non-directory nodes can group chapters in the source book. Skip them for display and nesting.
+// 原教材可能用非目录节点组织章节，目录深度只计算实际显示的层级。
 const sections = computed(() => {
   type ChapterRow = (typeof rows.value)[number] & { ancestors: string[]; hasChildren: boolean };
   const chapters: ChapterRow[] = [];

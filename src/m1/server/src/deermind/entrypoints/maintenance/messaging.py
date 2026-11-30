@@ -15,11 +15,13 @@ from sqlalchemy.pool import NullPool
 
 
 async def initialize() -> None:
+    """使用配置的维护连接创建或核对消息资源。"""
     async with connect(MessagingSettings.from_environment()) as transport:
         await transport.initialize(specifications(subscriptions()))
 
 
 def main() -> None:
+    """按明确子命令选择资源初始化或单个事件的授权重送。"""
     configure_logging()
     parser = argparse.ArgumentParser(
         description="Initialize messaging or explicitly redeliver one event"
@@ -39,6 +41,7 @@ def main() -> None:
 
 
 async def recover(handoff: UUID, operator: str, authorization: str) -> None:
+    """在临时连接池中提交已获准的单一交接重送，结束时释放连接。"""
     engine = create_async_engine(
         DatabaseSettings.from_environment().url(),
         poolclass=NullPool,

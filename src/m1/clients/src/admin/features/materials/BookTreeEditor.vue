@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 编辑教材树草稿，按父节点维护同级顺序，并在保存成功后同步选择。
 import { computed, ref, watch } from 'vue';
 import {
   ElTree,
@@ -149,6 +150,7 @@ async function submit() {
 async function remove() {
   const node = props.edition.nodes.find((n) => n.node_id === props.selected);
   if (!node?.parent_id) return;
+  // 目录按父节点先行的顺序展开，一次遍历即可得到确认框和删除操作共用的整个子树。
   const ids = new Set([node.node_id]);
   for (const row of outline(props.edition.nodes))
     if (row.node.parent_id && ids.has(row.node.parent_id)) ids.add(row.node.node_id);

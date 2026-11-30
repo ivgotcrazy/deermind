@@ -47,6 +47,8 @@ LOGGER = logging.getLogger(__name__)
 
 
 class EvaluationOperations:
+    """按空间次序受理评价执行，保存解释证据，并为可恢复的执行提供检查点。"""
+
     def __init__(
         self, inputs: EvaluationInputs, queue: str, configure: Configure, reader: EventReader
     ) -> None:
@@ -98,6 +100,7 @@ class EvaluationOperations:
         """底座记录技术结果；无候选与技术失败有不同的事实。"""
 
     async def receive(self, db: AsyncConnection, notice: EventNotice) -> Acceptance:
+        """只受理支持的交互源事件，准备固定输入后尝试推进空间队列。"""
         # 非学习空间、非可受理事件类型、非 interaction 产出的通知一律忽略。
         if (
             notice.scope_kind != SCOPE
@@ -116,13 +119,13 @@ class EvaluationOperations:
         )
 
     async def advance(self, db: AsyncConnection, scope: UUID) -> None:
+        """在持有空间评价游标的事务中受理下一条源事件并固定执行配置。"""
         event = await sequence.next_source(db, self.reader, scope, tuple(SOURCES))
-        # 没有待处理的源事件，直接返回。
         if event is None:
             return
         trigger = event.event_id
         prepared = await find_prepared(db, scope, trigger)
-        # 该触发对应的准备记录缺失，跳过。
+        # 通知可能乱序送达。队首材料尚未就绪时保留原游标，后续事件不能越过它。
         if prepared is None:
             return
         # 准备记录的源序号须与源事件序号一致，防止错配历史版本。
@@ -157,7 +160,8 @@ class EvaluationOperations:
         await sequence.begin(db, scope, event)
 
     async def reconcile(self, stopped: asyncio.Event, interval: float) -> None:
-        # 后台轮询：直到停止信号置位，每轮扫描有待处理触发的空间并推进评价。
+        """周期性查找可处理的空间并逐个推进，停止信号结束扫描。"""
+        # 只扫描已有输入且游标空闲的空间，逐空间提交以释放行锁。
         while not stopped.is_set():
             try:
                 async with self.inputs.engine.connect() as db:
@@ -180,17 +184,18 @@ class EvaluationOperations:
                     "评价队列检查失败", extra={"error_code": "EVALUATION_QUEUE_FAILED"}
                 )
             try:
-                # 等待停止信号；超时则进入下一轮，被信号唤醒则退出循环。
                 await asyncio.wait_for(stopped.wait(), timeout=interval)
             except TimeoutError:
                 continue
 
     async def materials(self, run: RunInput) -> EvaluationMaterials:
+        """按当前执行及尝试读取该评价冻结的材料。"""
         async with self.inputs.engine.begin() as db:
             work = await store.active(db, self.registry, run, "step")
         return await self.inputs.prepare(work.scope_id, UUID(work.input_ref.id))
 
     async def history(self, bundle: EvaluationMaterials) -> history_conditions.History:
+        """对作答查询有界历史条件，教学机会返回空条件。"""
         # 历史条件只针对作答类记录，教学类直接返回空结论。
         if bundle.source.source_kind != "answer":
             return history_conditions.History({})
@@ -206,6 +211,7 @@ class EvaluationOperations:
         candidate: interpretation.Interpretation,
         publish_mastery: bool = False,
     ) -> Ref:
+        """以执行身份派生稳定解释编号，核对当前尝试后落解释事实并按需收尾。"""
         identity = uuid5(run.execution_id, "interpretation")
         result = Ref(owner="evaluation", type="interpretation", id=str(identity))
         async with self.inputs.engine.connect() as db:
@@ -288,6 +294,7 @@ class EvaluationOperations:
 
     @staticmethod
     async def saved_interpretation(db: AsyncConnection, execution_id: UUID) -> Ref | None:
+        """用执行编号定位已保存的解释，重试可从该引用恢复。"""
         identity = uuid5(execution_id, "interpretation")
         # 解释记录已落库则返回其引用，否则表示尚未保存。
         if await db.scalar(
@@ -298,6 +305,7 @@ class EvaluationOperations:
         return None
 
     async def checkpoint(self, run: RunInput) -> Ref | None:
+        """为当前评价尝试读取可继续执行的解释检查点。"""
         async with self.inputs.engine.begin() as db:
             await store.active(db, self.registry, run, "step")
             return await self.saved_interpretation(db, run.execution_id)

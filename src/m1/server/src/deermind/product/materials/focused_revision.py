@@ -19,6 +19,7 @@ def revise_item(
     focus: str,
     amendment: ProposedContent,
 ) -> tuple[MaterialProposal, list[SourceRef]]:
+    """将单项修改拼回已有章节和父题关系，待审批次还须保留其余候选及来源。"""
     old = previous_rows[focus]
     pending = snapshot["decision_state"] == "pending"
     selected_rows = previous_rows.values() if pending else [old]

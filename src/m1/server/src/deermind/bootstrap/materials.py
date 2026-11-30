@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 def configure_materials(
     engine: AsyncEngine, settings: Settings, domain: BookDomainService[AsyncConnection]
 ) -> tuple[MaterialReceiving, FileUploads]:
+    """为教材接收接入原件检查、受限上传和同一后端的事实附件。"""
     files = LocalFiles(settings.files_root, backend=settings.files_backend)
     uploads = FileUploads(engine, files, inspect_original)
     materials = MaterialReceiving(
@@ -66,6 +67,7 @@ def configure_book_services(
 def configure_material_assistant(
     engine: AsyncEngine, settings: Settings, materials: MaterialReceiving
 ) -> MaterialAssistant:
+    """在教材已有接收服务上装配助手，沿用其事件及附件访问边界。"""
     return MaterialAssistant(
         engine,
         materials,
@@ -78,30 +80,37 @@ def configure_material_assistant(
 
 
 def configure_material_adoptions(materials: MaterialReceiving) -> MaterialAdoptions:
+    """从教材接收服务装配教材采用入口。"""
     return MaterialAdoptions(materials)
 
 
 def configure_chapter_associations(materials: MaterialReceiving) -> ChapterAssociations:
+    """以领域方法读取支持章节关联。"""
     return ChapterAssociations(materials, chapter_methods)
 
 
 def configure_material_deletion(assistant: MaterialAssistant) -> MaterialDeletion:
+    """通过教材助手的既有依赖装配删除操作。"""
     return MaterialDeletion(assistant)
 
 
 def configure_material_intake(materials: MaterialReceiving) -> MaterialIntake:
+    """装配教材侧提交固定来源到领域的受理服务。"""
     return MaterialIntake(materials)
 
 
 def configure_intake_processing(analysis: DomainAnalysis) -> IntakeProcessing:
+    """将领域分析接入待入库项的处理命令。"""
     return IntakeProcessing(analysis)
 
 
 def configure_instances(analysis: DomainAnalysis) -> InstanceManagement:
+    """用领域分析服务装配题目实例管理。"""
     return InstanceManagement(analysis)
 
 
 def configure_domain_intake(materials: MaterialReceiving) -> DomainIntake:
+    """为领域侧待办提供教材事件的读取及接收事实保存。"""
     return DomainIntake(materials.engine, materials.reader, materials.events)
 
 
@@ -110,6 +119,7 @@ def configure_domain_analysis(
     materials: MaterialReceiving,
     settings: Settings,
 ) -> DomainAnalysis:
+    """通过教材侧校验当前来源，为领域分析装配附件和队列。"""
     return DomainAnalysis(
         intake,
         materials.attachments,

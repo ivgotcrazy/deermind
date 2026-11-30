@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理学习输入框的键盘提交、停止和高度，保留中文输入法的候选确认。
 import { ArrowUp, BookOpen, Square, X } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Button } from '../../components/ui/button';

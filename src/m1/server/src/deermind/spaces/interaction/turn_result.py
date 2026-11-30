@@ -1,4 +1,4 @@
-"""Persist one student turn result inside the owner transaction."""
+"""在持有空间的事务内保存学生本轮结果并释放输入占用。"""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -47,6 +47,8 @@ type TurnOutcome = Literal["completed", "needs_input", "blocked", "failed", "can
 
 @dataclass(frozen=True)
 class Reply:
+    """普通回复可携带已准备的题卡或题单，以及本条消息的活动归属。"""
+
     text: str
     content: TeachingCard | DetectionPlanPart | None = None
     message_activity: UUID | None = None
@@ -54,6 +56,8 @@ class Reply:
 
 @dataclass(frozen=True)
 class TeachingReply:
+    """教学回复附带待核验的记忆建议，正式记忆在同一轮保存时决定。"""
+
     text: str
     memory: memory_facts.Remember | None
 
@@ -67,7 +71,7 @@ async def complete_turn(
     outcome: TurnOutcome,
     reply: Reply | TeachingReply,
 ) -> None:
-    """Commit the current result, receipt and release using the caller's transaction."""
+    """调用方提交事务时，正式结果、回执和空间占用的释放一起生效。"""
     result = await _save_result(conversation, db, work, outcome, reply)
     await commands.complete(db, registry, run, result)
     await set_active_input(db, work.scope_id, None)
@@ -241,6 +245,7 @@ async def finalize_turn(
     state: State,
     cause: Ref | None,
 ) -> None:
+    """异常或取消时登记终态，只在仍属该执行时释放当前输入。"""
     if state == "completed":
         # 已正常收尾，无需二次终态处理。
         return
@@ -257,15 +262,15 @@ async def finalize_turn(
 
 
 async def reply_step(db: AsyncConnection, work: Execution) -> str:
+    """首次回复沿用 reply 步骤键，重试将尝试号纳入键以区分结果。"""
     if work.active_attempt_id is None:
-        # 无活动尝试，记为首轮回话步骤。
         return "reply"
     attempt = await store.attempt(db, work.active_attempt_id)
-    # 首轮为 reply，重试行追加尝试号区分。
     return "reply" if attempt.attempt_no == 1 else f"reply:{attempt.attempt_no}"
 
 
 async def set_active_input(db: AsyncConnection, scope: UUID, identity: UUID | None) -> None:
+    """在当前事务中更新空间的输入占用，供受理或释放时使用。"""
     await db.execute(
         text("UPDATE interaction.space_runtime SET active_input_id=:id WHERE scope_id=:scope"),
         {"scope": scope, "id": identity},

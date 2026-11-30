@@ -1,3 +1,4 @@
+/** 管理端 Vue 入口，向共用组件提供 Element Plus 控件与管理端折叠区。 */
 import { createApp } from 'vue';
 import '../shared/styles/base.css';
 import 'element-plus/dist/index.css';

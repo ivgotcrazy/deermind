@@ -62,6 +62,7 @@ async def reset_temporal() -> None:
                 if error.status != RPCStatusCode.ALREADY_EXISTS:
                     raise
             try:
+                # 删除后同名空间可能暂时仍可查到，必须等到服务端返回新的 ID。
                 current = await service.describe_namespace(request)
                 if current.namespace_info.id and current.namespace_info.id != old_id:
                     return

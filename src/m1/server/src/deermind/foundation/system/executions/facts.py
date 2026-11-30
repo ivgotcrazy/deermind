@@ -1,9 +1,4 @@
-"""工作状态及新步骤的完整留痕；执行记录不参与业务投影重建。
-
-分层定位：foundation（公共运行底座 / 执行生命周期）
-对外契约：ExecutionStateChanged 事件正文、MODELS 记录模型与 record_change 事实追加。
-边界约束：记录必须属于当前工作；只保存本次新步骤，不复制全部历史；不做业务投影重建。
-"""
+"""工作状态及新步骤的完整留痕；执行记录不参与业务投影重建。"""
 
 import json
 from typing import Literal
@@ -27,7 +22,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 Outcome = Literal[
     "accepted", "started", "stopped", "failed", "completed", "recovery_accepted", "progress_saved"
 ]
-# 执行/尝试/步骤结果事实表名到记录模型的映射。
 MODELS: dict[str, type[FactModel]] = {
     "runtime.executions": Execution,
     "runtime.execution_attempts": Attempt,
@@ -49,7 +43,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
     if not isinstance(payload, ExecutionStateChanged) or payload.subject_ref != draft.owner_ref:
         raise ValueError("Invalid execution event")
     counts: dict[str, int] = {}
-    # 逐条解码记录，核对类型、schema 与归属，并按表名累计条数。
     for record in payload.records:
         model = MODELS.get(record.record_type)
         # 类型未登记或正文仍是未解附件，不能作为执行记录校验。
@@ -102,7 +95,6 @@ async def record_change(
             content=InlineContent(storage="inline", value=execution.model_dump(mode="json")),
         )
     ]
-    # 尝试与步骤为可选：本次有对应事实才追加进留痕记录。
     for name, model in (("execution_attempts", attempt), ("step_results", step)):
         if model is not None:
             records.append(

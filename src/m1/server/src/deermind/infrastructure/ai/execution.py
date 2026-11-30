@@ -28,6 +28,7 @@ class Activities:
 
     @activity.defn(name="ai.prepare_call")
     async def prepare(self, body: str) -> str:
+        """接受普通或固定提示词输入，校验绑定的候选 Schema 已登记。"""
         try:
             handle = await self.calls.prepare(CALL_INPUT.validate_json(body))
             if handle.binding.schema_ref.model_dump_json() not in self.schemas:
@@ -42,6 +43,7 @@ class Activities:
 
     @activity.defn(name="ai.save_candidate")
     async def save(self, handle_json: str, output_json: str) -> str:
+        """按句柄绑定的 Schema 校验输出，再保存本次技术候选。"""
         try:
             handle = CallHandle.model_validate_json(handle_json)
             schema = self.schemas[handle.binding.schema_ref.model_dump_json()]
@@ -55,6 +57,7 @@ class Activities:
 
     @activity.defn(name="ai.fail_call")
     async def fail(self, handle_json: str, code: str) -> None:
+        """以固定错误码向调用账本报告失败。"""
         await self.calls.fail(CallHandle.model_validate_json(handle_json), code)
 
 

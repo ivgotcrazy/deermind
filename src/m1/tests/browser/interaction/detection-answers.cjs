@@ -1,3 +1,4 @@
+// 对同一检测轮分别重放原作答和另一次提交，核对原收据与关轮后的拒绝。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

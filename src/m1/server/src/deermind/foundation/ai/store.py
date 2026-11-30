@@ -1,9 +1,4 @@
-"""AI 事实与投影的共同保存；所有者持工作锁，模型和文件 I/O 均在事务外。
-
-分层定位：foundation（AI 底座）
-对外契约：load/record/pin/configuration 承接 AI 事实追加、投影落库与配置读取。
-边界约束：调用方持有工作锁与共同事务；本模块不做模型调用、文件写入或业务接受判断。
-"""
+"""AI 事实与投影的共同保存；所有者持工作锁，模型和文件 I/O 均在事务外。"""
 
 import json
 from datetime import datetime
@@ -33,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 async def now(connection: AsyncConnection) -> datetime:
     """取数据库当前时钟时间，作为事实记录的服务端时间基准。"""
     value = await connection.scalar(text("SELECT clock_timestamp()"))
-    # 数据库返回非时间类型属异常，不能作为事实时间基准。
     if not isinstance(value, datetime):
         raise RuntimeError("Database did not return a timestamp")
     return value
@@ -52,7 +46,6 @@ async def load[Fact: FactModel](
         .mappings()
         .one_or_none()
     )
-    # 无匹配投影记录，按未登记返回。
     if row is None:
         return None
     values = {key: value for key, value in row.items() if key != "source_event_id"}
@@ -80,7 +73,6 @@ async def record(
         for index, (name, value) in enumerate(facts)
     ]
     # 正文大的材料/候选在事务外固定为附件；这里不可在持锁时写文件。
-    # 任一条记录超内联上限，说明前置外置未做，拒绝提交。
     if any(
         len(canonical_json(item.content.model_dump()).encode()) > INLINE_LIMIT for item in records
     ):
@@ -169,7 +161,6 @@ async def configuration(connection: AsyncConnection, execution_id: UUID) -> Exec
     saved = await load(
         connection, "ai.execution_configs", ConfigurationFact, {"execution_id": execution_id}
     )
-    # 配置尚未固定，不能读取快照。
     if saved is None:
         raise ValueError("configuration_unavailable")
     return ExecutionConfig.model_validate_json(canonical_json(saved.config))

@@ -27,11 +27,13 @@ if TYPE_CHECKING:
     from deermind.spaces.interaction.student_context import ActivityConfig
 
 
+# 候选提出题目用途及任务，供题范围还须与本空间的选课依据核对。
 class TeachingQuestion(FactModel):
     purpose: Literal["example", "practice"]
     task: TaskRef
 
 
+# 将供题返回的固定题目和方法绑定到展示片段，供正式呈现事件引用。
 class TeachingCard(FactModel):
     part: QuestionPart
     instance_ref: Ref
@@ -71,6 +73,7 @@ def teaching_sources(course: CourseSnapshot, task: TaskRef) -> tuple[list[Ref], 
 
 
 def question_trigger(identity: UUID) -> UUID:
+    """用当前执行身份派生教学供题触发号，重试可找到同一批次。"""
     return uuid5(identity, "teaching-supply")
 
 
@@ -87,6 +90,7 @@ async def wait_for_question(
     principal: UUID,
     request_id: str,
 ) -> Wait | None:
+    """按采用快照中的任务与方法登记供题及其等待，时间不足时放弃。"""
     methods, sources = teaching_sources(course, question.task)
     if not methods:
         # 该任务在课程中没有可用方法，不发起供题。
@@ -166,6 +170,7 @@ def presented_card(
     message: facts.MessageFact,
     request_id: str,
 ) -> EventDraft:
+    """将题卡、固定题目和实际呈现消息绑定为本次题目使用事实。"""
     activity = leaf.activity_ref.activity_id
     adoption = saved_activity.identity.adoption_ref
     use = task_facts.TaskUseFact(
@@ -212,6 +217,7 @@ async def request_question(
     waits: Waits,
     domain_for: Callable[[AsyncConnection, UUID], Awaitable[UUID]],
 ) -> WaitCall | None:
+    """在持锁复核活动后发起例题或练习供题，等待使用原输入的触发身份。"""
     async with conversation.engine.connect() as db:
         work = await store.load(db, run.execution_id)
         active = (await history.current(db, work.scope_id)).current_activity

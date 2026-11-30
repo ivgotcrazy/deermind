@@ -1,3 +1,4 @@
+// 分阶段保存故障前的作答回执，恢复反馈后用原请求核对执行身份和关轮结果。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
@@ -270,6 +271,7 @@ async function run() {
       const failure = JSON.parse(await readFile(failurePath, 'utf8'));
       const retry = { request_id: randomUUID(), execution_ref: failure.failed.execution_ref };
       const send = () => page.request.post(root + '/input-retries', { headers, data: retry });
+      // 保留故障前的请求与执行编号，才能区分恢复原工作和新建一次作答。
       const resumed = await send();
       assert.equal(resumed.status(), 202, await resumed.text());
       const result = await resumed.json();

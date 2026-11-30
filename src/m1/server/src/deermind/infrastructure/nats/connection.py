@@ -36,6 +36,7 @@ from nats.js.errors import NotFoundError
 LOGGER = logging.getLogger("runtime")
 
 
+# 消息地址、部署名和凭据由环境分别提供，异常中隐藏输入。
 class MessagingSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
     address: str = Field(pattern=r"^nats://[^/@:]+:[0-9]+$")
@@ -45,6 +46,7 @@ class MessagingSettings(BaseModel):
 
     @classmethod
     def from_environment(cls) -> "MessagingSettings":
+        """按固定字段读取本部署的 M1_NATS 配置。"""
         return cls.model_validate(
             {
                 field: os.environ[f"M1_NATS_{field.upper()}"]
@@ -56,13 +58,16 @@ class MessagingSettings(BaseModel):
 
     @property
     def stream(self) -> str:
+        """派生本部署业务通知的流名。"""
         return "DM_" + self.deployment.upper().replace("-", "_") + "_EVENTS"
 
     @property
     def failures(self) -> str:
+        """派生本部署投递故障提示的流名。"""
         return "DM_" + self.deployment.upper().replace("-", "_") + "_DELIVERY_FAILURES"
 
     def subject(self, event_type: str) -> str:
+        """将事件类型映射为本部署的消息主题。"""
         return f"dm.{self.deployment}.event.{event_type}"
 
 
@@ -106,6 +111,7 @@ class JetStream:
         self.js = JetStreamContext(client, timeout=5)
 
     def stream_config(self, *, failure: bool) -> StreamConfig:
+        """分别构造普通事件流或监听本部署投递故障的提示流配置。"""
         # 失败流只订阅消费失败/终止的系统建议；业务流订阅全部事件主题。
         subjects = (
             [
@@ -130,6 +136,7 @@ class JetStream:
         )
 
     def consumer_config(self, name: str, event_types: frozenset[str] | None) -> ConsumerConfig:
+        """为业务订阅接收新事件，为故障订阅读取保留提示。"""
         return ConsumerConfig(
             durable_name=name,
             name=name,
@@ -195,6 +202,7 @@ class JetStream:
             raise ValueError("Consumer filter mismatch")
 
     async def check_stream(self, *, failure: bool) -> None:
+        """只核对指定流的实际配置，差异交给维护入口处置。"""
         expected = self.stream_config(failure=failure)
         assert expected.name is not None
         actual = (await self.js.stream_info(expected.name)).config
@@ -216,6 +224,7 @@ class JetStream:
             raise ValueError("Stream subject mismatch")
 
     async def check_subscribers(self, subscriptions: Sequence[SubscriptionSpec]) -> None:
+        """核对既有持久订阅及其配置，缺失时报告不可用。"""
         try:
             for item in subscriptions:
                 await self._check_consumer(
@@ -226,6 +235,7 @@ class JetStream:
             raise DeliveryUnavailable("Registered consumer is absent") from error
 
     async def publish(self, notice: EventNotice) -> tuple[str, int]:
+        """以投递编号去重，只发布通知字段并返回流名和序号。"""
         body = notice.model_dump_json(exclude={"handoff_id"}).encode("utf-8")
         if len(body) > 64 * 1024:
             # 事件通知体超出单消息上限，避免超大消息进入流。
@@ -245,6 +255,7 @@ class JetStream:
     async def receive(
         self, subscriber: str, *, failure: bool = False
     ) -> AsyncGenerator[IncomingMessage | None]:
+        """绑定已存在的持久订阅，每次最多读一条，退出时释放本次绑定。"""
         consumer = await self.js.pull_subscribe_bind(
             stream=self.settings.failures if failure else self.settings.stream, durable=subscriber
         )
@@ -261,9 +272,11 @@ class JetStream:
             await consumer.unsubscribe()
 
     def matches(self, message: IncomingMessage, event_type: str) -> bool:
+        """使用实际主题核对通知所声明的事件类型。"""
         return message.subject == self.settings.subject(event_type)
 
     def advisory(self, message: IncomingMessage) -> DeliveryAdvisory:
+        """核验故障提示属于本部署的流，再提取原始订阅及消息序号。"""
         data = json.loads(message.data)
         stream, sequence, subscriber = (
             data.get("stream"),
@@ -288,6 +301,7 @@ class JetStream:
     async def delivery_status(
         self, subscriber: str, sequence: int | None
     ) -> Literal["unknown", "consumer_missing", "transport_lost"]:
+        """核对订阅与原消息是否存在，缺乏丢失依据时保留 unknown。"""
         try:
             await self.js.consumer_info(self.settings.stream, subscriber)
         except NotFoundError:
@@ -309,17 +323,22 @@ class NatsMessage:
 
     @property
     def data(self) -> bytes:
+        """提供原始消息字节，通知解码由承接方完成。"""
         return self.message.data
 
     @property
     def subject(self) -> str:
+        """返回 Broker 实际投递的主题。"""
         return self.message.subject
 
     async def retry(self) -> None:
+        """延迟重投，给承接失败的订阅留出恢复时间。"""
         await self.message.nak(delay=30)
 
     async def reject(self) -> None:
+        """终止当前消息自动投递，由故障收集处理拒收。"""
         await self.message.term()
 
     async def acknowledge(self) -> None:
+        """等待 Broker 确认消息回执，调用前应已提交承接事务。"""
         await self.message.ack_sync(timeout=5)

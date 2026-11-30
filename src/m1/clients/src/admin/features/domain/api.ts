@@ -1,4 +1,4 @@
-/** Domain maintenance writes use the synchronous API and the common receipt reader. */
+/** 适配领域定义、成员和检验路径接口。定义收据归账号，检验路径收据归领域。 */
 
 import { get, post } from '../../../shared/api/http';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -61,6 +61,7 @@ export function createDomain(draft: CreateDraft, session: Session, signal: Abort
   );
 }
 
+/** 只有完成收据包含新领域的正式引用时才返回可打开的领域编号。 */
 export async function readCreateReceipt(draft: CreateDraft, session: Session, signal: AbortSignal) {
   const receipt = await readDefinitionReceipt(draft.request_id, session, signal);
   const result = receipt.result;
@@ -102,6 +103,7 @@ export function listMembers(
   });
 }
 
+/** 可按指定版本回看成员。对象详情是联合类型，使用前核对响应的成员种类。 */
 export async function readMember(
   domainId: string,
   objectId: string,

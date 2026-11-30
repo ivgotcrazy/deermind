@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 def configure_claims(engine: AsyncEngine, settings: Settings) -> ClaimDefinitions:
+    """装配评价主张所用的领域任务核对、事实附件和命令收据。"""
     files = LocalFiles(settings.files_root, backend=settings.files_backend)
     return ClaimDefinitions(
         engine,
@@ -35,10 +36,12 @@ def configure_claims(engine: AsyncEngine, settings: Settings) -> ClaimDefinition
 
 
 def configure_evaluation_basis(claims: ClaimDefinitions) -> EvaluationBasis:
+    """以评价事件读取器提供评价依据查询。"""
     return EvaluationBasis(claims.engine, claims.reader)
 
 
 def configure_activity_configs(engine: AsyncEngine, settings: Settings) -> ActivityConfigs:
+    """为活动配置接入变更事实、附件和请求收据。"""
     files = LocalFiles(settings.files_root, backend=settings.files_backend)
     return ActivityConfigs(
         engine, event_store(), event_reader(engine, files), FactAttachments(engine, files), receipts
@@ -46,6 +49,8 @@ def configure_activity_configs(engine: AsyncEngine, settings: Settings) -> Activ
 
 
 def configure_targets(materials: MaterialReceiving, claims: ClaimDefinitions) -> TargetDefinitions:
+    """为目标定义接入条件归一化、Claim 修订和成员资格校验。"""
+
     def conditions(rule: AspectRule, supplied: dict[str, JsonValue]) -> dict[str, JsonValue]:
         return resolve_conditions(rule.condition_schema, rule.default_values, supplied)
 
@@ -53,6 +58,7 @@ def configure_targets(materials: MaterialReceiving, claims: ClaimDefinitions) ->
 
 
 def configure_evaluation_inputs(claims: ClaimDefinitions, spaces: CourseSpaces) -> EvaluationInputs:
+    """为评价输入接入空间固定采用版本及领域、Claim 依据读取。"""
     facts = EvaluationFacts(claims.reader)
     return EvaluationInputs(
         claims.engine,

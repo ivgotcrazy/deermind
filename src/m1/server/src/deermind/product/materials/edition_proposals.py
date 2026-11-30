@@ -1,4 +1,4 @@
-"""Model outputs use local node keys; the program owns page references and stable identities."""
+"""将模型的局部节点编号绑定到教材和原页，组装可校验的内容树。"""
 
 import json
 from uuid import UUID, uuid5
@@ -14,6 +14,7 @@ from deermind.product.public.material_editions import (
 from pydantic import Field, JsonValue
 
 
+# 模型用局部键及输入中的页序号指代内容，正式节点身份由程序生成。
 class OutlineItem(FactModel):
     key: str
     parent: str
@@ -24,6 +25,7 @@ class OutlineItem(FactModel):
     order: int = Field(ge=1)
 
 
+# 同批修正允许移除已有节点或更新印刷页标，根和实际原件页由程序掌管。
 class OutlineBatch(FactModel):
     nodes: list[OutlineItem]
     remove: list[str] = Field(default_factory=list)
@@ -40,6 +42,7 @@ def assemble(
     batches: list[OutlineBatch],
     original: list[ContentNode] | None = None,
 ) -> tuple[list[ContentNode], list[BookPage]]:
+    """将多批提案的局部键合并到同一内容树并校验实际原页覆盖，支持修订已有树。"""
     existing = {str(n.node_id): n for n in original or []}
     root = next(
         (n.node_id for n in existing.values() if n.parent_id is None), uuid5(identity, "book")
@@ -69,7 +72,8 @@ def assemble(
             nodes.pop(identify(key), None)
         for item in batch.nodes:
             if item.kind == "book" and item.key == "book" and not item.parent:
-                continue  # The application already owns the root and its page coverage.
+                # 根节点绑定整本教材的原页，由程序生成。
+                continue
             if item.kind == "book" or not item.parent or not item.key or item.key == "book":
                 raise ValueError("原文节点的类型或父节点无效。")
             content: dict[str, JsonValue] = {"text": item.text} if item.text else {}
@@ -92,7 +96,7 @@ def assemble(
             if not set(node.covered_page_ids) <= valid_pages:
                 raise ValueError("原页引用超出教材范围。")
             nodes[identifier] = node
-    # Propagate physical page coverage upward; detect cycles before traversal.
+    # 沿父链向上合并原页，遇到重复祖先即拒绝成环的提案。
     coverage = {key: set(node.covered_page_ids) for key, node in nodes.items()}
     for key, node in nodes.items():
         parent = node.parent_id

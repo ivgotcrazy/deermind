@@ -37,6 +37,7 @@ class MaterialImportFact(FactModel):
     updated_at: datetime
 
 
+# 原件内的物理页和教材印刷页标分别保存，回查按登记的来源编号定位。
 class SourcePage(FactModel):
     page_id: UUID
     file_page_index: Revision
@@ -55,6 +56,7 @@ class MaterialSourceFact(FactModel):
     created_at: datetime
 
     def ref(self) -> Ref:
+        """用原件来源记录的身份定位教材来源。"""
         return Ref(owner="product", type="material_source", id=str(self.source_id))
 
 
@@ -67,6 +69,7 @@ class MaterialReceived(EventPayload):
 
 
 def record(kind: str, identity: UUID, value: FactModel) -> FactRecord:
+    """将教材业务快照编码为有类型及版本的内联事件记录。"""
     return FactRecord(
         record_id=str(identity),
         record_type=kind,
@@ -76,6 +79,7 @@ def record(kind: str, identity: UUID, value: FactModel) -> FactRecord:
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对收件事件中的导入、教材和原件记录与所属作用域一致。"""
     if not isinstance(payload, MaterialReceived) or draft.scope_id != payload.import_id:
         raise ValueError("MaterialReceived belongs to its import")
     imports: list[MaterialImportFact] = []
@@ -176,12 +180,14 @@ async def project(connection: AsyncConnection, event: StoredEvent) -> None:
         )
 
 
+# 只解除此导入关联的原件并推进来源修订，教材登记仍可继续使用。
 class OriginalsRemoved(EventPayload):
     import_id: UUID
     source_ids: list[UUID]
 
 
 def validate_removal(draft: EventDraft, payload: EventPayload) -> None:
+    """核对原件移除事件与导入修订，避免删除范围与记录错配。"""
     if (
         not isinstance(payload, OriginalsRemoved)
         or not payload.source_ids
@@ -211,6 +217,7 @@ REMOVAL = EventRegistration(
 
 
 async def project_removal(db: AsyncConnection, event: StoredEvent) -> None:
+    """按原件移除事实更新来源投影及导入修订。"""
     payload = event.payload
     assert isinstance(payload, OriginalsRemoved)
     await project(db, event)

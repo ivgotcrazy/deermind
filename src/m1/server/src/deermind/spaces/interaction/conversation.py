@@ -212,6 +212,7 @@ def assign_message(message: facts.MessageFact, activity: UUID, request: str | No
 def event_access(
     scope: UUID, principal: UUID, source_events: frozenset[UUID] = frozenset()
 ) -> ProducerAccess:
+    """限定本批交互事件的生产者、操作者及学习空间作用域。"""
     return ProducerAccess(
         "interaction",
         Ref(owner="product", type="account", id=str(principal)),
@@ -293,6 +294,7 @@ class Conversation:
         cursor: str | None,
         limit: int,
     ) -> ActivitySearchPage:
+        """在会话可查看的空间内按活动类型、状态与时间搜索历史活动。"""
         async with self.engine.connect() as db:
             await self.authorize(db, account, scope, False)
             return await history.search(
@@ -334,6 +336,7 @@ class Conversation:
             )
 
     async def replay_control(self, scope: UUID, saved: CommandReceipt) -> ActivityControlReceipt:
+        """沿已完成控制收据定位原结果，避免再次变更活动。"""
         assert saved.result_ref is not None
         event = UUID(saved.result_ref.id)
         data = await self.reader.read_facts(
@@ -596,6 +599,7 @@ class Conversation:
         *,
         prior_events: Sequence[EventDraft] = (),
     ) -> ActivityControlReceipt:
+        """在活动控制事务内登记结果，供相同请求按原身份回读。"""
         result_id = uuid4()
         result_ref = ref("input_result", result_id)
         record = facts.InputResultFact(
@@ -840,6 +844,7 @@ async def control_changes(
     path: list[history.ActivityState],
     current: UUID | None,
 ) -> tuple[list[tuple[history.ActivityState, RunState, str]], UUID | None, str]:
+    """按所选动作和活动路径计算修订及下一叶活动，供调用方一起保存。"""
     leaf = path[-1]
     identity = leaf.identity
     if command.action == "resume":
@@ -913,6 +918,7 @@ async def return_after_reply(
     input_id: UUID,
     request_id: str,
 ) -> tuple[UUID | None, int, UUID, list[EventDraft]]:
+    """子活动收束后按原返回点恢复父活动，并准备相应系统消息。"""
     commands_to_save: list[EventDraft] = []
     sequence += 1
     notice_id = uuid4()

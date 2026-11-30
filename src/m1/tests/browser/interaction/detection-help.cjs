@@ -1,3 +1,4 @@
+// 在正式检测中请求帮助，核对新活动的父节点以及返回时原检测轮的状态。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

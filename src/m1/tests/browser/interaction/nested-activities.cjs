@@ -1,3 +1,4 @@
+// 通过连续聊天形成嵌套活动，再从活动目录核对父子路径和对话显示。
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');

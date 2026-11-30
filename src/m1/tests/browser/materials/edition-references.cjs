@@ -1,4 +1,4 @@
-// Exercise deletion and copying only on objects created by this run.
+// 只对本次创建的教材对象尝试复制和删除，核对已有关联时的处理结果。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
@@ -72,8 +72,7 @@ async function verify(page, origin, fixture) {
   const source = await call(path + fixture.extraction);
   const edit = (version, action, expected = 200) =>
     call(path + version.edition_id, { ...request(), action, revision: version.revision }, expected);
-  // Save a child and a grandchild to a disposable draft. Stale writes cannot
-  // overwrite a later edit, and removing the branch leaves the source intact.
+  // 在草稿副本上创建两级子节点，分别检查旧修订覆盖和删除分支是否影响源版本。
   const original = await call(path + fixture.tree);
   let draft = await edit(original, 'copy');
   const detail = await call(path + draft.edition_id);

@@ -1,4 +1,4 @@
-"""Course adoption and scoped space queries."""
+"""为管理员提供课程核验与确认，为获授权账号提供学习空间查询。"""
 
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from secrets import compare_digest
@@ -46,6 +46,7 @@ async def reader(
     writing: bool = False,
     student_only: bool = False,
 ) -> AccountView:
+    """核对预期会话、写入 CSRF 和可选的学生角色，返回获准账号。"""
     auth, settings = access(request, writing=writing)
     session = await auth.session(request.cookies.get(settings.cookie_name), expected)
     if expected is None or (
@@ -64,6 +65,7 @@ async def reader(
     return account
 
 
+# 管理员读取指定教材与目标对应的当前课程。
 @router.get(
     "/course-applications/current",
     response_model=ApplicationHead,
@@ -82,6 +84,7 @@ async def current_course(
     return await checks.head(textbook_id, target_id)
 
 
+# 将当前管理员身份绑定到课程检查请求。
 @router.post(
     "/course-applications/checks",
     response_model=CourseCheckReceipt,
@@ -100,6 +103,7 @@ async def check_course(
     return await service.check(session.account.account_id, body)
 
 
+# 管理员依据命令引用确认课程采用。
 @router.post(
     "/course-applications/confirmations",
     response_model=CourseApplyReceipt,
@@ -118,6 +122,7 @@ async def confirm_course(
     return await service.confirm(session.account.account_id, body)
 
 
+# 学生按领域分页读取可选课程。
 @router.get(
     "/course-options",
     response_model=CourseOptions,
@@ -137,6 +142,7 @@ async def course_options(
     return await service.options(account, domain_id, cursor, limit)
 
 
+# 使用学生自己的身份开启学习空间。
 @router.post(
     "/learning-spaces/open",
     response_model=SpaceReceipt,
@@ -155,6 +161,7 @@ async def open_space(
     return await service.open(account, body)
 
 
+# 按会话身份和筛选条件查询获准空间。
 @router.get(
     "/learning-spaces",
     response_model=SpaceList,
@@ -189,6 +196,7 @@ async def list_spaces(
     )
 
 
+# 在获准学习空间读取当前课程采用。
 @router.get(
     "/learning-spaces/{space_id}",
     response_model=AdoptionView,
@@ -206,6 +214,7 @@ async def space_adoption(
     return await service.current_adoption(account, space_id)
 
 
+# 学生工作区使用自己的空间及采用版本。
 @router.get(
     "/learning-spaces/{space_id}/workspace",
     response_model=SpaceWorkspace,
@@ -223,6 +232,7 @@ async def space_workspace(
     return await service.workspace(account, space_id)
 
 
+# 按空间读取当前目标结果。
 @router.get(
     "/learning-spaces/{space_id}/goal",
     response_model=SpaceGoalView,
@@ -240,6 +250,7 @@ async def space_goal(
     return await service.current_goal(account, space_id)
 
 
+# 章节内容限定在当前空间的采用范围内。
 @router.get(
     "/learning-spaces/{space_id}/chapters/{chapter_id}",
     response_model=SpaceChapterContent,
@@ -258,6 +269,7 @@ async def space_chapter(
     return SpaceChapterContent(items=await service.chapter_content(account, space_id, chapter_id))
 
 
+# 管理员按东八区自然日筛选事件，实际查询时间转换为 UTC。
 @router.get(
     "/learning-spaces/{space_id}/events",
     response_model=dict[str, JsonValue],
@@ -314,6 +326,7 @@ async def space_events(
     return page
 
 
+# 按空间和事件编号读取管理员可见的事实详情。
 @router.get(
     "/learning-spaces/{space_id}/events/{event_id}",
     responses=ERRORS,

@@ -10,6 +10,7 @@ server:
     annotations: { enabled: false }
     serviceMonitor: { enabled: false }
   config:
+    # 两个库均由部署 Job 初始化，服务启动时不重复建库或改表。
     persistence:
       numHistoryShards: 512
       datastores:

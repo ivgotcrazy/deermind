@@ -28,6 +28,7 @@ CloseReason = Literal["completed", "interrupted", "cancelled", "unable_to_contin
 Surface = Literal["chat", "history", "textbook"]
 
 
+# 教学机会按活动和正式提供的内容记录，与客户端呈现报告分别追溯。
 class Opportunity(FactModel):
     opportunity_id: UUID
     scope_id: UUID
@@ -39,6 +40,7 @@ class Opportunity(FactModel):
     created_at: datetime
 
 
+# 结束机会时固定实际可用的教学片段，以供评价回读。
 class Closure(FactModel):
     opportunity_id: UUID
     provided_part_refs: list[Ref]
@@ -84,6 +86,7 @@ class PresentationRecorded(EventPayload):
 
 
 def validate(draft: EventDraft, body: EventPayload) -> None:
+    """区分教学机会、收束和客户端呈现，对照各自所有者核验记录。"""
     # 教学事实事件只携带一条记录。
     if len(body.records) != 1:
         raise ValueError("One provision fact is required")
@@ -158,6 +161,7 @@ EVENTS = {row.event_type for row in REGISTRATIONS}
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """按事件类型投影教学与呈现事实，保留二者不同的来源。"""
     async with application(db, "interaction.provision", 1, event.draft.event_id) as apply:
         # 事件已投影过，重复应用直接返回。
         if not apply:

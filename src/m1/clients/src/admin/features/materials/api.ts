@@ -1,3 +1,4 @@
+/** 适配教材原件的上传、登记、收据查询与授权下载。 */
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get, post, putFile } from '../../../shared/api/http';
 import type { DomainSession } from '../domain/api';
@@ -28,6 +29,7 @@ export const detail = (session: DomainSession, id: string, cursor?: string) =>
     query: { cursor },
   });
 
+/** 登记上传并取得原件收据。传输报错时先查上传状态，已收到文件可直接使用原收据。 */
 export async function upload(
   session: DomainSession,
   file: File,
@@ -90,6 +92,7 @@ export async function readReceipt(session: DomainSession, command: ReceiveComman
   };
 }
 
+/** 通过当前会话取得临时 Blob URL，使用方在切换原件或结束预览时负责释放。 */
 export async function originalUrl(session: DomainSession, source: SourceView) {
   const query = new URLSearchParams({
     view: 'source',
@@ -105,6 +108,7 @@ export async function originalUrl(session: DomainSession, source: SourceView) {
   return URL.createObjectURL(await result.blob());
 }
 
+/** 触发浏览器下载，延迟释放临时 URL 以便浏览器开始读取。 */
 export async function download(session: DomainSession, source: SourceView) {
   const url = await originalUrl(session, source);
   const link = document.createElement('a');

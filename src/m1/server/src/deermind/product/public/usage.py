@@ -21,6 +21,7 @@ class UsageView(AuthModel):
     can_confirm: bool
 
 
+# 告知版本及决定来源随本次确认保存，计入使用条件前还须核对身份和修订。
 class ConfirmationInput(AuthModel):
     student_id: UUID
     kind: Literal["guardian_consent", "student_assent"]
@@ -49,11 +50,16 @@ class ConfirmUsageResponse(AuthModel):
 
 
 class UsageService(Protocol):
+    """根据当前告知版本记录本人使用确认，并返回据此推导的使用条件。"""
+
     async def read_receipt(
         self, principal: UUID, session: UUID, query: ReceiptQuery
     ) -> ReceiptView[ConfirmationResult]: ...
 
     async def view(self, session: SessionView) -> UsageView: ...
+
     async def confirm(
         self, session: SessionView, body: ConfirmUsageRequest
-    ) -> ConfirmUsageResponse: ...
+    ) -> ConfirmUsageResponse:
+        """核对会话身份、告知版本和条件修订，保存决定后返回新的条件快照。"""
+        ...

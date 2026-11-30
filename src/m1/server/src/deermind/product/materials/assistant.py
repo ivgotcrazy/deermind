@@ -52,6 +52,7 @@ _LIST_OF_OBJECTS = TypeAdapter(list[dict[str, JsonValue]])
 
 
 def turn_ref(identity: UUID) -> Ref:
+    """生成教材轮次的业务引用，避免与执行编号或候选批次编号混淆。"""
     return Ref(owner="product", type="material_turn", id=str(identity))
 
 
@@ -72,6 +73,8 @@ def _turn_from_row(row: RowMapping) -> facts.TurnFact:
 
 
 class MaterialAssistant:
+    """受理管理员的教材消息，协调读取范围、候选版本和每次执行的收尾。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -263,6 +266,7 @@ class MaterialAssistant:
     async def accept(
         self, session: SessionView, identity: UUID, command: MaterialMessageInput
     ) -> MaterialTurnAcceptance:
+        """在导入范围内固定本轮取材、执行配置和请求收据，供后续生成候选。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
         action_id = _turn_identity(principal, identity, command.request_id)
@@ -370,7 +374,7 @@ class MaterialAssistant:
                 if job.action == "assess" and source is not None:
                     units = len(source.entries) * 4
                 batches = max(1, (units + 3) // 4)
-                # Reserve one repair per batch, with a finite budget fixed at acceptance.
+                # 每批预留一次修复机会，整轮预算在受理时固定。
                 if batches > 1:
                     budget = config.budget.model_copy(
                         update={
@@ -540,11 +544,13 @@ class MaterialAssistant:
         await facts.project(connection, event)
 
     async def current_input(self, run: RunInput) -> tuple[Execution, facts.TurnFact]:
+        """按执行身份读回该轮受理时固定的取材输入。"""
         async with self.engine.begin() as connection:
             work = await store.active(connection, self.registry, run, "step")
             return work, await self._turn(connection, UUID(work.input_ref.id), work.scope_id)
 
     async def previous_context(self, turn: facts.TurnFact) -> str:
+        """按本轮记录的前序批次定位参考材料，供修订时还原上下文。"""
         reference = turn.input.get("previous_batch")
         if reference is None:
             # 无前序批次则不带历史上下文。
@@ -612,6 +618,7 @@ class MaterialAssistant:
         edition: Edition | None = None,
         save_assessment: Callable[[AsyncConnection, Ref], Awaitable[None]] | None = None,
     ) -> None:
+        """在当前执行仍持有导入时落本轮结果、回复或候选批次。"""
         async with self.engine.begin() as connection:
             saved = await store.lock_owned(connection, self.registry, run.execution_id)
             if saved.state == "completed":
@@ -982,6 +989,7 @@ class MaterialAssistant:
     async def receipt(
         self, principal: UUID, _session_id: UUID, query: ReceiptQuery
     ) -> ReceiptView[MaterialTurnResult]:
+        """查询受理身份及业务轮次的终态，使重试可定位原回复和候选。"""
         try:
             async with self.engine.connect() as connection:
                 turn = await self._turn(
@@ -1026,6 +1034,7 @@ class MaterialAssistant:
     async def history(
         self, session: SessionView, import_id: UUID, after: int, upper: int | None, limit: int
     ) -> MaterialHistory:
+        """按导入及首屏消息上界读取正式助手对话。"""
         self.materials.administrator(session)
         async with self.engine.connect() as connection:
             imported = await self.materials.read_import(connection, import_id)
@@ -1060,6 +1069,7 @@ class MaterialAssistant:
     async def read_batch(
         self, session: SessionView, import_id: UUID, batch_id: UUID
     ) -> MaterialBatchView:
+        """在指定导入范围内读取某次候选批及其条目。"""
         self.materials.administrator(session)
         async with self.engine.connect() as connection:
             await self.materials.read_import(connection, import_id)

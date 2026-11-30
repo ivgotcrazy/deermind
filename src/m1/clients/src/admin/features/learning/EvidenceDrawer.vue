@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 从目标或事件追溯评价证据，再沿证据引用查看原始事件。
 import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { computed, ref, nextTick } from 'vue';
 import { ElButton, ElDrawer } from 'element-plus';
@@ -158,6 +159,7 @@ async function readEvidence(evidence_id: string, event_id?: string) {
     if (request !== traceRequest) return;
     linkedQuestion.value = undefined;
     if (data.source && data.evidence) {
+      // 只沿服务端列入本条证据的事件引用补读原题，作答正文中的编号本身不足以建立关联。
       const allowed = data.evidence.source_refs.map((ref) => ref.event_id);
       for (const part of data.source.content) {
         if (!part || typeof part !== 'object' || Array.isArray(part)) continue;

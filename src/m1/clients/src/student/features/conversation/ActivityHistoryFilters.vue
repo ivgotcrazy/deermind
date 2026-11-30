@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 编辑历史活动的状态、类型和日期条件，交由目录查询。
 import { Check, ChevronDown, ListFilter, X } from '@lucide/vue';
 import { computed } from 'vue';
 import {

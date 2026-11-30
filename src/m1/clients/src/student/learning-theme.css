@@ -1,3 +1,4 @@
+/* 学生阅读界面的 Tailwind 主题、交互状态与弹层共用样式。 */
 @layer theme, base, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);

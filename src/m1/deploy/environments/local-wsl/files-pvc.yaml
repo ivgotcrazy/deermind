@@ -1,3 +1,4 @@
+# 本机 API 和 Worker 挂载同一节点上的文件卷，重建应用 Pod 时保留原件和附件。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

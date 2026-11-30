@@ -1,4 +1,4 @@
-"""Deployment-only workflow; never registered as a business AI Operation."""
+"""部署探针工作流只负责调度共享存储检查。"""
 
 from datetime import timedelta
 
@@ -8,10 +8,11 @@ from temporalio.common import RetryPolicy
 
 @workflow.defn(name="runtime.storage_probe")
 class StorageProbe:
-    """Read an API-side sentinel and write a reply through a worker Activity."""
+    """委托 Worker Activity 读取 API 写入的探针，并写回响应。"""
 
     @workflow.run
     async def run(self, token: str) -> str:
+        """限时执行一次共享卷回写步骤。"""
         return await workflow.execute_activity(
             "runtime.storage_probe_reply",
             token,

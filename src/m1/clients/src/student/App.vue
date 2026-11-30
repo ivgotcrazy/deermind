@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 组合学生端身份入口、课程选择与学习空间，依会话状态展示对应页面。
 import AuthGate from '../shared/auth/AuthGate.vue';
 import CourseSelection from './CourseSelection.vue';
 import StudentSignIn from './StudentSignIn.vue';

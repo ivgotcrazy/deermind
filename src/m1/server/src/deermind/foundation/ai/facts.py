@@ -1,9 +1,4 @@
-"""AI 事件记录矩阵；正文转换由本所有者提供，事件底座只校验。
-
-分层定位：foundation（AI 底座）
-对外契约：MODELS/MATRIX 登记事件类型到事实表的映射，decode/validate 供事件底座解码与校验。
-边界约束：只做正文登记、解码与一致性校验，不含账本记账或模型调用。
-"""
+"""AI 事件记录矩阵；正文转换由本所有者提供，事件底座只校验。"""
 
 import hashlib
 from collections import Counter
@@ -32,7 +27,6 @@ from deermind.foundation.ai.records import (
 )
 from pydantic import TypeAdapter
 
-# 事实表名到事实模型的映射，解码与投影据此选择类型。
 MODELS: dict[str, type[FactModel]] = {
     "ai.execution_configs": ConfigurationFact,
     "ai.ai_calls": CallFact,
@@ -73,7 +67,6 @@ def decode(record: FactRecord) -> FactModel:
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
     """校验矩阵、身份及固定hash；不能用额外records夹带其他模块的数据。"""
-    # 正文类型与归属主体必须与事件所有者一致。
     if not isinstance(payload, AIEvent) or payload.subject_ref != draft.owner_ref:
         raise ValueError("AI event subject differs from its owner")
     matrix = MATRIX[draft.event_type]
@@ -92,7 +85,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         raise ValueError("Unsuccessful AI facts require a reason code")
 
     calls: list[UUID] = []
-    # 逐条解码事实，核对归属、内容哈希并收集所属调用。
     for record in payload.records:
         value = decode(record)
         # 配置与调用事实必须属于本事件范围对应的执行。
@@ -122,7 +114,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
             )
             if value.content_hash != digest:
                 raise ValueError("Candidate hash differs")
-        # 调用相关事实收集 call_id，供末尾核对同事件不混入多个无关调用。
         if isinstance(
             value, (CallFact, CallAttemptFact, ModelRequestFact, ToolActionFact, CandidateFact)
         ):
@@ -132,7 +123,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         raise ValueError("AI event combines unrelated calls")
 
 
-# 按矩阵生成的事件合同登记，供事件底座做类型校验、解码与记录模型查找。
 REGISTRATIONS = [
     EventRegistration(
         event_type,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 提交新领域并恢复尚未确认的创建请求，以收据中的领域引用打开详情。
 import { ElButton, ElDialog, ElInput } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
@@ -49,6 +50,7 @@ function saved(id: string) {
   emit('saved', id);
 }
 
+// 先查询保存过的请求编号，以免响应丢失后再次创建同一个领域。
 async function recover() {
   const draft = pending.value;
   if (!draft) return;

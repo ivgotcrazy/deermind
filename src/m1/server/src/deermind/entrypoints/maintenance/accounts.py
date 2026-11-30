@@ -24,6 +24,7 @@ LOGGER = logging.getLogger("product.accounts")
 
 
 def password(label: str, *, confirm: bool = False) -> str:
+    """从交互终端隐藏读取密码，按命令要求重复输入确认。"""
     if not sys.stdin.isatty():
         # 非交互终端无法安全读取密码，避免密码进入脚本参数或日志。
         raise ValueError("Passwords require an interactive terminal")
@@ -35,6 +36,7 @@ def password(label: str, *, confirm: bool = False) -> str:
 
 
 def parser() -> argparse.ArgumentParser:
+    """构造受控账号命令及各操作必需的身份、修订和授权参数。"""
     result = argparse.ArgumentParser(description="M1受控账号管理；仅支持合成学生账号")
     commands = result.add_subparsers(dest="action", required=True)
     bootstrap = commands.add_parser("bootstrap-admin")
@@ -78,6 +80,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 async def execute(args: argparse.Namespace) -> None:
+    """在显式数据库目标上执行单次账号操作并清理临时管理会话。"""
     settings = DatabaseSettings.from_environment()
     print(f"目标数据库：{settings.host}:{settings.port}/{settings.name}；操作：{args.action}")
     engine = application_engine(settings.url())
@@ -172,6 +175,7 @@ async def execute(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    """解析命令，将认证和数据库错误转换为不含敏感参数的退出信息。"""
     args = parser().parse_args()
     configure_logging()
     try:

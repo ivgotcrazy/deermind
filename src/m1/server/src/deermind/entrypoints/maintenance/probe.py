@@ -1,3 +1,4 @@
+# 部署探针仅用于显式命名空间初始化和 API、Worker 的共享卷双向验证。
 """Explicit operator commands for namespace setup and E01-03 smoke verification."""
 
 import argparse
@@ -20,7 +21,7 @@ LOGGER = logging.getLogger("runtime")
 
 
 async def initialize(client: Client, settings: Settings) -> None:
-    """Create only the explicitly configured namespace; never alter an existing one."""
+    """只在目标命名空间缺失时创建，已有命名空间必须符合保留期。"""
     try:
         response = await client.workflow_service.describe_namespace(
             DescribeNamespaceRequest(namespace=settings.temporal_namespace),
@@ -43,7 +44,7 @@ async def initialize(client: Client, settings: Settings) -> None:
 
 
 async def probe(client: Client, settings: Settings) -> None:
-    """Run from the API container to prove worker execution and both PVC directions."""
+    """从 API 端写入临时令牌，由 Worker 回写并在结束后清理。"""
     token = uuid4().hex
     request = settings.files_root / f".probe-{token}.request"
     reply = settings.files_root / f".probe-{token}.reply"
@@ -74,6 +75,7 @@ async def probe(client: Client, settings: Settings) -> None:
 
 
 async def run(command: str) -> None:
+    """对目标环境执行限时命名空间检查或共享存储探测。"""
     settings = Settings.from_environment()
     async with asyncio.timeout(45):
         if command == "init-namespace":
@@ -89,6 +91,7 @@ async def run(command: str) -> None:
 
 
 def main() -> None:
+    """解析维护动作，探测失败时记录安全日志并以非零状态退出。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("init-namespace", "run"))
     args = parser.parse_args()

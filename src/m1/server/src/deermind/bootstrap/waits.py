@@ -11,8 +11,10 @@ from deermind.spaces.interaction.supply_wait import policy
 
 
 def policies() -> Policies:
+    """登记供题和掌握度两类等待，分别绑定其结果读取入口。"""
     return Policies([policy(TaskSupply.find_batch_result), mastery_policy(find_result)])
 
 
 def waits(entries: Registry | None = None) -> Waits:
+    """为已登记执行装配等待策略与等待时长上限。"""
     return Waits(entries or registry(), policies(), maximum_seconds=300)

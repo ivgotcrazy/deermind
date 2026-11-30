@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护课程教材及其原件，区分文件上传、收据登记与教材详情刷新。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ApiError, get, post } from '../../../shared/api/http';
 import { listDomains } from '../domain/api';
@@ -294,6 +295,7 @@ async function submit() {
     const current = appending.value ? selected.value : undefined;
     const accepted: MaterialFile[] = [];
     const failed: string[] = [];
+    // 保留选择时的原件顺序。单个上传失败记入结果，已取得收据的原件仍可登记。
     for (const [index, file] of files.value.entries()) {
       progress.value = `正在上传 ${index + 1}/${files.value.length}`;
       try {

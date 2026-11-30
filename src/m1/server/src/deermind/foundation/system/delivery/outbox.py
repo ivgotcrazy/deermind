@@ -1,9 +1,4 @@
-"""发布安排、短租约和重试预算；远程发布始终在事务外执行。
-
-分层定位：foundation（公共运行底座 / 事件交接）
-对外契约：Outbox.arrange 生成交接安排；claim 领取租约；finish 落定结果；mark_failure 登记故障。
-边界约束：租约过期可接手；重试次数与总时长预算不因进程重启清零；晚到确认不能覆盖后来持有者。
-"""
+"""发布安排、短租约和重试预算；远程发布始终在事务外执行。"""
 
 import json
 from dataclasses import dataclass
@@ -107,7 +102,6 @@ async def claim(engine: AsyncEngine, owner: str) -> Lease | None:
             .mappings()
             .one_or_none()
         )
-        # 没有可领取的交接，本轮空转。
         if row is None:
             return None
         handoff = Handoff.model_validate_json(json.dumps(dict(row), default=str))
@@ -122,7 +116,6 @@ async def claim(engine: AsyncEngine, owner: str) -> Lease | None:
             )
         ).one()
         now = await connection.scalar(text("SELECT clock_timestamp()"))
-        # 尝试达 5 次或首次起已超 90 秒，判预算耗尽，置 exhausted 并登记故障，不再接手。
         if attempts[0] >= 5 or (
             attempts[1] is not None and now - attempts[1] >= timedelta(seconds=90)
         ):
@@ -136,7 +129,6 @@ async def claim(engine: AsyncEngine, owner: str) -> Lease | None:
             )
             await mark_failure(connection, handoff, "unknown", "PUBLISH_BUDGET_EXHAUSTED")
             return None
-        # 抢占续租约 30 秒，绑定当前持有者。
         updated = (
             (
                 await connection.execute(
@@ -193,7 +185,6 @@ async def finish(
             return False
         # 同时带回流名与序号才算发布成功；否则结果未知，进入退避重投。
         success = stream is not None and sequence is not None
-        # 退避间隔按尝试次数递增，封顶 20 秒。
         delay = (2, 5, 10, 20, 20)[lease.attempt_no - 1]
         # 回填本次尝试结果；仅更新尚未收尾的记录，防止晚到回执覆盖新尝试。
         await connection.execute(
@@ -249,7 +240,6 @@ async def mark_failure(
 ) -> None:
     """相同故障只登记一次；保留未知结果，不把未收到通知误判为业务失败。"""
     changed = False
-    # 逐个订阅者登记故障：指定了订阅者只记该方，否则快照内全部记。
     for subscriber_id in [subscriber] if subscriber else handoff.subscription_snapshot:
         identity = uuid4()
         # 同一交接+订阅者+故障类型重复登记时忽略，保证故障行只落一次。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护任务草稿的方法和依赖，前置候选排除自身及该方法已选的其他条目。
 import { ElButton, ElInput, ElSelect, ElOption } from 'element-plus';
 import { type Task } from './modelEditing';
 const props = defineProps<{ task: Task; tasks: Task[]; editing: boolean }>();

@@ -1,4 +1,4 @@
-"""Freeze the student's adopted course and append entry/target events."""
+"""固定学生空间采用的课程版本，记录进入空间和应用目标的事实。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
@@ -51,6 +51,8 @@ CANDIDATE_ORDER = {"kc": 0, "task_instance": 1, "reference": 2}
 
 
 class CourseSpaces:
+    """用学生和课程定位学习空间，按其采用记录提供工作区和章节视图。"""
+
     def __init__(
         self,
         checks: CourseChecks,
@@ -66,6 +68,7 @@ class CourseSpaces:
         self.read_method_name = read_method_name
 
     async def current_adoption(self, account: AccountView, space_id: UUID) -> AdoptionView:
+        """核对学生归属后读取空间当前采用的课程快照。"""
         async with self.engine.connect() as db:
             space = await self.row(db, space_id)
             self.authorize(account, space)
@@ -80,6 +83,7 @@ class CourseSpaces:
             return await self._workspace(db, account, space, adoption)
 
     async def current_goal(self, account: AccountView, space_id: UUID) -> SpaceGoalView:
+        """沿空间目标依据读取已发布结论，另返回当前评价执行的进度。"""
         async with self.engine.connect() as db:
             space = await self.row(db, space_id)
             self.authorize(account, space)
@@ -104,6 +108,7 @@ class CourseSpaces:
         )
 
     async def domain_for(self, db: AsyncConnection, scope: UUID) -> UUID:
+        """沿空间所采用的教材定位领域，缺少引用时报告一致性错误。"""
         identity = await db.scalar(
             text(
                 "SELECT t.domain_id FROM product.learning_space s "
@@ -127,6 +132,7 @@ class CourseSpaces:
         filters: EventFilter | None = None,
         descending: bool = False,
     ) -> dict[str, JsonValue]:
+        """按已授权空间和范围读取事件元数据，支持传回首屏上界续页。"""
         async with self.engine.connect() as db:
             await self.row(db, scope)
         try:
@@ -144,6 +150,7 @@ class CourseSpaces:
             raise RequestError(400, "invalid_request", str(error)) from error
 
     async def event_detail(self, scope: UUID, event: UUID) -> dict[str, JsonValue]:
+        """从给定空间展开管理员可见的事件字段，由调用方核实查看权限。"""
         from deermind.product.learning.space_audit import event_detail
 
         return await event_detail(self.materials.reader, scope, event)
@@ -151,6 +158,7 @@ class CourseSpaces:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[SpaceOpenResult]:
+        """仅按本人的学生作用域寻找已完成的空间命令，并还原进入时的回执。"""
         if principal != query.resource_id:
             # 回执按学生自身作用域定位，他人空间不对外可见。
             return ReceiptView[SpaceOpenResult](receipt_state="not_found")
@@ -192,6 +200,7 @@ class CourseSpaces:
         *,
         commit_id: UUID | None = None,
     ) -> None:
+        """在给定事务中按各作用域序号追加事件并更新课程空间投影。"""
         scopes = frozenset((item.scope_kind, item.scope_id) for item in drafts)
         access = ProducerAccess("product", facts.ref("account", principal), scopes)
         expected = {
@@ -215,6 +224,7 @@ class CourseSpaces:
         *,
         lock: bool = False,
     ) -> facts.SpaceHead:
+        """读取空间头，修改或保护采用依据时由调用方要求行锁。"""
         sql = (
             "SELECT to_jsonb(s)-'source_event_id'-'application_ref'-'last_entered_at' "
             "FROM product.learning_space s "
@@ -227,6 +237,7 @@ class CourseSpaces:
         return facts.SpaceHead.model_validate_json(canonical_json(found))
 
     async def adoption(self, db: AsyncConnection, identity: UUID) -> facts.AdoptionRow:
+        """按不可变采用编号定位记录，引用缺失视为数据不一致。"""
         raw = await db.scalar(
             text(
                 "SELECT to_jsonb(s)-'source_event_id' FROM product.space_adoption s WHERE "
@@ -240,6 +251,7 @@ class CourseSpaces:
         return facts.AdoptionRow.model_validate_json(canonical_json(raw))
 
     async def adopted(self, db: AsyncConnection, adoption: facts.AdoptionRow) -> AdoptionView:
+        """根据采用记录固定的应用版本还原课程视图。"""
         course = (
             await db.execute(
                 text(
@@ -281,12 +293,14 @@ class CourseSpaces:
         )
 
     async def protect_basis(self, db: AsyncConnection, scope: UUID) -> UUID:
+        """锁住空间并返回当前目标依据，使调用方能在同一事务中决定是否发布结果。"""
         current = await self.row(db, scope, lock=True)
         return (await self.adoption(db, current.current_adoption_ref)).target_basis_ref
 
     async def fixed_adoption(
         self, db: AsyncConnection, scope: UUID, identity: UUID
     ) -> AdoptionView:
+        """按指定空间核对采用记录归属，再提供该次采用的快照。"""
         adoption = await self.adoption(db, identity)
         if adoption.space_id != scope:
             # 采用记录属于其他空间，不跨空间暴露。
@@ -299,6 +313,7 @@ class CourseSpaces:
         scope: UUID,
         chapter: UUID,
     ) -> list[dict[str, JsonValue]]:
+        """核对空间查看资格后，按当前采用的教材读取章节正文。"""
         async with self.engine.connect() as db:
             space = await self.row(db, scope)
             self.authorize(account, space)
@@ -313,6 +328,7 @@ class CourseSpaces:
         *,
         source: Ref | None = None,
     ) -> list[dict[str, JsonValue]]:
+        """将章节或候选原文限定在指定空间的固定采用范围内。"""
         async with self.engine.connect() as db:
             adopted = await self.fixed_adoption(db, scope, adoption)
             chapter_view = next(
@@ -396,6 +412,7 @@ class CourseSpaces:
     async def read_quoted_content(
         self, scope: UUID, adoption: UUID, reference: Ref
     ) -> list[dict[str, JsonValue]]:
+        """沿固定采用定位教材版本节点、候选或章节，供原文引用回读。"""
         if reference.owner == "product" and reference.type == "material_content_node":
             async with self.engine.connect() as db:
                 adopted = await self.fixed_adoption(db, scope, adoption)
@@ -495,6 +512,7 @@ class CourseSpaces:
         ]
 
     def authorize(self, caller: AccountView, space: facts.SpaceHead) -> None:
+        """学生仅可访问本人空间，越界返回与空间不存在相同的错误。"""
         if caller.role == "student" and caller.account_id != space.student_id:
             # 学生只能访问自己的空间；他人空间按不存在处理，避免泄露存在性。
             raise RequestError(404, "not_found", "找不到学习空间。")
@@ -502,6 +520,7 @@ class CourseSpaces:
     async def entry_result(
         self, db: AsyncConnection, account: AccountView, request: UUID, event_id: UUID
     ) -> SpaceReceipt:
+        """按原进入事件和学生身份重建回执，避免重试产生新的进入记录。"""
         scope = await db.scalar(
             text(
                 "SELECT e.scope_id FROM runtime.events e JOIN product.learning_space s "
@@ -600,6 +619,7 @@ class CourseSpaces:
         )
 
     async def open(self, account: AccountView, command: SpaceCommand) -> SpaceReceipt:
+        """在一笔事务中创建或复用学生空间、固定采用并登记进入事件。"""
         request = uuid4()
         async with self.engine.begin() as db:
             receipt = await claim_request(
@@ -693,6 +713,7 @@ class CourseSpaces:
         cursor: str | None,
         limit: int,
     ) -> CourseOptions:
+        """按当前调用者和领域分页列出可选择的已发布课程。"""
         token = sha256(f"{account.account_id}:course:{domain}".encode()).hexdigest()
         after = cursor_position(cursor, token)
         async with self.engine.connect() as db:
@@ -742,6 +763,7 @@ class CourseSpaces:
         keyword: str = "",
         space_id: UUID | None = None,
     ) -> SpaceList:
+        """学生仅列本人空间；筛选和续页均绑定查询范围。"""
         if account.role == "student":
             if student not in (None, account.account_id):
                 # 学生不能按他人账号过滤空间。

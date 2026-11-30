@@ -187,6 +187,8 @@ def _revise(
 
 
 class ClaimDefinitions:
+    """维护任务的完整 Claim 快照，以头修订保护管理端的并发编辑。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -212,6 +214,7 @@ class ClaimDefinitions:
         cursor: str | None,
         limit: int,
     ) -> ClaimList:
+        """按领域和任务查询 Claim，游标同时限定发起人和原筛选条件。"""
         token = sha256(
             canonical_json([str(principal), str(domain_id), str(task_id), name]).encode()
         ).hexdigest()
@@ -299,6 +302,7 @@ class ClaimDefinitions:
         return version, event
 
     async def detail(self, claim_id: UUID, revision: int | None) -> ClaimDetail:
+        """回读指定 Claim 修订及缺口，未指定修订时使用当前头版。"""
         version, change = await self._version(claim_id, revision)
         return ClaimDetail(
             claim=ClaimView(
@@ -326,6 +330,7 @@ class ClaimDefinitions:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[ClaimResult]:
+        """通过已完成的管理请求回读原 Claim 引用与受影响方法。"""
         async with self.engine.connect() as db:
             receipt = await self.receipts.find_completed_request(
                 db,
@@ -343,6 +348,7 @@ class ClaimDefinitions:
         )
 
     async def save(self, principal: UUID, command: ClaimCommand) -> ClaimReceipt:
+        """构造新的完整 Claim 修订，在事务内核对头指针后保存事实。"""
         normalized = command.model_dump(mode="json")
         async with self.engine.begin() as db:
             saved = await self.receipts.find_completed_request(

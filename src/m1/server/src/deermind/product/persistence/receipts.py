@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
+# 首次取得收据时尚无结果，已落定的拒绝则携带原错误以便重放。
 @dataclass(frozen=True)
 class Receipt(CommandReceipt):
     error: ErrorDetail | None = None
@@ -35,7 +36,6 @@ async def claim_request(
     本函数只能接收已验证、已剔除凭据的输入。
     """
     if not connection.in_transaction() or not all((principal_id, action, scope_id, request_id)):
-        # 收据必须在事务内取得，且身份四元组不可为空。
         raise ValueError("Receipt requires a transaction and nonempty identity")
     body = canonical_json(normalized_input)
     parameters: dict[str, object] = {
@@ -47,6 +47,7 @@ async def claim_request(
         "digest": sha256(body.encode("utf-8")).hexdigest(),
         "body": body,
     }
+    # 唯一键冲突在此等待先行事务结束，对方回滚后本次仍可获得收据。
     inserted = await connection.scalar(
         text(
             "INSERT INTO product.command_receipt "
@@ -84,7 +85,7 @@ async def claim_request(
         # 永久失败收据直接回传已落定的错误，不重复执行。
         return Receipt(row["request_ref"], None, ErrorDetail.model_validate(row["error"]))
     if row["state"] != "completed" or row["result_ref"] is None:
-        # 原事务尚未提交完成，并发方等待其结束后再读。
+        # 此时已锁住现存收据，缺少同步终态属于冲突。
         raise RequestConflict("Receipt has no completed synchronous result")
     return Receipt(row["request_ref"], Ref.model_validate(row["result_ref"]))
 
@@ -150,7 +151,6 @@ async def find_completed_request(
         )
     ).one_or_none()
     if row is None:
-        # 无已完成收据，交由调用方按首次请求处理。
         return None
     if normalized_input is not None and row.normalized_input != normalized_input:
         raise RequestConflict("Request identity was already used with different input")

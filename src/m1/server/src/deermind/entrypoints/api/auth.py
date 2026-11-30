@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api/m1/auth", tags=["authentication"])
 
 
 def access(request: Request, *, writing: bool = False) -> tuple[Authentication, AuthConfig]:
+    """核对主机、请求来源与写入时的同源条件，返回认证服务和部署配置。"""
     service: Authentication = request.app.state.auth
     config: AuthConfig = request.app.state.auth_config
     hosts = {urlsplit(origin).netloc for origin in config.origins}
@@ -35,13 +36,12 @@ def access(request: Request, *, writing: bool = False) -> tuple[Authentication, 
 
 
 def source_address(request: Request, config: AuthConfig) -> str:
+    """仅从配置的可信代理接受来源头，其他连接以直连 IP 为准。"""
     if request.client is None:
-        # 连接信息缺失，无法判定来源。
         raise AuthError(400, "invalid_request", "无法确认请求来源。")
     peer = ip_address(request.client.host)
     # 只信任配置过的反向代理，代理必须覆盖而不是拼接来源头。
     if any(peer in network for network in config.trusted_proxies):
-        # 直连对端属于受信代理，来源 IP 取代理转发头。
         raw = request.headers.get("x-real-ip")
         if raw is None:
             raise AuthError(400, "invalid_request", "代理没有提供请求来源。")
@@ -54,13 +54,13 @@ def source_address(request: Request, config: AuthConfig) -> str:
 
 
 def return_path(value: str | None) -> str | None:
-    # 当前只有两个正式入口，不接受任意跳转URL或编码绕过。
+    """校验登录后的返回路径，仅允许已登记的入口。"""
     if value is not None and value not in {"/admin/", "/student/"}:
-        # 仅放行两个正式入口，拦截任意跳转 URL 与编码绕过。
         raise AuthError(400, "invalid_request", "返回页面不允许。")
     return value
 
 
+# 绑定可信来源地址，认证成功后按部署 Cookie 配置建立会话。
 @router.post(
     "/sign-in", response_model=SignInResponse, responses=ERRORS, operation_id="auth_sign_in"
 )
@@ -91,6 +91,7 @@ async def sign_in(request: Request, response: Response, body: SignInRequest) -> 
     )
 
 
+# 读取当前 Cookie 对应的会话，禁止缓存会话结果。
 @router.get("/session", response_model=SessionView, responses=ERRORS, operation_id="auth_session")
 async def current_session(request: Request, response: Response) -> SessionView:
     service, config = access(request)
@@ -99,6 +100,7 @@ async def current_session(request: Request, response: Response) -> SessionView:
     return result
 
 
+# 核对期望会话及 CSRF 后注销，并清除本次登录 Cookie。
 @router.post(
     "/sign-out", response_model=SignOutResponse, responses=ERRORS, operation_id="auth_sign_out"
 )

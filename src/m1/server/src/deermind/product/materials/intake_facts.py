@@ -27,6 +27,7 @@ STATUS = "MaterialIntakeStatusUpdated"
 SUBMISSION = "product.material_intake_submission"
 
 
+# 教材提交记录保存采用引用与父题绑定，领域受理结果沿原触发事件回写。
 class SubmissionFact(FactModel):
     submission_id: UUID
     import_id: UUID
@@ -49,6 +50,7 @@ class IntakeStatusUpdated(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """校验提交及其状态事件所引用的固定候选、父题与原触发。"""
     if not isinstance(payload, (IntakeRequested, IntakeStatusUpdated)) or len(payload.records) != 1:
         raise ValueError("Expected one material submission fact")
     row = payload.records[0]
@@ -78,6 +80,7 @@ REGISTRATIONS = [
 
 
 async def project(connection: AsyncConnection, event: StoredEvent) -> None:
+    """按提交的事实快照更新教材侧的领域受理状态。"""
     row = event.payload.records[0]
     if not isinstance(row.content, InlineContent):
         raise ValueError("Submission projection requires complete fact")

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 def configure_usage(engine: AsyncEngine, root: Path) -> UsageService:
+    """为账号使用确认接入同一事件登记和可读取事实附件的查询服务。"""
     return AccountUsage(
         engine,
         event_store(),
@@ -20,6 +21,7 @@ def configure_usage(engine: AsyncEngine, root: Path) -> UsageService:
 
 
 async def configure_account_management(engine: AsyncEngine) -> tuple[AccountManager, AuthService]:
+    """初始化认证服务后交给管理命令，与账号管理共用数据库引擎。"""
     auth = AuthService(engine)
     await auth.initialize()
     return AccountManager(engine, auth, event_store()), auth

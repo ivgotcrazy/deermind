@@ -79,6 +79,7 @@ type RequestReceipt = ReceiptView[
 _RECEIPT = TypeAdapter(RequestReceipt)
 
 
+# 按当前会话及登记的动作所有者读取指定请求收据。
 @router.get(
     "/requests/receipt",
     response_model=RequestReceipt,

@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 async def ask_after_detection(
     service: Conversation, db: AsyncConnection, work: Execution, wording: str, request_id: str
 ) -> str:
+    """最后一轮已关闭时，为使用教学指引的活动登记等待反馈的修订。"""
     current = await history.current(db, work.scope_id)
     leaf, opened = current.current_activity, current.current_round
     if not leaf or not opened or opened.state != "closed" or opened.can_continue:
@@ -65,7 +66,9 @@ async def apply_signal(
     signal: ActivitySignal | None,
     rounds: DetectionRounds | None,
 ) -> Reply:
+    """将有学生原话支持的活动动作转为修订、轮次事实和空间当前活动的更新。"""
     scope, identity = work.scope_id, UUID(work.input_ref.id)
+    # 候选生成期间空间可能已切换输入。先锁活动位置，再核对原话和占用身份。
     await lock_position(db, scope)
     current = await history.current(db, scope)
     source = (
@@ -191,6 +194,7 @@ async def apply_signal(
                 submission_ref=None,
                 created_at=now,
             )
+        # 结束检测活动时连同在途轮次或剩余题单一起收束，避免留下可继续的旧检测。
         if status == "completed" and state.identity.type == "detection":
             if opened and opened.state in {"open", "paused"}:
                 closed, _ = await round_facts.close_payload(

@@ -1,9 +1,4 @@
-"""等待、结果及程序登记；消息只唤醒，不能携带回调或扩大读取范围。
-
-分层定位：foundation（公共运行底座 / 等待策略合同）
-对外契约：Policy 登记单个等待条件的探测与接续程序；Policies 按等待身份解析并核对归属与范围。
-边界约束：probe/handle 为所有者登记的只读探测与同事务接续；两者均不调用 AI 或远程服务。
-"""
+"""等待、结果及程序登记；消息只唤醒，不能携带回调或扩大读取范围。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass

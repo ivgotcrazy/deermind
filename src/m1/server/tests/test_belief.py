@@ -15,7 +15,7 @@ from deermind.spaces.evaluation.belief import (
 
 class BeliefTests(TestCase):
     def test_quarter_and_negative_sequence(self) -> None:
-        # 1/4 与 1/5 的合格作答由上游归入同一分项。
+        # 同一分项连续更新时沿用未舍入的概率；六位小数只用来核对展示值。
         sequence: tuple[tuple[Literal["positive", "negative"], Fraction, float], ...] = (
             ("positive", Fraction(17, 22), 0.772727),
             ("positive", Fraction(289, 314), 0.920382),

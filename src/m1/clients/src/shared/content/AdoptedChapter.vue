@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按空间读取已采用的章节内容，并恢复该空间的章节阅读位置。
 import { useClientControls } from '../ui/clientControls';
 const { Action } = useClientControls();
 import { computed, ref, watch } from 'vue';

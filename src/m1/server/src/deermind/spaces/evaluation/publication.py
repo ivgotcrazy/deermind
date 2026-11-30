@@ -1,4 +1,4 @@
-"""Published evaluation state for other modules."""
+"""向其他模块提供已发布的评价结果及固定快照引用。"""
 
 from collections.abc import Sequence
 from uuid import UUID
@@ -18,12 +18,14 @@ BELIEF_RESULT = "belief_result"
 
 
 def result_key(scope: UUID, trigger: UUID) -> ResultKey:
+    """由空间和源触发共同标识已发布的掌握结果，等待方按同一键匹配。"""
     return ResultKey(
         scope_id=scope, trigger_event_id=trigger, producer="evaluation", result_kind=BELIEF_RESULT
     )
 
 
 async def check_result(db: AsyncConnection, run: Execution, saved: Publication) -> None:
+    """核对已发布的触发事件及快照引用确属本次评价执行。"""
     # 发布所依据的触发事件必须与本次执行输入一致。
     if run.input_ref.id != str(saved.trigger_event_id):
         raise PermissionError("Evaluation publication has a mismatched trigger")
@@ -52,6 +54,7 @@ POLICY = ResultPolicy(
 
 
 async def find_result(db: AsyncConnection, scope: UUID, trigger: UUID) -> Match | None:
+    """只在指定空间、触发键的正式结果已发布时返回等待匹配。"""
     saved = await publication(db, result_key(scope, trigger))
     # 尚无正式发布，按未命中返回。
     if saved is None:
@@ -60,12 +63,14 @@ async def find_result(db: AsyncConnection, scope: UUID, trigger: UUID) -> Match 
 
 
 class MasteryPublication:
+    """面向已获准空间提供固定掌握快照，只展开调用方所选条目。"""
+
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
 
     @staticmethod
     async def current_reference(db: AsyncConnection, scope: UUID) -> Ref | None:
-        """Fix the published snapshot identity without expanding its contents."""
+        """读取已发布的快照引用，供后续按同一版本展开。"""
         identity = await db.scalar(
             text("SELECT current_snapshot_ref FROM evaluation.mastery_head WHERE scope_id=:scope"),
             {"scope": scope},
@@ -78,6 +83,7 @@ class MasteryPublication:
         claims: Sequence[ClaimRef],
         pinned: Ref | None = None,
     ) -> dict[str, JsonValue]:
+        """读取固定或当前掌握快照中的指定条目，无已发布快照时返回未知。"""
         # 指定的固定引用必须是 evaluation 名下的掌握快照。
         if pinned is not None and (pinned.owner, pinned.type) != ("evaluation", "mastery_snapshot"):
             raise ValueError("Expected a mastery publication reference")

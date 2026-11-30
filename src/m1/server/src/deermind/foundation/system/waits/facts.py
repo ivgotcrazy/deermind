@@ -1,9 +1,4 @@
-"""等待控制留痕；不参与业务投影重建，也不重新投递成教学动作。
-
-分层定位：foundation（公共运行底座 / 等待留痕）
-对外契约：WaitChanged 事件记录等待与接续状态；record/read_wait/read_handling 承接留痕与读取。
-边界约束：只维护 runtime 等待控制记录，不参与投影重建，也不把等待事件重投为业务动作。
-"""
+"""等待控制留痕；不参与业务投影重建，也不重新投递成教学动作。"""
 
 import json
 from typing import Literal
@@ -23,7 +18,6 @@ from deermind.foundation.system.events.store import EventStore
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-# 等待状态结果取值。
 Outcome = Literal["registered", "matched", "timed_out", "cancelled", "handled"]
 
 
@@ -40,7 +34,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
     # 正文类型与归属主体必须与事件所有者一致。
     if not isinstance(payload, WaitChanged) or payload.subject_ref != draft.owner_ref:
         raise ValueError("Invalid wait event")
-    # 按表名拆出等待记录与接续记录。
     waits = [r for r in payload.records if r.record_type == "runtime.waits"]
     handlers = [r for r in payload.records if r.record_type == "runtime.wait_handling"]
     # 恰好一条等待记录，接续记录至多一条，且不能夹带其他表记录。
@@ -54,7 +47,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         owner="runtime", type="wait", id=str(wait.wait_id)
     ):
         raise ValueError("Wait fact belongs to another work")
-    # 逐条接续记录核对其归属等待与接续动作。
     for record in handlers:
         if not isinstance(record.content, InlineContent):
             raise ValueError("Decoded handling fact required")
@@ -64,7 +56,6 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
             raise ValueError("Handling identity mismatch")
 
 
-# WaitStateChanged 事件的类型、版本、生产者、范围与记录 Schema 登记。
 REGISTRATION = EventRegistration(
     "WaitStateChanged",
     1,

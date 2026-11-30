@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理各类活动的教学指引，已发布指引的修改另存为同系列的新版本。
 import {
   ElMessageBox,
   ElButton,
@@ -68,6 +69,7 @@ function show(row?: Guide, editing = false) {
   notice.value = '';
   opened.value = true;
 }
+// 原草稿可以继续编辑，编辑已发布内容则要为同系列分配新版本。
 const draftVersion = computed(() => {
   const row = selected.value;
   if (!row || row.status === 'draft') return row?.version ?? 1;

@@ -1,3 +1,4 @@
+/** 集中定义学生按钮的外观与尺寸组合，并导出对应组件和类型。 */
 import type { VariantProps } from 'class-variance-authority';
 import { cva } from 'class-variance-authority';
 

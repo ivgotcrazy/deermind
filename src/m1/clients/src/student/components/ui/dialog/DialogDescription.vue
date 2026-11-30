@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 使用 Reka 描述节点将学生弹窗的说明关联到弹窗内容。
 import type { DialogDescriptionProps } from 'reka-ui';
 import type { HTMLAttributes } from 'vue';
 import { reactiveOmit } from '@vueuse/core';

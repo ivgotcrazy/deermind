@@ -1,3 +1,4 @@
+/** 把服务端目标结果映射到教材任务，通过方法版本和评价主张修订对应依据。 */
 import type { BookTypes, MapTask } from '../../../shared/book/editions';
 
 export const states = {
@@ -33,6 +34,7 @@ export function attainment(value?: Pick<BookTypes['AspectDecision'], 'readiness'
   if (value?.attainment === 'needs_strengthening') return states.strengthen;
   return states.unknown;
 }
+/** 仅汇总对应方法版本的服务端结论。全部必需项达标才显示已达标，仅有证据的项目仍可显示“已有评价依据”。 */
 export function taskProgress(
   task: MapTask,
   items: BookTypes['GoalItem'][],

@@ -41,6 +41,7 @@ class PlanRef(FactModel):
     revision: int
 
 
+# 要求固定任务版本与可供题的方法来源，供题批次返回后还会复核。
 class PlanRequirement(FactModel):
     key: str
     task_ref: TaskRef
@@ -70,6 +71,7 @@ class PlanIdentity(FactModel):
     created_at: datetime
 
 
+# 固定题单内容按修订保存，开轮和续做的动态位置另由进度记录维护。
 class PlanRevision(FactModel):
     plan_id: UUID
     revision: int
@@ -155,6 +157,7 @@ def prepared_plan(
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对题单准备事实的身份、固定修订和初始进度三条记录。"""
     # 题单准备事件须为身份、内容、进度三记录固定顺序。
     if not isinstance(payload, PlanPrepared) or [row.record_type for row in payload.records] != [
         PLAN,
@@ -190,6 +193,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """根据事件登记题单、内容修订与进度，已应用的事件可重放。"""
     async with application(db, "interaction.detection_plans", 1, event.draft.event_id) as apply:
         # 事件已投影过，重复应用直接返回。
         if not apply:
@@ -216,6 +220,8 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
 
 @dataclass(frozen=True)
 class PlanRequirements:
+    """按目标和方法整理可供题的要求，并保留缺少合法来源的部分。"""
+
     items: list[PlanRequirement]
     gaps: list[str]
 
@@ -288,6 +294,7 @@ def supply_request(
     exposure: list[Ref],
     exposed: list[Ref],
 ) -> tuple[UUID, TaskSupplyRequested]:
+    """为执行中的单条题单要求派生稳定供题触发号，并固定允许的方法来源。"""
     trigger = uuid5(work.execution_id, "detection-supply:" + item.key)
     owner = Ref(owner="interaction", type="supply_request", id=str(trigger))
     payload = TaskSupplyRequested(
@@ -327,6 +334,7 @@ async def register_requirement(
     requirement: PlanRequirement,
     now: datetime,
 ) -> PlanWait:
+    """按该条要求的触发键登记等待，供后续回收同一次供题结果。"""
     wait = await waits.register(
         db,
         run,

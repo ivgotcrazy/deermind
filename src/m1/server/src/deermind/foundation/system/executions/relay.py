@@ -1,10 +1,4 @@
-"""Worker 内派发与故障核对；远程查询在事务外，结束后由所有者共同收尾。
-
-分层定位：foundation（公共运行底座 / 执行派发）
-对外契约：dispatch_one 派发单条命令；reconcile 按服务端结束状态收尾；run_relay 启动派发与核对循环。
-边界约束：失联或历史缺失留故障，不凭无响应判死；正常完成必须先保存正式结果，
-Workflow 关闭不凭空生成结果。
-"""
+"""Worker 内派发与故障核对；远程查询在事务外，结束后由所有者共同收尾。"""
 
 import asyncio
 import json
@@ -53,7 +47,6 @@ async def dispatch_one(
 ) -> bool:
     """交接不等整项工作；停止资格已在PG落定，取消网络失败也不允许旧结果写入。"""
     lease = await dispatch.claim(engine, transport.limits)
-    # 无可领取命令，本轮空闲返回。
     if lease is None:
         return False
     try:
@@ -61,10 +54,8 @@ async def dispatch_one(
         remaining = (lease.deadline - datetime.now(UTC)).total_seconds()
         run_id = None
         async with asyncio.timeout(min(transport.limits.request_seconds, max(0, remaining))):
-            # 启动命令且仍需派发：交给执行传输拉起新运行。
             if lease.kind == "start" and needed:
                 run_id = await transport.start(lease.command)
-            # 信号命令且仍需派发：向已运行实例投递信号。
             elif lease.kind == "signal" and needed:
                 await transport.signal(lease.command)
             # 取消命令：直接通知传输取消，不校验启动必要性。
@@ -84,7 +75,6 @@ async def dispatch_one(
                     # 启动交接既未送达也未耗尽，取消结果不能视为确定，重新抛出留待重试。
                     if start_state not in {"delivered", "exhausted"}:
                         raise
-        # 传输调用完成且未抛错，把交接标记成功并带回运行标识。
         await dispatch.finish(engine, lease, success=True, run_id=run_id)
     except Exception as error:
         # 派发未确认：交接记失败并保留原工作，不凭异常判定业务已死。
@@ -151,7 +141,6 @@ async def reconcile(
                 if not running:
                     # 正常业务完成必须先保存正式结果；仅Workflow关闭不能凭空生成结果。
                     failure_code = "WORKFLOW_CLOSED_WITHOUT_RESULT"
-            # 已确定失败原因，在限定时限内落失败收尾。
             if failure_code:
                 async with (
                     asyncio.timeout(transport.limits.finalize_seconds),
@@ -206,7 +195,6 @@ async def run_relay(
     async def inspect() -> None:
         """执行状态核对循环：分批复查未结束工作的服务端状态并收尾。"""
         after = None
-        # 按核对间隔分批推进；after 记录上批末条游标避免长任务占住范围。
         while not stopped.is_set():
             try:
                 after = await reconcile(engine, registry, transport, after)

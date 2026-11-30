@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 type Key = Annotated[str, Field(min_length=1, max_length=128)]
 
 
+# 逐原件登记本轮实际提供页的处理情况，绑定候选前须与输入清单对应。
 class OriginalCoverage(FactModel):
     source_id: Key
     status: Literal["processed", "unreadable", "excluded"]
@@ -24,6 +25,7 @@ class ProposedChapter(FactModel):
     reason: str
 
 
+# 局部章节和父题键只在本批解释，绑定时再解析为正式引用。
 class ProposedContent(FactModel):
     action: Literal["add"]
     local_key: Key

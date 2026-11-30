@@ -26,6 +26,7 @@ HISTORY_WINDOW = 12
 Kind = Literal["entries", "summary"]
 
 
+# 候选引用学生原话；保存记忆前还需核对引文和未决条目的身份。
 class Remember(FactModel):
     type: Literal["pending_question", "discussion_point", "explicit_preference"]
     quote: str
@@ -41,6 +42,7 @@ class Entry(FactModel):
     resolution_refs: list[Ref]
 
 
+# 按活动和类别保留记忆版本、原文出处与基线，更新头时核对连续修订。
 class MemoryRevision(FactModel):
     memory_id: UUID
     revision: int
@@ -55,6 +57,7 @@ class MemoryRevision(FactModel):
 
     @property
     def identity(self) -> Ref:
+        """标记这一份活动记忆及其修订，用于保存下一次更新的依据。"""
         return ref("activity_memory", self.memory_id, self.revision)
 
 
@@ -66,6 +69,7 @@ class MemorySaved(EventPayload):
 
 
 def validate(draft: EventDraft, body: EventPayload) -> None:
+    """核对记忆修订属于所引活动、空间和原文，拒绝跨活动写入。"""
     # 记忆修订事件须单条记录且带来源引用。
     if not isinstance(body, MemorySaved) or len(body.records) != 1 or not body.source_refs:
         raise ValueError("A memory revision requires exact source references")
@@ -97,6 +101,7 @@ REGISTRATION = EventRegistration(
 
 
 async def read(db: AsyncConnection, scope: UUID, activity: UUID) -> list[MemoryRevision]:
+    """按指定空间与活动读取各类记忆的当前头修订。"""
     found = await db.scalars(
         text(
             "SELECT to_jsonb(r)-'source_event_id' FROM interaction.memory_heads h "
@@ -119,6 +124,7 @@ def revise(
     evidence: list[Ref],
     previous: MemoryRevision | None,
 ) -> MemorySaved:
+    """用前一修订派生新的记忆事件，保留该版所依据的消息原文引用。"""
     activity_id = UUID(activity.id)
     saved = MemoryRevision(
         memory_id=uuid5(activity_id, "interaction-memory:" + kind),
@@ -149,6 +155,7 @@ def remember(
     response: Ref,
     previous: MemoryRevision | None,
 ) -> list[Entry] | None:
+    """逐字核对本轮原话，按记忆条目身份去重或关闭已有问题。"""
     wording = proposal.quote.strip()
     # 记忆措辞长度不在区间内，不收录。
     if not 1 <= len(wording) <= 240:
@@ -184,6 +191,7 @@ def remember(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """追加记忆修订并核对前序头，拒绝乱序事件覆盖活动记忆。"""
     async with application(db, "interaction.memory", 1, event.draft.event_id) as apply:
         # 事件已投影过，重复应用直接返回。
         if not apply:

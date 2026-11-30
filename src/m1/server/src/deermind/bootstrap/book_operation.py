@@ -1,4 +1,4 @@
-"""Prepare bounded book inputs and deliver a versioned candidate to the material assistant."""
+"""把教材目录、教学提炼和评估标准分批送模，校验后保存到对应的草稿版本。"""
 
 from datetime import UTC, datetime
 from uuid import UUID, uuid5
@@ -27,6 +27,7 @@ from temporalio import activity
 
 
 def purpose(name: str, output: type[BaseModel], prompt_version: int = 1) -> Purpose:
+    """为教材用途固定提示词版本、候选模型类型和所有者。"""
     return Purpose(
         name,
         Ref(owner="product", type="ai_purpose", id=name, version=1),
@@ -43,6 +44,7 @@ TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=4)
 ASSESS = purpose("book_assessment", AssessmentBatch)
 
 
+# 单批教材输入及下批偏移；偏移单位由目录、教学或评估用途决定。
 class EditionInput(FactModel):
     purpose: str
     prompt: str
@@ -50,12 +52,15 @@ class EditionInput(FactModel):
 
 
 class EditionActivities:
+    """装配整本教材的取材与草稿保存步骤，供 Temporal 单独重试。"""
+
     def __init__(self, assistant: MaterialAssistant, calls: Calls) -> None:
         self.assistant = assistant
         self.calls = calls
 
     @activity.defn(name="material.edition_input")
     async def prepare(self, body: str, offset: int, prior: str | None) -> str:
+        """按已受理的来源分批取材，普通教材对话返回空串。"""
         run = RunInput.model_validate_json(body)
         _, turn = await self.assistant.current_input(run)
         if not turn.input.get("edition_job"):
@@ -102,6 +107,7 @@ class EditionActivities:
             parents = {n.node_id: n.parent_id for n in source.nodes}
             chosen = set(chapters[offset : offset + 4])
 
+            # 按最近的章节祖先归批，跨层子节点仍随所属章节送模。
             def relevant(node: UUID) -> bool:
                 while node not in chapters:
                     parent = parents.get(node)
@@ -154,6 +160,7 @@ class EditionActivities:
 
     @activity.defn(name="material.edition_finish")
     async def finish(self, body: str, keys: list[str]) -> None:
+        """从本次调用读取各批候选，校验目录或提炼关系后保存草稿。"""
         run = RunInput.model_validate_json(body)
         _, turn = await self.assistant.current_input(run)
         job = EditionJob.model_validate_json(canonical_json(turn.input["edition_job"]))
@@ -175,6 +182,7 @@ class EditionActivities:
             ]
 
             async def save(db: AsyncConnection, actor: Ref) -> None:
+                # 模型生成跨越事务；落库前重验来源，避免把草稿挂到已变化的提炼。
                 fixed = await read_edition(db, source.textbook_id, source.edition_id)
                 if fixed.status != "published" or fixed.revision != source.revision:
                     raise ValueError("生成期间来源提炼已变化")

@@ -56,6 +56,7 @@ async def _session(
     return session
 
 
+# 管理员按筛选条件浏览领域入库待办。
 @router.get(
     "/domains/{domain_id}/intake-items",
     response_model=IntakeList,
@@ -78,6 +79,7 @@ async def intake_list(
     return await intake.list_items(domain_id, kind, cursor, limit, session.account.account_id)
 
 
+# 管理员按待办引用读取原始入库请求。
 @router.get(
     "/domains/{domain_id}/intake-items/{item_id}",
     response_model=IntakeDetail,
@@ -98,6 +100,7 @@ async def intake_detail(
     return await intake.detail(domain_id, item_id)
 
 
+# 在领域授权和教材来源约束内核对候选父题。
 @router.get(
     "/domains/{domain_id}/material-intake-parent",
     response_model=IntakeDetail,
@@ -120,6 +123,7 @@ async def find_material_parent(
     return await intake.find_material_parent(domain_id, import_id, candidate_id, revision)
 
 
+# 入库处理绑定当前管理员的写会话和 CSRF。
 @router.post(
     "/domains/{domain_id}/intake-items/{item_id}/actions",
     response_model=IntakeActionReceipt,
@@ -147,6 +151,7 @@ async def process_intake(
     return await processing.process(domain_id, item_id, session.account.account_id, body)
 
 
+# 管理员读取待入库父题供人工核对。
 @router.get(
     "/domains/{domain_id}/intake-items/{item_id}/parent",
     response_model=InstanceView,
@@ -167,6 +172,7 @@ async def read_intake_parent(
     return await processing.read_parent(domain_id, item_id)
 
 
+# 领域题目列表仅向管理员开放。
 @router.get(
     "/domains/{domain_id}/instances",
     response_model=InstanceList,
@@ -188,6 +194,7 @@ async def list_instances(
     return await service.list_instances(domain_id, cursor, limit)
 
 
+# 按领域和题目编号读取管理员可见的实例。
 @router.get(
     "/domains/{domain_id}/instances/{item_id}",
     response_model=InstanceView,
@@ -209,6 +216,7 @@ async def read_instance(
     return await service.read(domain_id, item_id, version)
 
 
+# 使用经 CSRF 校验的管理员身份更新题目。
 @router.post(
     "/domains/{domain_id}/instances",
     response_model=InstanceReceipt,
@@ -255,6 +263,7 @@ async def _analyze(
     return await analysis.accept(domain_id, session.account.account_id, body)
 
 
+# 委托共用分析入口核对写会话并受理定义提取。
 @router.post(
     "/domains/{domain_id}/definition-candidates",
     status_code=202,
@@ -273,6 +282,7 @@ async def extract_definition(
     return await _analyze(request, response, domain_id, body, expected, csrf)
 
 
+# 复用领域分析的授权及受理路径提交归类检查。
 @router.post(
     "/domains/{domain_id}/classification-checks",
     status_code=202,
@@ -291,6 +301,7 @@ async def check_classification(
     return await _analyze(request, response, domain_id, body, expected, csrf)
 
 
+# 核对管理员角色后读取指定领域的分析产物。
 @router.get(
     "/domains/{domain_id}/artifacts/{artifact_id}",
     response_model=AnalysisArtifactView,
@@ -311,6 +322,7 @@ async def read_artifact(
     return await analysis.artifact(domain_id, artifact_id)
 
 
+# 将当前会话交给领域服务确定列表可见范围。
 @router.get("/domains", response_model=DomainList, responses=ERRORS, operation_id="domain_list")
 async def list_domains(
     request: Request, response: Response, expected: ExpectedSession = None
@@ -320,6 +332,7 @@ async def list_domains(
     return await service.list_domains(session)
 
 
+# 核对 CSRF 后由领域所有者处理定义写入。
 @router.post(
     "/domain-definitions",
     response_model=CreateDomainResponse,
@@ -341,6 +354,7 @@ async def save_definition(
     return await service.save_definition(session, body)
 
 
+# 按领域查询成员，名称、类型和游标由查询服务解释。
 @router.get(
     "/domains/{domain_id}/objects",
     response_model=MemberList,
@@ -362,6 +376,7 @@ async def list_objects(
     return await service.list_members(session, domain_id, name, cursor, limit, kinds)
 
 
+# 按选定任务版本和解法查询领域依赖。
 @router.get(
     "/domains/{domain_id}/dependencies",
     response_model=TaskDependencies,
@@ -382,6 +397,7 @@ async def domain_dependencies(
     return await service.read_dependencies(session, domain_id, task_id, version, solution_ids)
 
 
+# 经写会话与 CSRF 核对后提交知识组件路径确认。
 @router.post(
     "/domains/{domain_id}/kc-test-paths",
     response_model=ConfirmKCPathResponse,
@@ -404,6 +420,7 @@ async def confirm_kc_path(
     return await service.confirm_kc_path(session, domain_id, body)
 
 
+# 按领域、对象及所选版本读取定义。
 @router.get(
     "/domains/{domain_id}/objects/{object_id}",
     response_model=ObjectDetail,

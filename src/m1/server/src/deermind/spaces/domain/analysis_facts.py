@@ -25,6 +25,7 @@ _TRIAL_CLASSIFIED = "DomainInstanceClassificationChecked"
 ARTIFACT = "domain.artifact"
 
 
+# 分析输入与输出各自保留产物身份，供后续保存定义或题目时验证所依据的版本。
 class AnalysisArtifact(FactModel):
     artifact_id: UUID
     domain_id: UUID
@@ -46,6 +47,7 @@ class AnalysisFact(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """要求分析产物的领域、触发请求、记录身份与事件一致。"""
     if (
         not isinstance(payload, AnalysisFact)
         or payload.domain_id != draft.scope_id
@@ -74,6 +76,7 @@ REGISTRATIONS = [
 
 
 async def project(connection: AsyncConnection, event: StoredEvent, value: AnalysisArtifact) -> None:
+    """将输入或输出产物按事件中的固定编号投影，保留后续核验依据。"""
     await connection.execute(
         text(
             "INSERT INTO domain.artifact SELECT * FROM "

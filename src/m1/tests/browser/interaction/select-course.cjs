@@ -1,3 +1,4 @@
+// 供浏览器用例按课程标题创建或进入空间，从成功导航后的地址取得空间编号。
 const assert = require('node:assert/strict');
 
 async function enterCourse(page, title) {

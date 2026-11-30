@@ -1,4 +1,4 @@
-"""Save course goals against the adopted textbook and immutable Claim definitions."""
+"""用所选教材版本和 Claim 修订保存课程的学习目标。"""
 
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
@@ -46,6 +46,8 @@ type ClaimReader = Callable[[UUID, int | None], Awaitable[ClaimDetail]]
 
 
 class TargetDefinitions:
+    """将教材范围、Claim 修订和方法要求固定在每个目标版本上。"""
+
     def __init__(
         self,
         materials: MaterialReceiving,
@@ -80,6 +82,7 @@ class TargetDefinitions:
         claim: ClaimView,
         extraction: UUID | None = None,
     ) -> dict[UUID, ChapterAssociationView]:
+        """将目标方法和章节绑定到所选任务版本适用的章节关联。"""
         task = claim.definition.task_ref
         if extraction:
             value = await published(db, book, extraction)
@@ -139,6 +142,7 @@ class TargetDefinitions:
         return items, gaps, list(refs.values())
 
     async def detail(self, target_id: UUID, revision: int | None) -> TargetDetail:
+        """指定修订时回读该版本，否则返回目标头指向的版本。"""
         async with self.engine.connect() as db:
             row = (
                 await db.execute(
@@ -174,6 +178,7 @@ class TargetDefinitions:
     async def list_targets(
         self, principal: UUID, textbook_id: UUID | None, cursor: str | None, limit: int
     ) -> TargetList:
+        """使目标列表游标与当前操作人和教材筛选一致。"""
         token = sha256(f"{principal}:{textbook_id}:targets".encode()).hexdigest()
         after = cursor_position(cursor, token)
         async with self.engine.connect() as db:
@@ -208,6 +213,7 @@ class TargetDefinitions:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[TargetDetail]:
+        """从目标请求收据定位原版本，并按该版本组装目标结果。"""
         async with self.engine.connect() as db:
             saved = await find_completed_request(
                 db, principal, SAVE_TARGET, query.resource_id, query.request_id
@@ -221,6 +227,7 @@ class TargetDefinitions:
         )
 
     async def save(self, principal: UUID, body: TargetCommand) -> TargetReceipt:
+        """保存目标版本和对应收据，按固定 Claim、章节关联和教学指引复核要求。"""
         normalized = body.model_dump(mode="json")
         deleting = isinstance(body, DeleteTarget)
         existing = isinstance(body, (ReviseTarget, DeleteTarget))

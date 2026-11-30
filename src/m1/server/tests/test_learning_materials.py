@@ -1,4 +1,4 @@
-"""Supplemental reads preserve fixed permissions, whole content and model budgets."""
+"""核对补读材料的授权范围、完整正文和模型用量上限。"""
 
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase

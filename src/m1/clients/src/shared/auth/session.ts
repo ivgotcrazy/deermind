@@ -8,6 +8,7 @@ type Phase = 'checking' | 'anonymous' | 'authenticated' | 'unavailable';
 
 type AuthChange = 'changing' | 'signing-out' | 'changed';
 
+/** 在组件挂载期间跟踪同源标签页的身份变更，卸载时移除监听并取消读取。 */
 export function useSession(onSignOut?: () => void) {
   const session = ref<Session | null>(null);
   const phase = ref<Phase>('checking');

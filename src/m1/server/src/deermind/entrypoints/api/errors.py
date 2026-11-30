@@ -30,6 +30,7 @@ _CONTENT_FIELDS = frozenset(
 
 
 def safe_error(error: RequestError, *, issues: list[Issue] | None = None) -> JSONResponse:
+    """仅使用公开错误字段构造不可缓存的响应，按需附带重试间隔。"""
     headers = {"Cache-Control": "no-store"}
     if error.retry_after is not None:
         # 错误携带重试间隔时，随响应头告知客户端。
@@ -107,6 +108,7 @@ def content_issues(error: RequestValidationError) -> list[Issue]:
 
 
 async def api_error(request: Request, error: Exception) -> JSONResponse:
+    """把框架、校验和业务异常转换为公开错误，响应不回显原始请求。"""
     if isinstance(error, RequestError):
         # 业务错误已带对外状态码与文案，直接包装。
         return safe_error(error)

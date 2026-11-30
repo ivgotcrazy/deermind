@@ -1,4 +1,4 @@
-"""Build the learning assistant context and record the teaching materials used by the run."""
+"""生成学习助手的上下文，并记录本次执行实际使用的教学材料。"""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -34,7 +34,7 @@ type ReadMastery = Callable[[UUID, UUID, Ref | None], Awaitable[dict[str, JsonVa
 
 
 class StudentContext:
-    """Select authorized materials and save the teaching context for the active run."""
+    """选择获准材料，并为当前执行固定教学上下文。"""
 
     def __init__(
         self,

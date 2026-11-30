@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按来源记录的结构展示作答、求助及教学事件的原始字段。
 import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { computed } from 'vue';
 import RichContentView from '../../../shared/content/RichContent.vue';
@@ -60,7 +61,7 @@ const text = computed(() =>
 );
 const isAnswer = computed(() => props.paths.some((ref) => ref.path === '/answer'));
 
-// Some sources describe a round or a teaching action rather than a text excerpt.
+// 检测轮和教学动作的依据是结构化事件字段，须保留原字段的上下文。
 function fields(value: unknown, path: string): { label: string; value: string }[] {
   if (value === null || value === undefined) return [{ label: path, value: '未记录' }];
   if (typeof value !== 'object') return [{ label: path, value: String(value) }];

@@ -1,4 +1,4 @@
-"""Evaluation records and the projections derived from a completed evidence batch."""
+"""记录一次证据批次的信念修订和掌握快照，并更新相应投影。"""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -36,6 +36,7 @@ type Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 type Aspect = Literal["independent", "understanding", "transfer", "retention"]
 
 
+# Claim 修订、方法版本与方面共同定位掌握分项，避免合并不同版本的观测。
 class Subitem(FactModel):
     scope_id: UUID
     claim_id: UUID
@@ -64,6 +65,7 @@ class EvidenceRecord(Subitem):
     created_at: datetime
 
 
+# 一条修订说明哪份证据改变了观测或当前预测，保留前后数值。
 class BeliefRevision(Subitem):
     belief_revision_id: UUID
     previous_revision_id: UUID | None
@@ -92,6 +94,7 @@ class MasteryItem(Subitem):
     source_refs: list[EventPartRef]
 
 
+# 快照在同一批次固定各分项状态，以及回查所需的证据与修订。
 class MasterySnapshot(FactModel):
     snapshot_id: UUID
     scope_id: UUID
@@ -113,10 +116,12 @@ class BeliefCompleted(EventPayload):
 
 
 def ref(kind: str, identity: UUID) -> Ref:
+    """构造属于 Evaluation 的证据、信念修订或掌握快照引用。"""
     return Ref(owner="evaluation", type=kind, id=str(identity))
 
 
 def fact(table: str, identity: UUID, body: FactModel) -> FactRecord:
+    """将已计算的分项或快照编码为本次证据批的内联记录。"""
     return FactRecord(
         record_id=str(identity),
         record_type=table,
@@ -133,6 +138,7 @@ def _decode(item: FactRecord, model: type[FactModel]) -> FactModel:
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """逐项核对证据、修订与掌握快照的身份和引用集合。"""
     if not isinstance(payload, BeliefCompleted):
         raise ValueError("Unexpected evaluation result event")
     # 触发事件、结果所有者与快照引用须与草稿身份逐项一致。
@@ -190,6 +196,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """保存证据与信念修订，并按已发布的序号维护掌握头。"""
     async with application(db, SNAPSHOT, 1, event.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:

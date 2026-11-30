@@ -47,6 +47,7 @@ WORKFLOW = OPERATION
 ACTOR = Ref(owner="domain", type="service", id="task_supply")
 
 
+# 生成按先前已保存的缺额、任务和允许方法工作，后续复核仍沿该依据。
 class Basis(FactModel):
     scope_id: UUID
     trigger_event_id: UUID
@@ -61,10 +62,12 @@ class Basis(FactModel):
 
 
 def reference(kind: str, identity: UUID) -> Ref:
+    """用领域所有者与产物种类标识本次供题输入或结果。"""
     return Ref(owner="domain", type=kind, id=str(identity))
 
 
 def record(kind: str, identity: UUID, body: FactModel) -> FactRecord:
+    """将供题事实模型固化为带版本的内联事件记录。"""
     return FactRecord(
         record_id=str(identity),
         record_type=kind,
@@ -74,6 +77,8 @@ def record(kind: str, identity: UUID, body: FactModel) -> FactRecord:
 
 
 class GenerateSupply:
+    """对库存缺额按已有供题依据生成、复核并保存正式题目。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -165,6 +170,7 @@ class GenerateSupply:
         return Ref(owner="runtime", type="execution", id=str(work_id))
 
     async def basis(self, run: RunInput) -> Basis:
+        """为当前生成尝试读取已保存的筛选条件和缺额。"""
         async with self.engine.begin() as db:
             execution = await store.active(db, self.registry, run, "step")
             return await self._basis(db, execution)
@@ -176,6 +182,7 @@ class GenerateSupply:
         checks: QualityChecks,
         check_candidate: UUID,
     ) -> None:
+        """将经复核并可物化的候选写入领域，按原触发保存完整供题结果。"""
         async with self.engine.connect() as db:
             execution = await store.load(db, run.execution_id)
             if execution.state == "completed":

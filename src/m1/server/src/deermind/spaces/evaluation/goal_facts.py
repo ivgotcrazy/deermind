@@ -1,4 +1,4 @@
-"""Fixed input/result snapshots and the Evaluation-owned current-result projection."""
+"""保存目标计算的固定输入和结果，并维护 Evaluation 的当前结果指针。"""
 
 from datetime import datetime
 from uuid import UUID
@@ -24,6 +24,7 @@ INPUT = "evaluation.goal_calculation_input"
 RESULT = "evaluation.goal_evaluation"
 
 
+# 记录目标推导时的采用和掌握依据，历史结果可据此重新解释。
 class CalculationInput(FactModel):
     input_id: UUID
     scope_id: UUID
@@ -50,6 +51,7 @@ class GoalCompleted(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """要求目标计算输入与结果成对记录，并与触发和目标依据对应。"""
     if not isinstance(payload, GoalCompleted):
         raise ValueError("Invalid goal result")
     records = {record.record_type: record for record in payload.records}
@@ -88,6 +90,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
+    """保存目标计算的历史结果，仅在当时获准应用时更新当前指针。"""
     async with application(connection, "evaluation.goal_views", 1, saved.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:

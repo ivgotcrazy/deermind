@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理教材助手对话、候选批次审查及采用决定，按原请求追踪处理结果。
 import { ElButton, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -146,6 +147,7 @@ function schedule() {
   }, 1800);
 }
 
+// 按本批记录的前批编号加载对照内容，使审查显示这两批之间的变化。
 async function read(batch: string) {
   const snapshot = await get('/api/m1/material-imports/{import_id}/candidate-batches/{batch_id}', {
     ...opts,

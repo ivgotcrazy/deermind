@@ -1,6 +1,6 @@
+/** 活动目录与对话路径共用的类型名称、时钟与相对日期文案。 */
 import type { components } from '../../../../../contracts/generated/http/schema';
 
-/** 目录和当前路径共用活动类型文案。 */
 export const activityLabels: Record<components['schemas']['ActivityType'], string> = {
   explanation: '讲解',
   question_answer: '答疑',

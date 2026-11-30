@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 编辑成员草稿中的方法、知识及前置任务关系，外层负责提交。
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from 'element-plus';
 import { ref } from 'vue';
 import type { KnowledgeRef, MemberRef, MemberRow, Prerequisite, SolutionRef, TaskRef } from './api';
@@ -36,6 +37,7 @@ function addChoice() {
   choice.value = null;
 }
 
+// 取消方法关联时也要清理前置任务对它的限定，否则草稿会引用已移除的方法。
 function removeMethod(index: number) {
   const [removed] = methods.value.splice(index, 1);
   for (const link of prerequisites.value) {

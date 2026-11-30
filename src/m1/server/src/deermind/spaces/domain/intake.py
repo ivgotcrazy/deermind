@@ -56,6 +56,7 @@ class InputArtifact(FactModel):
     created_at: datetime
 
 
+# 待办用候选来源键定位教材修订，题内参考还保留所属父题。
 class IntakeItem(FactModel):
     item_id: UUID
     domain_id: UUID
@@ -74,9 +75,11 @@ class IntakeItem(FactModel):
     created_at: datetime
 
     def reference(self) -> Ref:
+        """将当前待办修订转换为可随命令提交的版本引用。"""
         return Ref(owner="domain", type="intake_item", id=str(self.item_id), revision=self.revision)
 
     def view(self) -> IntakeView:
+        """展示待办及父题，未入库的父题保留待办引用。"""
         parent = self.parent_instance_ref
         if self.parent_item_id is not None:
             # 挂在父待办下时，父引用展示为待办条目；否则展示实例引用。
@@ -168,6 +171,8 @@ class IntakeRefused(ValueError):
 
 
 class DomainIntake:
+    """将教材已登记的提交转换为领域待办，以同源候选身份避免重复受理。"""
+
     def __init__(self, engine: AsyncEngine, reader: EventReader, store: EventStore) -> None:
         self.engine = engine
         self.reader = reader
@@ -181,6 +186,7 @@ class DomainIntake:
         limit: int,
         reader_id: UUID,
     ) -> IntakeList:
+        """在指定领域和种类下列出待办，游标随读取者与筛选绑定。"""
         token = sha256(f"{reader_id}:{domain_id}:{kind}".encode()).hexdigest()
         after = None
         if cursor is not None:
@@ -214,6 +220,7 @@ class DomainIntake:
         )
 
     async def detail(self, domain_id: UUID, item_id: UUID) -> IntakeDetail:
+        """按领域和待办编号取回展示视图及父题关系。"""
         async with self.engine.connect() as connection:
             item = await self.item(connection, domain_id, item_id)
         return IntakeDetail(item=item.view())
@@ -225,6 +232,7 @@ class DomainIntake:
         candidate_id: UUID,
         revision: int,
     ) -> IntakeDetail:
+        """按教材导入、候选修订定位现存父题待办，供题内参考绑定。"""
         source = f"{import_id}:{candidate_id}:{revision}:%"
         async with self.engine.connect() as connection:
             row = await connection.scalar(
@@ -242,6 +250,7 @@ class DomainIntake:
         return IntakeDetail(item=item.view())
 
     async def item(self, connection: AsyncConnection, domain_id: UUID, item_id: UUID) -> IntakeItem:
+        """读取当前领域的待办事实，跨域编号视为不可见。"""
         row = await connection.scalar(
             text(
                 "SELECT to_jsonb(i)-'source_event_id' FROM domain.intake_item i "
@@ -451,6 +460,7 @@ class DomainIntake:
         return [items[ref.key()].reference() for ref in request.candidate_refs], list(new.values())
 
     async def receive(self, connection: AsyncConnection, notice: EventNotice) -> Acceptance:
+        """按教材提交事件的固定记录受理题目与题内参考，落待办和领域回执。"""
         source = EventPartRef(event_id=notice.event_id, record_id=None, path="")
         raw = await self._part(notice, source, REQUESTED)
         request = IntakeRequested.model_validate_json(canonical_json({**raw, "records": []}))

@@ -1,9 +1,4 @@
-"""不可变公开结果的登记与读取；生产方不查询等待者，也不接收其期限。
-
-分层定位：foundation（公共运行底座 / 结果登记）
-对外契约：Results 管理结果期待登记、结果发布与只读查询；按生产方/类型固定策略核对归属。
-边界约束：结果一经发布不可被异内容覆盖；读取不触发评价、不修改生产记录；通知不能代替原文。
-"""
+"""不可变公开结果的登记与读取；生产方不查询等待者，也不接收其期限。"""
 
 import json
 from collections.abc import Awaitable, Callable, Sequence
@@ -36,7 +31,6 @@ class Results:
     def __init__(self, entries: Registry, policies: Sequence[ResultPolicy]) -> None:
         self.entries = entries
         self.policies = {(p.producer, p.kind): p for p in policies}
-        # 同生产方同类型重复登记会互相覆盖，判重复策略。
         if len(self.policies) != len(policies):
             raise ValueError("Duplicate result policy")
 
@@ -81,7 +75,6 @@ class Results:
         # 已有正式发布，恢复沿原结果键，不再新建结果尝试。
         if await publication(connection, key) is not None:
             return
-        # 尚未发布：登记一条 pending 结果尝试，供发布时收尾。
         await connection.execute(
             text("""
                 INSERT INTO runtime.result_attempts
@@ -106,7 +99,6 @@ class Results:
         """和所有者事实/投影同事务；响应丢失可查询原发布，异内容不能覆盖。"""
         execution = await store.lock_owned(connection, self.entries, run.execution_id)
         policy = self.policy(key)
-        # 发布者归属生产方与范围须与当前执行一致。
         if execution.owner != key.producer or execution.scope_id != key.scope_id:
             raise PermissionError("Publication owner mismatch")
         await store.check(connection, self.entries, execution, "read")
@@ -123,7 +115,6 @@ class Results:
         old = await publication(connection, key)
         # 已有正式发布：先比对是否同一工作、同一尝试、同一内容与事件。
         if old is not None:
-            # 任一要素不符，说明同键被用于异内容，拒绝覆盖。
             if (
                 old.execution_id != run.execution_id
                 or old.attempt_id != run.attempt_id
@@ -173,7 +164,6 @@ class Results:
             ),
             {"body": saved.model_dump_json()},
         )
-        # 发布落库后把对应结果尝试收尾为 completed。
         await connection.execute(
             text(
                 "UPDATE runtime.result_attempts SET outcome='completed',"
@@ -205,7 +195,6 @@ class Results:
         if trigger_scope is None or tuple(trigger_scope) != (scope_kind, key.scope_id):
             raise PermissionError("Result trigger is outside the authorized scope")
         saved = await publication(connection, key)
-        # 已有正式发布，直接返回可用结果。
         if saved is not None:
             return ResultView(state="available", publication=saved)
         row = (
@@ -218,7 +207,6 @@ class Results:
                 key.model_dump(),
             )
         ).one_or_none()
-        # 无期待记录也无发布，按未找到返回。
         if row is None:
             return ResultView(state="not_found")
         # 生产工作已到终态（失败/取消/完成但未出结果），结果判失败并附失败引用。
@@ -227,7 +215,6 @@ class Results:
                 state="failed",
                 failure_ref=(Ref.model_validate(row.failure_ref) if row.failure_ref else None),
             )
-        # 其余状态仍在等待结果发布。
         return ResultView(state="pending")
 
 

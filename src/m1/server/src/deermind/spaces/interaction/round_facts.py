@@ -32,6 +32,7 @@ ROUND = "interaction.detection_rounds"
 REVISION = "interaction.round_revisions"
 
 
+# 轮次固定题单、题目使用与活动，开闭状态另由有序修订维护。
 class Round(FactModel):
     round_id: UUID
     activity_id: UUID
@@ -58,6 +59,7 @@ class RoundClosed(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对开轮事件、题目使用、轮次修订与题单进度一致。"""
     # 开轮事件须为固定三记录顺序，且所有者与轮次引用一致。
     if (
         not isinstance(payload, RoundStarted)
@@ -103,6 +105,7 @@ START_REGISTRATION = EventRegistration(
 
 
 def validate_close(draft: EventDraft, payload: EventPayload) -> None:
+    """核对关闭原因及作答引用，并确认剩余题单进度随该轮收束。"""
     # 闭轮事件须为两记录顺序；提交原因才允许带提交引用，其余原因不得带。
     if (
         not isinstance(payload, RoundClosed)
@@ -215,6 +218,7 @@ class PlanCancelled(EventPayload):
 
 
 def validate_cancel(draft: EventDraft, payload: EventPayload) -> None:
+    """只接受与本次题单和修订相符的取消记录。"""
     if (
         not isinstance(payload, PlanCancelled)
         or payload.plan_ref != draft.owner_ref
@@ -292,6 +296,7 @@ async def cancel_remaining(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """把开轮和闭轮事实投影为轮次记录、修订和题单进度。"""
     async with application(db, "interaction.detection_rounds", 1, event.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:
@@ -319,6 +324,7 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
 
 
 async def project_progress(db: AsyncConnection, body: dict[str, JsonValue]) -> None:
+    """更新固定题单的当前进度，使用调用方的事务连接。"""
     await db.execute(
         text(
             "UPDATE interaction.plan_progress p SET status=x.status, "

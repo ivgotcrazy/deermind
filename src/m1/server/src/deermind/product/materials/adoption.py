@@ -54,6 +54,8 @@ def _result(decision: facts.MaterialDecision) -> AdoptedMaterialResult:
 
 
 class MaterialAdoptions:
+    """按管理员决定提交或拒绝候选批次，校验其基线和所影响的原页。"""
+
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
         self.engine = materials.engine
@@ -78,6 +80,7 @@ class MaterialAdoptions:
     async def decide(
         self, session: SessionView, import_id: UUID, command: DecideMaterialBatch
     ) -> MaterialAdoptionReceipt:
+        """在同一导入事务核对待审批次、父题和原页冲突，再保存采用或拒绝。"""
         principal = self.materials.administrator(session)
         async with self.engine.begin() as connection:
             receipt = await claim_request(
@@ -402,6 +405,7 @@ class MaterialAdoptions:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[AdoptedMaterialResult]:
+        """回读原采用决定，保留该次采用时的内容修订与来源。"""
         async with self.engine.connect() as connection:
             row = (
                 (
@@ -438,6 +442,7 @@ class MaterialAdoptions:
         *,
         catalog_only: bool = False,
     ) -> MaterialCurrentContents:
+        """读取当前采用内容及其章节，可只返回目录用于定位。"""
         self.materials.administrator(session)
         async with self.engine.connect() as connection:
             imported = await self.materials.read_import(connection, import_id, lock=True)

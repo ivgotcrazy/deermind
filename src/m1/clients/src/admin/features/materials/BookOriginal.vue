@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 读取教材的原页目录，翻页和图像资源由共用原页组件处理。
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { get } from '../../../shared/api/http';
 import OriginalPage from '../../../shared/book/OriginalPage.vue';

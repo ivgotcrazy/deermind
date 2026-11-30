@@ -23,6 +23,7 @@ class MaterialDomainRef(FactModel):
     version: Revision
 
 
+# 上传收据用于随后登记原件，新教材与已有导入补件分别核对领域归属。
 class RegisterMaterialFile(FactModel):
     request_id: RequestId
     purpose: Literal["material_source"]
@@ -39,6 +40,7 @@ class MaterialFile(FactModel):
     order: Revision
 
 
+# 文件次序和收据身份分别去重，防止同一原件在本批中占多个位置。
 class ReceiveFiles(FactModel):
     request_id: RequestId
     files: list[MaterialFile] = Field(min_length=1, max_length=600)
@@ -67,6 +69,7 @@ class AppendMaterial(ReceiveFiles):
     expected_revision: Revision
 
 
+# received 与 failed 分别反映本批原件的登记结果，查询时保留原请求的修订。
 class MaterialResult(FactModel):
     textbook_id: JsonUUID
     import_id: JsonUUID
@@ -114,6 +117,7 @@ class MaterialSourceView(FactModel):
     page_count: Revision
 
 
+# 元数据、来源和内容独立修订。删除操作须交回所见删除范围和修订。
 class MaterialView(FactModel):
     textbook: TextbookRow
     revision: Revision
@@ -148,6 +152,8 @@ class MaterialDeletionReceipt(FactModel):
 
 
 class MaterialDeletionService(Protocol):
+    """管理员按所见删除范围关闭教材导入并处理占用该导入的助手执行。"""
+
     async def delete(
         self,
         session: SessionView,
@@ -157,9 +163,13 @@ class MaterialDeletionService(Protocol):
 
 
 class MaterialService(Protocol):
+    """管理员登记、补充或回读教材原件，上传和业务受理分别留有收据。"""
+
     async def authorize_upload(
         self, session: SessionView, domain: MaterialDomainRef, identity: UUID | None
-    ) -> None: ...
+    ) -> None:
+        """在上传前核对领域和导入范围，补件须能关联到已有导入。"""
+        ...
 
     async def receive(
         self, session: SessionView, body: NewMaterial | AppendMaterial, identity: UUID | None = None
@@ -180,7 +190,9 @@ class MaterialService(Protocol):
 
     async def download(
         self, session: SessionView, source_id: UUID, file_id: UUID
-    ) -> tuple[BinaryIO, str, int, str]: ...
+    ) -> tuple[BinaryIO, str, int, str]:
+        """核对原件登记并打开受保护的文件流，调用方负责关闭流。"""
+        ...
 
     async def read_receipt(
         self, principal: UUID, session_id: UUID, query: ReceiptQuery

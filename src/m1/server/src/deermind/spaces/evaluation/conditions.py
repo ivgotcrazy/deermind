@@ -122,6 +122,7 @@ def _value(schema: dict[str, JsonValue], value: JsonValue, *, partial: bool = Fa
 
 
 def verify_schema(schema: dict[str, JsonValue], defaults: dict[str, JsonValue]) -> None:
+    """要求评价方面声明的条件模式可由本地支持的 Schema 子集确定性校验。"""
     _schema(schema)
     _value(schema, defaults, partial=True)
 

@@ -1,4 +1,4 @@
-"""Check definitions used by a course, independent of the current number of spare questions."""
+"""核对课程引用的领域定义及方法，题库余量由供题时判断。"""
 
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from deermind.spaces.domain.public import (
 async def check_methods(
     connection: AsyncConnection, domain: UUID, task_ref: TaskRef, methods: list[SolutionRef]
 ) -> tuple[list[Issue], list[Issue]]:
+    """分别返回讲解与检测的缺口，沿所选任务和方法的固定版本检查。"""
     knowledge = await chapter_methods(connection, domain, task_ref, methods)
     task = TaskDefinition.model_validate(await require_definition(connection, domain, task_ref))
     detection = task_gaps(task)

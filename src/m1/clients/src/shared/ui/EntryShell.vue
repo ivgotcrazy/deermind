@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 提供双端入口的页面骨架，登录内容由插槽传入。
 defineProps<{
   title: string;
   otherLabel: string;

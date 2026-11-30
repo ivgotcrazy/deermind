@@ -38,6 +38,7 @@ async def admin_session(
     *,
     writing: bool = False,
 ) -> SessionView:
+    """核对管理员角色及预期会话，写请求同时校验 CSRF。"""
     auth, config = access(request, writing=writing)
     session = await auth.session(request.cookies.get(config.cookie_name), expected)
     if (
@@ -54,6 +55,7 @@ async def admin_session(
     return session
 
 
+# 管理员按领域、任务或名称分页查找评价主张。
 @router.get(
     "/claims", response_model=ClaimList, responses=ERRORS, operation_id="evaluation_list_claims"
 )
@@ -74,6 +76,7 @@ async def list_claims(
     )
 
 
+# 读取管理员指定的主张修订。
 @router.get(
     "/claims/{claim_id}",
     response_model=ClaimDetail,
@@ -92,6 +95,7 @@ async def read_claim(
     return await service.detail(claim_id, revision)
 
 
+# 使用已验证的写会话保存评价主张。
 @router.post(
     "/claim-commands",
     response_model=ClaimReceipt,
@@ -110,6 +114,7 @@ async def save_claim(
     return await service.save(session.account.account_id, body)
 
 
+# 通过当前账号核验评价依据的可见范围。
 @router.get(
     "/spaces/{scope_id}/basis",
     response_model=BasisView,
@@ -229,6 +234,7 @@ def _basis_cursor(cursor: str | None, binding: str) -> UUID | None:
         raise RequestError(400, "invalid_request", "续页位置无效。") from error
 
 
+# 查询指定教材和提炼版本下的评估标准。
 @router.get(
     "/textbooks/{book}/extractions/{extraction}/models",
     responses=ERRORS,
@@ -245,6 +251,7 @@ async def model_list(
     return await request.app.state.assessments.list(book, extraction)
 
 
+# 管理员按选定提炼版本和模型更新评估标准。
 @router.post(
     "/textbooks/{book}/extractions/{extraction}/models/{model}",
     responses=ERRORS,
@@ -266,6 +273,7 @@ async def model_save(
     )
 
 
+# 读取管理员所选评估模型的主张成员。
 @router.get("/models/{model}/claims", responses=ERRORS, operation_id="list_model_members")
 async def list_model_members(
     request: Request, response: Response, model: UUID, expected: ExpectedSession = None

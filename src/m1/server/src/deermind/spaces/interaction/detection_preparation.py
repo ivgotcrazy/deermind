@@ -23,6 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
+# 把单次准备执行与其供题要求及等待身份关联，完成时由这些引用复原结果。
 class PlanWork(FactModel):
     activity_ref: Ref | None
     adoption: UUID
@@ -31,6 +32,8 @@ class PlanWork(FactModel):
 
 
 class DetectionPreparation:
+    """按目标要求发起供题并组装待确认题单，开轮须另经确认。"""
+
     def __init__(
         self,
         conversation: Conversation,
@@ -52,6 +55,7 @@ class DetectionPreparation:
         self.read_task, self.supplied = read_task, supplied
 
     async def prepare(self, run: RunInput) -> PlanWork:
+        """核对父活动蓝图及目标方法要求后准备检测活动并登记所需供题。"""
         service = self.conversation
         async with service.engine.connect() as db:
             work = await store.load(db, run.execution_id)
@@ -182,6 +186,7 @@ class DetectionPreparation:
             )
 
     async def finish(self, run: RunInput, prepared: PlanWork, available: set[UUID]) -> None:
+        """核对等待返回的固定题目，保存可供学生确认的题单及仍缺的要求。"""
         service = self.conversation
         async with service.engine.begin() as db:
             current = await store.lock_owned(db, self.registry, run.execution_id)

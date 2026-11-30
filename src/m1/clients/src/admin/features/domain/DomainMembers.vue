@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护领域成员的版本、结构化定义与依赖，并按原请求核对待确认的修改。
 import { ElButton, ElDialog, ElInput, ElInputNumber, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
@@ -173,6 +174,7 @@ async function loadDependencies() {
   }
 }
 
+// 仅当还原为文本不会丢失表格、来源或格式时才允许按行编辑；返回 null 表示保留原结构。
 function plainText(content: StoredContent | null | undefined): string | null {
   if (!content) return '';
   if (

@@ -50,6 +50,7 @@ class ResetBoundaryTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "queues unavailable"),
         ):
             reset.reset()
+        # 停写后队列清理失败，只能移除临时 Pod；留住旧库，避免旧任务流入新库。
         stop.assert_called_once()
         drop.assert_not_called()
         kube.assert_called_once_with(

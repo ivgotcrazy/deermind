@@ -1,3 +1,4 @@
+// 在指定测试空间区分意图不明、自由交谈及被拒绝的检测请求，检查实际活动树。
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');

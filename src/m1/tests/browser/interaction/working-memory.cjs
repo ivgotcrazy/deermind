@@ -1,3 +1,4 @@
+// 比较普通消息与显式教材引用，暂停并返回同一活动后核对记忆上下文。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

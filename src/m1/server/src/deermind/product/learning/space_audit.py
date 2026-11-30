@@ -1,4 +1,4 @@
-"""Administrator event details expose named business facts from the pinned space."""
+"""从指定学习空间的事件中提取管理员可见的业务详情。"""
 
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from pydantic import JsonValue
 
 
 async def event_detail(reader: EventReader, scope: UUID, event: UUID) -> dict[str, JsonValue]:
+    """只展开该空间内事件的公开元数据及允许回读的业务正文片段。"""
     page = await reader.query_metadata("learning_space", scope, filters=EventFilter(event_id=event))
     rows = page["items"]
     if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):

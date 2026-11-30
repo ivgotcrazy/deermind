@@ -1,9 +1,4 @@
-"""按 Operation 固定的身份与版本加载不可变提示词资源。
-
-分层定位：foundation（AI 底座）
-对外契约：PromptSource 供装配层登记；PromptLibrary 按引用读取指令片段。
-边界约束：只读取包内 prompts 目录下固定版本的 md 文件，不做模板渲染或业务拼装。
-"""
+"""按 Operation 固定的身份与版本加载不可变提示词资源。"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,7 +26,6 @@ class PromptLibrary:
         # 逐条登记来源；身份重复报错，构造时即预检默认片段可读。
         for source in sources:
             key = (source.default.owner, source.default.type, source.default.id)
-            # 同一身份重复登记会导致提示词定位歧义。
             if key in self._sources:
                 raise ValueError(f"Duplicate prompt source: {source.default.id}")
             self._sources[key] = source
@@ -52,13 +46,11 @@ class PromptLibrary:
             raise AIRejected("configuration_unavailable")
         directory = files(source.package).joinpath("prompts", source.default.id, f"v{version}")
         pieces: list[str] = []
-        # 逐条读取所请求片段，拼成完整提示词。
         for part in parts:
             try:
                 # 去掉文件末尾的终止换行，各片段之间的空格和换行由正文声明。
                 value = directory.joinpath(f"{part}.md").read_text(encoding="utf-8")
             except (OSError, UnicodeError) as error:
-                # 文件缺失或编码异常，按配置不可用拒绝。
                 raise AIRejected("configuration_unavailable") from error
             value = value.removesuffix("\n")
             # 片段正文为空属资源损坏，拒绝拼接。

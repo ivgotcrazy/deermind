@@ -1,4 +1,4 @@
-// Build a representative two-chapter target using saved K3s textbook material.
+// 用集群已保存的教材配置跨两个章节的目标，核对任务和方法的选择。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

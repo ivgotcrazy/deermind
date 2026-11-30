@@ -1,10 +1,4 @@
-"""执行身份、命令和边界数据；不包含注册器或数据库事务。
-
-分层定位：abstractions（跨层合同）
-对外契约：Execution、Attempt、Authorization、StepResult、RunInput、Dispatch、Limits
-及执行传输、生命周期两个端口 Protocol。
-边界约束：只定义执行身份与接口，不含状态机、账本或事务实现。
-"""
+"""执行身份、命令和边界数据；不包含注册器或数据库事务。"""
 
 from datetime import datetime
 from typing import Literal, Protocol
@@ -123,16 +117,38 @@ class ExecutionTransport(Protocol):
     """执行传输端口：启动、信号、取消与查询运行状态；具体队列/工作流实现由基础设施提供。"""
 
     @property
-    def limits(self) -> Limits: ...
-    async def start(self, command: Dispatch) -> str: ...
-    async def signal(self, command: Dispatch) -> None: ...
-    async def cancel(self, command: Dispatch) -> None: ...
-    async def running(self, command: Dispatch) -> bool: ...
+    def limits(self) -> Limits:
+        """返回派发与核对共同使用的时间和尝试次数上限。"""
+        ...
+
+    async def start(self, command: Dispatch) -> str:
+        """使用已保存的工作流身份启动或核对已有运行，返回运行标识。"""
+        ...
+
+    async def signal(self, command: Dispatch) -> None:
+        """向命令指定的工作流发送已保存的等待编号。"""
+        ...
+
+    async def cancel(self, command: Dispatch) -> None:
+        """请求取消指定工作流，调用者负责核对最终业务状态。"""
+        ...
+
+    async def running(self, command: Dispatch) -> bool:
+        """核对固定输入及运行状态，执行不存在时抛出 ExecutionNotFound。"""
+        ...
 
 
 class LifecycleService(Protocol):
     """执行状态回写端口：开始、完成、失败；状态变更的留痕由实现方负责。"""
 
-    async def started(self, run: RunInput) -> None: ...
-    async def completed(self, run: RunInput, result: Ref) -> None: ...
-    async def failed(self, run: RunInput, error_code: str) -> None: ...
+    async def started(self, run: RunInput) -> None:
+        """把当前尝试标记为已启动。"""
+        ...
+
+    async def completed(self, run: RunInput, result: Ref) -> None:
+        """在当前尝试保存正式结果引用并收尾。"""
+        ...
+
+    async def failed(self, run: RunInput, error_code: str) -> None:
+        """使用稳定错误码向所属工作回报失败。"""
+        ...

@@ -112,6 +112,7 @@ async def prepare_help(
 async def provided_help_event(
     db: AsyncConnection, work: Execution, message: facts.MessageFact, request: str
 ) -> EventDraft | None:
+    """用此前已受理的求助标识定位本次正式帮助及其消息出处。"""
     row = await db.scalar(
         text(
             "SELECT to_jsonb(h)-'source_event_id' FROM interaction.help_facts h "

@@ -1,4 +1,4 @@
-"""Publish a checked course version without changing existing spaces."""
+"""发布已经检查的课程版本，既有学习空间继续使用原采用记录。"""
 
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 def normalized_basis(snapshot: CourseSnapshot) -> dict[str, JsonValue]:
+    """只保留影响目标评价的课程依据，并规范化顺序供等价性比较。"""
     items: list[dict[str, object]] = []
     # 各层按稳定键排序后再序列化，保证同一内容算出的摘要一致。
     for item in sorted(snapshot.items, key=lambda i: i.item_id):
@@ -91,6 +92,8 @@ def normalized_basis(snapshot: CourseSnapshot) -> dict[str, JsonValue]:
 
 
 class CourseApplications:
+    """核对已保存的课程检查结果，复用相同依据并发布课程的新采用版本。"""
+
     def __init__(self, checks: CourseChecks) -> None:
         self.checks = checks
         self.engine = checks.engine
@@ -98,6 +101,7 @@ class CourseApplications:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[CourseApplyResult]:
+        """按原请求及作用域找回发布结果，兼容旧版受影响空间清单。"""
         async with self.engine.connect() as db:
             receipt = await find_completed_request(
                 db,
@@ -125,8 +129,7 @@ class CourseApplications:
         if not isinstance(revision, int):
             # 回执指向的应用记录已不存在，数据不一致。
             raise ValueError("The published course version is missing")
-        # Old receipts still describe the spaces affected before version binding.
-        # 仅本次变更的应用才回填受影响空间；旧回执不反查空间归属。
+        # 旧发布事件曾向已有空间写入采用记录，重放其收据时只列出那些历史记录。
         affected: list[UUID] = (
             list(
                 (
@@ -181,6 +184,7 @@ class CourseApplications:
         return raw.basis_id, None
 
     async def confirm(self, principal: UUID, command: CourseConfirmCommand) -> CourseApplyReceipt:
+        """复核检查引用与原应用基线，在同一事务中保存课程应用和确认收据。"""
         request, commit = uuid4(), uuid4()
         normalized = command.model_dump(mode="json")
         async with self.engine.connect() as db:

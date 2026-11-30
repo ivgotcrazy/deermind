@@ -49,6 +49,7 @@ type Command = ExtractDefinition | CheckClassification | CheckManualInstance
 
 
 def artifact_ref(identity: UUID) -> Ref:
+    """构造领域分析产物引用，供执行输入或输出固定到同一个产物。"""
     return Ref(owner="domain", type="artifact", id=str(identity))
 
 
@@ -165,6 +166,8 @@ def accepted_output(
 
 
 class DomainAnalysis:
+    """按固定题目和版本生成定义或归类建议，提供可供入库流程核对的产物。"""
+
     def __init__(
         self,
         intake: DomainIntake,
@@ -197,6 +200,7 @@ class DomainAnalysis:
         )
 
     async def lock(self, connection: AsyncConnection, scope: str, domain_id: UUID) -> None:
+        """要求执行属于领域作用域，并对该领域加锁以保护分析依据。"""
         if scope != "domain":
             # 分析执行只允许落在领域作用域。
             raise PermissionError("Wrong analysis scope")
@@ -208,7 +212,7 @@ class DomainAnalysis:
             {"id": domain_id},
         )
         if result is None:
-            # 领域身份不存在或已删除。
+            # 此锁只核对领域身份存在，当前修订的可用性另行核验。
             raise RequestError(404, "not_found", "找不到领域。")
 
     async def check(
@@ -218,6 +222,7 @@ class DomainAnalysis:
         _authorization: Authorization,
         action: str,
     ) -> None:
+        """按执行登记的固定产物核对领域和请求归属。"""
         fixed = await self._artifact(connection, execution.scope_id, UUID(execution.input_ref.id))
         if fixed.kind != "input" or fixed.payload.get("action") != execution.entry_ref:
             # 固定输入必须属于本次分析动作，防止跨执行复用。
@@ -228,6 +233,7 @@ class DomainAnalysis:
     async def finalize(
         self, connection: AsyncConnection, work: Execution, state: State, result: Ref | None
     ) -> None:
+        """执行进入终态时按分析事实及执行状态处理收尾。"""
         if state not in ("completed", "failed", "cancelled"):
             # 中间态不回写回执，等待终态再落账。
             return
@@ -274,6 +280,7 @@ class DomainAnalysis:
         return facts.AnalysisArtifact.model_validate_json(canonical_json(row))
 
     async def artifact(self, domain_id: UUID, identity: UUID) -> AnalysisArtifactView:
+        """在所属领域中按不可变身份回读分析产物。"""
         async with self.engine.connect() as connection:
             value = await self._artifact(connection, domain_id, identity)
         if value.kind == "input":
@@ -292,6 +299,7 @@ class DomainAnalysis:
         adding_method: bool = False,
         parent_statement: dict[str, JsonValue] | None = None,
     ) -> None:
+        """确认领域分析产物已核对所选待办和定义，拒绝其他输入的检查结论。"""
         if check is None or check.owner != "domain" or check.type != "artifact":
             # 必须先有领域内的分类检查产物。
             raise RequestError(409, "classification_required", "请先核对分类结果。")
@@ -329,6 +337,7 @@ class DomainAnalysis:
         instance: TaskInstance,
         check: Ref | None,
     ) -> None:
+        """核对手工题目的内容及其固定定义确实对应所引分类产物。"""
         if check is None or check.owner != "domain" or check.type != "artifact":
             raise RequestError(409, "classification_required", "请先检查此题目版本。")
         checked = await self._artifact(connection, domain_id, UUID(check.id))
@@ -564,9 +573,9 @@ class DomainAnalysis:
         principal: UUID,
         command: Command,
     ) -> AnalysisAcceptance:
+        """固定本次提取或归类所依据的题目和定义，重试时沿用原请求的执行身份。"""
         config = self.config
         if config is None:
-            # 未配置分析模型，无法发起执行。
             raise RequestError(503, "temporarily_unavailable", "领域分析模型尚未配置。")
         action = EXTRACT if isinstance(command, ExtractDefinition) else CLASSIFY
         body = command.model_dump(mode="json")
@@ -674,11 +683,13 @@ class DomainAnalysis:
         return AnalysisAcceptance(request_ref=identity, operation_run_id=run_id)
 
     async def input(self, run: RunInput) -> facts.AnalysisArtifact:
+        """按本次执行和尝试读取已经固定的分析输入。"""
         async with self.engine.begin() as connection:
             work = await store.active(connection, self.registry, run, "step")
             return await self._artifact(connection, work.scope_id, UUID(run.input_ref.id))
 
     async def finish(self, run: RunInput, result: AnalysisOutput, candidate_id: UUID) -> None:
+        """将模型建议与固定输入核对后保存产物和执行结果。"""
         fixed = await self.input(run)
         proposal = accepted_output(fixed.payload, result)
         assert fixed.command_ref is not None
@@ -738,6 +749,7 @@ class DomainAnalysis:
         _session: UUID,
         query: ReceiptQuery,
     ) -> ReceiptView[AnalysisReceipt]:
+        """从请求作用域、动作及操作人派生原执行，回读受理或终态信息。"""
         identity = uuid5(query.resource_id, f"{query.action}:{principal}:{query.request_id}")
         async with self.engine.connect() as connection:
             row = (

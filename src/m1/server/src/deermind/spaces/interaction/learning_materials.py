@@ -1,4 +1,4 @@
-"""Authorize a learning reply's supplemental reads and return bounded source material."""
+"""按本轮授权补读学习材料，并限制每次返回的原文范围。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated, Literal
@@ -73,7 +73,7 @@ type ReadCourse = Callable[
 
 
 def reply_materials(context: str, origin: Ref) -> tuple[str, list[Ref], list[Ref]]:
-    """Keep the numbered labels in the model input and the complete refs in the call record."""
+    """将编号和名称交给模型，完整材料引用留在调用记录中供读取时核验。"""
     header, separator, tail = context.partition(_INPUT_SECTION)
     bundle = _CONTEXT.validate_json(header)
     raw = bundle.pop("readable_materials", None)
@@ -93,6 +93,7 @@ def reply_materials(context: str, origin: Ref) -> tuple[str, list[Ref], list[Ref
 
 
 def selected_reference(handle: CallHandle, kind: ReadKind, number: int) -> Ref | None:
+    """仅允许从本轮已记录引用中按编号取材，同时核对所选工具能读的类型。"""
     refs = handle.input.material_refs
     if not 1 <= number < len(refs):
         # 编号越界，无对应引用。
@@ -105,7 +106,7 @@ def selected_reference(handle: CallHandle, kind: ReadKind, number: int) -> Ref |
 
 
 def result(data: dict[str, JsonValue], refs: Sequence[Ref] = ()) -> ToolResult:
-    """Omit oversized objects whole so formulas, tables and quoted text stay intact."""
+    """超出字节预算时省略整个对象，保留公式、表格和引文的完整性。"""
     value = ToolResult(status="ok", data=data, source_refs=list(refs), owner_receipt_ref=None)
     if len(canonical_json(value.model_dump(mode="json")).encode("utf-8")) <= MATERIAL_BYTES:
         # 未超字节上限，整段返回。
@@ -119,6 +120,7 @@ def result(data: dict[str, JsonValue], refs: Sequence[Ref] = ()) -> ToolResult:
 
 
 def unavailable() -> ToolResult:
+    """用统一的未找到结果表示本轮无法补读的材料。"""
     return ToolResult(
         status="not_found",
         data={"reason": "本轮没有这份可读材料。"},
@@ -128,7 +130,7 @@ def unavailable() -> ToolResult:
 
 
 def course_result(body: JsonValue, refs: list[Ref], section: str | None) -> ToolResult:
-    """Offer whole rich-content blocks when the complete material exceeds the limit."""
+    """整份材料超过预算时，提供可单独补读的完整富文本块。"""
     whole = result({"material": body}, refs)
     if section is None and "omission" not in whole.data:
         # 未指定分段且整段未超长，直接整段返回。
@@ -160,7 +162,7 @@ def course_result(body: JsonValue, refs: list[Ref], section: str | None) -> Tool
 async def activity_index(
     db: AsyncConnection, scope: UUID, adoption: UUID, before: int, activities: Sequence[UUID]
 ) -> list[ReadableMaterial]:
-    """List the authorized activity history and its latest presented question and help."""
+    """列出获准活动的历史，以及已呈现的题面和帮助。"""
     if not activities:
         # 无授权活动，返回空目录。
         return []
@@ -222,7 +224,7 @@ async def activity_index(
 async def read_activity(
     db: AsyncConnection, scope: UUID, reference: Ref, before: int | None
 ) -> ToolResult:
-    """Read only records already presented in the fixed learning space."""
+    """仅从固定空间读取学生已能看到的消息、题面或帮助。"""
     if reference.type == "activity_history":
         boundary = int(reference.path.removeprefix("/")) if reference.path else 0
         if before is not None and before >= boundary:
@@ -256,7 +258,7 @@ async def read_activity(
                 "next_before": next_before,
             }
             if "omission" in result(data, [*refs, message]).data:
-                # 累积后超长：已纳入的条目保留，本条截断。
+                # 首条消息已超预算时只返回省略说明，已有消息时把本条留给下次续读。
                 if not selected:
                     return result(
                         {
@@ -325,7 +327,7 @@ async def read_activity(
 
 
 async def read_scope(db: AsyncConnection, handle: CallHandle) -> tuple[UUID, UUID] | None:
-    """Use the active execution's owner and the current detection state at read time."""
+    """补读时按执行记录定位空间，并重新核对当前检测轮状态。"""
     if handle.input.step_key not in {"reply", "post_detection_help"}:
         # 仅作答回复与检测后求助两步允许读取活动材料。
         return None

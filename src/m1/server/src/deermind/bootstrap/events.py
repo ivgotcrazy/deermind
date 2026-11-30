@@ -110,8 +110,10 @@ REGISTRATIONS = [
 
 
 def event_store() -> EventStore:
+    """向事件保存接入登记表和发布安排，使交接与事实共同提交。"""
     return EventStore(REGISTRATIONS, arrange_delivery=Outbox(subscriptions()).arrange)
 
 
 def event_reader(engine: AsyncEngine, files: FileStorage) -> EventReader:
+    """复用保存端的登记表解码事件，附件从指定文件后端读取。"""
     return EventReader(engine, files, REGISTRATIONS)

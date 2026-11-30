@@ -24,6 +24,7 @@ ARTIFACT_TYPE = "domain.artifact"
 PATH_TYPE = "domain.kc_test_path"
 
 
+# 确认或不足的结论均保留可观察表现、不足样例与缺口，核对的定义另由产物固定。
 class PathBasis(FactModel):
     outcome: Literal["confirmed", "not_ready"]
     responsibility_ref: Ref
@@ -45,6 +46,7 @@ class PathArtifact(FactModel):
     created_at: datetime
 
 
+# 只有正式确认产生路径记录，无法直接检验时保留依据产物。
 class PathRecord(FactModel):
     confirmation_id: UUID
     kc_id: UUID
@@ -68,14 +70,17 @@ class KCPathEvent(EventPayload):
 
 
 def path_ref(confirmation_id: UUID) -> Ref:
+    """标识正式直接检验路径的确认记录。"""
     return Ref(owner="domain", type="kc_test_path", id=str(confirmation_id))
 
 
 def basis_ref(artifact_id: UUID) -> Ref:
+    """定位一次核验依据产物，路径未就绪时仍能回查不足原因。"""
     return Ref(owner="domain", type="artifact", id=str(artifact_id))
 
 
 def path_records(payload: KCPathEvent) -> tuple[PathArtifact, PathRecord | None]:
+    """从完整事件记录中分离检验依据与可选的正式路径记录。"""
     records: dict[str, FactRecord] = {}
     for record in payload.records:
         if not isinstance(record.content, InlineContent) or record.record_type in records:
@@ -103,6 +108,7 @@ def path_records(payload: KCPathEvent) -> tuple[PathArtifact, PathRecord | None]
 
 
 def validate_path_event(draft: EventDraft, payload: EventPayload) -> None:
+    """核对所检版本与依据产物，正式确认才允许携带路径记录。"""
     if not isinstance(payload, KCPathEvent):
         raise ValueError("Invalid path event payload")
     artifact, path = path_records(payload)

@@ -1,4 +1,4 @@
-"""Compose the public course and Evaluation dependencies for API and Worker."""
+"""为 API 与 Worker 装配课程核验、学习空间和固定采用版本的评价读取。"""
 
 from uuid import UUID
 
@@ -35,6 +35,7 @@ STUDENT_VIEWS = {
 
 
 def configure_rounds(turns: StudentTurns) -> DetectionRounds:
+    """接入活动配置和固定题面读取，供检测轮使用。"""
     return DetectionRounds(
         turns.conversation, turns.activity_config, TaskSupply.read_fixed_question
     )
@@ -43,12 +44,14 @@ def configure_rounds(turns: StudentTurns) -> DetectionRounds:
 def configure_courses(
     targets: TargetDefinitions, configs: ActivityConfigs
 ) -> tuple[CourseChecks, CourseSpaces, CourseApplications]:
+    """将目标、固定配置和方法核验连接到课程检查、空间和确认服务。"""
     checks = CourseChecks(targets, configs.fixed_config, check_methods)
     spaces = CourseSpaces(checks, GoalResults.current, GoalResults.progress, read_study_method_name)
     return checks, spaces, CourseApplications(checks)
 
 
 def configure_goals(targets: TargetDefinitions, configs: ActivityConfigs) -> GoalResults:
+    """由学习空间提供固定采用版本及依据保护，供目标判断保存结果。"""
     _checks, spaces, _applications = configure_courses(targets, configs)
     return GoalResults(
         targets.materials.events,
@@ -78,6 +81,8 @@ def configure_student_turns(
     settings: Settings,
     configs: ActivityConfigs,
 ) -> StudentTurns:
+    """以空间固定的采用版本提供活动配置、掌握度和可补读材料。"""
+
     async def current_adoption(db: AsyncConnection, scope: UUID, lock: bool) -> UUID:
         return (await spaces.row(db, scope, lock=lock)).current_adoption_ref
 
@@ -99,7 +104,6 @@ def configure_student_turns(
             # 命令显式指定配置：按编号取，并核对它属于本课程快照。
             fixed = await configs.detail(kind, fixed_id)
             if fixed.config_ref not in adopted.snapshot.activity_config_refs:
-                # 指定配置不在采用课程内，拒绝使用。
                 raise ValueError("Activity configuration is outside the adopted course")
             return fixed, adopted.snapshot
         for reference in adopted.snapshot.activity_config_refs:
@@ -107,7 +111,6 @@ def configure_student_turns(
                 continue
             resolved = await configs.fixed_config(reference)
             if resolved.definition.activity_type == kind:
-                # 在快照配置中按活动类型匹配到一份。
                 return resolved, adopted.snapshot
         return None, adopted.snapshot
 

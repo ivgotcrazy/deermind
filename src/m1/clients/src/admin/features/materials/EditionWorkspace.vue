@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理教材树和提取版本的草稿、生成、发布与舍弃。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   ElButton,
@@ -72,6 +73,7 @@ function selectNode(id: string) {
 function read(id: string) {
   return get(editionPath, { ...options, params: { book: props.book, edition: id } });
 }
+// 只列出引用当前树版本的提取版，两个版本均读完后再恢复选中的内容节点。
 async function pickTree(id?: string, selected?: string) {
   const next = id ? await read(id) : undefined;
   const choices = versions.value.filter((v) => v.kind === 'extraction' && v.tree_id === id);

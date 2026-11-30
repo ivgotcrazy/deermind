@@ -3,7 +3,7 @@ FROM python:3.14.10-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
-# Install the hashed lock export and built wheel, never the repository source tree.
+# 按哈希安装锁定依赖，再安装构建的 wheel，使容器实际使用发布包。
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
 COPY wheels/*.whl /tmp/wheels/

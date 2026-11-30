@@ -1,6 +1,8 @@
+/** 通过教材助手生成教材版本草稿，按最初的生成请求轮询收据。 */
 import { get, postAccepted } from '../../../shared/api/http';
 import type { BookSession, BookTypes } from '../../../shared/book/editions';
 
+/** 返回已完成请求的引用。拒绝、失败或需补充输入时抛错，终止信号可结束本地轮询。 */
 export async function generateBookDraft(
   options: { session: BookSession; signal: AbortSignal },
   importId: string,

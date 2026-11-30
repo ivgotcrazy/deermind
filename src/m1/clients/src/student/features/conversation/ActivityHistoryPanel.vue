@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 在活动目录和筛选结果间切换，用分页返回的祖先恢复结果树。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get } from '../../../shared/api/http';

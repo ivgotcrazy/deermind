@@ -1,3 +1,4 @@
+/** 将导师回复解析为受限的 Markdown 正文、分数图或条形图。 */
 import { katex } from '@mdit/plugin-katex';
 import MarkdownIt from 'markdown-it';
 import type { Chart, DataTable } from '../../../shared/content/types';
@@ -100,6 +101,7 @@ function figure(kind: string, content: string): Passage {
   return { kind: 'unplotted', source: content.trim() };
 }
 
+/** 仅顶层特定围栏转换为图形，数据不合规格时返回原文供阅读。 */
 export function readTutorText(source: string): Passage[] {
   const env = {};
   const tokens = md.parse(source, env);

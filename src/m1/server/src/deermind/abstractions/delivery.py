@@ -1,10 +1,4 @@
-"""通知、收据与技术传输合同；不包含订阅处理实现。
-
-分层定位：abstractions（跨层合同）
-对外契约：DeliveryNotice、EventNotice、Acceptance、Handoff、SubscriptionReceipt、
-DeliveryFailure 及消息传输端口 Protocol。
-边界约束：只定义交接安排、回执与传输接口，不含订阅匹配与重试投递实现。
-"""
+"""通知、收据与技术传输合同；不包含订阅处理实现。"""
 
 from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
@@ -47,10 +41,9 @@ class Acceptance(FactModel):
 
     @model_validator(mode="after")
     def check_result(self) -> "Acceptance":
-        # 仅被拒绝的回执可带错误，其余处置不得夹带错误信息。
+        """要求已受理的回执指向保存的安排，拒收回执提供错误。"""
         if (self.disposition == "rejected") != (self.error is not None):
             raise ValueError("Only rejected receipts must contain an error")
-        # 已受理必须附带已保存的安排引用，不能空受理。
         if self.disposition == "accepted" and not self.arrangement_refs:
             raise ValueError("Acceptance requires a saved arrangement")
         return self
@@ -136,12 +129,26 @@ class IncomingMessage(Protocol):
     """传输层收到的入站消息端口：读取载荷与主题，决定重试、拒绝或确认。"""
 
     @property
-    def data(self) -> bytes: ...
+    def data(self) -> bytes:
+        """取得传输原始字节，承接前仍须核验正式事件。"""
+        ...
+
     @property
-    def subject(self) -> str: ...
-    async def retry(self) -> None: ...
-    async def reject(self) -> None: ...
-    async def acknowledge(self) -> None: ...
+    def subject(self) -> str:
+        """取得消息实际投递主题，用于核对通知声明的事件类型。"""
+        ...
+
+    async def retry(self) -> None:
+        """延后再投递尚未成功承接的消息。"""
+        ...
+
+    async def reject(self) -> None:
+        """终止此消息的自动重投。"""
+        ...
+
+    async def acknowledge(self) -> None:
+        """在承接事务提交后确认此条消息。"""
+        ...
 
 
 @dataclass(frozen=True)
@@ -158,13 +165,30 @@ class DeliveryAdvisory:
 class MessageTransport(Protocol):
     """消息中间件端口：登记订阅、发布通知、接收消息、类型匹配与投递状态查询。"""
 
-    async def check_subscribers(self, subscriptions: Sequence[SubscriptionSpec]) -> None: ...
-    async def publish(self, notice: EventNotice) -> tuple[str, int]: ...
+    async def check_subscribers(self, subscriptions: Sequence[SubscriptionSpec]) -> None:
+        """核对已配置的持久订阅，缺失时向发布方报告。"""
+        ...
+
+    async def publish(self, notice: EventNotice) -> tuple[str, int]:
+        """发布引用通知并返回流名和序号，供后续核对投递结果。"""
+        ...
+
     def receive(
         self, subscriber: str, *, failure: bool = False
-    ) -> AbstractAsyncContextManager[IncomingMessage | None]: ...
-    def matches(self, message: IncomingMessage, event_type: str) -> bool: ...
-    def advisory(self, message: IncomingMessage) -> DeliveryAdvisory: ...
+    ) -> AbstractAsyncContextManager[IncomingMessage | None]:
+        """在上下文中接收一条通知或故障提示，本轮没有消息时返回 None。"""
+        ...
+
+    def matches(self, message: IncomingMessage, event_type: str) -> bool:
+        """判断传输主题是否与声明的事件类型一致。"""
+        ...
+
+    def advisory(self, message: IncomingMessage) -> DeliveryAdvisory:
+        """从失败提示定位原始流、序号及接收方。"""
+        ...
+
     async def delivery_status(
         self, subscriber: str, sequence: int | None
-    ) -> Literal["unknown", "consumer_missing", "transport_lost"]: ...
+    ) -> Literal["unknown", "consumer_missing", "transport_lost"]:
+        """核对订阅和流中原消息是否存在，证据不足时返回 unknown。"""
+        ...

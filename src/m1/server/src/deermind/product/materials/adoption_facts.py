@@ -28,6 +28,7 @@ DECISION = "product.material_adoption"
 CHAPTER = "product.material_chapter"
 
 
+# 决定保留批次、受影响来源和前后引用，拒绝决定不产生采用后的章节索引。
 class MaterialDecision(FactModel):
     decision_id: UUID
     batch_id: UUID
@@ -69,6 +70,7 @@ class MaterialDeclined(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对采用或拒绝的记录矩阵，拒绝批次不允许产生采用后的章节索引。"""
     if (
         not isinstance(payload, (MaterialAdopted, MaterialDeclined))
         or draft.scope_id != payload.import_id

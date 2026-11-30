@@ -1,4 +1,4 @@
-"""Validate a complete logical tree before projecting its nodes."""
+"""核验教材内容树的父子关系、阅读顺序和原页覆盖范围。"""
 
 from uuid import UUID
 
@@ -6,6 +6,7 @@ from deermind.product.public.material_editions import BookPage, ContentNode
 
 
 def validate_tree(nodes: list[ContentNode], pages: list[BookPage]) -> None:
+    """树须覆盖全部原页，节点按同级顺序定位，父节点须覆盖每个子节点的页。"""
     by_id = {node.node_id: node for node in nodes}
     roots = [node for node in nodes if node.parent_id is None]
     if len(by_id) != len(nodes) or len(roots) != 1 or roots[0].node_kind != "book":
@@ -33,6 +34,7 @@ def validate_tree(nodes: list[ContentNode], pages: list[BookPage]) -> None:
         if not covered:
             raise ValueError("每个节点都需要可定位的原页。")
     visited: set[UUID] = set()
+    # 逐条验证父引用仍可能留下与书根隔离的环，因此再从根核对所有节点均可到达。
     queue = [roots[0].node_id]
     while queue:
         current = queue.pop()

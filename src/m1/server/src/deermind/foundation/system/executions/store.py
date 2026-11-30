@@ -1,10 +1,4 @@
-"""工作与尝试的原子保存；远程执行、模型调用均不在此仓储内进行。
-
-分层定位：foundation（公共运行底座 / 执行仓储）
-对外契约：load/attempt/authorization/check/arrange/new_attempt/accept/active/close
-承接执行与尝试的读取、认领、授权核对、命令安排与收尾。
-边界约束：调用方持有工作锁与共同事务；本仓储不做远程执行、模型调用或业务收尾判断。
-"""
+"""工作与尝试的原子保存；远程执行、模型调用均不在此仓储内进行。"""
 
 import json
 from datetime import timedelta
@@ -146,7 +140,6 @@ async def new_attempt(
     retry_request_id: str | None = None,
 ) -> Attempt:
     """在原工作锁内追加；期限从受理算起，派发及排队消耗同一份时间。"""
-    # 执行预算必须是有限正整数，拒绝零、负数或浮点预算。
     if type(seconds) is not int or seconds <= 0:
         raise ValueError("A finite positive execution budget is required")
     identity = uuid4()
@@ -244,7 +237,6 @@ async def accept(
         await check(connection, registry, saved, "read")
         return saved
 
-    # 新建工作：预分配执行身份，构造执行记录与受理授权，再落库并追加首个尝试。
     # AI配置表以execution_id为主键；受理方预分配此身份并在同一事务固定配置。
     identity = ai_config_ref if ai_config_ref is not None else uuid4()
     now = await connection.scalar(text("SELECT clock_timestamp()"))
@@ -266,7 +258,6 @@ async def accept(
         created_at=now,
         updated_at=now,
     )
-    # 核验调用者身份对该工作具有受理资格。
     caller.require(saved, "accept")
     granted = Authorization(
         execution_id=identity,
@@ -371,7 +362,6 @@ async def close(
             "failure": failure_ref.model_dump_json() if failure_ref else None,
         },
     )
-    # 落执行记录终态与结果/失败引用。
     await connection.execute(
         text(
             "UPDATE runtime.executions SET state=:state,result_ref=CAST(:result AS jsonb),"
@@ -385,7 +375,6 @@ async def close(
             "failure": failure_ref.model_dump_json() if failure_ref else None,
         },
     )
-    # 同步当前尝试的终态与失败引用。
     await connection.execute(
         text(
             "UPDATE runtime.execution_attempts SET state=:state,"
@@ -401,7 +390,6 @@ async def close(
     saved = await load(connection, execution.execution_id)
     assert saved.active_attempt_id is not None
     current = await attempt(connection, saved.active_attempt_id)
-    # 留痕结果：完成记 completed、失败记 failed、取消记 stopped。
     outcome = "completed" if state == "completed" else "failed" if state == "failed" else "stopped"
     await record_change(connection, saved, outcome, actor, attempt=current, request_id=request_id)
     return saved

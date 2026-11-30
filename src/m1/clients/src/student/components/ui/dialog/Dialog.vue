@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 将学生弹窗的开关状态和事件转给 Reka 根组件。
 import type { DialogRootEmits, DialogRootProps } from 'reka-ui';
 import { DialogRoot, useForwardPropsEmits } from 'reka-ui';
 

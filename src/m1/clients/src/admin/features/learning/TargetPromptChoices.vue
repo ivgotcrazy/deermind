@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 配置目标采用的教学指引版本，已选的停用版本仍可回看。
 import { ElDialog, ElButton, ElOption, ElSelect } from 'element-plus';
 import { ref } from 'vue';
 import { activities, type Choices, type Guide } from '../interaction/promptPreview';

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 依据会话、角色和学生使用条件选择入口，同步管理当前会话的实时连接。
 import { useClientControls } from '../ui/clientControls';
 const { Action } = useClientControls();
 import { onBeforeUnmount, ref, watch } from 'vue';
@@ -20,6 +21,7 @@ const { session, phase, busy, error, refresh, signIn, signOut } = useSession(() 
   realtime.clearPending();
   emit('signOut');
 });
+// 工作区按会话重新挂载，连接同步切换以免子组件沿用上一身份的订阅。
 watch(session, (value) => realtime.setSession(value), { flush: 'sync' });
 onBeforeUnmount(() => realtime.dispose());
 </script>

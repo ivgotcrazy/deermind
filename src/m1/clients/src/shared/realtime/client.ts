@@ -1,4 +1,4 @@
-/** One authenticated socket per tab. A notification invalidates an HTTP view. */
+/** 维护当前标签页的会话连接、资源订阅与待确认请求。资源变化触发 HTTP 补读。 */
 
 import { ApiError, get } from '../api/http';
 import { awaitingReceipt, clearPending, persistPending, restorePending } from './pending';
@@ -97,6 +97,7 @@ function validReceipt(value: unknown): value is ReceiptView {
   );
 }
 
+/** 构造时注册页面可见性和焦点监听。所属组件卸载时须调用 dispose 释放连接及监听。 */
 export class Realtime {
   private session: SessionView | null = null;
   private lastSessionId?: string;
@@ -125,6 +126,7 @@ export class Realtime {
     window.addEventListener('focus', this.refocus);
   }
 
+  /** 同一会话只更新身份快照；切换身份会使旧读取失效，换账号时清除待确认命令。 */
   setSession(session: SessionView | null): void {
     if (
       session?.session_id === this.session?.session_id &&
@@ -167,6 +169,7 @@ export class Realtime {
     else this.open();
   }
 
+  /** 每个资源只能订阅一次，重复或超限会抛错。调用返回函数可取消订阅和进行中的读取。 */
   watch(resource: Resource, views: string[], sync: Watch['sync']): () => void {
     if (!this.session) throw new Error('请先登录再订阅资源。');
     if (!views.length) throw new Error('请指定要订阅的视图。');
@@ -193,6 +196,7 @@ export class Realtime {
     };
   }
 
+  /** 连接就绪后发送命令，返回用于查询收据的请求编号；编号重复或连接不可用时抛错。 */
   send(input: Omit<Command, 'request_id'> & { request_id?: string }): string {
     if (!this.session || this.state !== 'ready') throw new Error('请等待实时连接恢复后再发送。');
     if (!input.receipt_action && !this.options.readReceipt)
@@ -209,6 +213,7 @@ export class Realtime {
     return command.request_id;
   }
 
+  /** 仅重发状态未知的原命令，保留请求编号与内容；传输帧使用新编号。 */
   retry(requestId: string): void {
     if (!this.session || this.state !== 'ready') throw new Error('请等待实时连接恢复后再发送。');
     const request = this.requests.get(requestId);
@@ -216,6 +221,7 @@ export class Realtime {
     this.dispatch(request.command);
   }
 
+  /** 主动重连会重置退避次数；已就绪或没有会话时直接返回。 */
   reconnect(): void {
     if (!this.session || this.state === 'ready') return;
     this.cancelSocket();
@@ -224,6 +230,7 @@ export class Realtime {
     this.open();
   }
 
+  /** 清空本页待确认命令和资源订阅，并删除保存在当前标签页的命令副本。 */
   clearPending(): void {
     this.requests.clear();
     this.commandFrames.clear();
@@ -236,6 +243,7 @@ export class Realtime {
     }
   }
 
+  /** 关闭连接、停止补读并移除页面监听；保留可在同账号下恢复的待确认命令。 */
   dispose(): void {
     this.setSession(null);
     document.removeEventListener('visibilitychange', this.refocus);
@@ -435,7 +443,7 @@ export class Realtime {
         execution_ref: frame.execution_ref,
         result_refs: frame.result_refs,
       };
-      // Even a completed acknowledgement still needs its authoritative HTTP result.
+      // 即使实时回执标记完成，也要从 HTTP 收据读取正式结果。
       this.save({ command: request.command, state: 'accepted', receipt });
     } else {
       this.save({
@@ -539,6 +547,7 @@ export class Realtime {
     return !!watch && (watch.ready || (this.state === 'unavailable' && !watch.denied));
   }
 
+  // 每个资源同时只做一次补读；期间收到的变化保留到下次，同一请求被替换后丢弃旧收据。
   private async sync(group: ResourceReads): Promise<void> {
     const session = this.session;
     if (!session || document.hidden || group.active) return;
@@ -567,6 +576,7 @@ export class Realtime {
         try {
           const receipt = await this.readReceipt(request.command, session, active.signal);
           if (!validReceipt(receipt)) throw new Error('服务返回的收据格式不正确。');
+          // 收据可能晚于同编号的重试。核对对象身份，避免用前一次查询结果覆盖新状态。
           if (current() && this.requests.get(id) === request) {
             const state = requestState(receipt, request.state);
             const saved = receipt.receipt_state === 'not_found' ? request.receipt : receipt;

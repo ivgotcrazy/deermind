@@ -91,15 +91,18 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
 
 
 def evaluation_credential(reference: str) -> str:
+    """仅为登记的评价连接读取环境密钥，其他引用返回空串。"""
     return os.environ.get(_KEY, "") if reference == _KEY else ""
 
 
 def configure_evaluation_operation(
     inputs: EvaluationInputs, task_queue: str, reader: EventReader
 ) -> EvaluationOperations:
+    """接入评价专用预算、任务队列和已保存的事实。"""
     return EvaluationOperations(inputs, task_queue, evaluation_config, reader)
 
 
+# 固定评价输入与可复用解释；仅有待解释的选项时才生成提示词。
 class ModelMaterial(FactModel):
     input_ref: Ref
     material_refs: list[Ref]
@@ -141,7 +144,7 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
                 tool_grants=[],
             ),
         )
-        # 仅在启用掌握度发布时，把发布标记传给保存活动。
+        # 旧历史中的 Activity 只有两个参数，重放时须保留原调用形状。
         arguments = (
             [raw, str(candidate), publish_mastery] if publish_mastery else [raw, str(candidate)]
         )
@@ -152,7 +155,6 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
             **STEP_OPTIONS,
         )
         if not publish_mastery:
-            # 不发布掌握度，返回解释记录编号即可。
             return interpretation_id
         return await _publish(
             raw, Ref(owner="evaluation", type="interpretation", id=interpretation_id)
@@ -178,23 +180,31 @@ async def _publish(raw: str, basis: Ref) -> str:
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
 class EvaluationWorkflow(PydanticAIWorkflow):
+    """按评价解释用途执行候选生成及结果发布。"""
+
     agent: ClassVar[Agent[CallHandle, BaseModel]]
 
     @workflow.run
     async def run(self, raw: str) -> str:
+        """使用评价解释的 Agent 和用途绑定运行本次工作。"""
         return await _evaluate(raw, self.agent, PURPOSE)
 
 
 @workflow.defn(name=TEACHING_WORKFLOW, sandboxed=False)
 class TeachingWorkflow(PydanticAIWorkflow):
+    """按教学解释用途复用评价执行和发布流程。"""
+
     agent: ClassVar[Agent[CallHandle, BaseModel]]
 
     @workflow.run
     async def run(self, raw: str) -> str:
+        """使用教学用途绑定读取材料并解释评价输入。"""
         return await _evaluate(raw, self.agent, TEACHING)
 
 
 class EvaluationActivities:
+    """在 Activity 中取材、校验解释候选和提交正式掌握度。"""
+
     def __init__(
         self, service: EvaluationOperations, calls: Calls, credential: SecretReader
     ) -> None:
@@ -208,13 +218,14 @@ class EvaluationActivities:
 
     @activity.defn(name="evaluation.prepare_input")
     async def prepare(self, raw: str) -> str:
+        """读取检查点及材料，仅在需要新解释时组装提示词。"""
         run = RunInput.model_validate_json(raw)
         checkpoint = await self.service.checkpoint(run)
         bundle = await self.service.materials(run)
         input_ref = Ref(owner="evaluation", type="evaluation_input", id=str(bundle.record.input_id))
         prompt = None
         if checkpoint is None and interpretation.choices(bundle):
-            # 无既有解释、且本批存在可比历史时，取历史生成解释提示词。
+            # 先按当前输入判断是否有解释选项，确需解释时再查询可比较的历史。
             historical = await self.service.history(bundle)
             prompt = interpretation.prompt(bundle, historical.checks, list(historical.comparison))
         return ModelMaterial(
@@ -226,6 +237,7 @@ class EvaluationActivities:
 
     @activity.defn(name="evaluation.save_interpretation")
     async def save(self, raw: str, candidate: str, publish_mastery: bool = False) -> str:
+        """按本次执行读取并校验候选，返回已保存解释的引用编号。"""
         run = RunInput.model_validate_json(raw)
         candidate_id = UUID(candidate)
         content = await self.calls.candidate_content(run, candidate_id)
@@ -235,6 +247,7 @@ class EvaluationActivities:
 
     @activity.defn(name="evaluation.publish_mastery")
     async def publish(self, raw: str, basis: str) -> str:
+        """依据固定评价输入或解释记录保存掌握度，返回结果编号。"""
         reference = await self.mastery.save(
             RunInput.model_validate_json(raw), Ref.model_validate_json(basis)
         )

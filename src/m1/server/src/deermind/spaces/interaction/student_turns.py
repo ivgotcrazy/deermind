@@ -1,4 +1,4 @@
-"""Coordinate the accepted student reply and its transaction."""
+"""编排已受理的学生输入，在本轮事务中保存结果。"""
 
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -81,6 +81,7 @@ class StudentTurns:
         *,
         post_close: bool = False,
     ) -> None:
+        """按当前活动、作答状态和已核对的回复候选决定本轮正式消息与收尾。"""
         config = None
         parent_config = None
         bundle = None
@@ -249,6 +250,7 @@ class StudentTurns:
             await complete_turn(self.conversation, db, self.registry, run, work, outcome, content)
 
     async def acknowledge_answer(self, run: RunInput) -> None:
+        """对已受理的检测作答保存回执消息，重复完成时直接返回。"""
         async with self.engine.begin() as db:
             existing = await store.lock_owned(db, self.registry, run.execution_id)
             if existing.state == "completed":

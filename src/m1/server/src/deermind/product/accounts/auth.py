@@ -29,18 +29,18 @@ LOGGER = logging.getLogger("product.auth")
 
 
 def digest(value: str) -> str:
+    """对令牌或限流键取摘要，表中只需按摘要匹配。"""
     return hashlib.sha256(value.encode()).hexdigest()
 
 
 def account_view(row: RowMapping) -> AccountView:
+    """按账号当前使用条件组装页面身份，缺条件时为学生保留缺口。"""
     gaps = []
     if row["role"] == "student":
         reasons = row.get("usage_reasons")
         if row.get("eligibility") == "allowed":
-            # 资格放行，无缺口。
             gaps = []
         elif reasons:
-            # 已有登记缺口，逐条转为视图缺口。
             gaps = [UsageGap.model_validate(item) for item in reasons]
         else:
             # 未放行且无具体原因，记一条默认的确认未完成缺口。
@@ -72,6 +72,7 @@ class AuthService:
         self.store = EventStore([SIGNED_IN, SIGNED_OUT])
 
     async def initialize(self) -> None:
+        """服务启动时预计算占位散列，未知账号也会执行散列校验。"""
         self._dummy_hash = await asyncio.to_thread(self.hasher.hash, secrets.token_urlsafe(32))
 
     async def _admit(self, login: str, source: str) -> UUID:
@@ -80,7 +81,7 @@ class AuthService:
         keys = {"login": digest(login), "source": digest(source)}
         refusal: AuthError | None = None
         async with self.engine.begin() as connection:
-            # 按固定顺序取咨询建议锁，避免并发相互死锁。
+            # 按相同顺序锁账号键、来源键，防止并发登录互相等待。
             for value in sorted("auth:" + key + ":" + val for key, val in keys.items()):
                 await connection.execute(
                     text("SELECT pg_advisory_xact_lock(hashtextextended(:v,0))"), {"v": value}
@@ -88,7 +89,7 @@ class AuthService:
             now = await connection.scalar(text("SELECT clock_timestamp()"))
             if not isinstance(now, datetime):
                 raise RuntimeError("Database clock unavailable")
-            # 分别按账号与来源两个维度核对近 15 分钟尝试限额。
+            # 账号按待核验或密码错误计数，来源按全部已受理尝试计数。
             for key, limit in (("login", 5), ("source", 60)):
                 condition = "AND outcome IN ('pending','invalid')" if key == "login" else ""
                 row = (
@@ -121,7 +122,6 @@ class AuthService:
                     {"id": identity, **keys, "now": now},
                 )
         if refusal:
-            # 触限拒绝，占位尝试随事务回滚。
             raise refusal
         return identity
 
@@ -145,7 +145,6 @@ class AuthService:
         if self._dummy_hash is None:
             raise RuntimeError("Authentication service is not initialized")
         if self._hashes >= 2:
-            # 散列槽位已满，限制并发登录散列任务数。
             raise AuthError(503, "resource_unavailable", "正在处理其他登录，请稍后再试。")
         self._hashes += 1
         attempt: UUID | None = None
@@ -167,7 +166,7 @@ class AuthService:
                     .mappings()
                     .one_or_none()
                 )
-            # 账号不存在时也用占位散列走一次校验，保持响应时长一致，避免计时侧信道。
+            # 账号不存在时也校验占位散列，减少通过耗时差异探测账号的机会。
             password_hash = row["password_hash"] if row else self._dummy_hash
             verification = asyncio.create_task(
                 asyncio.to_thread(self.hasher.verify, password, password_hash)
@@ -190,7 +189,7 @@ class AuthService:
             return result
         except AuthError as error:
             if attempt is not None:
-                # 业务拒绝类异常回填为不可用尝试。
+                # 仅回填仍为 pending 的尝试，已经登记的 invalid 继续计入账号限额。
                 await self._attempt_result(attempt, "unavailable")
             LOGGER.warning(
                 "登录未完成",
@@ -203,7 +202,6 @@ class AuthService:
                 await self._attempt_result(attempt, "unavailable")
             raise
         finally:
-            # 无论成功失败，最终释放散列槽位。
             self._hashes -= 1
 
     async def _event(
@@ -357,6 +355,7 @@ class AuthService:
         return LoginResult(view, token)
 
     async def session(self, token: str | None, expected: str | None = None) -> SessionView:
+        """读取仍有效的会话，提供所见会话编号时额外检测浏览器换号。"""
         async with self.engine.connect() as connection:
             row = (
                 (
@@ -393,6 +392,7 @@ class AuthService:
         )
 
     async def sign_out(self, token: str | None, expected: str | None, csrf: str | None) -> None:
+        """在会话仍有效时核对预期身份和 CSRF，撤销与退出事实共同提交。"""
         try:
             view = await self.session(token, expected)
         except AuthError as error:

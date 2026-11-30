@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护学习目标草稿及其教材、评价和活动依据，导航前先保存当前修改。
 import {
   ElButton,
   ElInput,
@@ -466,7 +467,7 @@ async function writeChanges() {
     const current = signature.value;
     if (current === savedSignature || (!editing.value && !title.value.trim() && !domainId.value))
       return;
-    // A retry of an ambiguous write must use its original request and body.
+    // 结果不明时，先用原请求编号和原快照重试，成功后再写入编辑期间的新内容。
     pendingWrite ??= { signature: current, id: crypto.randomUUID() };
     const submitted = pendingWrite;
     const values = JSON.parse(submitted.signature) as typeof data.value;
@@ -499,6 +500,7 @@ async function writeChanges() {
   }
 }
 
+// 定时保存和导航共用一个进行中的写入。返回 false 时留在当前草稿并显示错误。
 async function flush() {
   clearTimeout(timer);
   if (!writing)

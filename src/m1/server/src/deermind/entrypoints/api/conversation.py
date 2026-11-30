@@ -42,6 +42,7 @@ router = APIRouter(prefix="/api/m1/learning-spaces", tags=["interaction"])
 SCOPE = "learning_space"
 
 
+# 按当前账号查询指定空间的会话，分页参数由历史查询服务核验。
 @router.get(
     "/{scope_id}/conversation",
     response_model=CurrentView | ActivityPage | MessagePage,
@@ -98,6 +99,7 @@ async def search_activity_history(
     )
 
 
+# 学生写请求按动作类型交给检测轮、回复或活动控制服务。
 @router.post(
     "/{scope_id}/activity-actions",
     response_model=ActivityControlReceipt,
@@ -125,6 +127,7 @@ async def control_activity(
     return await service.control(account, scope_id, body)
 
 
+# 在当前学生会话下保存呈现事实。
 @router.post(
     "/{scope_id}/presentations",
     response_model=PresentationReceipt,
@@ -144,6 +147,7 @@ async def record_presentation(
     return await service.record_presentation(account, scope_id, body)
 
 
+# 按学生请求的原工作定位失败输入，由回合服务处理恢复。
 @router.post(
     "/{scope_id}/input-retries",
     response_model=LearningInputAcceptance,
@@ -164,6 +168,7 @@ async def retry_input(
     return await turns.retry(account, scope_id, body)
 
 
+# 将 HTTP 输入转换成实时命令信封，两种通道共用载荷大小口径。
 @router.post(
     "/{scope_id}/inputs",
     response_model=LearningInputAcceptance,
@@ -231,6 +236,7 @@ def connect_realtime(hub: Realtime, turns: StudentTurnService) -> None:
     hub.commands["learning.input"] = receive
 
 
+# 以空间和学生身份提交已选活动的作答。
 @router.post(
     "/{scope_id}/answers",
     response_model=AnswerReceipt,
@@ -250,6 +256,7 @@ async def submit_answer(
     return await turns.submit_answer(account, scope_id, body)
 
 
+# 由学生写会话发起本空间的检测准备。
 @router.post(
     "/{scope_id}/detection-plans",
     response_model=LearningInputAcceptance,

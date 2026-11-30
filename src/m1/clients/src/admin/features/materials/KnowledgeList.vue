@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按调用方提供的知识条目键报告选择，详情由所在模型视图打开。
 import { ElButton } from 'element-plus';
 defineProps<{ items: { key: string; name: string }[] }>();
 defineEmits<{ select: [key: string] }>();

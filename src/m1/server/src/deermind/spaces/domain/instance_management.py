@@ -24,11 +24,14 @@ from deermind.spaces.domain.public import (
 
 
 class InstanceManagement:
+    """在领域内维护题目的版本历史，使用命令收据还原原请求的结果。"""
+
     def __init__(self, analysis: DomainAnalysis) -> None:
         self.analysis = analysis
         self.engine = analysis.engine
 
     async def read(self, domain_id: UUID, identity: UUID, version: int | None) -> InstanceView:
+        """读取领域内题目的指定修订，按头版本读取时核对软删除状态。"""
         async with self.engine.connect() as connection:
             result = await load_instance(connection, domain_id, identity, version)
         if version is None and result.is_deleted:
@@ -37,6 +40,7 @@ class InstanceManagement:
         return result
 
     async def list_instances(self, domain_id: UUID, cursor: str | None, limit: int) -> InstanceList:
+        """按领域分页列出题目实例，并保留续读位置。"""
         try:
             after = UUID(cursor) if cursor else None
         except ValueError as error:
@@ -101,6 +105,7 @@ class InstanceManagement:
         principal: UUID,
         command: InstanceCommand,
     ) -> InstanceReceipt:
+        """为题目保存新版本或软删除事实，既有请求编号须对应同一输入。"""
         request = uuid5(domain_id, f"{SAVE_INSTANCE}:{principal}:{command.request_id}")
         body = command.model_dump(mode="json")
         signature = digest(body)
@@ -236,6 +241,7 @@ class InstanceManagement:
         _session: UUID,
         query: ReceiptQuery,
     ) -> ReceiptView[InstanceView]:
+        """查回同领域、同发起人的题目命令及其原结果。"""
         domain = query.resource_id
         identity = uuid5(domain, f"{SAVE_INSTANCE}:{principal}:{query.request_id}")
         async with self.engine.connect() as connection:

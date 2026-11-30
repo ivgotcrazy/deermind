@@ -1,3 +1,4 @@
+/** 转换历史活动筛选条件，并将多页匹配结果及祖先合并为目录。 */
 import type { components } from '../../../../../contracts/generated/http/schema';
 
 export type HistoryFilters = {
@@ -7,6 +8,7 @@ export type HistoryFilters = {
 };
 export const allActivities: HistoryFilters = { state: 'all', kind: 'all', days: 'all' };
 
+/** 从浏览器本地零点计算含今天的日期范围，发送统一的 ISO 起点。 */
 export function historyQuery(filters: HistoryFilters) {
   let since: string | undefined;
   if (filters.days !== 'all') {

@@ -15,6 +15,7 @@ type QuestionText = Annotated[
 ]
 
 
+# method_number 指向此次供题允许的方法清单，候选无法自选领域对象编号。
 class GeneratedQuestion(FactModel):
     title: Title
     statement: QuestionText
@@ -27,6 +28,7 @@ class GeneratedQuestions(FactModel):
     questions: list[GeneratedQuestion]
 
 
+# 复核编号对应同批题目，必须完整覆盖且唯一，只有 pass 可进入物化。
 class QuestionCheck(FactModel):
     question_number: Annotated[int, Field(gt=0)]
     judgment: Literal["pass", "fail", "unknown"]

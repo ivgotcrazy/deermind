@@ -1,3 +1,4 @@
+// 从消息中的正式例题与练习核对解法可见范围，验证练习作答不占用检测轮。
 const assert = require('node:assert/strict');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');

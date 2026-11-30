@@ -62,6 +62,7 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
+    """按动作检查重建代次及范围，退出状态反映已保存作业结论。"""
     parser = argparse.ArgumentParser(description="Rebuild the registered account query projection")
     parser.add_argument("action", choices=["run", "status"])
     parser.add_argument("--rebuild-id", type=UUID, required=True)

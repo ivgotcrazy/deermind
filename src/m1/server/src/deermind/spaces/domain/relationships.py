@@ -30,6 +30,7 @@ _EXACT_REFS = (
 )
 
 
+# path 指向定义中的来源字段，错误报告与关系索引共用固定对象引用。
 class Relationship(NamedTuple):
     path: str
     kind: str
@@ -37,6 +38,7 @@ class Relationship(NamedTuple):
 
 
 def references(content: DefinitionContent) -> list[Relationship]:
+    """将定义中的方法、先导任务及知识依赖还原为有向版本引用。"""
     if isinstance(content, SolutionDefinition):
         # 方法→知识成分关系。
         return [
@@ -66,6 +68,7 @@ def references(content: DefinitionContent) -> list[Relationship]:
 
 
 def relationship_error(path: str, message: str, code: str = "invalid_reference") -> RequestError:
+    """将关系错误定位到声明依赖的字段，供编辑端找到需修正的引用。"""
     return RequestError(400, code, message, issues=[Issue(code=code, path=path, message=message)])
 
 
@@ -152,6 +155,7 @@ async def validate_relationships(
 async def apply_references(
     connection: AsyncConnection, owner: MemberRef, content: DefinitionContent
 ) -> None:
+    """与领域对象的版本投影一起维护可回查的引用关系。"""
     entries = references(content)
     if entries:
         # 逐条落库对象间关系索引。

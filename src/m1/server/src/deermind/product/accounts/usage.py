@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 
 async def current_conditions(connection: AsyncConnection, student: UUID) -> ConditionsFact:
+    """读取指定学生已保存的条件修订，供确认或查看时复核基线。"""
     row = (
         (
             await connection.execute(
@@ -53,10 +54,13 @@ async def current_conditions(connection: AsyncConnection, student: UUID) -> Cond
 
 
 class AccountUsage:
+    """根据当前会话区分学生和代为确认的管理员，在账号事务内保存决定。"""
+
     def __init__(self, engine: AsyncEngine, store: EventStore, reader: EventReader) -> None:
         self.engine, self.store, self.reader = engine, store, reader
 
     async def view(self, session: SessionView) -> UsageView:
+        """读取当前学生的告知版本、资格缺口及可提交的决定。"""
         if session.account.role != "student":
             # 学生视角入口，非学生无权查看。
             raise AuthError(403, "forbidden", "此入口只显示本人的使用确认。")
@@ -78,6 +82,7 @@ class AccountUsage:
     async def confirm(
         self, session: SessionView, body: ConfirmUsageRequest
     ) -> ConfirmUsageResponse:
+        """在会话允许的范围内提交确认，保存原始决定及其条件推导结果。"""
         decision = body.confirmation
         student = decision.student_id
         actor = Ref(owner="product", type="account", id=str(session.account.account_id))

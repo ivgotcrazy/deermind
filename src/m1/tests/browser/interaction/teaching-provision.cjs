@@ -1,3 +1,4 @@
+// 区分教学机会、停止执行和浏览器实际呈现，核对同一呈现请求的重放。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

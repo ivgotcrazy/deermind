@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按管理端地址片段选择工作区，退出登录时清除建域草稿并回到领域页。
 import {
   ElConfigProvider,
   ElButton,

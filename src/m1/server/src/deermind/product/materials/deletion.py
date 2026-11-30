@@ -66,6 +66,8 @@ REGISTRATION = EventRegistration(
 
 
 class MaterialDeletion:
+    """按确认范围关闭教材导入或解除原件关联，处理已有业务引用和执行占用。"""
+
     def __init__(self, assistant: MaterialAssistant) -> None:
         self.assistant = assistant
         self.materials = assistant.materials
@@ -73,6 +75,7 @@ class MaterialDeletion:
     async def remove_originals(
         self, session: SessionView, identity: UUID, command: DeleteMaterial
     ) -> MaterialDeletionReceipt:
+        """解除导入与原件的关联，保留教材登记。已有解析占用或内容树时拒绝。"""
         principal = self.materials.administrator(session)
         scope = ("material_import", identity)
         actor = Ref(owner="product", type="account", id=str(principal))
@@ -167,6 +170,7 @@ class MaterialDeletion:
         import_id: UUID,
         command: DeleteMaterial,
     ) -> MaterialDeletionReceipt:
+        """核对确认范围、版本和执行占用后关闭导入，已应用的教材拒绝删除。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
         scope = ("material_import", import_id)
@@ -329,6 +333,7 @@ class MaterialDeletion:
         _session: UUID,
         query: ReceiptQuery,
     ) -> ReceiptView[MaterialDeletionResult]:
+        """按导入和原请求读取已完成的删除决定。"""
         async with self.materials.engine.connect() as connection:
             identity = await connection.scalar(
                 text(

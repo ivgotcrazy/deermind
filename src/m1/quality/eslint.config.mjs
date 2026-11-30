@@ -1,3 +1,4 @@
+// 同时检查 Vue 两端的模块边界、控件使用和浏览器验收脚本。
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import vue from 'eslint-plugin-vue';

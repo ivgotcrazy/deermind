@@ -1,4 +1,4 @@
-"""Course identities and versioned activity guides used when composing a target."""
+"""课程身份和学习目标所引用的版本化教学指引。"""
 
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -28,6 +28,7 @@ class SaveCourse(CourseRecord):
 type GuideKind = Literal["explanation", "question", "detection", "chat"]
 
 
+# family 标识同一指引的版本系列，每个已发布版本有自己的 id，目标引用具体版本。
 class ActivityGuide(FactModel):
     id: JsonUUID
     family: JsonUUID
@@ -38,6 +39,7 @@ class ActivityGuide(FactModel):
     body: str = Field(min_length=1, max_length=4096)
 
 
+# expected_event 属于编辑基线，用于识别基于过期版本的写入。
 class SaveGuide(ActivityGuide):
     request_id: JsonUUID
     expected_event: JsonUUID | None = None

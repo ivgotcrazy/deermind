@@ -1,9 +1,4 @@
-"""订阅方可靠承接；提交后的收据决定是否 Ack，后续执行不占消息确认期限。
-
-分层定位：foundation（公共运行底座 / 事件交接）
-对外契约：accept 在事务内核验通知与库中事实一致，调用订阅回调并保存承接收据。
-边界约束：同订阅同事件串行承接；回调失败则安排与收据整体回滚；不信任外部通知正文。
-"""
+"""订阅方可靠承接；提交后的收据决定是否 Ack，后续执行不占消息确认期限。"""
 
 import asyncio
 import json
@@ -71,7 +66,6 @@ async def accept(
             notice.producer,
         ):
             raise ValueError("Notification differs from the saved event")
-        # 订阅未登记该事件类型，不予承接。
         if notice.event_type not in subscription.event_types:
             raise PermissionError("Subscription does not accept this event type")
 

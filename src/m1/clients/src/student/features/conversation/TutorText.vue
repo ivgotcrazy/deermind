@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按解析结果展示导师文字、示意分数和图表，未解析图形保留原文。
 import { computed } from 'vue';
 import ContentChart from '../../../shared/content/ContentChart.vue';
 import { readTutorText } from './tutorMarkdown';

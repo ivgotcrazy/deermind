@@ -1,4 +1,4 @@
-"""Load explicit deployment settings without connecting to external services."""
+"""读取部署提供的文件目录、工作流地址和队列，加载配置时不建立连接。"""
 
 import os
 from pathlib import Path
@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+# 部署提供的只读设置，目录及队列均在服务启动时校验。
 class Settings(BaseModel):
     """Required locations are supplied by the deployment, never the browser."""
 
@@ -21,6 +22,7 @@ class Settings(BaseModel):
     @field_validator("files_root")
     @classmethod
     def absolute_directory(cls, value: Path) -> Path:
+        """要求部署指定已存在的绝对目录，不在配置加载时创建挂载点。"""
         if not value.is_absolute() or not value.is_dir():
             # 文件根目录必须是部署给定的绝对路径且已存在。
             raise ValueError("files_root must be an existing absolute directory")
@@ -28,7 +30,7 @@ class Settings(BaseModel):
 
     @classmethod
     def from_environment(cls) -> "Settings":
-        """Reject missing settings without printing environment values or secrets."""
+        """从 M1 环境变量加载必填项，缺少字段由配置校验报告。"""
         values = {
             field: os.environ[f"M1_{field.upper()}"]
             for field in cls.model_fields

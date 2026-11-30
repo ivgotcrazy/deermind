@@ -21,6 +21,7 @@ type Index = Annotated[int, Field(ge=1)]
 type HistoryKey = tuple[UUID, int, UUID, int, str]
 
 
+# 材料编号以本次冻结的清单为准，引文必须能在该材料的正式原文中定位。
 class QuotedSource(FactModel):
     material: Index
     quote: Wording
@@ -33,6 +34,7 @@ class ExecutionCheck(FactModel):
     reason: Wording
 
 
+# 候选引用可选分项及其判据，程序另外核查原文、方法归属和资格。
 class Candidate(FactModel):
     choice: Index
     execution_checks: list[ExecutionCheck]
@@ -43,6 +45,7 @@ class Candidate(FactModel):
     limitations: list[Wording]
 
 
+# 保留有原文但无法归属方法的片段，避免将其计为某个方法的证据。
 class Unattributed(FactModel):
     source_spans: list[QuotedSource]
     reason: Wording
@@ -60,11 +63,13 @@ class Interpretation(FactModel):
     covered_scopes: list[TestedScope] = Field(default_factory=list[TestedScope])
 
 
+# 核验后改用正式事件片段引用，脱离本轮材料编号仍能回查原话。
 class EvidenceSpan(FactModel):
     ref: EventPartRef
     quote: str
 
 
+# 条件取值与支持它的正式片段绑定，未知和不适用分别保留。
 class ConditionFact(FactModel):
     condition: str
     status: Literal["known", "unknown", "not_applicable"]
@@ -72,6 +77,7 @@ class ConditionFact(FactModel):
     source_refs: list[EventPartRef]
 
 
+# 资格与正反证区分保存；教学机会可合格而无作答观测结论。
 class CheckedEvidence(FactModel):
     claim_ref: ClaimRef
     method_ref: SolutionRef
@@ -89,6 +95,8 @@ class CheckedEvidence(FactModel):
 
 @dataclass(frozen=True)
 class Choice:
+    """把固定 Claim、方法版本、评价方面和可用判据绑定为一个模型可选分项。"""
+
     claim: ClaimRef
     method: SolutionRef
     aspect: str
@@ -448,7 +456,7 @@ def _qualification(
         passed = {
             item.criterion_id for item in candidate.execution_checks if item.judgement == "met"
         }
-        # 方面判定达成但判据未全部通过，判执行核对不足。
+        # 这里只检查每个必需判据是否有达成条目，同一候选内的重复判据未单独消歧。
         if candidate.aspect_judgement == "met" and not set(choice.criterion_ids) <= passed:
             return "unknown", "execution_checks_missing"
     # 迁移方面缺历史基线，无法判定。
@@ -465,15 +473,13 @@ def _qualification(
 
 
 def _merge(previous: CheckedEvidence, incoming: CheckedEvidence) -> CheckedEvidence:
-    # 先比对资格与正反证结论是否一致。
     same = (previous.qualification, previous.verdict) == (incoming.qualification, incoming.verdict)
     by_criterion = {item.criterion_id: item.judgement for item in previous.execution_checks}
-    # 再比对同一判据上的结论是否相互冲突。
     conflict = any(
         item.criterion_id in by_criterion and item.judgement != by_criterion[item.criterion_id]
         for item in incoming.execution_checks
     )
-    # 结论一致且无判据冲突才可保留既有判定，否则整体降级未决。
+    # 跨候选合并时核对判据矛盾，冲突时保留原文片段并取消正反证结论。
     compatible = same and not conflict
     return previous.model_copy(
         update={

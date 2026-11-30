@@ -1,4 +1,4 @@
-"""Save student answers and record their actual performance."""
+"""保存学生作答及其反馈，并记录对应题目与活动。"""
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -30,6 +30,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 @dataclass(frozen=True)
 class AnswerContext:
+    """把已经提交的学生答案与实际使用的题面、轮次及活动关联起来。"""
+
     submission_id: UUID
     task_use_ref: UUID
     instance_ref: Ref
@@ -39,6 +41,7 @@ class AnswerContext:
 
 
 async def read_answer_context(db: AsyncConnection, source: UUID) -> AnswerContext | None:
+    """按本轮输入读取已经保存的作答及对应题面，供回复核对。"""
     row = (
         await db.execute(
             text(
@@ -75,7 +78,7 @@ async def save_answer_feedback(
     candidate_id: UUID,
     practice: AnswerContext,
 ) -> None:
-    """Save feedback in the caller's transaction for the accepted answer."""
+    """在调用方事务中保存已受理作答的反馈。"""
     assert candidate.verdict is not None
     identity = uuid5(work.execution_id, "answer-feedback")
     owner, submission = (
@@ -140,6 +143,7 @@ async def save_submission(
     practice: AnswerCommand,
     current: CurrentConversation,
 ) -> None:
+    """在调用方事务中复核当前题目与轮次，登记作答及适用的收束事件。"""
     leaf = current.current_activity
     if leaf is None or leaf.activity_ref != practice.activity_ref or leaf.run_state != "active":
         # 活动已切换或非活跃；若所引轮次已闭环，优先报轮次结束。

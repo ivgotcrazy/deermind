@@ -33,6 +33,7 @@ BINDING = "interaction.binding_revisions"
 RESOLVED = "interaction.resolved_configs"
 
 
+# 蓝图、规则、策略和绑定各有修订身份，解析包引用具体修订。
 class ConfigRevision(FactModel):
     revision: int
     activity_type: ActivityType
@@ -65,6 +66,7 @@ class BoundRef(FactModel):
     enabled: bool
 
 
+# 保留活动类型与当时组合后的规则、策略、蓝图及绑定，供固定版本回读。
 class ResolvedConfig(FactModel):
     config_id: UUID
     activity_type: ActivityType
@@ -93,6 +95,7 @@ RECORD_TYPES: dict[ConfigKind, str] = {
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """按操作类型核对对象修订、配置包和绑定引用构成的记录集合。"""
     # 事件类型与所有者引用须与配置结果引用一致。
     if not isinstance(payload, ActivityConfigSaved) or draft.owner_ref != payload.config_ref:
         raise ValueError("Activity configuration fact identity differs")
@@ -150,6 +153,7 @@ REGISTRATION = EventRegistration(
 
 
 async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
+    """将该事件携带的各个配置修订与解析包写入相应查询表。"""
     change = saved.payload
     assert isinstance(change, ActivityConfigSaved)
     async with application(

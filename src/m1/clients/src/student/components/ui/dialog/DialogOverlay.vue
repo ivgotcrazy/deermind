@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 为学生弹窗提供覆盖视口的遮罩，动画跟随 Reka 开关状态。
 import type { DialogOverlayProps } from 'reka-ui';
 import type { HTMLAttributes } from 'vue';
 import { reactiveOmit } from '@vueuse/core';

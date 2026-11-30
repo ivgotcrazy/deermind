@@ -19,6 +19,7 @@ def started(
     input_id: UUID,
     now: datetime,
 ) -> facts.OpportunityStarted:
+    """将正式活动、采用和触发输入绑定为一次教学机会的开始事实。"""
     identity = activity.identity
     opportunity_id = uuid5(input_id, "teaching-opportunity")
     body = facts.Opportunity(
@@ -40,6 +41,7 @@ def started(
 
 
 async def opened(db: AsyncConnection, scope: UUID, activity: UUID) -> facts.Opportunity | None:
+    """在所选空间的活动中读取尚未关闭的教学机会。"""
     row = await db.scalar(
         text(
             "SELECT to_jsonb(o)-'source_event_id' FROM interaction.teaching_opportunities o "
@@ -60,6 +62,7 @@ async def closed(
     base: EventDraft,
     reason: facts.CloseReason,
 ) -> EventDraft | None:
+    """仅从正式讲解或答疑消息构造教学闭环依据，无可引原文时返回空。"""
     opportunity = await opened(db, scope, activity.identity.activity_id)
     # 该活动没有未关闭的教学机会，无需生成关闭事件。
     if opportunity is None:

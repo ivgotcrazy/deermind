@@ -40,6 +40,7 @@ type MethodGuard = Callable[
 ]
 
 
+# 关联修订固定任务和所选方法；移除后保留身份供追溯。
 class AssociationFact(FactModel):
     association_id: UUID
     textbook_id: UUID
@@ -53,6 +54,7 @@ class AssociationFact(FactModel):
     updated_at: datetime
 
     def view(self) -> ChapterAssociationView:
+        """将固定关联修订转换为教材章节所用的任务、方法及生效状态。"""
         return ChapterAssociationView(
             association_ref=Ref(
                 owner="product",
@@ -95,6 +97,8 @@ REGISTRATION = EventRegistration(
 
 
 class ChapterAssociations:
+    """维护教材章节采用的任务和方法，交由 Domain 验证相应的固定定义。"""
+
     def __init__(self, materials: MaterialReceiving, method_guard: MethodGuard) -> None:
         self.materials = materials
         self.engine = materials.engine
@@ -132,6 +136,7 @@ class ChapterAssociations:
         cursor: str | None,
         limit: int,
     ) -> ChapterAssociationList:
+        """按教材和章节查询任务关联，分页限定在当前管理员和所选范围。"""
         principal = self.materials.administrator(session)
         from hashlib import sha256
 
@@ -182,6 +187,7 @@ class ChapterAssociations:
         chapter_id: UUID,
         command: ChapterAssociationCommand,
     ) -> ChapterAssociationReceipt:
+        """核对基线并让领域验证任务、方法及知识来源后提交章节关联。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
         async with self.engine.begin() as connection:
@@ -319,6 +325,7 @@ class ChapterAssociations:
         _session: UUID,
         query: ReceiptQuery,
     ) -> ReceiptView[ChapterAssociationResult]:
+        """沿原处理命令回读当时的关联结果及其固定引用。"""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(

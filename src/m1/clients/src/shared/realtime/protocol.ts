@@ -1,4 +1,4 @@
-/** Shared WebSocket envelope, with runtime checks at the browser receive boundary. */
+/** 定义实时协议帧，并在浏览器接收边界检查消息大小与字段结构。 */
 
 import type { components, paths } from '../../../../contracts/generated/http/schema';
 import type { DeepReadonly } from 'vue';
@@ -128,6 +128,7 @@ function isIncoming(value: unknown): value is Incoming {
   }
 }
 
+/** 只接收字节数在上限内的文本帧，解析失败或字段不符时返回 undefined。 */
 export function readFrame(data: unknown): Incoming | undefined {
   if (typeof data !== 'string' || bytes(data) > MESSAGE_BYTES) return;
   try {

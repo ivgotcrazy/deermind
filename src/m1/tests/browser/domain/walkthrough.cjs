@@ -1,4 +1,4 @@
-// Exercise the E02-01 UI on the selected local test endpoint.
+// 在指定测试地址走查领域列表及编辑操作，使用合成领域验证保存结果。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');
@@ -115,11 +115,11 @@ async function run() {
       const body = route.request().postDataJSON();
       requests.push(body);
       if (requests.length === 1) {
-        // The first attempt never reaches the service, so R04 should report no receipt.
+        // 先在请求到达前断开，验证收据确实不存在。
         await route.abort('connectionreset');
       } else if (body.definition.name === second) {
-        // The second domain is committed by the real API, then the browser loses the response.
-        // The deployed case puts its long note on the PVC while keeping the UI name short.
+        // 第二次在真实 API 提交后丢掉响应，浏览器须能找回那次提交。
+        // 长说明触发正文外置；页面上仍用短名称定位该领域。
         const response = await route.fetch({
           maxRetries: 0,
           ...(attachmentNote ? { postData: { ...body, change_note: attachmentNote } } : {}),

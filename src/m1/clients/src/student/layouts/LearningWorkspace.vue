@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 协调当前学习对话、历史回看和教材阅读，按空间核对学习请求与活动状态。
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose } from '@lucide/vue';
 import { useEventListener, useMediaQuery } from '@vueuse/core';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
@@ -497,6 +498,7 @@ async function retryLast() {
   }
 }
 
+// 先核对输入和执行收据，再读取当前活动。回看期间只更新活动信息，保留历史消息位置。
 async function checkTurn() {
   if (saving.value || turnCheck || controller.signal.aborted) return;
   const check = new AbortController();
@@ -1427,7 +1429,7 @@ void refresh();
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
-/* Keep all three panes mounted so returning to a page preserves its place. */
+/* 窄屏切换通过样式隐藏其他栏，保留组件状态以便返回阅读位置。 */
 .compact.panes {
   position: relative;
 }

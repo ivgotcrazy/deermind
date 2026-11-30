@@ -62,6 +62,7 @@ type Limit = Annotated[int, Query(ge=1, le=100)]
 async def material_admin(
     request: Request, response: Response, *, writing: bool = False
 ) -> SessionView:
+    """核对教材管理员会话，写入还须匹配 CSRF。"""
     auth, config = access(request, writing=writing)
     expected = request.headers.get("x-expected-session")
     session = await auth.session(request.cookies.get(config.cookie_name), expected)
@@ -77,6 +78,7 @@ async def material_admin(
     return session
 
 
+# 先校验导入范围，再用实际管理员身份登记上传。
 @router.post(
     "/file-uploads",
     response_model=UploadView,
@@ -101,6 +103,7 @@ async def register_upload(
     )
 
 
+# 按登录人的登记读取上传信息，将原始正文流交给受限接收器。
 @router.put(
     "/file-uploads/{upload_id}/content",
     response_model=UploadView,
@@ -144,6 +147,7 @@ async def write_upload(request: Request, response: Response, upload_id: UUID) ->
     )
 
 
+# 仅用当前账号和上传编号补读上传状态。
 @router.get(
     "/file-uploads/{upload_id}",
     response_model=UploadView,
@@ -156,6 +160,7 @@ async def read_upload(request: Request, response: Response, upload_id: UUID) -> 
     return upload_view(await uploads.read(session.account.account_id, upload_id))
 
 
+# 以当前管理员会话受理新教材原件。
 @router.post(
     "/material-imports",
     response_model=MaterialReceipt,
@@ -170,6 +175,7 @@ async def create_material(
     return await materials.receive(session, body)
 
 
+# 将已登记的原件追加到指定导入。
 @router.post(
     "/material-imports/{import_id}/files",
     response_model=MaterialReceipt,
@@ -184,6 +190,7 @@ async def append_material(
     return await materials.receive(session, body, import_id)
 
 
+# 按导入范围提交原件移除命令。
 @router.post(
     "/material-imports/{import_id}/originals/remove",
     responses=ERRORS,
@@ -196,6 +203,7 @@ async def remove_originals(
     return await request.app.state.material_deletion.remove_originals(session, import_id, body)
 
 
+# 管理员在领域范围内分页查找教材。
 @router.get(
     "/textbooks", response_model=TextbookList, responses=ERRORS, operation_id="list_textbooks"
 )
@@ -212,6 +220,7 @@ async def list_textbooks(
     return await materials.list_books(session, domain_id, name, cursor, limit)
 
 
+# 以当前会话读取教材及其导入详情。
 @router.get(
     "/textbooks/{textbook_id}",
     response_model=MaterialDetail,
@@ -230,6 +239,7 @@ async def read_textbook(
     return await materials.detail(session, textbook_id, cursor, limit)
 
 
+# 仅接受教材原件的固定所有者引用并按该引用定位文件。
 @router.get(
     "/resource-files",
     response_class=StreamingResponse,
@@ -276,6 +286,7 @@ async def download_resource(
     )
 
 
+# 将本次教材输入交给助手受理，返回其业务收据。
 @router.post(
     "/material-imports/{import_id}/messages",
     status_code=202,
@@ -291,6 +302,7 @@ async def send_material_message(
     return await assistant.accept(session, import_id, body)
 
 
+# 在导入范围和可选的固定上界内分页回看助手消息。
 @router.get(
     "/material-imports/{import_id}/messages",
     response_model=MaterialHistory,
@@ -310,6 +322,7 @@ async def read_material_history(
     return await assistant.history(session, import_id, after_seq, upper_seq, limit)
 
 
+# 按导入和批次同时定位候选批次。
 @router.get(
     "/material-imports/{import_id}/candidate-batches/{batch_id}",
     response_model=MaterialBatchView,
@@ -324,6 +337,7 @@ async def read_material_batch(
     return await assistant.read_batch(session, import_id, batch_id)
 
 
+# 路径批次必须与决定针对的候选批次一致。
 @router.post(
     "/material-imports/{import_id}/candidate-batches/{batch_id}/decision",
     response_model=MaterialAdoptionReceipt,
@@ -341,6 +355,7 @@ async def decide_material_batch(
     return await adoptions.decide(session, import_id, body)
 
 
+# 读取指定导入当前采用的内容。
 @router.get(
     "/material-imports/{import_id}/contents",
     response_model=MaterialCurrentContents,
@@ -359,6 +374,7 @@ async def material_current_contents(
     return await adoptions.contents(session, import_id, chapter_id, catalog_only=catalog_only)
 
 
+# 以管理员身份提交选定教材来源到领域待办。
 @router.post(
     "/material-imports/{import_id}/intake-submissions",
     status_code=202,
@@ -374,6 +390,7 @@ async def submit_intake(
     return await intake.submit(session, import_id, body)
 
 
+# 按教材导入范围查看入库记录。
 @router.get(
     "/material-imports/{import_id}/intake-submissions/{submission_id}",
     response_model=IntakeSubmissionView,
@@ -388,6 +405,7 @@ async def read_intake(
     return await intake.detail(session, import_id, submission_id)
 
 
+# 按所选教材读取章节关联。
 @router.get(
     "/textbooks/{textbook_id}/chapters/{chapter_id}/associations",
     response_model=ChapterAssociationList,
@@ -407,6 +425,7 @@ async def list_associations(
     return await service.list(session, textbook_id, chapter_id, cursor, limit)
 
 
+# 使用管理员写会话保存教材章节关联。
 @router.post(
     "/textbooks/{textbook_id}/chapters/{chapter_id}/associations",
     response_model=ChapterAssociationReceipt,
@@ -425,6 +444,7 @@ async def save_association(
     return await service.decide(session, textbook_id, chapter_id, body)
 
 
+# 将教材删除命令交给所属业务服务处理。
 @router.post(
     "/material-imports/{import_id}/delete",
     response_model=MaterialDeletionReceipt,

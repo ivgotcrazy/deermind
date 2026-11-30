@@ -164,6 +164,7 @@ class Realtime:
         *,
         request_account_id: UUID | None = None,
     ) -> None:
+        """给订阅范围和视图均匹配的连接排入刷新提示。"""
         resource = Resource(kind=resource_kind, id=resource_id)
         requested_views = set(views)
         for connection in self.connections:
@@ -184,6 +185,7 @@ class Realtime:
                     )
 
     async def resync(self) -> None:
+        """通知有订阅的连接重新读取，补偿通知链路的中断。"""
         for connection in self.connections:
             if connection.watches:
                 # 仅通知仍持有订阅的连接做全量重同步。
@@ -518,6 +520,7 @@ def _same_origin(socket: WebSocket, config: AuthConfig) -> bool:
     )
 
 
+# 在指定子协议、同源与会话校验后建立实时连接。
 @router.websocket("/ws")
 async def websocket_session(socket: WebSocket) -> None:
     hub: Realtime = socket.app.state.realtime

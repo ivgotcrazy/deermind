@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 展示教学任务的描述、预期产出和完成条件等定义字段。
 import type { BookTypes } from '../../../shared/book/editions';
 defineProps<{ task: BookTypes['TeachingTask'] }>();
 </script>

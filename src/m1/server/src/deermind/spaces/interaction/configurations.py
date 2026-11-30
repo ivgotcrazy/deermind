@@ -59,6 +59,7 @@ OWNERS = {
 
 
 def scope_id(activity: ActivityType) -> UUID:
+    """按活动类型确定配置作用域，使该类型的各次修订共享事件顺序。"""
     return uuid5(NAMESPACE_URL, "deermind:activity-config:" + activity)
 
 
@@ -95,6 +96,8 @@ def _next(kind: str, previous: Ref | None) -> Ref:
 
 
 class ActivityConfigs:
+    """按活动类型维护配置及其解析包，每次保存保留被替换的修订。"""
+
     def __init__(
         self,
         engine: AsyncEngine,
@@ -200,10 +203,12 @@ class ActivityConfigs:
         ), change
 
     async def detail(self, activity_type: ActivityType, config_id: UUID | None) -> ConfigView:
+        """按活动类型读取当前或指定的固定配置包。"""
         view, _ = await self._load(activity_type, config_id)
         return view
 
     async def fixed_config(self, reference: Ref) -> ConfigView:
+        """核对活动配置引用的类型和修订，拒绝替换为较新的解析包。"""
         if reference.owner != "interaction" or reference.type != "activity_config":
             # 引用主体与类型须指向活动配置。
             raise RequestError(400, "invalid_reference", "请选择完整的活动配置。")
@@ -330,6 +335,7 @@ class ActivityConfigs:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[ConfigResult]:
+        """按活动配置请求还原保存结果，保留原配置引用。"""
         activity: ActivityType | None = next(
             (item for item in ACTIVITY_TYPES if scope_id(item) == query.resource_id), None
         )
@@ -351,6 +357,7 @@ class ActivityConfigs:
     async def save(
         self, principal: UUID, activity: ActivityType, body: ConfigCommand
     ) -> ConfigReceipt:
+        """在固定基线上准备四类配置之一，并将相应修订、解析包和收据共同保存。"""
         normalized = body.model_dump(mode="json")
         identity = scope_id(activity)
         async with self.engine.connect() as db:

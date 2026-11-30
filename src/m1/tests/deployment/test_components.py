@@ -22,8 +22,7 @@ from typing import Any, Literal, overload
 ROOT = Path(__file__).resolve().parents[2]
 ENABLED = os.environ.get("M1_COMPONENT_TESTS") == "1"
 
-# Kubernetes/Temporal probe responses have vendor-defined shapes, asserted by each test.
-# This test-only boundary is not a business DTO or a production input validator.
+# Kubernetes 和 Temporal 的探针返回各自的结构，各用例只断言本场景依赖的字段。
 JsonObject = dict[str, Any]
 
 
@@ -243,7 +242,7 @@ class ComponentsTests(unittest.TestCase):
             ["kubectl", *cls.target, *args], input=data, text=True, capture_output=True, timeout=330
         )
         if check and result.returncode:
-            # Never print stdin, which may contain a credential for a SQL probe.
+            # SQL 探针可能通过标准输入携带口令，记录失败原因时须略去输入。
             raise RuntimeError(f"kubectl {args[:3]} failed: {result.stderr.strip()}")
         return result.stdout.strip() if check else result
 

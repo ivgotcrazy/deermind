@@ -34,6 +34,7 @@ type EvaluationMaterialRole = Literal[
 ]
 
 
+# 原文片段保留正式事件引用和摘要，评价解释依这些位置核对引文。
 class EvaluationMaterial(FactModel):
     role: EvaluationMaterialRole
     ref: EventPartRef
@@ -41,6 +42,7 @@ class EvaluationMaterial(FactModel):
     content: JsonValue
 
 
+# 缺失的轮次、题目或帮助材料单列原因，供评价区分未知和已证实。
 class EvaluationSource(FactModel):
     scope_id: UUID
     trigger_event_id: UUID
@@ -209,6 +211,7 @@ class ActivitySearchPage(ActivityPage):
     match_ids: list[UUID]
 
 
+# upper_seq 固定本次回看上界，last_seq 定位已读消息位置。
 class MessagePage(FactModel):
     items: list[MessageView]
     next_cursor: str | None
@@ -225,6 +228,7 @@ class ActivityCommand(FactModel):
     action: ControlAction
 
 
+# 开轮同时核对当前活动修订与已准备题单版本，避免并发操作开启旧题。
 class OpenDetectionRound(FactModel):
     request_id: RequestId
     action: Literal["start_detection", "continue_detection"]
@@ -297,6 +301,7 @@ class PrepareDetectionCommand(FactModel):
     request_id: RequestId
 
 
+# 提交事实、结果等待键和反馈执行分别定位，提交成功后反馈可能仍在处理中。
 class AnswerReceipt(FactModel):
     request_ref: UUID
     submission_ref: Ref
@@ -324,15 +329,20 @@ class LearningTurnResult(FactModel):
 
 
 class StudentTurnService(Protocol):
+    """按学生身份和空间当前输入受理交流、检测准备和作答。"""
+
     async def prepare_detection(
         self,
         account: AccountView,
         scope: UUID,
         command: PrepareDetectionCommand,
     ) -> LearningInputAcceptance: ...
+
     async def submit_answer(
         self, account: AccountView, scope: UUID, command: AnswerCommand
-    ) -> AnswerReceipt: ...
+    ) -> AnswerReceipt:
+        """核对活动和题目引用后受理作答，返回已提交的身份与收据。"""
+        ...
 
     async def accept(
         self, account: AccountView, scope: UUID, command: LearningInputCommand
@@ -340,24 +350,33 @@ class StudentTurnService(Protocol):
 
     async def stop(
         self, account: AccountView, scope: UUID, command: StopReply
-    ) -> ActivityControlReceipt: ...
+    ) -> ActivityControlReceipt:
+        """沿目标输入定位当前交流执行，重复停止请求可回读原结果。"""
+        ...
 
     async def retry(
         self, account: AccountView, scope: UUID, command: RetryLearningWork
-    ) -> LearningInputAcceptance: ...
+    ) -> LearningInputAcceptance:
+        """仅原发起人可重试此空间内符合执行状态和采用依据的请求。"""
+        ...
 
     async def check_space(self, account: AccountView, scope: UUID) -> None: ...
 
 
 class DetectionRoundService(Protocol):
+    """按已准备的题单开启或继续一轮正式检测。"""
+
     async def open(
         self,
         account: AccountView,
         scope: UUID,
         command: OpenDetectionRound,
-    ) -> ActivityControlReceipt: ...
+    ) -> ActivityControlReceipt:
+        """核对活动修订、题单版本和题目接触记录，再登记轮次与题目使用。"""
+        ...
 
 
+# 客户端上报指定消息片段的呈现情况，服务端按消息归属与呈现编号核对。
 class PresentationCommand(FactModel):
     presentation_id: JsonUUID
     surface: Literal["chat", "history", "textbook"]
@@ -396,7 +415,9 @@ class ConversationService(Protocol):
         after: int,
         cursor: str | None,
         limit: int,
-    ) -> CurrentView | ActivityPage | MessagePage: ...
+    ) -> CurrentView | ActivityPage | MessagePage:
+        """按视图读取当前活动、目录或消息，消息续页固定首屏范围。"""
+        ...
 
     async def control(
         self, account: AccountView, scope: UUID, command: ActivityCommand
@@ -404,7 +425,9 @@ class ConversationService(Protocol):
 
     async def record_presentation(
         self, account: AccountView, scope: UUID, command: PresentationCommand
-    ) -> PresentationReceipt: ...
+    ) -> PresentationReceipt:
+        """按消息片段登记客户端呈现报告，核对空间归属与重复报告的内容。"""
+        ...
 
 
 class Fallback(FactModel):
@@ -430,6 +453,7 @@ class RequiredFact(FactModel):
     value: bool
 
 
+# 程序事实与语义条件分别核对，要求证据时转移还须有原文引文。
 class Transition(FactModel):
     transition_id: NodeId
     source_node_id: NodeId
@@ -523,6 +547,7 @@ class BoundStrategy(FactModel):
     definition: StrategyDefinition
 
 
+# 解析包固定蓝图、绑定及规则策略的修订，使活动可重读当时的行为约束。
 class ResolvedActivityConfig(FactModel):
     activity_type: ActivityType
     blueprint_ref: Ref
@@ -553,7 +578,12 @@ class ConfigReceipt(FactModel):
 
 
 class ActivityConfigService(Protocol):
+    """按活动类型保存蓝图、规则、策略及其绑定，版本可固定回读。"""
+
     async def detail(self, activity_type: ActivityType, config_id: UUID | None) -> ConfigView: ...
+
     async def save(
         self, principal: UUID, activity_type: ActivityType, body: ConfigCommand
-    ) -> ConfigReceipt: ...
+    ) -> ConfigReceipt:
+        """核对配置包基线后保存受影响修订，与解析后的配置包一并提交。"""
+        ...

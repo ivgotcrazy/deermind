@@ -23,6 +23,7 @@ class ActivitySignal(FactModel):
         return self
 
 
+# 模型只能提议措辞与动作，结束活动、开轮及记忆保存由程序复核后执行。
 class ReplyCandidate(FactModel):
     intent: Literal[
         "free_chat",

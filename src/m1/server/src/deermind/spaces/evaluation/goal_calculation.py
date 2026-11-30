@@ -29,6 +29,8 @@ type BeliefKey = tuple[ClaimRef, SolutionRef, str]
 
 @dataclass(frozen=True)
 class CoveredAnswer:
+    """保留同一证据的资格、已知条件与题面核实范围，供目标条件匹配。"""
+
     evidence_ref: Ref
     qualification: Literal["eligible", "ineligible", "unknown"]
     condition_values: Mapping[str, JsonValue]
@@ -37,7 +39,7 @@ class CoveredAnswer:
 
 @dataclass(frozen=True)
 class Observation:
-    """Only assessment evidence contained in the same immutable mastery snapshot."""
+    """仅收集同一份不可变掌握快照所引用的作答证据。"""
 
     p_obs: Decimal | None
     covered_answers: Sequence[CoveredAnswer]
@@ -89,7 +91,7 @@ def _aspect(
     # 观测概率必须是有限值且落在 [0,1]，否则判记录非法。
     if not probability.is_finite() or not 0 <= probability <= 1:
         raise ValueError("Invalid observation probability")
-    # 筛选有效佐证：答案须合格、条件取值与方面要求一致，且范围描述为空或与核验范围相同。
+    # 概率来自整份快照。另查是否有合资格的作答覆盖目标条件，覆盖情况决定能否使用该概率。
     covered = [
         answer.evidence_ref
         for answer in observed.covered_answers
@@ -102,7 +104,6 @@ def _aspect(
             )
         )
     ]
-    # 无有效佐证记未知；有佐证再按概率是否达到 0.90 阈值区分达成或待加强。
     attainment: Attainment = (
         "unknown" if not covered else ("met" if probability >= THRESHOLD else "needs_strengthening")
     )
@@ -129,7 +130,6 @@ def _combine(children: Sequence[Decision], *, any_one: bool = False) -> Decision
     if not children:
         return Decision(readiness="unprepared", attainment=None, reasons=["definition_missing"])
     states = [child.attainment for child in children]
-    # 汇总各子节点原因码并去重，保留出现顺序。
     reasons = list(dict.fromkeys(reason for child in children for reason in child.reasons))
     # 任一通过模式下，只要有一个子节点达成，整体即达成。
     if any_one and "met" in states:
@@ -153,13 +153,12 @@ def derive_target(
     gaps: Mapping[GoalKey, Sequence[str]],
     snapshot: Mapping[BeliefKey, Observation],
 ) -> GoalDecision:
-    """No I/O, numerical update, rounding, or new interpretation of prior answers."""
+    """按已保存的判断推导目标达成情况，不重评作答或更新概率。"""
     result: list[ItemDecision] = []
     # 逐层聚合：目标项 → 解法 → 方面，先算方面决策再向上汇总。
     for item in items:
         methods: list[MethodDecision] = []
         for method in item.methods:
-            # 计算该解法下每个方面的决策。
             aspects = [
                 _aspect(item, method.method_ref, aspect, gaps, snapshot)
                 for aspect in method.aspects

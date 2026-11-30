@@ -1,3 +1,4 @@
+/** 用模拟连接、时钟和存储验证实时订阅、断线恢复与账号隔离。 */
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
@@ -13,7 +14,7 @@ const { Realtime } = await import(
   'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 );
 
-// Use a deterministic clock to exercise the 61-second retry sequence without sleeping.
+// 测试时钟按重连间隔推进，断言重试耗尽后进入 HTTP 补读。
 
 let timestamp = 0;
 let nextTimer = 1;

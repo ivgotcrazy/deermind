@@ -1,11 +1,4 @@
-"""Worker 中的发布与订阅桥；失败留在交接层，不调用 AI 或重跑业务。
-
-分层定位：foundation（公共运行底座 / 事件交接）
-对外契约：run_bridge 启动发布、订阅、失败收集与核对四路轮询；publish_one/consume_one/
-collect_one/reconcile 为单步动作。
-边界约束：桥接只负责消息投递与回执核对；失败留交接层重试，不把队列当业务重试器，
-不触发 AI 或业务重跑。
-"""
+"""Worker 中的发布与订阅桥；失败留在交接层，不调用 AI 或重跑业务。"""
 
 import asyncio
 import json
@@ -34,14 +27,12 @@ async def publish_one(
 ) -> bool:
     """无工作返回False；失联结果未知时使用同一投递身份补发。"""
     lease = await claim(engine, str(uuid4()))
-    # 没有待发布的交接，本轮空转。
     if lease is None:
         return False
     try:
         # 本次发布超时取 5 秒与剩余租约时限的较小值，避免租约到期后仍在写队列。
         remaining = (lease.deadline - datetime.now(UTC)).total_seconds()
         async with asyncio.timeout(min(5, max(0, remaining))):
-            # 按事件类型与范围匹配当前在册订阅者。
             registered = {
                 item.subscriber_id: item
                 for item in registry.matching(
@@ -104,11 +95,9 @@ async def consume_one(
 ) -> bool:
     """收据提交后Ack；处理失败仅延期投递，不把队列当作业务重试器。"""
     async with transport.receive(subscription.subscriber_id) as message:
-        # 队列暂无消息，本轮空转。
         if message is None:
             return False
         try:
-            # 通知体积超上限直接判非法，不进入承接。
             if len(message.data) > 64 * 1024:
                 raise ValueError("Event notice exceeds 64KiB")
             notice = DeliveryNotice.model_validate_json(message.data)
@@ -153,10 +142,8 @@ async def consume_one(
 async def collect_one(engine: AsyncEngine, transport: MessageTransport) -> bool:
     """未能关联的失败通知留在队列；故障行保存后才确认收到。"""
     async with transport.receive("failure_collector", failure=True) as message:
-        # 暂无失败通知，本轮空转。
         if message is None:
             return False
-        # 从通知元数据解析流、序号与订阅者，用于反查交接记录。
         advisory = transport.advisory(message)
         stream, sequence, subscriber = advisory.stream, advisory.sequence, advisory.subscriber
         async with engine.begin() as connection:
@@ -233,7 +220,6 @@ async def reconcile(engine: AsyncEngine, transport: MessageTransport) -> None:
             .mappings()
             .all()
         )
-    # 逐条交接、逐个订阅者复查投递状态与回执。
     for row in rows:
         handoff = Handoff.model_validate_json(json.dumps(dict(row), default=str))
         for subscriber in handoff.subscription_snapshot:

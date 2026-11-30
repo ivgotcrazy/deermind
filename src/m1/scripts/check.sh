@@ -34,7 +34,7 @@ check_sources() {
     -type f \( -name '*.yaml' -o -name '*.yml' \) -print0)
 }
 
-# 校验固定 Chart 缓存，再离线渲染四个部署入口；参数为 M1 根目录。
+# 校验上游 Chart 缓存，再分别渲染组件、迁移及应用；参数为 M1 根目录。
 # M1_CHART_CACHE 可覆盖缓存位置，不自动下载或更换版本。
 check_charts() {
   local root="$1"

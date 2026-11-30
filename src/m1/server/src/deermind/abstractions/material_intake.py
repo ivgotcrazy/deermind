@@ -1,9 +1,4 @@
-"""教材提交给 Domain 的固定来源与父题选择合同。
-
-分层定位：abstractions（跨层合同）
-对外契约：教材→Domain 入库请求/决定事件正文，及候选、父题绑定引用结构。
-边界约束：只定义事件正文与校验，不含入库处理与归类实现。
-"""
+"""教材提交给 Domain 的固定来源与父题选择合同。"""
 
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -44,19 +39,16 @@ class ParentBinding(FactModel):
 
     @model_validator(mode="after")
     def one_parent(self) -> Self:
-        # 三类父引用必须恰好选一个；存储父题还必须是固定的 Domain 引用。
+        """要求候选恰有一种父题，已入库的父题须指向固定修订或版本。"""
         selected = (self.parent_candidate_ref, self.parent_item_ref, self.task_instance_ref)
-        # 三类父引用必须恰好一个，不能悬空也不能多重父题。
         if sum(reference is not None for reference in selected) != 1:
             raise ValueError("A reference needs exactly one parent")
-        # 逐项核对存储父题引用的所有者、类型与版本标识。
         for ref, kind, version in (
             (self.parent_item_ref, "intake_item", "revision"),
             (self.task_instance_ref, "task_instance", "version"),
         ):
             if ref is not None:
                 UUID(ref.id)
-                # 存储父题必须是固定的 Domain 引用，且带对应版本标识。
                 if ref.owner != "domain" or ref.type != kind or getattr(ref, version) is None:
                     raise ValueError("A stored parent must be a fixed Domain reference")
         return self

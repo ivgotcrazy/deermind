@@ -1,3 +1,4 @@
+// 基础链测试页按请求收据补读结果，支持模拟断线并独立核对每次提交。
 import { get, post } from '../../../clients/src/shared/api/http';
 import { Realtime } from '../../../clients/src/shared/realtime/client';
 import { object } from '../../../clients/src/shared/realtime/protocol';
@@ -37,6 +38,7 @@ const realtime = new Realtime({
     if (!row) return;
     row.state.textContent = state;
     row.result.textContent = '';
+    // 新收据或会话切换后，旧结果即使稍晚读完，也不能覆盖当前行。
     row.resultRead?.abort();
     const reference: unknown = Array.isArray(receipt?.result_refs) ? receipt.result_refs[0] : null;
     if (state === 'completed' && object(reference) && typeof reference.id === 'string' && session) {
@@ -114,7 +116,7 @@ async function signIn(login: string, password: string): Promise<void> {
   realtime.setSession(session);
   realtime.watch(resource, ['foundation_chain'], async ({ current }) => {
     if (!current()) return;
-    // Realtime reads the authorized R04 result for unfinished requests after this notification.
+    // 通知只触发刷新，未完成的请求仍由客户端按当前会话补读正式收据。
     watch.textContent = 'ready';
     enableButtons();
   });

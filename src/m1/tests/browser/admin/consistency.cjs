@@ -1,4 +1,4 @@
-// Compare the deployed top-level pages with the same account, viewport and browser.
+// 用同一管理员会话和视口比较各主页面，截图可并排核对导航和控件。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

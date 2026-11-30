@@ -1,9 +1,4 @@
-"""订阅方保存唤醒安排；生产者无须知道有没有等待，以及谁在等。
-
-分层定位：foundation（公共运行底座 / 等待通知）
-对外契约：arrange 为已命中等待登记信号交接；subscription 把已接线业务的候选类型接入订阅接收器。
-边界约束：消息只唤醒固定 Workflow，不重启工作；实际正文读取由业务 probe 另行授权。
-"""
+"""订阅方保存唤醒安排；生产者无须知道有没有等待，以及谁在等。"""
 
 from uuid import uuid4
 
@@ -70,7 +65,6 @@ def subscription(
     entries: Registry, policies: Policies, subscriber_id: str = "runtime_waits"
 ) -> Subscription | None:
     """只订阅已接线业务声明的候选类型；没有业务登记时不造空订阅。"""
-    # 无任何等待策略，接收器无需注册。
     if not policies.items:
         return None
 
@@ -109,7 +103,6 @@ def subscription(
                 "producer": notice.producer,
                 "correlation_id": str(correlation),
             }
-            # 相等条件全部命中才安排唤醒；任一不符则忽略本次通知。
             if all(values.get(k) == value for k, value in wait.condition.equals.items()):
                 refs.append(
                     await arrange(connection, entries, execution, wait, str(notice.event_id))

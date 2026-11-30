@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 显示结构化题目与作答草稿，提交事件交由学习工作区处理。
 import type { components } from '../../../../../contracts/generated/http/schema';
 import RichContent from '../../../shared/content/RichContent.vue';
 import ReadingDisclosure from '../../components/ui/ReadingDisclosure.vue';

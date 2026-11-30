@@ -1,4 +1,4 @@
-"""Start an editable draft from an older published snapshot without changing its facts."""
+"""从旧版已发布教学快照构造可编辑草稿，保留历史事实。"""
 
 from uuid import NAMESPACE_URL, uuid5
 
@@ -13,10 +13,12 @@ from deermind.product.public.material_editions import (
 
 
 def local_key(kind: str, name: str) -> str:
+    """按旧版对象类别和名称生成可重复的局部键，重建草稿依赖可据此互引。"""
     return str(uuid5(NAMESPACE_URL, f"deermind:{kind}:{name}"))
 
 
 def copy_legacy(tasks: list[TeachingTask]) -> TeachingModel:
+    """按旧任务的直接知识和先导依赖重建教学图，用稳定局部编号连接新草稿。"""
     knowledge: dict[str, ModelKnowledge] = {}
     paired: list[ModelTask] = []
     composites: list[ModelTask] = []

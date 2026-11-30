@@ -1,3 +1,4 @@
+// 确认已准备的题单，对比同请求重放、过期确认和提前续题的结果。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

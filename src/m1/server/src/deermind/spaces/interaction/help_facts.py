@@ -28,6 +28,7 @@ Stage = Literal["handled", "provided"]
 Classification = Literal["neutral", "substantive", "uncertain"]
 
 
+# 区分求助受理与实际提供，作答评价可只按已提供的实质帮助核验独立性。
 class HelpFact(FactModel):
     help_id: UUID
     stage: Stage
@@ -57,6 +58,7 @@ def payload(
     message: Ref | None = None,
     progress: PlanProgress | None = None,
 ) -> HelpHandled:
+    """按求助阶段组装事实，存在连带题单进度变更时一同携带。"""
     owner = Ref(owner="interaction", type="help", id=str(saved.help_id))
     records = [record(HELP, f"{saved.help_id}:{saved.stage}", saved)]
     # 附带计划进度时追加第二条进度记录。
@@ -74,6 +76,7 @@ def payload(
 
 
 def validate(draft: EventDraft, body: EventPayload) -> None:
+    """校验求助来源、分类、阶段和关闭引用，核对可选题单取消记录。"""
     # 求助事件携带一条或两条记录。
     if not isinstance(body, HelpHandled) or len(body.records) not in {1, 2}:
         raise ValueError("A help event requires one record")
@@ -155,6 +158,7 @@ async def answer_basis(
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """保存正式求助或提供帮助的事实，同批更新其携带的题单进度。"""
     async with application(db, "interaction.help", 1, event.draft.event_id) as apply:
         # 事件已投影过，重复应用直接返回。
         if not apply:

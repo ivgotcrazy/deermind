@@ -1,9 +1,4 @@
-"""工具描述与调用合同；权限和收据由底座执行。
-
-分层定位：abstractions（AI 跨层合同）
-对外契约：ToolResult、ToolDescription 与 ToolService 端口。
-边界约束：只定义工具调用结果、描述与接口，授权、留痕、幂等由 foundation 执行。
-"""
+"""工具描述与调用合同；权限和收据由底座执行。"""
 
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -36,7 +31,10 @@ class ToolDescription:
 class ToolService(Protocol):
     """工具服务端口：提供公开描述，并按调用身份受控执行工具。"""
 
-    def descriptions(self) -> tuple[ToolDescription, ...]: ...
+    def descriptions(self) -> tuple[ToolDescription, ...]:
+        """返回可登记给 SDK 的工具描述，本次调用仍需逐项核对授权。"""
+        ...
+
     async def invoke(
         self,
         handle: CallHandle,
@@ -44,4 +42,6 @@ class ToolService(Protocol):
         parameters: dict[str, JsonValue],
         turn: int,
         ordinal: int,
-    ) -> ToolResult: ...
+    ) -> ToolResult:
+        """使用响应轮次和工具位置定位动作，按该调用权限核验参数并留痕。"""
+        ...

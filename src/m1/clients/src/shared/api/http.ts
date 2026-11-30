@@ -29,6 +29,7 @@ export class ApiError extends Error {
   }
 }
 
+// 身份请求同时绑定服务端 Cookie 和预期会话。状态码须与调用方声明的成功响应匹配。
 async function send<T>(
   path: string,
   method: Method,
@@ -87,6 +88,7 @@ function resolvePath(path: string, values?: object): string {
   });
 }
 
+/** 读取合同中的 GET 路径；数组查询值编码为重复键，以保留多选条件。 */
 export function get<P extends Route<'get'>>(
   path: P,
   options: Options & { query?: Query<paths[P]['get']>; params?: Params<paths[P]['get']> } = {},
@@ -120,6 +122,7 @@ export function put<P extends Route<'put'>>(
   return send(resolvePath(path, options.params), 'put', options, body);
 }
 
+/** 等待 HTTP 202 受理响应。后续执行状态由调用方用原请求编号查询。 */
 export function postAccepted<P extends Route<'post'>>(
   path: P,
   body: Body<paths[P]['post']>,

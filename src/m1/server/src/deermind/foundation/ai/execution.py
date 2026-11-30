@@ -1,9 +1,4 @@
-"""AI 调用生命周期和预算账本；短事务串行记账，外部 I/O 由适配层执行。
-
-分层定位：foundation（AI 底座）
-对外契约：Calls 实现 CallService，承接调用准备、身份守卫、预算记账、请求预约/结算与候选落盘。
-边界约束：本层不含教材、学生、评价业务判断；模型与文件外部 I/O 在事务外由适配层完成。
-"""
+"""AI 调用生命周期和预算账本；短事务串行记账，外部 I/O 由适配层执行。"""
 
 from uuid import UUID, uuid4
 
@@ -53,13 +48,11 @@ class Calls:
             execution = await executions.active(connection, self.registry, run, "step")
             config = await store.configuration(connection, execution.execution_id)
         binding = config.purpose_bindings.get(purpose)
-        # 该用途在当前工作配置中未接线，拒绝本次调用。
         if binding is None:
             raise AIRejected("configuration_unavailable")
         return execution, config, binding
 
     def _instructions(self, binding: PurposeBinding, parts: list[str]) -> str:
-        # 未装配提示词库时无法渲染指令，按配置不可用拒绝。
         if self.prompts is None:
             raise AIRejected("configuration_unavailable")
         return self.prompts.read(binding.prompt_ref, parts)
@@ -75,7 +68,6 @@ class Calls:
         # 本次受理授权的工具必须在用途接线白名单内，否则拒绝。
         if any(ref not in binding.tool_refs for ref in incoming.tool_grants):
             raise AIRejected("forbidden")
-        # 提示词输入先按登记绑定渲染指令，归一为统一的 CallInput。
         if isinstance(incoming, PromptCallInput):
             incoming = CallInput(
                 run=incoming.run,
@@ -102,7 +94,6 @@ class Calls:
         )
         async with self.engine.begin() as connection:
             execution = await executions.active(connection, self.registry, incoming.run, "step")
-            # 按 执行+步骤+调用键 定位既有调用；查无 identity 表示调用键首次出现。
             identity = await connection.scalar(
                 text(
                     "SELECT call_id FROM ai.ai_calls WHERE execution_id=:execution "
@@ -123,7 +114,6 @@ class Calls:
             # 同一调用键下输入或绑定已变，判输入冲突，不允许覆盖旧记录。
             if call is not None and call.input_hash != input_hash:
                 raise AIRejected("input_conflict")
-            # 调用键首次出现：新建待受理调用，初始 pending、尚无候选，输入正文挂附件引用。
             if call is None:
                 call = CallFact(
                     call_id=uuid4(),
@@ -138,7 +128,6 @@ class Calls:
                     candidate_ref=None,
                     created_at=timestamp,
                 )
-            # 查本执行尝试在该调用下的最近一次 AI 尝试记录，判断是否已有可复用尝试。
             previous = (
                 await connection.execute(
                     text(
@@ -151,7 +140,6 @@ class Calls:
             # 本次尝试尚无记录且调用未产出候选：先封存上次遗留的未完成尝试，避免悬空 running。
             if previous is None and call.candidate_ref is None:
                 await self.abandon_pending(connection, execution, call.call_id)
-                # 捞出该调用下所有仍挂 running 的旧尝试，这些是上次中断遗留、结果未确认的记录。
                 interrupted = (
                     (
                         await connection.execute(
@@ -198,7 +186,6 @@ class Calls:
                         ],
                         reason="execution_interrupted",
                     )
-                # 新尝试序号取当前最大序号加一，保证同一调用内单调递增。
                 number = await connection.scalar(
                     text(
                         "SELECT COALESCE(max(attempt_no),0)+1 FROM ai.ai_call_attempts "
@@ -206,7 +193,6 @@ class Calls:
                     ),
                     {"call": call.call_id},
                 )
-                # 新建 AI 尝试：初始 running、未产出有效候选；单次 HTTP 重试不另开尝试。
                 attempt = CallAttemptFact(
                     call_id=call.call_id,
                     attempt_id=uuid4(),
@@ -218,7 +204,6 @@ class Calls:
                     error=None,
                     valid_candidate=False,
                 )
-                # 调用状态翻 running，连同新尝试留痕为 started；本次 handle 指向新尝试。
                 call = call.model_copy(update={"state": "running"})
                 await store.record(
                     connection,
@@ -240,7 +225,6 @@ class Calls:
                     ),
                     {"call": call.call_id},
                 )
-            # 组装句柄：attempt_id 可能为空（纯读或已完成调用）；带回既有候选供幂等读回。
             return CallHandle(
                 input=incoming,
                 call_id=call.call_id,
@@ -254,7 +238,6 @@ class Calls:
         """任何新模型/工具I/O均核对当前执行及固定调用身份。"""
         await executions.active(connection, self.registry, handle.input.run, "step")
         config = await store.configuration(connection, handle.input.run.execution_id)
-        # 当前配置的用途绑定或预算与受理时不一致，判配置漂移，拒绝后续 I/O。
         if (
             config.purpose_bindings.get(handle.input.purpose) != handle.binding
             or config.budget != handle.budget
@@ -285,20 +268,17 @@ class Calls:
                 "binding": handle.binding.model_dump(mode="json"),
             }
         )
-        # 重算输入与绑定摘要，与落库摘要不符说明输入被改动，判冲突。
         if call.input_hash != expected:
             raise AIRejected("input_conflict")
         return call
 
     async def remaining(self, handle: CallHandle) -> float:
+        """用数据库时钟和固定工作期限计算外调剩余秒数，保留收尾时限。"""
         async with self.engine.begin() as connection:
             call = await self.guard(connection, handle)
-            # 调用不在运行态，不能再继续占用时限。
             if call.state != "running":
                 raise AIRejected("call_not_running")
-            # 剩余时限以执行受理期限为基准，减去当前已消耗时间。
             seconds = (handle.input.run.deadline_at - await store.now(connection)).total_seconds()
-        # 扣除收尾预留后剩余时限不足，判预算耗尽。
         remaining = seconds - handle.budget.finalize_reserve_seconds
         if remaining <= 0:
             raise AIRejected("budget_exhausted")
@@ -316,7 +296,6 @@ class Calls:
     ) -> ModelRequestFact:
         """先登记每次真实外发；失败、重试、修正共用原Execution账本。"""
         budget = handle.budget
-        # 输入令牌数必须为非负且不超过单次输入上限。
         if input_tokens < 0 or input_tokens > budget.max_input_tokens:
             raise AIRejected("required_context_too_large")
         async with self.engine.begin() as connection:
@@ -338,7 +317,6 @@ class Calls:
                 if saved.outcome == "pending":
                     raise AIRejected("request_outcome_unknown")
                 return saved
-            # 调用已结束，不能再外发新请求。
             if call.state != "running":
                 raise AIRejected("call_not_running")
             # 新一次传输前，先封存上次结果未确认的请求，避免悬空预约占用账本。
@@ -371,7 +349,6 @@ class Calls:
                 or (repair and usage["repair_count"] >= budget.max_repairs)
             ):
                 raise AIRejected("budget_exhausted")
-            # 预约阶段只记预留令牌、用量未知、结果 pending；实际令牌待结算回填，不填零用量。
             request = ModelRequestFact(
                 call_id=handle.call_id,
                 attempt_id=handle.attempt_id,
@@ -397,7 +374,6 @@ class Calls:
                 "started",
                 [("ai.model_requests", request)],
             )
-            # 账本扣减：请求次数 +1；修正请求才计修正次数；本次预留输入/输出令牌累加进预留额度。
             await connection.execute(
                 text(
                     "UPDATE ai.execution_usage SET request_count=request_count+1,"
@@ -458,7 +434,6 @@ class Calls:
                 ],
                 reason="request_outcome_unknown",
             )
-        # 存在被封存的请求时，累加未知请求计数，供后续预算口径核对。
         if rows:
             await connection.execute(
                 text(
@@ -485,13 +460,11 @@ class Calls:
             execution = await executions.lock_owned(
                 connection, self.registry, handle.input.run.execution_id
             )
-            # 按请求幂等四元组定位被结算的预约记录。
             key = {
                 name: getattr(request, name)
                 for name in ("call_id", "attempt_id", "request_ordinal", "transport_attempt")
             }
             saved = await store.load(connection, "ai.model_requests", ModelRequestFact, key)
-            # 请求记录不存在，无法结算。
             if saved is None:
                 raise AIRejected("request_unavailable")
             # 回执归属到另一调用或尝试，拒绝结算。
@@ -552,7 +525,6 @@ class Calls:
             artifact_key=f"ai-candidate:{handle.call_id}:{digest(content)}",
             max_bytes=handle.budget.max_result_bytes,
         )
-        # 候选工件记录附件引用与内容摘要，供回读时做完整性校验。
         artifact: dict[str, JsonValue] = {
             "storage": "file",
             "file_id": reference.id,
@@ -572,12 +544,10 @@ class Calls:
                 if existing is None or existing.content_hash != digest(content):
                     raise AIRejected("input_conflict")
                 return call.candidate_ref
-            # 调用已结束，不能再保存新候选。
             if call.state != "running":
                 raise AIRejected("call_not_running")
             execution = await executions.load(connection, call.execution_id)
             timestamp = await store.now(connection)
-            # 构造候选事实：Schema、附件工件、内容摘要、取材引用与本尝试工具引用清单。
             candidate = CandidateFact(
                 candidate_id=uuid4(),
                 call_id=call.call_id,
@@ -601,7 +571,6 @@ class Calls:
                 ],
                 created_at=timestamp,
             )
-            # 载入本 AI 尝试记录，作为候选归属与完成状态更新的依据。
             attempt = await store.load(
                 connection,
                 "ai.ai_call_attempts",
@@ -609,7 +578,6 @@ class Calls:
                 {"call_id": handle.call_id, "attempt_id": handle.attempt_id},
             )
             assert attempt is not None
-            # 先留痕候选已记录。
             await store.record(
                 connection,
                 execution,
@@ -617,7 +585,6 @@ class Calls:
                 "recorded",
                 [("ai.ai_candidates", candidate)],
             )
-            # 调用置 completed 并挂候选，本尝试置 completed 且标记为有效候选。
             await store.record(
                 connection,
                 execution,
@@ -651,7 +618,6 @@ class Calls:
             candidate = await store.load(
                 connection, "ai.ai_candidates", CandidateFact, {"candidate_id": candidate_id}
             )
-            # 候选不存在，拒绝读取。
             if candidate is None:
                 raise AIRejected("unknown_candidate")
             call = await store.load(
@@ -673,11 +639,11 @@ class Calls:
         return content
 
     async def fail(self, handle: CallHandle, error_code: str) -> None:
+        """在执行锁内核对本次调用与尝试，避免晚到的失败覆盖已落定结果。"""
         async with self.engine.begin() as connection:
             execution = await executions.lock_owned(
                 connection, self.registry, handle.input.run.execution_id
             )
-            # 载入调用与本尝试记录，作为失败状态更新的依据。
             call = await store.load(
                 connection, "ai.ai_calls", CallFact, {"call_id": handle.call_id}
             )
@@ -743,4 +709,5 @@ class Calls:
     async def read_material(
         self, reference: Ref, *, source: Ref, max_bytes: int
     ) -> dict[str, JsonValue]:
+        """在给定来源和字节上限内从事实附件读取材料。"""
         return await self.attachments.read_json(reference, source=source, max_bytes=max_bytes)

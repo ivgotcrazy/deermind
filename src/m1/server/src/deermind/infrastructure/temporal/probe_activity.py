@@ -1,4 +1,4 @@
-"""Local file I/O for the deployment probe, isolated from workflow replay."""
+"""在 Worker Activity 内读写部署探针文件，隔离工作流重放。"""
 
 from pathlib import Path
 from uuid import UUID
@@ -7,13 +7,14 @@ from temporalio import activity
 
 
 class ProbeActivity:
-    """Only UUID-named test files are accessed; arbitrary paths are rejected."""
+    """仅允许规范 UUID 十六进制令牌定位本次探针文件。"""
 
     def __init__(self, root: Path) -> None:
         self.root = root
 
     @activity.defn(name="runtime.storage_probe_reply")
     def reply(self, token: str) -> str:
+        """核对请求文件中令牌与输入一致，再写回供 API 读取的响应。"""
         if UUID(token).hex != token:
             # 令牌必须是规范 UUID 十六进制，拒绝拼接出任意路径。
             raise ValueError("Probe token must be a canonical UUID hex string")

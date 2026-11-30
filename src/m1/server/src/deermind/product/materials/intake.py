@@ -35,6 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 class MaterialIntake:
+    """把管理员选择的已采用候选送往 Domain，按原触发事件更新提交状态。"""
+
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
         self.engine = materials.engine
@@ -106,6 +108,7 @@ class MaterialIntake:
     async def detail(
         self, session: SessionView, import_id: UUID, submission_id: UUID
     ) -> IntakeSubmissionView:
+        """按导入和提交身份读取领域受理及事件投递的当前进度。"""
         self.materials.administrator(session)
         async with self.engine.connect() as connection:
             return await self._view(
@@ -230,6 +233,7 @@ class MaterialIntake:
     async def submit(
         self, session: SessionView, import_id: UUID, command: SubmitDomainIntake
     ) -> IntakeAccepted:
+        """将采用候选和父题引用固定为教材提交，供领域异步消费。"""
         principal = self.materials.administrator(session)
         async with self.engine.begin() as connection:
             receipt = await claim_request(
@@ -284,6 +288,7 @@ class MaterialIntake:
             )
 
     async def receive_result(self, connection: AsyncConnection, notice: EventNotice) -> Acceptance:
+        """按原提交触发事件核实领域回执，再更新教材侧的提交状态。"""
         raw = await self.materials.reader.read_facts(
             notice.scope_kind,
             notice.scope_id,
@@ -338,6 +343,7 @@ class MaterialIntake:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[IntakeSubmissionView]:
+        """找回原提交的身份及状态，供重复请求定位同一批候选。"""
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(

@@ -1,4 +1,4 @@
-"""Prompt resources resolve an exact version and preserve explicit part order."""
+"""按固定版本读取 Prompt，核对各片段按声明顺序组合。"""
 
 import re
 from pathlib import Path

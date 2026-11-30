@@ -1,9 +1,4 @@
-"""受控重送只补指定事件尚未承接的订阅；不清除旧收据或改写事实。
-
-分层定位：foundation（公共运行底座 / 事件交接）
-对外契约：redeliver 供维护账号对已耗尽/已送达的交接批准受控重送。
-边界约束：同一批准号复用安排；自动重试未结束时拒绝；只补失败且未承接的订阅。
-"""
+"""受控重送只补指定事件尚未承接的订阅；不清除旧收据或改写事实。"""
 
 import json
 from uuid import UUID, uuid4
@@ -23,7 +18,6 @@ async def redeliver(
     authorization: str,
 ) -> UUID:
     """仅维护账号可调用；同一批准号复用安排，自动重试未结束时拒绝重送。"""
-    # 操作人与批准引用均不能为空。
     if not operator.strip() or not authorization.strip():
         raise ValueError("Operator and approval reference are required")
     async with engine.begin() as connection:

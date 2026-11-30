@@ -1,4 +1,4 @@
-"""Product owns the course and space projections and publishes fixed adoption facts."""
+"""保存课程与空间采用事实，按事件顺序更新 Product 的查询表。"""
 
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -35,6 +35,7 @@ SPACE = "product.learning_space"
 SPACE_ADOPTION = "product.space_adoption"
 
 
+# 检查行保存准备时的完整输入和结果；发布阶段按其身份重新核对基线。
 class CheckRow(FactModel):
     check_id: UUID
     request_ref: UUID
@@ -46,6 +47,7 @@ class CheckRow(FactModel):
     created_at: datetime
 
 
+# 规范化目标依据独立于应用版号，相同内容可被多个采用记录引用。
 class BasisRow(FactModel):
     basis_id: UUID
     textbook_id: UUID
@@ -76,6 +78,7 @@ class SpaceHead(FactModel):
     created_at: datetime
 
 
+# 空间进入后依据该记录定位课程和目标的固定版本。
 class AdoptionRow(FactModel):
     use_activity_guides: bool = False
     adoption_id: UUID
@@ -113,6 +116,7 @@ class LearningSpaceCreated(EventPayload):
     adoption_ref: Ref
 
 
+# 旧采用变更事件仍可回放，其空间绑定来自事件所存的采用记录。
 class LearningSpaceAdoptionChanged(EventPayload):
     previous_adoption_ref: Ref
     adoption_ref: Ref
@@ -149,6 +153,7 @@ SHAPES: dict[str, tuple[type[EventPayload], dict[str, type[FactModel]]]] = {
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """依事件类型核对允许的记录组合、采用身份及事件归属。"""
     _, allowed = SHAPES[draft.event_type]
     kinds = {record.record_type for record in payload.records}
     required = allowed.keys() - ({BASIS} if draft.event_type == APPLIED else set())
@@ -182,10 +187,12 @@ REGISTRATIONS = [
 
 
 def ref(kind: str, identity: UUID, revision: int | None = None) -> Ref:
+    """构造 Product 业务引用，只有需要固定修订的记录才带修订号。"""
     return Ref(owner="product", type=kind, id=str(identity), revision=revision)
 
 
 def record(table: str, identity: UUID, row: FactModel) -> FactRecord:
+    """将完整快照编码为内联事实记录，投影时按表类型解码。"""
     return FactRecord(
         record_id=str(identity),
         record_type=table,
@@ -203,12 +210,14 @@ def event(
     identity: UUID | None = None,
     request_id: str | None = None,
 ) -> EventDraft:
+    """在指定业务作用域准备课程事件，由调用方统一提交同批事实。"""
     return EventDraft(
         identity or uuid4(), kind, 1, *scope, owner, body.model_dump(mode="json"), request_id
     )
 
 
 async def project(db: AsyncConnection, saved: StoredEvent) -> None:
+    """按同批外键依赖应用课程事实，进入事件只更新空间最近进入时间。"""
     if saved.draft.event_type == ENTERED:
         # 进入事件只刷新空间最近进入时间，不写事实行。
         await db.execute(
@@ -225,7 +234,7 @@ async def project(db: AsyncConnection, saved: StoredEvent) -> None:
         if not needed:
             # 事件已投影过，幂等重放跳过。
             return
-        # Event order puts the rows referenced by foreign keys first.
+        # 外键指向同一批次中的记录，先写被引用的行。
         for row in saved.payload.records:
             table = row.record_type
             assert isinstance(row.content, InlineContent)
@@ -238,7 +247,7 @@ async def project(db: AsyncConnection, saved: StoredEvent) -> None:
                 body.setdefault("use_activity_guides", False)
             if table == SPACE:
                 # 空间头需回填当前采用记录对应的应用引用。
-                # Legacy adoption events still replay their original binding.
+                # 回放旧采用事件时恢复事件登记的空间绑定。
                 adoption = next(
                     record
                     for record in saved.payload.records

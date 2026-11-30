@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按原块顺序显示结构化正文，用数据引用关联表格和图表。
 import { computed } from 'vue';
 import ContentChart from './ContentChart.vue';
 import ContentDiagram from './ContentDiagram.vue';

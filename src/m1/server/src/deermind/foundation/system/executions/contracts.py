@@ -1,9 +1,4 @@
-"""后台工作的固定身份及步骤合同；输入、实现和授权不能由恢复请求替换。
-
-分层定位：foundation（公共运行底座 / 执行生命周期）
-对外契约：Entry 登记入口的锁/校验/收尾；Registry 解析入口；Caller 做执行动作授权。
-边界约束：注册对象只由程序提供；入口实现、归属与类型必须与执行记录一致。
-"""
+"""后台工作的固定身份及步骤合同；输入、实现和授权不能由恢复请求替换。"""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass

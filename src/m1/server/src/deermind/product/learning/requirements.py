@@ -106,6 +106,7 @@ def prepare_item(
     path: str,
     resolve: ConditionResolver,
 ) -> tuple[GoalItem, list[Issue], list[Ref]]:
+    """针对固定 Claim 和章节校验目标项的方法与条件，返回规范化条目及可保留的缺口。"""
     if item.claim_ref != claim.claim_ref or (
         item.item_id is not None and item.item_id not in prior_item_ids
     ):

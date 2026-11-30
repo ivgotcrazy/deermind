@@ -1,4 +1,4 @@
-# Development checks only; this is not the backend runtime dependency lock.
+# 开发检查的 Python 依赖，后端运行环境使用 server 目录的锁文件。
 pathspec==1.1.1
 PyYAML==6.0.3
 ruff==0.17.5

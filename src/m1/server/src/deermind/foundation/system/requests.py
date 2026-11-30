@@ -1,9 +1,4 @@
-"""按登记动作委托所有者查收据；不读取业务表，不派发工作。
-
-分层定位：foundation（公共运行底座 / 收据查询委托）
-对外契约：RequestReceipts 按动作与资源类型把收据查询委托给对应所有者登记的读取器。
-边界约束：本层不读业务表、不派发工作；未开放的动作/资源直接拒绝。
-"""
+"""按登记动作委托所有者查收据；不读取业务表，不派发工作。"""
 
 from collections.abc import Awaitable, Callable, Mapping
 from uuid import UUID

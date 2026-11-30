@@ -1,9 +1,4 @@
-"""启动/取消的短租约；共享既有交接表，和消息发布保持各自重试预算。
-
-分层定位：foundation（公共运行底座 / 执行派发）
-对外契约：claim 领取到期命令租约；finish 落定命令回执。
-边界约束：进程重启不清尝试次数；只允许当前租约写回执；启动回执不把已完成/停止业务改回 running。
-"""
+"""启动/取消的短租约；共享既有交接表，和消息发布保持各自重试预算。"""
 
 import json
 from dataclasses import dataclass
@@ -47,7 +42,6 @@ async def claim(engine: AsyncEngine, limits: Limits) -> Lease | None:
             .mappings()
             .one_or_none()
         )
-        # 无到期可领取的命令，本轮空闲返回。
         if row is None:
             return None
         count, first = (

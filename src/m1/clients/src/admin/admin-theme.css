@@ -1,3 +1,4 @@
+/* 管理工作区共用的导航、列表密度和 Element Plus 控件样式。 */
 :root {
   font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --el-font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
@@ -137,7 +138,7 @@
 .admin-list-toolbar .primary {
   margin-left: auto;
 }
-/* List pages and version panels use the same Element Plus table density. */
+/* 列表与版本面板共用 Element Plus 表格密度。 */
 .admin-main .el-empty {
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color);

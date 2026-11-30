@@ -10,6 +10,8 @@ from deermind.spaces.domain.public import InstanceView, ReferenceSolution
 
 @dataclass(frozen=True)
 class EligibleInstance:
+    """将通过筛选的题目版本和该次供题允许使用的题内参考一起返回。"""
+
     instance: InstanceView
     references: tuple[ReferenceSolution, ...]
 

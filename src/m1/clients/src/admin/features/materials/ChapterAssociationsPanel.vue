@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护章节引用的任务及方法版本，按当前章节查询关联结果。
 import {
   ElButton,
   ElCheckbox,
@@ -115,6 +116,7 @@ function open(current?: Schema['ChapterAssociationView']) {
   dialog.value = true;
 }
 
+// 写入绑定看到的关联修订。响应丢失时由同一教材的原请求收据确认是否保存。
 async function save(remove?: Schema['ChapterAssociationView']) {
   const current = remove ?? editing.value;
   const task = remove?.task_ref ?? taskRef.value;

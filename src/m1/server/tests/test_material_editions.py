@@ -1,4 +1,4 @@
-"""Whole-book tree validation, stable corrections and page navigation."""
+"""校验整本教材的内容树、节点修订和原页定位。"""
 
 import unittest
 from uuid import uuid4

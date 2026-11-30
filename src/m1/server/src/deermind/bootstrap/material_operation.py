@@ -65,6 +65,7 @@ _CONTEXT_PAGES = 2
 
 
 def material_config() -> ExecutionConfig | None:
+    """显式启用时固定教材与整本提炼各用途及预算，否则返回 None。"""
     if os.environ.get("M1_MATERIAL_MODEL_ENABLED") != "true":
         # 未显式启用教材抽取模型，返回空配置关闭该路径。
         return None
@@ -121,12 +122,14 @@ def material_config() -> ExecutionConfig | None:
     )
 
 
+# 供模型读取的单页图像及其原件定位。
 class ImagePage(FactModel):
     source: SourceRef
     name: str
     data: str
 
 
+# 一批可读页、缺口和下一次取材位置，由工作流决定是否送模。
 class PreparedRange(FactModel):
     pages: list[ImagePage]
     prompt: str
@@ -149,11 +152,14 @@ STEP_OPTIONS: _ActivityOptions = {
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
 class MaterialWorkflow(PydanticAIWorkflow):
+    """按页批编排教材助手和整本提炼，候选在独立步骤中保存。"""
+
     agent: ClassVar[Agent[CallHandle, BaseModel]]
     book_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
 
     @workflow.run
     async def run(self, body: str) -> str:
+        """按已受理输入选择整本或按页流程，缺口交由收尾步骤处理。"""
         run = RunInput.model_validate_json(body)
         candidates: list[UUID] = []
         shown: list[SourceRef] = []
@@ -266,12 +272,15 @@ class MaterialWorkflow(PydanticAIWorkflow):
 
 
 class MaterialActivities:
+    """把原件核验与图像渲染放在 Activity 中，供工作流按批重放。"""
+
     def __init__(self, service: MaterialAssistant, calls: Calls) -> None:
         self.service = service
         self.calls = calls
 
     @activity.defn(name="material.render_pages")
     async def render(self, body: str, offset: int) -> str:
+        """校验原件和选定页后渲染本批，缺失信息随页面一起返回。"""
         run = RunInput.model_validate_json(body)
         _work, turn = await self.service.current_input(run)
         pages = turn.input["pages"]
@@ -363,6 +372,7 @@ class MaterialActivities:
 
     @activity.defn(name="material.finish")
     async def finish(self, body: str, keys: list[str], sources: str, gaps: list[str]) -> None:
+        """按本次执行的原页定位合并候选，保存业务回复和处理状态。"""
         run = RunInput.model_validate_json(body)
         from pydantic import TypeAdapter
 
@@ -484,12 +494,14 @@ def merge_proposals(
 
 
 def model_credential(reference: str) -> str:
+    """仅解析教材模型登记的密钥引用，未设置时返回空串。"""
     return os.environ.get(reference, "") if reference == _MODEL_KEY else ""
 
 
 def material_activities(
     service: MaterialAssistant, calls: Calls, schemas: Mapping[str, type[BaseModel]]
 ) -> list[Callable[..., Any]]:
+    """为教材及整本用途登记 Agent 和业务 Activity，供共享 Worker 加载。"""
     tools = Tools(calls, [])
     MaterialWorkflow.agent = build_agent(
         PURPOSE,

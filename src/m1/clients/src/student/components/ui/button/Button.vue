@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 把学生端按钮的尺寸和外观应用到 Reka Primitive 指定的元素。
 import type { PrimitiveProps } from 'reka-ui';
 import type { HTMLAttributes } from 'vue';
 import type { ButtonVariants } from '.';

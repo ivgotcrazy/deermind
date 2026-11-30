@@ -1,4 +1,4 @@
-"""Link each operation's prompt reference to its own packaged resources."""
+"""把各 Operation 的固定提示词引用映射到所属包内的资源。"""
 
 from deermind.bootstrap.book_operation import ASSESS, OUTLINE
 from deermind.bootstrap.book_operation import TEACHING as BOOK_TEACHING
@@ -12,6 +12,7 @@ from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
 
 
 def configure_prompts() -> PromptLibrary:
+    """登记用途允许读取的提示词来源和片段，供固定版本的工作恢复。"""
     return PromptLibrary(
         [
             PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),

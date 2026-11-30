@@ -14,6 +14,8 @@ PROBE = Ref(owner="interaction", type="wait_policy", id="task_supply", revision=
 
 
 def policy(find: Callable[[AsyncConnection, UUID, UUID], Awaitable[Match | None]]) -> Policy:
+    """只接受 Domain 发布的本次供题结果，超时另返回等待引用。"""
+
     async def probe(db: AsyncConnection, work: Execution, condition: Condition) -> Match | None:
         # 等待条件必须显式指定由 domain 作为生产方。
         if condition.equals.get("producer") != "domain":

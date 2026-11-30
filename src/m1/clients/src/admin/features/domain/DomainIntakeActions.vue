@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 处理单条教材候选的关联、知识入库或舍弃，保留检查依据和版本。
 import { ElButton, ElCheckbox, ElDialog, ElInput, ElOption, ElSelect } from 'element-plus';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
@@ -141,6 +142,7 @@ async function apply(data: IntakeCommand) {
   emit('saved');
 }
 
+// 引用题内解法时要同时固定父题版本与任务版本，避免把核对结果用于已变更的关系。
 async function readCheck(task: Schema['TaskRef'], solution?: Schema['SolutionRef']) {
   if (!checkingId || lifecycle.signal.aborted) return;
   try {

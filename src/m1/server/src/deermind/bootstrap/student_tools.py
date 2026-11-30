@@ -1,4 +1,4 @@
-"""Register only the supplemental reads owned by the learning reply."""
+"""为学习助手注册按活动、课程和状态补读材料的只读工具。"""
 
 from deermind.abstractions.ai.contracts import CallHandle
 from deermind.abstractions.ai.tools import ToolResult
@@ -26,6 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 def configure_student_tools(
     engine: AsyncEngine, read_course: ReadCourse | None, calls: Calls
 ) -> Tools:
+    """在工具授权检查与实际读取时核对学习空间，按补读上限裁剪结果。"""
+
     def register(kind: ReadKind, description: str, parameters: type[ReadMaterial]) -> Tool:
         async def check(db: AsyncConnection, handle: CallHandle, args: BaseModel) -> bool:
             return isinstance(args, ReadMaterial) and await read_scope(db, handle) is not None

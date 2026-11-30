@@ -23,6 +23,7 @@ class OriginalRange(FactModel):
     last_page: Revision
 
 
+# 取材范围绑定导入及所见来源修订，页码解释与这个固定范围一起保存。
 class MaterialSelection(FactModel):
     import_id: JsonUUID
     scope: Literal["batch"]
@@ -35,6 +36,7 @@ class PreviousMaterialBatch(FactModel):
     batch_revision: Revision
 
 
+# 前序批次与焦点候选决定局部修订的依据，读取范围仍须由程序核验。
 class MaterialMessageInput(FactModel):
     edition_job: EditionJob | None = None
     request_id: RequestId
@@ -61,6 +63,7 @@ class MaterialMessageView(FactModel):
     created_at: datetime
 
 
+# upper_seq 固定此次查询的上界，active_request_ref 表示当前占用导入的请求。
 class MaterialHistory(FactModel):
     items: list[MaterialMessageView]
     upper_seq: int
@@ -87,6 +90,7 @@ class MaterialBatchView(FactModel):
     items: list[dict[str, JsonValue]]
 
 
+# 决定引用待审批次及其修订，保存采用前还需确认输入来源仍有效。
 class DecideMaterialBatch(FactModel):
     request_id: RequestId
     batch_ref: PreviousMaterialBatch
@@ -116,6 +120,8 @@ class MaterialCurrentContents(FactModel):
 
 
 class MaterialAdoptionService(Protocol):
+    """管理员针对固定批次决定采用或拒绝，采用结果构成后续教材内容的依据。"""
+
     async def decide(
         self, session: SessionView, import_id: UUID, command: DecideMaterialBatch
     ) -> MaterialAdoptionReceipt: ...
@@ -131,13 +137,19 @@ class MaterialAdoptionService(Protocol):
 
 
 class MaterialAssistantService(Protocol):
+    """受理教材助手请求并回读正式消息和待审批次。"""
+
     async def accept(
         self, session: SessionView, identity: UUID, command: MaterialMessageInput
-    ) -> MaterialTurnAcceptance: ...
+    ) -> MaterialTurnAcceptance:
+        """登记本轮请求和取材范围，返回受理身份，候选随后由助手生成。"""
+        ...
 
     async def history(
         self, session: SessionView, import_id: UUID, after: int, upper: int | None, limit: int
-    ) -> MaterialHistory: ...
+    ) -> MaterialHistory:
+        """在指定导入内按消息序号分页，续页沿用首次读取的上界。"""
+        ...
 
     async def read_batch(
         self, session: SessionView, import_id: UUID, batch_id: UUID

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 在选定教材版本下生成、编辑和发布任务的评价主张。
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   ElButton,
@@ -48,6 +49,7 @@ const tasks = computed(() =>
 const current = computed(() =>
   tasks.value.find((t) => t.task_ref.object_id === draft.value?.task_id),
 );
+// 教材切换会使旧提取版及其评价模型一起过期，两项读完后核对同一个选择序号。
 async function scope(b?: Book, edition?: BookTypes['EditionInfo']) {
   const token = ++revision;
   book.value = b;

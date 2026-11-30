@@ -1,4 +1,4 @@
-"""Fixed course checks, applications and learning-space views."""
+"""课程检查、版本发布和学习空间采用快照的公开合同。"""
 
 from datetime import datetime
 from typing import Annotated, Literal, Protocol
@@ -27,6 +27,7 @@ class ChapterSelection(FactModel):
     content_refs: list[Ref]
 
 
+# 教材、目标修订、章节和活动指引一起构成检查输入，发布时须与应用基线复核。
 class CourseCheckCommand(FactModel):
     request_id: RequestId
     textbook_id: JsonUUID
@@ -64,6 +65,7 @@ class PurposeCheck(FactModel):
     basis_refs: list[Ref]
 
 
+# 缺口绑定目标项、方法版本及方面，供计算目标就绪状态时逐项回查。
 class EvaluationGap(FactModel):
     item_id: UUID
     method_id: UUID
@@ -72,6 +74,7 @@ class EvaluationGap(FactModel):
     reasons: list[str]
 
 
+# 采用记录回读这份固定快照，后续修改教材或目标不会替换其中的引用。
 class CourseSnapshot(FactModel):
     activity_guides: list[ActivityGuide] = Field(default_factory=list[ActivityGuide])
     extraction_id: JsonUUID | None = None
@@ -125,6 +128,7 @@ class CourseOptions(FactModel):
     next_cursor: str | None
 
 
+# 创建按学生选中的已发布应用版本核对；进入既有空间沿用其采用记录。
 class CreateSpace(FactModel):
     request_id: RequestId
     action: Literal["create"]
@@ -164,6 +168,7 @@ class SpaceList(FactModel):
     recent_space_id: UUID | None
 
 
+# 应用引用标识课程发布版本，目标依据引用用于绑定对该空间的评价。
 class AdoptionView(FactModel):
     adoption_ref: Ref
     application_ref: Ref
@@ -195,6 +200,7 @@ class ApplicationHead(FactModel):
     target_revision: int | None
 
 
+# pending 表示当前依据尚无结果，evaluation_processing 单独反映评价执行进度。
 class SpaceGoalView(FactModel):
     target_basis_ref: Ref
     target_title: str
@@ -209,18 +215,30 @@ class SpaceChapterContent(FactModel):
 
 
 class CourseCheckService(Protocol):
+    """将目标、章节和活动配置固定为可回读的课程检查结果。"""
+
     async def head(self, textbook: UUID, target: UUID) -> ApplicationHead: ...
-    async def check(self, principal: UUID, command: CourseCheckCommand) -> CourseCheckReceipt: ...
+
+    async def check(self, principal: UUID, command: CourseCheckCommand) -> CourseCheckReceipt:
+        """核对所选版本并保存阻断项，供确认发布时复核。"""
+        ...
 
 
 class CourseApplyService(Protocol):
-    async def confirm(
-        self, principal: UUID, command: CourseConfirmCommand
-    ) -> CourseApplyReceipt: ...
+    """根据已保存的课程检查发布课程版本。"""
+
+    async def confirm(self, principal: UUID, command: CourseConfirmCommand) -> CourseApplyReceipt:
+        """复核检查所依据的应用版本，重复的确认请求可读回原结果。"""
+        ...
 
 
 class LearningSpaceService(Protocol):
-    async def open(self, account: AccountView, command: SpaceCommand) -> SpaceReceipt: ...
+    """按学生空间的采用记录读取工作区、目标和课程内容。"""
+
+    async def open(self, account: AccountView, command: SpaceCommand) -> SpaceReceipt:
+        """创建或进入学生的课程空间并登记进入事实，相同请求重放原收据。"""
+        ...
+
     async def options(
         self,
         account: AccountView,
@@ -228,6 +246,7 @@ class LearningSpaceService(Protocol):
         cursor: str | None,
         limit: int,
     ) -> CourseOptions: ...
+
     async def list_spaces(
         self,
         account: AccountView,
@@ -242,14 +261,21 @@ class LearningSpaceService(Protocol):
         space_id: UUID | None = None,
     ) -> SpaceList: ...
     async def current_adoption(self, account: AccountView, space_id: UUID) -> AdoptionView: ...
-    async def workspace(self, account: AccountView, space_id: UUID) -> SpaceWorkspace: ...
-    async def current_goal(self, account: AccountView, space_id: UUID) -> SpaceGoalView: ...
+    async def workspace(self, account: AccountView, space_id: UUID) -> SpaceWorkspace:
+        """刷新工作区视图，只有显式进入空间才登记进入事实。"""
+        ...
+
+    async def current_goal(self, account: AccountView, space_id: UUID) -> SpaceGoalView:
+        """返回当前采用的目标依据、已发布判断和在办评价状态。"""
+        ...
+
     async def chapter_content(
         self,
         account: AccountView,
         scope: UUID,
         chapter: UUID,
     ) -> list[dict[str, JsonValue]]: ...
+
     async def list_events(
         self,
         scope: UUID,
@@ -260,6 +286,10 @@ class LearningSpaceService(Protocol):
         *,
         filters: EventFilter | None = None,
         descending: bool = False,
-    ) -> dict[str, JsonValue]: ...
+    ) -> dict[str, JsonValue]:
+        """调用方先取得该空间的查询权限，续页传回首屏的事件上界。"""
+        ...
 
-    async def event_detail(self, scope: UUID, event: UUID) -> dict[str, JsonValue]: ...
+    async def event_detail(self, scope: UUID, event: UUID) -> dict[str, JsonValue]:
+        """从已获准查询的空间展开指定事件的公开业务字段。"""
+        ...

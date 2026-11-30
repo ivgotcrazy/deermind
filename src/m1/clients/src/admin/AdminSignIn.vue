@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 管理端登录表单在提交时清空密码，由会话组件核验身份。
 import { ElAlert, ElButton, ElInput } from 'element-plus';
 import { ref } from 'vue';
 
@@ -14,6 +15,7 @@ const login = ref('');
 const password = ref('');
 const submitting = ref(false);
 
+// 登录可能还在等待服务端响应，先从可见表单清除密码。
 async function submit() {
   if (props.busy) return;
   submitting.value = true;

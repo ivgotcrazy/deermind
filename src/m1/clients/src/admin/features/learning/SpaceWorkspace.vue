@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 在管理端读取学生空间的教材采用、目标评价和事件，支持返回原来的证据位置。
 import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { ElEmpty, ElButton, ElInput, ElTable, ElTableColumn } from 'element-plus';
 import SpaceEvents from './SpaceEvents.vue';
@@ -134,6 +135,7 @@ function leave() {
     true,
   );
 }
+// 先恢复空间及对应页签，再等抽屉挂载后打开证据。恢复过程沿用已有历史记录。
 async function restore() {
   const q = spacePosition();
   search.value = q.get('q') || '';
@@ -173,6 +175,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => window.removeEventListener('popstate', restore));
 
+// 方法名称按空间采用快照的引用读取。切换空间后，晚到的名称不能写入新空间。
 async function enter(space: Schema['SpaceRow'], push = true) {
   selected.value = space;
   adoption.value = undefined;

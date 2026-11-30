@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 通过当前会话按页读取教材原图，切换页码或身份时释放旧图像。
 import { useClientControls } from '../ui/clientControls';
 const { Action, Choice } = useClientControls();
 import { ChevronLeft, ChevronRight } from '@lucide/vue';
@@ -13,6 +14,7 @@ watch(
   async (_, __, cleanup) => {
     const controller = new AbortController();
     let objectUrl = '';
+    // 取消进行中的读取，并释放上一次创建的原图 URL，避免连续翻页时一直持有图像。
     cleanup(() => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);

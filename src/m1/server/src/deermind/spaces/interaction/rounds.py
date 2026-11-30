@@ -39,6 +39,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 @dataclass(frozen=True)
 class OpenedRound:
+    """将待提交的开轮事件与学生输入、呈现消息和新轮次的身份一起交给调用方。"""
+
     events: list[EventDraft]
     input_id: UUID
     message_id: UUID
@@ -47,6 +49,8 @@ class OpenedRound:
 
 
 class DetectionRounds:
+    """将已确认题单中的下一道题绑定到正式检测轮，并保存使用记录。"""
+
     def __init__(
         self,
         conversation: Conversation,
@@ -63,6 +67,7 @@ class DetectionRounds:
         scope: UUID,
         command: OpenDetectionRound,
     ) -> ActivityControlReceipt:
+        """按学生确认的活动与题单版本开轮，题目使用、轮次进度和收据共同保存。"""
         service = self.conversation
         principal = account.account_id
         async with service.engine.begin() as db:

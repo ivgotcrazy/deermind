@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 async def configure_authentication(engine: AsyncEngine) -> tuple[Authentication, AuthConfig]:
+    """从部署环境取得认证约束，并在 API 启动时初始化认证服务。"""
     config = AuthConfig.from_environment()
     service = AuthService(engine)
     await service.initialize()

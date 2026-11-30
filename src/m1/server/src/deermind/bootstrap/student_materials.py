@@ -1,4 +1,4 @@
-"""Compose the narrow Product, Domain and Evaluation views for learning tools."""
+"""按学习空间固定的课程快照，为学习工具组装教材、领域和评价材料。"""
 
 from collections.abc import Sequence
 from uuid import UUID
@@ -22,25 +22,24 @@ STATE_LIMIT = 8
 async def read_study_method_name(
     db: AsyncConnection, domain: UUID, method: SolutionRef
 ) -> str | None:
-    """Read the name of a Solution pinned by the adopted learning target."""
+    """读取采用目标所固定的 Solution 版本的名称。"""
     fixed = await read_fixed_reference(
         db,
         domain,
         Ref(owner="domain", type="solution", id=str(method.object_id), version=method.version),
     )
     name = fixed[0].get("name") if fixed else None
-    # 仅当名称为字符串时返回，否则按无名方法处理。
     return name if isinstance(name, str) else None
 
 
 def domain_refs(snapshot: CourseSnapshot) -> list[ReadableMaterial]:
+    """从启用的章节关联收集允许补读的任务和方法版本。"""
     items: list[ReadableMaterial] = []
     seen: set[tuple[str, UUID, int]] = set()
     # 遍历章节关联，归集任务与解法引用，并按身份+版本去重。
     for chapter in snapshot.chapters:
         for association in chapter.associations:
             if not association.active:
-                # 已停用的关联不再进入可读目录。
                 continue
             for obj in (association.task_ref, *association.method_refs):
                 key = (obj.kind, obj.object_id, obj.version)
@@ -60,6 +59,8 @@ def domain_refs(snapshot: CourseSnapshot) -> list[ReadableMaterial]:
 
 
 class StudentMaterialSources:
+    """以课程采用快照限定学习助手可列举和读取的材料。"""
+
     def __init__(self, spaces: CourseSpaces, publications: MasteryPublication) -> None:
         self.spaces = spaces
         self.publications = publications
@@ -67,6 +68,7 @@ class StudentMaterialSources:
     async def catalogue(
         self, db: AsyncConnection, scope: UUID, adoption: UUID, explicit: Sequence[Ref]
     ) -> list[ReadableMaterial]:
+        """按课程和状态各自的数量上限，列出本空间可见材料。"""
         adopted = await self.spaces.fixed_adoption(db, scope, adoption)
         snapshot = adopted.snapshot
         items = domain_refs(snapshot)[: COURSE_LIMIT // 2]
@@ -95,7 +97,6 @@ class StudentMaterialSources:
                 if len(items) >= COURSE_LIMIT:
                     break
             if len(items) >= COURSE_LIMIT:
-                # 课程材料已满，停止追加后续章节。
                 break
         fixed = await self.publications.current_reference(db, scope)
         goal = await GoalResults.current_reference(db, scope, UUID(adopted.target_basis_ref.id))
@@ -125,13 +126,13 @@ class StudentMaterialSources:
                     )
                 )
             if len(published) >= STATE_LIMIT:
-                # 状态类引用已满，停止追加。
                 break
         return [*items[:COURSE_LIMIT], *published[:STATE_LIMIT]]
 
     async def read(
         self, db: AsyncConnection, scope: UUID, adoption: UUID, reference: Ref
     ) -> tuple[JsonValue, list[Ref]] | None:
+        """在指定空间的采用快照内解析材料引用，超出可读范围时返回 None。"""
         adopted = await self.spaces.fixed_adoption(db, scope, adoption)
         if reference.owner == "product" and reference.type in {
             "material_candidate",
@@ -153,7 +154,6 @@ class StudentMaterialSources:
             domain = await self.spaces.domain_for(db, scope)
             record = await read_fixed_reference(db, domain, reference)
             if record is None:
-                # 领域固定记录已不存在。
                 return None
             body, event = record
             if reference.type == "task_instance":
@@ -190,6 +190,5 @@ class StudentMaterialSources:
                     (entry for entry in goal.result.items if entry.item_id == item_id), None
                 )
                 if match:
-                    # 目标判断结果中命中对应方面，返回该条目。
                     return match.model_dump(mode="json"), [reference, adopted.target_basis_ref]
         return None

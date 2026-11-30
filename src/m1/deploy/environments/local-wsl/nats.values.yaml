@@ -16,6 +16,7 @@ config:
           password: << $NATS_MAINTENANCE_PASSWORD >>
         - user: application
           password: << $NATS_APP_PASSWORD >>
+          # 日常账号允许投递、拉取和确认；创建或删除流与消费者使用维护账号。
           permissions:
             publish:
               allow:

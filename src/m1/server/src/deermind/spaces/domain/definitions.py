@@ -126,6 +126,7 @@ _VERSION = text(
 
 
 def administrator(session: SessionView) -> UUID:
+    """从当前会话取管理员账号，普通学生不能访问此管理入口。"""
     if session.account.role != "admin":
         # 领域读写仅限管理员账号。
         raise RequestError(403, "forbidden", "当前账号无领域管理权限。")
@@ -133,6 +134,7 @@ def administrator(session: SessionView) -> UUID:
 
 
 def receipt_key(principal_id: UUID, request_id: str) -> dict[str, str]:
+    """将发起人、领域定义写入用途及请求编号组成收据查询键。"""
     return {
         "principal": canonical_json(["product", "account", str(principal_id)]),
         "action": SAVE_ACTION,
@@ -142,6 +144,7 @@ def receipt_key(principal_id: UUID, request_id: str) -> dict[str, str]:
 
 
 def save_result(ref: ObjectRef, content: DefinitionContent | None = None) -> SaveResult:
+    """按固定对象种类返回内容引用，任务和解法还保留缺口。"""
     if isinstance(ref, KnowledgeRef):
         # KC 结果不带内容缺口。
         return SaveKnowledgeResult(object_ref=ref, content_ref=KnowledgeContentRef(object_ref=ref))
@@ -165,6 +168,7 @@ def save_result(ref: ObjectRef, content: DefinitionContent | None = None) -> Sav
 
 
 def saved_response(row: RowMapping) -> CreateDomainResponse:
+    """从已完成的领域收据还原原始对象引用及内容缺口。"""
     if row["state"] != "completed":
         raise RuntimeError("A domain save receipt must be committed with its result")
     saved = Ref.model_validate(row["result_ref"])
@@ -187,6 +191,7 @@ def saved_response(row: RowMapping) -> CreateDomainResponse:
 
 
 def replay(row: RowMapping, body: str, digest: str) -> CreateDomainResponse:
+    """核对规范化输入及摘要后回放原响应，拒绝同键异义。"""
     if row["input_hash"] != digest or canonical_json(row["normalized_input"]) != body:
         # 幂等键对应不同输入，冲突。
         raise RequestError(409, "request_conflict", "请求编号已用于其他内容。")
@@ -276,6 +281,7 @@ class DomainDefinitions:
         self.kc_paths = KCTestPaths(engine, events, attachments)
 
     async def lock_active_domain(self, connection: AsyncConnection, domain_id: UUID) -> None:
+        """锁住所属领域并确认仍有效，调用方在同一事务中继续写入。"""
         identity = await connection.scalar(
             text(
                 "SELECT object_id FROM domain.object_identity WHERE object_id=:id AND "
@@ -296,7 +302,7 @@ class DomainDefinitions:
         members: list[tuple[MemberRef, DefinitionContent]],
         paths: list[ConfirmKCPathRequest],
     ) -> None:
-        """Publish book-local definitions in dependency order inside the edition transaction."""
+        """在教材版本的事务中按依赖顺序发布领域成员。"""
         await self.lock_active_domain(db, domain)
         now = await db.scalar(text("SELECT clock_timestamp()"))
         scope = ("domain", domain)
@@ -350,10 +356,12 @@ class DomainDefinitions:
             )
             await apply_domain_event(db, event)
 
+        # 直接检验路径要引用本批成员，等成员事实和索引全部就绪后再登记。
         for path in paths:
             await self.kc_paths.publish_in_transaction(db, domain, actor, request, path)
 
     async def list_domains(self, session: SessionView) -> DomainList:
+        """在管理员会话下列出领域目录。"""
         administrator(session)
         async with self.engine.connect() as connection:
             rows = (
@@ -393,6 +401,7 @@ class DomainDefinitions:
         limit: int,
         kinds: list[MemberKind] | None,
     ) -> MemberList:
+        """将领域目录修订与筛选共同绑定到读令牌，避免续页跨版本。"""
         actor = administrator(session)
         name = name.strip()
         selected = sorted(set(kinds or ["kc", "task", "solution"]))
@@ -472,6 +481,7 @@ class DomainDefinitions:
         object_id: UUID,
         version: int | None = None,
     ) -> ObjectDetail:
+        """按所属领域与指定版本定位对象，回读正式内容及其依据。"""
         administrator(session)
         async with self.engine.connect() as connection:
             row = await self._version_row(connection, object_id, version)
@@ -580,6 +590,7 @@ class DomainDefinitions:
         version: int,
         solution_ids: list[UUID] | None,
     ) -> TaskDependencies:
+        """在固定任务的直接方法范围内展开知识来源与先导任务。"""
         detail = await self.read_object(session, domain_id, task_id, version)
         if not isinstance(detail, TaskDetail):
             # 所查对象不是任务版本。
@@ -623,21 +634,23 @@ class DomainDefinitions:
     async def confirm_kc_path(
         self, session: SessionView, domain_id: UUID, body: ConfirmKCPathRequest
     ) -> ConfirmKCPathResponse:
+        """以当前管理员身份提交固定 KC、任务与解法的直接检验依据。"""
         return await self.kc_paths.confirm(administrator(session), domain_id, body)
 
     async def read_path_receipt(
         self, principal_id: UUID, session_id: UUID, query: ReceiptQuery
     ) -> ReceiptView[ConfirmKCPathResult]:
+        """用原操作人和查询范围读回路径确认或不足的结果。"""
         return await self.kc_paths.read_receipt(principal_id, query)
 
     async def save_definition(
         self, session: SessionView, body: SaveRequest
     ) -> CreateDomainResponse:
+        """先准备固定正文，再在所属领域锁内复核关系、期望版本和原收据。"""
         actor_id = administrator(session)
         key = receipt_key(actor_id, body.request_id)
         request = body.model_dump(mode="json", exclude={"request_id"})
         if isinstance(body, CreateTaskRequest | UpdateTaskRequest):
-            # 空关系与 E02-04 请求等价，旧请求编号仍能取得原结果。
             for field in ("method_refs", "prerequisites"):
                 if request["definition"][field] == []:
                     # 空关系字段剔除后参与指纹计算，保证新旧请求等价可重放。
@@ -649,7 +662,6 @@ class DomainDefinitions:
             # 重试已提交请求直接查回旧结果；大正文也不会再次准备附件。
             exists = (await connection.execute(_RECEIPT, key)).mappings().one_or_none()
             if exists is not None:
-                # 同编号已有回执，核对指纹后幂等重放。
                 return replay(exists, normalized, digest)
             created_at = await connection.scalar(text("SELECT clock_timestamp()"))
             if isinstance(

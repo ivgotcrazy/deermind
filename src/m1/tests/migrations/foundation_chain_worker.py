@@ -72,6 +72,7 @@ class ChainWorkflow:
         try:
             await workflow.execute_activity("runtime.execution_started", body, **options)
             payload = await workflow.execute_activity(_PREPARE, body, result_type=bytes, **options)
+            # 测试在第一步已提交后更换 Worker；用信号推进第二步，避免用休眠猜重启时机。
             await workflow.wait_condition(lambda: self.released)
             result = await workflow.execute_activity(
                 _VERIFY, args=[body, payload], result_type=str, **options

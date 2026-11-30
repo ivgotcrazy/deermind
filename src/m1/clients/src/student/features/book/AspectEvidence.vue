@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 从评价方面读取证据原文，存在活动路径时可回到对应学习记录。
 import { nextTick, ref, watch } from 'vue';
 import { get } from '../../../shared/api/http';
 import type { BookSession, BookTypes } from '../../../shared/book/editions';
@@ -64,6 +65,7 @@ watch(
             query: { view: 'evidence', evidence_id: ref.id },
           });
           const detail = result.evidence;
+          // 同一空间内也可能查到其他方面的证据，先核对引用与评价方面再展示原文。
           if (!detail || detail.evidence_id !== ref.id || detail.aspect_code !== props.aspect)
             throw new Error('未取得本项的评价依据。');
           const activity = detail.activity_ref;

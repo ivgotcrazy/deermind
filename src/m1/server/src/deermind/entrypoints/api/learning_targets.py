@@ -1,4 +1,4 @@
-"""Learning target commands and immutable revision queries."""
+"""提供学习目标的管理命令及固定修订读取。"""
 
 from typing import Annotated
 from uuid import UUID
@@ -17,6 +17,7 @@ from fastapi import APIRouter, Query, Request, Response
 router = APIRouter(prefix="/api/m1/learning-targets", tags=["learning-targets"])
 
 
+# 以管理员身份按教材分页查找学习目标。
 @router.get("", response_model=TargetList, responses=ERRORS, operation_id="product_list_targets")
 async def list_targets(
     request: Request,
@@ -31,6 +32,7 @@ async def list_targets(
     return await service.list_targets(session.account.account_id, textbook_id, cursor, limit)
 
 
+# 按指定修订读取目标详情。
 @router.get(
     "/{target_id}",
     response_model=TargetDetail,
@@ -49,6 +51,7 @@ async def read_target(
     return await service.detail(target_id, revision)
 
 
+# 经 CSRF 和管理员会话校验后保存目标。
 @router.post("", response_model=TargetReceipt, responses=ERRORS, operation_id="product_save_target")
 async def save_target(
     request: Request,

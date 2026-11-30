@@ -1,9 +1,4 @@
-"""执行生命周期短事务；由 SDK Activity 通过独立接口调用。
-
-分层定位：foundation（公共运行底座 / 执行生命周期）
-对外契约：Lifecycle 实现 LifecycleService，承接执行开始、完成、失败的状态回写。
-边界约束：每个动作为独立短事务；收尾时限受 finalize_seconds 限制；不含业务收尾逻辑。
-"""
+"""执行生命周期短事务；由 SDK Activity 通过独立接口调用。"""
 
 import asyncio
 

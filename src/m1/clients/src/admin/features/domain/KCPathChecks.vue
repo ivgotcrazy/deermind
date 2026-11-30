@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按知识与方法的具体版本展示检验路径，按账号、领域和任务版本恢复待确认请求。
 import AdminDisclosure from '../../components/AdminDisclosure.vue';
 import { ElButton, ElDialog, ElInput, ElOption, ElSelect } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -74,6 +75,7 @@ function confirmed() {
   emit('changed');
 }
 
+// 按待确认请求查收据。仅未查到记录时才开放按原请求重试。
 async function recover() {
   const existing = pending.value;
   if (!existing || busy.value) return;

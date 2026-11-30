@@ -39,6 +39,7 @@ class AspectDefinition(FactModel):
     change_reason: Explanation | None = None
 
 
+# 分别给出通过、未通过和无法判断的依据，核验时须定位实际使用的引文。
 class CriterionFields(FactModel):
     title: Title
     required_inputs: list[Explanation]
@@ -56,6 +57,7 @@ class ExecutionCriterion(CriterionFields):
     criterion_id: JsonUUID
 
 
+# 目标选取某方面时可提供条件值，按该方面声明的条件模式及默认值解析。
 class AspectRule(FactModel):
     aspect_code: AspectCode
     judgement_basis: Explanation
@@ -70,6 +72,7 @@ class MethodDefinition(FactModel):
     aspect_rules: list[AspectRule]
 
 
+# 一份 Claim 修订固定任务版本、各方法使用的判据和方面规则。
 class ClaimDefinition(FactModel):
     domain_id: JsonUUID
     task_ref: TaskRef
@@ -168,6 +171,8 @@ class ClaimReceipt(FactModel):
 
 
 class ClaimService(Protocol):
+    """按任务版本维护 Claim 和方法判据的完整修订。"""
+
     async def list_claims(
         self,
         principal: UUID,
@@ -178,7 +183,9 @@ class ClaimService(Protocol):
         limit: int,
     ) -> ClaimList: ...
 
-    async def detail(self, claim_id: UUID, revision: int | None) -> ClaimDetail: ...
+    async def detail(self, claim_id: UUID, revision: int | None) -> ClaimDetail:
+        """返回指定修订的定义与缺口，省略修订号时读取当前版本。"""
+        ...
 
     async def save(self, principal: UUID, command: ClaimCommand) -> ClaimReceipt: ...
 
@@ -187,6 +194,7 @@ type Attainment = Literal["met", "needs_strengthening", "unknown"]
 type Readiness = Literal["ready", "unprepared"]
 
 
+# readiness 描述定义是否就绪，attainment 描述在该定义下观察到的达成程度。
 class Decision(FactModel):
     readiness: Readiness
     attainment: Attainment | None
@@ -215,6 +223,7 @@ class GoalDecision(Decision):
     items: list[ItemDecision]
 
 
+# 计算结果保留触发与目标依据，current_state_applied 单独标明是否更新当前态。
 class GoalEvaluation(FactModel):
     goal_evaluation_id: UUID
     scope_id: UUID
@@ -249,6 +258,7 @@ class EvidenceQuote(FactModel):
     quote: str
 
 
+# p_obs 随观测更新，p_current 还可来自教学机会预测，回查时保留算法与参数引用。
 class BeliefChange(FactModel):
     update_kind: Literal["observation", "learning_transition"]
     p_obs_before: float | None = None
@@ -299,6 +309,8 @@ class BasisView(FactModel):
 
 
 class EvaluationBasisService(Protocol):
+    """在调用方获准读取的学习空间内，按正式结果或源事件回溯证据。"""
+
     async def reference_counts(self, scope: UUID, events: list[UUID]) -> dict[str, int]: ...
 
     async def update_details(self, scope: UUID, event: UUID) -> list[dict[str, JsonValue]]: ...
@@ -313,7 +325,9 @@ class EvaluationBasisService(Protocol):
         method_id: UUID | None = None,
         method_version: int | None = None,
         aspect_code: str | None = None,
-    ) -> BasisView: ...
+    ) -> BasisView:
+        """只展开固定目标结果中所选目标项及方法、方面所引用的证据。"""
+        ...
 
     async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView: ...
 
@@ -332,9 +346,13 @@ class EvaluationBasisService(Protocol):
         aspect: str,
         after: UUID | None,
         limit: int,
-    ) -> BasisView: ...
+    ) -> BasisView:
+        """沿掌握快照中指定的 Claim、方法版本与方面回溯观测依据。"""
+        ...
 
-    async def processing(self, scope: UUID, trigger: UUID) -> BasisView: ...
+    async def processing(self, scope: UUID, trigger: UUID) -> BasisView:
+        """查询指定触发事件的评价处理状态，供区分在办与已有结果。"""
+        ...
 
 
 class EvidenceRule(FactModel):
@@ -361,6 +379,7 @@ class AssessmentBatch(FactModel):
     claims: list[TaskStandard]
 
 
+# 整套标准绑定一个教材提炼版本，发布后才能按该套标准选择 Claim。
 class AssessmentModel(AssessmentBatch):
     model_id: UUID
     extraction_id: UUID

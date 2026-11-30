@@ -1,3 +1,4 @@
+// 讲解进行中更改管理员配置，核对本次活动仍据原先固定的版本回应。
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');

@@ -25,6 +25,7 @@ HEAD = "product.learning_target"
 VERSION = "product.learning_target_version"
 
 
+# 头记录定位当前修订；下方版本记录保存该修订引用的教材、Claim 及章节依据。
 class TargetHead(FactModel):
     target_id: UUID
     textbook_id: UUID | None
@@ -51,6 +52,7 @@ class TargetVersion(FactModel):
     def as_view(
         self, textbook_id: UUID | None, domain_id: UUID | None = None, *, published: bool = False
     ) -> TargetView:
+        """将固定目标版本还原为管理视图，已发布状态由调用方另行提供。"""
         return TargetView(
             activity_guides=self.activity_guides,
             target_ref=TargetRef(target_id=self.target_id, revision=self.revision),
@@ -74,6 +76,7 @@ class LearningTargetSaved(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """要求目标头和版本快照属于同一目标、教材与修订。"""
     if (
         not isinstance(payload, LearningTargetSaved)
         or draft.scope_id != payload.target_ref.target_id
@@ -119,6 +122,7 @@ _PROJECTIONS = {
 
 
 async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
+    """依目标事件更新头指针并保存固定版本，已投影事件可重放。"""
     records = {record.record_type: record.content for record in saved.payload.records}
     async with application(
         connection, "product.learning_targets", 1, saved.draft.event_id

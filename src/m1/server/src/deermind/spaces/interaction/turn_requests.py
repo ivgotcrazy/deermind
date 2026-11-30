@@ -1,4 +1,4 @@
-"""Student requests, receipts and ownership of the active turn."""
+"""受理学生请求，按空间内的执行归属处理重试、停止与回执。"""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -74,7 +74,7 @@ def _caller(principal: UUID, scope: UUID, action: str) -> Caller:
 
 
 class TurnRequests:
-    """Accept inputs and control the execution that owns the learning space."""
+    """受理输入并控制当前占用学习空间的执行。"""
 
     def __init__(
         self,
@@ -114,6 +114,7 @@ class TurnRequests:
         await lock_position(db, scope)
 
     async def check_space(self, account: AccountView, scope: UUID) -> None:
+        """按当前账号核对学习空间访问范围。"""
         async with self.engine.connect() as db:
             await self.conversation.authorize(db, account, scope, False)
 
@@ -170,6 +171,7 @@ class TurnRequests:
     async def accept(
         self, account: AccountView, scope: UUID, command: LearningInputCommand
     ) -> LearningInputAcceptance:
+        """将聊天输入连同本轮执行一起受理，相同请求沿用原回执。"""
         return await self._accept(account, scope, command)
 
     async def _accept(
@@ -178,7 +180,7 @@ class TurnRequests:
         scope: UUID,
         command: LearningInputCommand | AnswerCommand | PrepareDetectionCommand,
     ) -> LearningInputAcceptance:
-        """Prepare material before locking, then recheck adoption and turn ownership."""
+        """加锁前准备材料，在持锁后复核采用版本与本轮执行归属。"""
         entry = HANDLE_INPUT
         if isinstance(command, AnswerCommand):
             # 作答提交：动作记为提交答案，正文取自学生作答。
@@ -372,11 +374,13 @@ class TurnRequests:
         scope: UUID,
         command: PrepareDetectionCommand,
     ) -> LearningInputAcceptance:
+        """将准备检测作为本轮输入受理，题单准备与正式开轮分开。"""
         return await self._accept(account, scope, command)
 
     async def submit_answer(
         self, account: AccountView, scope: UUID, command: AnswerCommand
     ) -> AnswerReceipt:
+        """保存作答提交并返回其原事件和反馈执行身份。"""
         accepted = await self._accept(account, scope, command)
         return AnswerReceipt(
             request_ref=accepted.request_ref,
@@ -396,6 +400,7 @@ class TurnRequests:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[LearningTurnResult]:
+        """核对空间访问权限，按原请求回读交流执行和已保存的业务结果。"""
         async with self.engine.connect() as db:
             saved = await self.conversation.receipts.find_completed_request(
                 db, principal, query.action, query.resource_id, query.request_id
@@ -436,6 +441,7 @@ class TurnRequests:
     async def retry(
         self, account: AccountView, scope: UUID, command: RetryLearningWork
     ) -> LearningInputAcceptance:
+        """仅在原发起人、执行入口及空间状态仍允许时重试。"""
         async with self.engine.begin() as db:
             await self.conversation.authorize(db, account, scope, True)
             try:
@@ -474,6 +480,7 @@ class TurnRequests:
     async def stop(
         self, account: AccountView, scope: UUID, command: StopReply
     ) -> ActivityControlReceipt:
+        """由目标输入追溯到原执行，在同一事务中取消并保存控制收据。"""
         service = self.conversation
         async with self.engine.connect() as db:
             await service.authorize(db, account, scope, False)

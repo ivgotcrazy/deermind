@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 学生表单的多行文本控件，使用字符串模型并保留原生文本域属性。
 defineOptions({ name: 'StudentTextarea' });
 const value = defineModel<string>();
 </script>

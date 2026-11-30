@@ -32,6 +32,7 @@ class EventLocation(FactModel):
     scope_event_seq: int
 
 
+# 已提供与未能查证的帮助分别记录，评价据此核对作答独立性。
 class HelpBasis(FactModel):
     mode: Literal["practice", "detection"] | None = None
     task_use_event_id: UUID | None = None
@@ -41,6 +42,8 @@ class HelpBasis(FactModel):
 
 
 class EvaluationFacts:
+    """按空间和触发事件定位作答或教学原文，返回可核查的固定片段。"""
+
     def __init__(self, reader: EventReader) -> None:
         self.reader = reader
 
@@ -95,6 +98,7 @@ class EvaluationFacts:
         return materials
 
     async def read(self, scope: UUID, trigger: UUID) -> EvaluationSource:
+        """只沿获准的作答提交或教学闭环事件展开正式材料及来源缺口。"""
         location = await self._location(
             scope, trigger, (task_facts.SUBMITTED, provision_facts.CLOSED)
         )
@@ -107,7 +111,7 @@ class EvaluationFacts:
     async def prior_questions(
         self, scope: UUID, cutoff: int, task: TaskRef, method: SolutionRef
     ) -> list[EvaluationMaterial] | None:
-        """Look up earlier questions with a recorded assignment to this method."""
+        """查询此前已有正式方法归属的题目，供本次评价核对历史接触。"""
         async with self.reader.engine.connect() as db:
             candidates = (
                 await db.scalars(

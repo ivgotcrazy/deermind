@@ -27,6 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 class AccountManager:
+    """在受控管理员操作中核验账号关系并保存凭据变更和请求收据。"""
+
     def __init__(self, engine: AsyncEngine, auth: AuthService, store: EventStore) -> None:
         self.engine, self.auth, self.store = engine, auth, store
 
@@ -206,6 +208,7 @@ class AccountManager:
         verification_ref: Ref,
         synthetic: bool,
     ) -> Receipt:
+        """为合成学生保存账号、监护关系及凭据，重试使用同一请求编号。"""
         if not synthetic:
             # M1 阶段只开放合成测试账号，禁止创建真实学生。
             raise AuthError(403, "test_accounts_only", "当前仅允许合成测试账号。")

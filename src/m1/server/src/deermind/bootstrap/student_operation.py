@@ -63,6 +63,7 @@ PURPOSE = Purpose(
 
 
 def student_config() -> ExecutionConfig | None:
+    """仅在显式启用学生模型时固定学习助手的用途、工具权限和预算。"""
     if os.environ.get("M1_STUDENT_MODEL_ENABLED") != "true":
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
@@ -113,6 +114,8 @@ def configure_detection(
         [AsyncConnection, UUID, UUID], Awaitable[tuple[TaskInstance, SuppliedTask, UUID] | None]
     ],
 ) -> DetectionPreparation:
+    """从固定 Claim 修订读取任务，接入供题和持久等待。"""
+
     async def read_task(claim: ClaimRef) -> TaskRef:
         return (await read_claim(claim.claim_id, claim.revision)).claim.definition.task_ref
 
@@ -129,17 +132,21 @@ def configure_detection(
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
 class StudentWorkflow(PydanticAIWorkflow):
+    """编排学生输入的应答、检测、教学复核和掌握度跟进。"""
+
     agent: ClassVar[Agent[CallHandle, BaseModel]]
 
     def __init__(self) -> None:
         self.signals = WaitSignals()
 
+    # 缓存已通知的等待编号，正式结果由探测步骤读取。
     @workflow.signal(name="runtime.wait_changed")
     def resume_wait(self, identity: str) -> None:
         self.signals.receive(identity)
 
     @workflow.run
     async def run(self, raw: str) -> str:
+        """按受理的实现引用和活动上下文选择流程，失败经生命周期入口收尾。"""
         run = RunInput.model_validate_json(raw)
         try:
             await workflow.execute_activity("runtime.execution_started", raw, **STEP_OPTIONS)
@@ -148,7 +155,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                 await self._prepare_detection(raw, None)
                 return raw
             if workflow.patched("student_activity_memory"):
-                # 灰度开关开启时，先刷新活动记忆摘要。
+                # 只有含此补丁的新历史才执行摘要步骤，否则重放会多出一次 Activity。
                 await self._refresh_memory(run, raw)
             context = await workflow.execute_activity(
                 "interaction.student_context", raw, result_type=str, **STEP_OPTIONS
@@ -210,7 +217,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                 # 检测准备已闭环，直接返回候选。
                 return str(candidate)
             if workflow.patched("verify_bound_teaching_rules"):
-                # 灰度开关开启时，先做教学规则核对再收尾。
+                # 旧历史直接收尾；有此补丁的执行先核对教学规则。
                 await self._finish_checked(run, raw, context, str(candidate), post_close=post_close)
             else:
                 await workflow.execute_activity(
@@ -393,6 +400,7 @@ class StudentWorkflow(PydanticAIWorkflow):
 
 
 def post_round_reply(candidate: ReplyCandidate) -> ReplyCandidate:
+    """检测帮助已结束时，将带教学内容的后续回复归为普通答疑。"""
     if candidate.intent == "detection_help" and candidate.teaching is not None:
         # 帮助回复带教学内容时，归并为答疑意图。
         return candidate.model_copy(update={"intent": "question_answer"})
@@ -400,6 +408,7 @@ def post_round_reply(candidate: ReplyCandidate) -> ReplyCandidate:
 
 
 def rule_review_context(context: str, draft: ReplyCandidate) -> str:
+    """筛出教学规则引用缺失或重复的候选，返回复核材料。"""
     teaching = draft.teaching
     if teaching is None or draft.intent not in {"explanation", "question_answer"}:
         # 无教学内容，或意图不属于可核对范围，不生成复核上下文。
@@ -448,6 +457,8 @@ def rule_review_context(context: str, draft: ReplyCandidate) -> str:
 
 
 class StudentActivities:
+    """为学习工作流读取当前业务材料、检查模型候选并保存正式回应。"""
+
     def __init__(
         self,
         service: StudentTurns,
@@ -476,12 +487,14 @@ class StudentActivities:
 
     @activity.defn(name="interaction.student_context")
     async def prepare(self, raw: str) -> str:
+        """按固定执行输入建立本轮上下文。"""
         return await self.service.context_builder.build(
             RunInput.model_validate_json(raw), self.fixed_question
         )
 
     @activity.defn(name="interaction.wait_for_mastery")
     async def prepare_mastery(self, raw: str, candidate: str) -> str:
+        """从候选判断是否需要等待评价，返回供后续恢复的等待信息。"""
         run = RunInput.model_validate_json(raw)
         content = await self.calls.candidate_content(run, UUID(candidate))
         decoded = ReplyCandidate.model_validate_json(canonical_json(content))
@@ -499,6 +512,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.follow_up_mastery")
     async def follow_up_mastery(self, prepared: str, reference: str) -> str:
+        """使用等待结论和当前采用版本建立掌握度跟进上下文。"""
         return await mastery_wait.follow_up_context(
             self.service.context_builder,
             self.service.current_adoption,
@@ -509,6 +523,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.complete_mastery_follow_up")
     async def complete_mastery_follow_up(self, prepared: str, candidate: str | None) -> None:
+        """收尾已保存的跟进，只有相符的候选意图才能提供措辞。"""
         saved = MasteryFollowUp.model_validate_json(prepared)
         wording = None
         if candidate:
@@ -527,10 +542,12 @@ class StudentActivities:
 
     @activity.defn(name="interaction.acknowledge_answer")
     async def acknowledge_answer(self, raw: str) -> None:
+        """通过学生轮次服务落定本次作答确认。"""
         await self.service.acknowledge_answer(RunInput.model_validate_json(raw))
 
     @activity.defn(name="interaction.prepare_memory")
     async def prepare_memory(self, raw: str) -> str:
+        """提取可供摘要的活动材料，没有待处理内容时返回空串。"""
         material = await memory_steps.prepare(
             self.service.engine, self.service.registry, RunInput.model_validate_json(raw)
         )
@@ -539,6 +556,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.save_memory")
     async def save_memory(self, raw: str, material: str, candidate_id: str) -> None:
+        """从本次候选提取记忆摘要后交给活动记忆步骤保存。"""
         run = RunInput.model_validate_json(raw)
         value = await self.calls.candidate_content(run, UUID(candidate_id))
         candidate = ReplyCandidate.model_validate(value)
@@ -555,6 +573,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.detection_help")
     async def detection_help(self, raw: str, candidate_id: str) -> str:
+        """按本次候选的帮助意图向检测轮查询处理结果。"""
         run = RunInput.model_validate_json(raw)
         saved = await self.calls.candidate_content(run, UUID(candidate_id))
         candidate = ReplyCandidate.model_validate(saved)
@@ -567,6 +586,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.student_review")
     async def review(self, raw: str, context: str, candidate_id: str) -> str:
+        """从已保存候选生成教学规则复核输入。"""
         run = RunInput.model_validate_json(raw)
         saved = await self.calls.candidate_content(run, UUID(candidate_id))
         candidate = ReplyCandidate.model_validate(saved)
@@ -578,6 +598,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.prepare_detection")
     async def prepare_detection(self, raw: str, candidate_id: str | None) -> str:
+        """核对候选意图后准备检测计划，没有匹配计划时返回空串。"""
         run = RunInput.model_validate_json(raw)
         if candidate_id:
             candidate = await self.calls.candidate_content(run, UUID(candidate_id))
@@ -588,6 +609,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.finish_detection_plan")
     async def finish_detection_plan(self, raw: str, prepared: str, available: list[str]) -> None:
+        """按已就绪的供题触发项收尾检测计划。"""
         await self.detection.finish(
             RunInput.model_validate_json(raw),
             PlanWork.model_validate_json(prepared),
@@ -596,6 +618,7 @@ class StudentActivities:
 
     @activity.defn(name="interaction.student_question")
     async def prepare_question(self, raw: str, candidate_id: str) -> str:
+        """依据已保存的候选检查出题请求，返回供题等待所需的信息。"""
         run = RunInput.model_validate_json(raw)
         saved = await self.calls.candidate_content(run, UUID(candidate_id))
         proposal = ReplyCandidate.model_validate(saved)
@@ -671,6 +694,7 @@ class StudentActivities:
         supply_ready: bool = False,
         post_close: bool = False,
     ) -> None:
+        """读取当前执行及本次候选，已完成的同一尝试不再写入回复。"""
         run = RunInput.model_validate_json(raw)
         async with self.service.engine.connect() as connection:
             work = await store.load(connection, run.execution_id)

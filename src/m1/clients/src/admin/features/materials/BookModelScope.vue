@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 联动领域、教材与版本选择，父组件依据选择结果切换模型范围。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElSelect, ElOption } from 'element-plus';
 import { get } from '../../../shared/api/http';
@@ -77,6 +78,7 @@ watch(
   },
   { immediate: true },
 );
+// 先清除旧教材的版本选择，再读取新教材已发布的提取版。快速切换时取消前次读取。
 watch(book, async (id, _, cleanup) => {
   edition.value = '';
   editions.value = [];

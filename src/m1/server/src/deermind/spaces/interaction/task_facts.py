@@ -27,6 +27,7 @@ SUBMISSION = "interaction.submissions"
 ANSWER_FEEDBACK = "interaction.answer_feedback"
 
 
+# 同一题目版本的每次实际使用有独立身份，作答按该次使用定位题面。
 class TaskUseFact(FactModel):
     task_use_id: UUID
     scope_id: UUID
@@ -56,6 +57,7 @@ class SubmissionFact(FactModel):
     event_ref: UUID
 
 
+# 反馈关联原提交与所用题目，供回查当时的判断及限制。
 class AnswerFeedbackFact(FactModel):
     feedback_id: UUID
     submission_id: UUID
@@ -92,6 +94,7 @@ class AnswerFeedbackPrepared(EventPayload):
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """核对题目呈现、学生提交与反馈的各自记录身份及空间归属。"""
     # 任务事件只携带一条已解码的内联记录。
     if len(payload.records) != 1 or not isinstance(payload.records[0].content, InlineContent):
         raise ValueError("A task event requires one decoded record")
@@ -146,6 +149,7 @@ REGISTRATIONS = [
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """依事实类型分别保存题目使用、正式作答或反馈记录。"""
     async with application(db, "interaction.task_uses", 1, event.draft.event_id) as needed:
         # 事件已投影过，重复应用直接返回。
         if not needed:

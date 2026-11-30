@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 展示学生账号尚缺的使用确认，按原请求核对决定后通知上层重读会话。
 import { useClientControls } from '../ui/clientControls';
 const { Action } = useClientControls();
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -58,6 +59,7 @@ async function recover() {
   }
 }
 
+// 保存失败后区分明确拒绝与未知结果；后者只查询原请求，确认生效后再重读会话。
 async function submit() {
   const command = pending.value;
   if (!command || busy.value) return;

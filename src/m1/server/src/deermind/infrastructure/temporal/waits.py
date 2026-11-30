@@ -20,6 +20,7 @@ class Activities:
 
     @activity.defn(name="runtime.wait_probe")
     async def probe(self, body: str) -> str:
+        """调用底座探测并返回等待记录，权限或状态错误终止 Activity 重试。"""
         call = WaitCall.model_validate_json(body)
         try:
             return (await self.service.probe(call)).model_dump_json()
@@ -31,6 +32,7 @@ class Activities:
 
     @activity.defn(name="runtime.wait_handle")
     async def handle(self, body: str) -> str:
+        """委托底座落定接续并返回其处置收据。"""
         call = WaitCall.model_validate_json(body)
         try:
             return (await self.service.handle(call)).model_dump_json()
@@ -48,6 +50,7 @@ class WaitSignals:
         self.pending: set[str] = set()
 
     def receive(self, identity: str) -> None:
+        """缓存已收到的等待编号，供工作流消化晚到或提前到达的信号。"""
         self.pending.add(str(UUID(identity)))
 
     async def resume(

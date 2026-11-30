@@ -47,6 +47,7 @@ class DomainVersion(FactModel):
     @field_validator("created_at")
     @classmethod
     def utc_time(cls, value: datetime) -> datetime:
+        """拒绝带非零 UTC 偏移的领域版本时间戳。"""
         if value.utcoffset() != timedelta(0):
             # 领域版本时间戳统一存 UTC，禁止带本地时区偏移。
             raise ValueError("Domain version timestamps must be UTC")
@@ -62,6 +63,7 @@ class DomainSaved(EventPayload):
 
 
 def version_ref(object_ref: ObjectRef) -> Ref:
+    """保留对象种类、身份与版本，构造指向领域固定修订的跨模块引用。"""
     return Ref(
         owner="domain",
         type=object_ref.kind,
@@ -94,6 +96,7 @@ def version_content(payload: EventPayload) -> DomainVersion:
 
 
 def validate_saved(draft: EventDraft, payload: EventPayload) -> None:
+    """对照动作核对对象种类、版本记录、前序引用及软删除标志。"""
     if not isinstance(payload, DomainSaved):
         raise ValueError("Invalid domain save payload")
     value = version_content(payload)

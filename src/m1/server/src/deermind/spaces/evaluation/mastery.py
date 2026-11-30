@@ -1,4 +1,4 @@
-"""Turn checked evidence into one atomic mastery result."""
+"""将通过核验的证据和信念修订作为一次掌握结果共同保存。"""
 
 from datetime import UTC, datetime
 from typing import Literal, cast
@@ -39,6 +39,7 @@ def evidence_record(
     checked: interpretation.CheckedEvidence,
     now: datetime,
 ) -> facts.EvidenceRecord:
+    """将核验后的原文、方法归属与资格绑定到本次源事件和证据批次。"""
     claim, method = checked.claim_ref, checked.method_ref
     identity = uuid5(
         source.source_id,
@@ -79,6 +80,7 @@ def calculate_revision(
     previous: facts.MasteryItem | None,
     source: InputRecord,
 ) -> facts.BeliefRevision | None:
+    """合格作答可更新观测后验，合格教学机会只推演当前概率。"""
     # 佐证不合格则不产生信念修订。
     if item.qualification != "eligible":
         return None
@@ -131,6 +133,7 @@ def projected_item(
     previous: facts.MasteryItem | None,
     change: facts.BeliefRevision | None,
 ) -> facts.MasteryItem:
+    """为结果快照合成当前分项，保留最近一次真实观测及其依据。"""
     seen = change.last_observed_at if change else previous.last_observed_at if previous else None
     return facts.MasteryItem(
         scope_id=item.scope_id,
@@ -176,11 +179,14 @@ async def _latest(db: AsyncConnection, scope: UUID) -> facts.MasterySnapshot | N
 
 
 class Mastery:
+    """从核验后的作答或教学证据派生信念修订，并发布同一批次的掌握快照。"""
+
     def __init__(self, inputs: EvaluationInputs, registry: Registry) -> None:
         self.inputs, self.registry = inputs, registry
         self.results = Results(registry, [POLICY])
 
     async def save(self, run: RunInput, reference: Ref) -> Ref:
+        """保存本次执行的掌握快照。提交前复核源事件、当前尝试和前一份空间快照。"""
         expected = facts.ref("mastery_snapshot", uuid5(run.execution_id, "mastery"))
         async with self.inputs.engine.connect() as db:
             work = await store.load(db, run.execution_id)

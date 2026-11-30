@@ -33,6 +33,7 @@ INVALIDATED = "DomainIntakeSourceInvalidated"
 VERSION = "domain.object_version"
 
 
+# 每个版本保存完整题目及删除标记，前序引用由对应的保存事件记录。
 class InstanceVersion(FactModel):
     object_id: UUID
     version: int
@@ -58,6 +59,7 @@ class ItemProcessed(EventPayload):
     result: IntakeActionResult
 
 
+# 教材来源失效影响对应待办的处理资格，已保存领域对象另有自己的事实。
 class SourceInvalidated(EventPayload):
     item_ref: Ref
     import_id: UUID
@@ -125,6 +127,7 @@ async def project_instance(
     event: StoredEvent,
     value: InstanceVersion,
 ) -> None:
+    """将题目事实投影为版本记录并更新头指针，保留此前的题内参考。"""
     payload = event.payload
     assert isinstance(payload, InstanceSaved)
     domain = event.draft.scope_id
@@ -200,6 +203,7 @@ async def project_instance(
 
 
 async def project_items(connection: AsyncConnection, event: StoredEvent) -> None:
+    """按每个待办结果推进其修订、状态和产物引用。"""
     async with application(
         connection, "domain.intake_processing.v1", 1, event.draft.event_id
     ) as apply:

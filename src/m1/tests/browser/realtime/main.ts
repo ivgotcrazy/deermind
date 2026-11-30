@@ -1,3 +1,4 @@
+// 实时通知测试页用合成账号确认使用意愿，经真实会话核对断线补读。
 import { get, post } from '../../../clients/src/shared/api/http';
 import { Realtime } from '../../../clients/src/shared/realtime/client';
 
@@ -47,6 +48,7 @@ async function signIn(login: string, password: string): Promise<void> {
   realtime.setSession(session);
   realtime.watch(resource, ['usage'], async ({ session: currentSession, signal, current }) => {
     const usage = await get('/api/m1/usage-conditions', { session: currentSession, signal });
+    // 补读期间可能已切换账号，旧响应不能重新启用前一个学生的确认按钮。
     if (!current()) return;
     view.textContent = usage.allowed ? '已通过' : '待确认';
     if (!usage.can_confirm || usage.allowed) return;

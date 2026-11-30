@@ -1,9 +1,4 @@
-"""不可变文件登记及 FileReceived 的完整正文；不承接教材或 AI 业务。
-
-分层定位：foundation（公共运行底座 / 文件登记投影）
-对外契约：validate_file 校验登记身份；project_file 把 FileReceived 投影到 file_objects 表。
-边界约束：只维护运行期不可变文件登记，不承载教材、题目或 AI 产物的业务语义。
-"""
+"""不可变文件登记及 FileReceived 的完整正文；不承接教材或 AI 业务。"""
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import (
@@ -72,7 +67,6 @@ async def project_file(connection: AsyncConnection, event: StoredEvent) -> None:
     )
 
 
-# FileReceived 事件的类型、版本、生产者与正文 Schema 登记。
 FILE_REGISTRATION = EventRegistration(
     event_type="FileReceived",
     schema_version=1,

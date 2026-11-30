@@ -53,6 +53,7 @@ def ref(kind: str, identity: UUID, revision: int | None = None) -> Ref:
     return Ref(owner="interaction", type=kind, id=str(identity), revision=revision)
 
 
+# 受理输入与完成结果各自留事实，恢复时仍可追溯原请求。
 class InputFact(FactModel):
     input_id: UUID
     scope_id: UUID
@@ -85,12 +86,14 @@ class MessageFact(FactModel):
     committed_at: datetime
 
 
+# 活动须在旧配置包和课程固定的活动指引中择一，回读时沿相应依据。
 class ActivitySettings(FactModel):
     config_ref: UUID | None
     guide_ref: UUID | None = None
 
     @property
     def settings_id(self) -> UUID:
+        """解析活动的固定配置身份，旧配置与课程指引必须恰好选一。"""
         if (self.config_ref is None) == (self.guide_ref is None):
             raise ValueError("Expected exactly one fixed activity configuration")
         if self.guide_ref is not None:
@@ -111,6 +114,7 @@ class ActivityFact(ActivitySettings):
     first_message_ref: UUID
 
 
+# 子活动保留父活动引用与原节点，收束时据此恢复。
 class ReturnPoint(FactModel):
     parent: ActivityRef
     node_id: str
@@ -140,6 +144,7 @@ class RoundRevision(FactModel):
     created_at: datetime
 
 
+# 正式消息的活动归属单独记录，允许按活动回看同一空间的消息。
 class AssignmentFact(FactModel):
     message_id: UUID
     activity_id: UUID

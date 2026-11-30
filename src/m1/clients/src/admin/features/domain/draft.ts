@@ -1,4 +1,4 @@
-/** Pending writes survive a tab reload under the same account. */
+/** 在当前标签页保存创建领域的原请求，恢复时核对账号与草稿结构。 */
 
 const STORAGE_KEY = 'deermind-domain-create-pending-v1';
 
@@ -9,6 +9,7 @@ export type CreateDraft = Readonly<{
   description?: string;
 }>;
 
+/** 清理账号不符或字段不合格的草稿。存储访问与 JSON 解析错误由调用方处理。 */
 export function readCreateDraft(accountId: string): CreateDraft | null {
   const raw = sessionStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
@@ -44,6 +45,6 @@ export function clearCreateDraft(): void {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {
-    // A tab with storage disabled keeps its current draft in memory only.
+    // 浏览器禁用存储时，本页仍可维护内存中的草稿。
   }
 }

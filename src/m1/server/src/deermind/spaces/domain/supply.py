@@ -81,6 +81,8 @@ def _artifact(
 
 
 class TaskSupply:
+    """在固定任务与方法范围内选择可用题目，为缺额登记后续生成所需的依据。"""
+
     def __init__(
         self, events: EventStore, reader: EventReader, generation: GenerateSupply | None = None
     ) -> None:
@@ -104,6 +106,7 @@ class TaskSupply:
 
     @staticmethod
     async def find_batch_result(db: AsyncConnection, scope: UUID, trigger: UUID) -> Match | None:
+        """只有指定触发已产生正式批次才返回等待匹配。"""
         batch = await TaskSupply.read_batch(db, scope, trigger)
         if batch is None:
             # 未查到该触发的供题批次。
@@ -116,6 +119,7 @@ class TaskSupply:
     async def read_supplied_question(
         db: AsyncConnection, scope: UUID, trigger: UUID
     ) -> tuple[TaskInstance, SuppliedTask, UUID] | None:
+        """沿本次供题批次读取已选的固定题目版本。"""
         batch = await TaskSupply.read_batch(db, scope, trigger)
         if batch is None or not batch.items:
             # 无批次或批次未交付题目。
@@ -126,6 +130,7 @@ class TaskSupply:
 
     @staticmethod
     async def read_fixed_question(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
+        """核对题目实例引用的所有者、种类及版本后回读。"""
         if fixed.owner != "domain" or fixed.type != "task_instance" or fixed.version is None:
             # 引用不合法或未锁定版本。
             return None

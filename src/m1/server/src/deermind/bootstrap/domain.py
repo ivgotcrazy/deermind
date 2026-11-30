@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 def configure_domain(
     engine: AsyncEngine, root: Path, *, backend: Literal["local", "pvc"]
 ) -> BookDomainService[AsyncConnection]:
+    """接入同一文件后端的事件读写和事实附件，以及空领域校验。"""
     files = LocalFiles(root, backend=backend)
     return DomainDefinitions(
         engine,
@@ -38,5 +39,6 @@ def configure_task_supply(
     attachments: FactAttachments,
     settings: Settings,
 ) -> tuple[TaskSupply, GenerateSupply]:
+    """复用传入的事件服务，向供题查询和生成过程提供同一生成器。"""
     generation = GenerateSupply(engine, events, attachments, settings.task_queue, supply_config())
     return TaskSupply(events, reader, generation), generation

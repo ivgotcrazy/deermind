@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 分页读取领域待入库条目，操作组件报告保存成功后重新读取列表。
 import { ElButton, ElTable, ElTableColumn } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';

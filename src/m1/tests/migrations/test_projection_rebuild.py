@@ -514,6 +514,7 @@ class ProjectionRebuildTests(DatabaseTestCase):
         with self.engine.begin() as connection:
             connection.execute(text("DELETE FROM product.accounts"))
             connection.execute(text("DELETE FROM runtime.projection_receipts"))
+            # 让最后的完成事件入库失败，才能检验已替换的正式投影也随事务撤销。
             connection.execute(
                 text("""
                 CREATE FUNCTION runtime.fail_completed_result() RETURNS trigger

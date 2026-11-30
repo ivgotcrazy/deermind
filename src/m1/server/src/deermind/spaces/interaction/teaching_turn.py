@@ -1,4 +1,4 @@
-"""Advance a teaching activity from a fixed context and candidate."""
+"""按固定教学上下文核对候选动作并推进活动。"""
 
 from datetime import UTC, datetime
 from typing import Literal
@@ -38,7 +38,7 @@ async def apply_teaching_turn(
     bundle: facts.ContextFact | None,
     candidate_id: UUID,
 ) -> tuple[Literal["completed", "needs_input", "blocked"], str]:
-    """Apply the accepted lesson action inside the current turn transaction."""
+    """在本轮事务内应用已经通过蓝图校验的教学动作。"""
     if config is None or bundle is None or bundle.purpose != candidate.intent:
         return "blocked", "本次教学所需的活动资料未准备好，请稍后重试。"
     scope, identity = work.scope_id, UUID(work.input_ref.id)

@@ -36,6 +36,7 @@ class SupplyPrepared(EventPayload):
     use_check_refs: list[Ref]
 
 
+# 正式批次保留原触发和实际选中的固定版本，以便等待方重试时定位同一结果。
 class SupplyBatch(FactModel):
     batch_id: UUID
     trigger_event_id: UUID
@@ -111,6 +112,7 @@ REGISTRATIONS = [
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
+    """依供题事实和投影收据保存固定输入或正式批次结果。"""
     async with application(db, "domain.task_supply", 1, event.draft.event_id) as needed:
         if needed:
             # 回执要求投影时才落库。

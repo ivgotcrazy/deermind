@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 维护领域列表与详情，按选中的领域进入课程目录。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, post } from '../../../shared/api/http';
 import RichContent from '../../../shared/content/RichContent.vue';
@@ -69,6 +70,7 @@ async function loadList() {
   }
 }
 
+// 切换详情时终止之前的读取，避免慢响应覆盖新选择或夺走标题焦点。
 async function selectDomain(id: string) {
   detailRead?.abort();
   const read = new AbortController();

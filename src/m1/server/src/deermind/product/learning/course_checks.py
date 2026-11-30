@@ -1,4 +1,4 @@
-"""Read the selected course inputs and persist a reviewed, immutable check."""
+"""按选定版本核对课程材料，并保存供发布复核的检查快照。"""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -39,6 +39,7 @@ REFS = TypeAdapter(list[Ref])
 
 
 def view(check: facts.CheckRow) -> CourseCheckResult:
+    """从已保存的检查行还原结果，保留检查时的阻断项和基线。"""
     return CourseCheckResult(
         check_ref=facts.ref("application_check", check.check_id),
         base_application_ref=check.base_application_ref,
@@ -54,6 +55,8 @@ def view(check: facts.CheckRow) -> CourseCheckResult:
 
 
 class CourseChecks:
+    """读取应用基线和教材输入，为确认发布固定所见的课程检查结果。"""
+
     def __init__(
         self, targets: TargetDefinitions, configs: ConfigReader, check_methods: MethodCheck
     ) -> None:
@@ -64,6 +67,7 @@ class CourseChecks:
         self.check_methods = check_methods
 
     async def head(self, textbook: UUID, target: UUID) -> ApplicationHead:
+        """读取教材和目标组合的当前应用头，供下一次检查选择基线。"""
         async with self.engine.connect() as db:
             await self.book(db, textbook, lock=False)
             row = (
@@ -90,6 +94,7 @@ class CourseChecks:
         )
 
     async def book(self, db: AsyncConnection, book: UUID, *, lock: bool) -> tuple[UUID, UUID, str]:
+        """从有效导入读取教材信息，提交阶段可锁定导入行防止并发修改。"""
         row = (
             await db.execute(
                 text(
@@ -108,6 +113,7 @@ class CourseChecks:
     async def current(
         self, db: AsyncConnection, textbook: UUID, target: UUID
     ) -> facts.CourseRow | None:
+        """读取教材和目标已发布的应用，尚未发布时返回空。"""
         raw = await db.scalar(
             text(
                 "SELECT to_jsonb(a)-'source_event_id'-'revision' FROM product.application_head h "
@@ -120,6 +126,7 @@ class CourseChecks:
         return None if raw is None else facts.CourseRow.model_validate_json(canonical_json(raw))
 
     async def fixed_check(self, db: AsyncConnection, reference: Ref) -> facts.CheckRow:
+        """按 Product 检查引用读回原检查行，拒绝其他类型和未知编号。"""
         if reference.owner != "product" or reference.type != "application_check":
             # 引用主体或类型不是课程检查记录。
             raise RequestError(400, "invalid_reference", "请选择一条课程检查。")
@@ -143,6 +150,7 @@ class CourseChecks:
     async def receipt(
         self, principal: UUID, _session: UUID, query: ReceiptQuery
     ) -> ReceiptView[CourseCheckResult]:
+        """从已完成请求定位不可变检查，返回当时的就绪结果。"""
         async with self.engine.connect() as db:
             receipt = await find_completed_request(
                 db,
@@ -168,6 +176,7 @@ class CourseChecks:
         import_id: UUID,
         selection: ChapterSelection,
     ) -> ChapterSnapshot:
+        """将所选章节、修订和正文引用限定在该教材有效的内容范围内。"""
         key = {"book": textbook, "id": selection.chapter_id, "import": import_id}
         row = (
             await db.execute(
@@ -223,6 +232,7 @@ class CourseChecks:
     async def validate_base(
         self, db: AsyncConnection, command: CourseCheckCommand
     ) -> facts.CourseRow | None:
+        """核对当前应用及目标修订仍对应检查命令的基线。"""
         current = await self.current(db, command.textbook_id, command.target_ref.target_id)
         ref = facts.ref("course_application", current.application_id) if current else None
         if ref != command.expected_application_ref:
@@ -247,6 +257,7 @@ class CourseChecks:
         import_id: UUID,
         command: CourseCheckCommand,
     ) -> list[ChapterSnapshot]:
+        """按目标所绑定的提炼版或旧教材关联定位参与检查的章节。"""
         extraction = await db.scalar(
             text(
                 "SELECT extraction_id FROM product.learning_target_version "
@@ -270,10 +281,10 @@ class CourseChecks:
         return [await self.chapter(db, book, import_id, entry) for entry in command.chapters]
 
     async def check(self, principal: UUID, command: CourseCheckCommand) -> CourseCheckReceipt:
+        """固定一个待确认的课程快照，准备期间教材、章节或目标变化时拒绝保存。"""
         textbook = command.textbook_id
         chapter_ids = {chapter.chapter_id for chapter in command.chapters}
         if len(chapter_ids) != len(command.chapters):
-            # 去重后数量变少，说明同一章节被重复选择。
             raise RequestError(400, "invalid_reference", "选用章节不能重复。")
         scope = ("course_application", textbook)
         normalized = command.model_dump(mode="json")
@@ -356,7 +367,6 @@ class CourseChecks:
                 check_ref=reference,
                 textbook_id=textbook,
                 target_ref=command.target_ref,
-                # 有阻断项记 blocked，否则记 ready。
                 check_status="blocked" if blockers else "ready",
                 request_ref=request,
                 records=[facts.record(facts.CHECK, check.check_id, check)],

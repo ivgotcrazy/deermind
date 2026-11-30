@@ -1,9 +1,10 @@
+/** 管理端和学生端共用 Vite 构建，各自的 HTML 入口挂载独立应用。 */
 import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, loadEnv } from 'vite';
 
-// Separate HTML entries share dependencies, styles and build settings.
+// 开发时 HTTP 与 WebSocket 指向同一后端，M1_API_TARGET 可覆盖本机默认地址。
 export default defineConfig(({ mode }) => {
   const api = loadEnv(mode, '.', 'M1_').M1_API_TARGET || 'http://127.0.0.1:8000';
   return {

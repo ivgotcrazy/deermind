@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 
+# 冻结本次摘要的旧消息及前序摘要，晚到的候选须再核对基线。
 class SummaryMaterial(FactModel):
     activity: Ref
     previous: Ref | None
@@ -26,6 +27,7 @@ class SummaryMaterial(FactModel):
 
 
 async def prepare(engine: AsyncEngine, registry: Registry, run: RunInput) -> SummaryMaterial | None:
+    """在本次执行的活动范围内选取已提交的旧消息并限制摘要预算。"""
     async with engine.begin() as db:
         work = await store.active(db, registry, run, "step")
         current = await history.current(db, work.scope_id)
@@ -87,6 +89,7 @@ async def save(
     wording: str,
     candidate: UUID,
 ) -> None:
+    """保存摘要前复核活动及前序版本，避免晚到的摘要覆盖已有修订。"""
     # 摘要措辞长度不在允许区间，不保存。
     if not 1 <= len(wording.strip()) <= 768:
         return
@@ -144,6 +147,7 @@ async def remember_from_reply(
     activity: history.ActivityState,
     proposal: memory_facts.Remember,
 ) -> memory_facts.MemorySaved | None:
+    """从已受理输入和正式回复定位原话，为经核验的记忆提议准备事实。"""
     raw = await db.scalar(
         text("SELECT input FROM interaction.inputs WHERE scope_id=:scope AND input_id=:id"),
         {"scope": work.scope_id, "id": UUID(work.input_ref.id)},

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按章节层级呈现教材目录、原页入口和去重后的任务数。
 import { computed, ref } from 'vue';
 import { ArrowUpRight, BookOpen, ChevronRight } from '@lucide/vue';
 import type { BookTypes, MapTask, Node } from '../../../shared/book/editions';

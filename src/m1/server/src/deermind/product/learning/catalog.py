@@ -1,4 +1,4 @@
-"""Persist courses and teaching guides as facts and project them in the same transaction."""
+"""在同一事务中保存课程、教学指引的事实与查询投影。"""
 
 from uuid import UUID, uuid4
 
@@ -32,6 +32,7 @@ GUIDE = "product.activity_guide"
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
+    """按记录类型选择身份字段，核对目录记录编号与事件作用域一致。"""
     if len(payload.records) != 1:
         raise ValueError("Expected one catalog record")
     row = payload.records[0]
@@ -164,6 +165,7 @@ class Catalog:
                     "name=excluded.name,deleted=excluded.deleted,source_event_id=excluded.source_event_id"
                 )
             else:
+                # 同一指引的两个新版本使用不同的行 ID，必须按 family 加锁才能排定版本号。
                 await db.execute(
                     text("SELECT pg_advisory_xact_lock(hashtextextended(:family,0))"),
                     {"family": str(cmd.family)},
@@ -178,6 +180,7 @@ class Catalog:
                     .mappings()
                     .first()
                 )
+                # 首次提交成功后重试，客户端仍带旧事件号。内容相同时直接返回，避免误报编辑冲突。
                 if old and all(old[k] == v for k, v in value.model_dump().items()):
                     return
                 if old:
@@ -240,8 +243,10 @@ class Catalog:
 
 
 async def check_guides(db: AsyncConnection, selected: list[ActivityGuide]) -> None:
+    """在保存目标的事务内核对所选指引仍为同一已发布版本，并将共享锁持有到提交。"""
     if len({guide.activity for guide in selected}) != len(selected):
         raise RequestError(422, "guide_selection", "每类活动最多选择一个版本。")
+    # 多个目标可能以不同顺序选中同组指引。统一取锁顺序，并持锁到提交，防止核对后版本退役。
     for guide in sorted(selected, key=lambda item: item.id):
         row = (
             (

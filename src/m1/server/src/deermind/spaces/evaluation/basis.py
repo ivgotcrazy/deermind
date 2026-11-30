@@ -1,4 +1,4 @@
-"""Read the evidence behind a fixed result or a source event."""
+"""按固定评价结果或源事件追溯证据及其原文。"""
 
 from collections.abc import Sequence
 from typing import Literal
@@ -100,6 +100,7 @@ class EvaluationBasis:
         method_version: int | None = None,
         aspect_code: str | None = None,
     ) -> BasisView:
+        """按固定目标结果、目标项及可选方法与方面分页展开关联证据。"""
         async with self.engine.connect() as db:
             row = await db.scalar(
                 text("""
@@ -136,6 +137,7 @@ class EvaluationBasis:
         )
 
     async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView:
+        """回读空间内单份证据，可将原文定位限制到所选来源事件。"""
         async with self.engine.connect() as db:
             record = (
                 await db.execute(
@@ -257,6 +259,7 @@ class EvaluationBasis:
     async def from_event(
         self, scope: UUID, event: UUID, after: UUID | None, limit: int
     ) -> BasisView:
+        """沿指定空间的源事件反查相关证据，支持分页。"""
         meta = await self.reader.query_metadata(
             "learning_space", scope, filters=EventFilter(event_id=event), limit=1
         )
@@ -296,6 +299,7 @@ class EvaluationBasis:
         after: UUID | None,
         limit: int,
     ) -> BasisView:
+        """按快照、Claim 与固定方法版本读取所选方面的观测及其证据。"""
         async with self.engine.connect() as db:
             row = await db.scalar(
                 text("""

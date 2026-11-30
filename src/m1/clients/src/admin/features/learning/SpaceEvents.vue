@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 按活动、时间等条件查询空间事件，并从列表打开事件详情。
 import { ref, watch } from 'vue';
 import {
   ElInput,
@@ -68,6 +69,7 @@ function time(s: string | null) {
     ? new Date(s).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
     : '未记录';
 }
+// 翻页沿用首屏返回的序号上界，筛选变化后旧请求不得追加到新列表。
 async function list(more = false) {
   const ticket = ++revision;
   error.value = '';

@@ -30,6 +30,7 @@ FINISHED = "MaterialAssistantTurnFinished"
 PROPOSED = "MaterialCandidatePrepared"
 
 
+# 正式轮次按原请求记录执行、输入和结果，供恢复或查询。
 class TurnFact(FactModel):
     request_ref: UUID
     import_id: UUID
@@ -44,6 +45,7 @@ class TurnFact(FactModel):
     updated_at: datetime
 
 
+# 批次持有取材范围与决定状态，每个候选另存其固定来源和父级引用。
 class CandidateBatchFact(FactModel):
     batch_id: UUID
     batch_revision: Revision

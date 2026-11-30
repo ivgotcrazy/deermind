@@ -1,4 +1,4 @@
-"""Build course and goal chapter views exclusively from their selected edition."""
+"""从选定的提炼版本读取课程和学习目标引用的章节。"""
 
 from collections import defaultdict
 from uuid import UUID, uuid5
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 def association(identity: UUID, row: MapTask) -> ChapterAssociationView:
+    """从提炼版、章节和任务版本派生固定的章节关联编号。"""
     key = uuid5(identity, f"{row.chapter_id}:{row.task_ref.object_id}:{row.task_ref.version}")
     return ChapterAssociationView(
         association_ref=Ref(owner="product", type="edition_chapter_task", id=str(key), revision=1),
@@ -23,6 +24,7 @@ def association(identity: UUID, row: MapTask) -> ChapterAssociationView:
 
 
 async def published(db: AsyncConnection, book: UUID, identity: UUID) -> Edition:
+    """读取属于所选教材且已绑定内容树的发布提炼版，否则拒绝作为章节依据。"""
     value = await read_edition(db, book, identity)
     if value.kind != "extraction" or value.status != "published" or value.tree_id is None:
         raise RequestError(409, "invalid_reference", "请选择本教材已发布的领域模型。")
@@ -30,6 +32,7 @@ async def published(db: AsyncConnection, book: UUID, identity: UUID) -> Edition:
 
 
 async def chapters(db: AsyncConnection, book: UUID, identity: UUID) -> list[ChapterSnapshot]:
+    """从已发布提炼版绑定的内容树组装章节、原页和任务关联。"""
     value = await published(db, book, identity)
     assert value.tree_id is not None
     tree = await read_edition(db, book, value.tree_id)
@@ -52,6 +55,7 @@ async def chapters(db: AsyncConnection, book: UUID, identity: UUID) -> list[Chap
         refs: list[Ref] = []
         while stack:
             item = stack.pop()
+            # 子章节会独立生成快照，在此止步可避免将正文重复归入其父章节。
             if item.node_kind in {"unit", "chapter", "section"}:
                 continue
             refs.append(
