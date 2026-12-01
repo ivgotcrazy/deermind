@@ -1,4 +1,4 @@
-// 在现有学生空间逐条核对消息。设置 M1_TEST_TUTOR_LIVE=1 会使用真实模型。
+// 通过学生入口验证导师回复。1 和 explanation 分别用真实模型验证指定画图和自然提问。
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -65,7 +65,7 @@ async function review(page) {
 
   if (env.M1_TEST_TUTOR_LIVE === 'replay') {
     await revisit(JSON.parse(await fs.readFile(archiveFile, 'utf8')));
-  } else if (env.M1_TEST_TUTOR_LIVE === '1') {
+  } else if (['1', 'explanation'].includes(env.M1_TEST_TUTOR_LIVE)) {
     await page.goto(url);
     const input = page.getByLabel('输入消息', { exact: true });
     async function send(prompt) {
@@ -97,19 +97,32 @@ async function review(page) {
       assert.equal(result?.outcome, 'completed', JSON.stringify(result));
       return result;
     }
+    const natural = env.M1_TEST_TUTOR_LIVE === 'explanation';
+    const examples = natural
+      ? [
+          ['什么是分率？', '.fraction', 'concept'],
+          [
+            '气象小组有12人，摄影小组有4人。摄影小组人数是气象小组的几分之几？请讲讲这道题怎么做。',
+            '.fraction',
+            'problem',
+          ],
+          ['为什么这里要除以12？', '.reading-prose', 'follow-up'],
+        ]
+      : [
+          [
+            '请画一幅四等分的线段图，讲解把20朵花的四分之三取出来是多少，用分数公式写出过程。',
+            '.fraction',
+            'fraction',
+          ],
+          [
+            '请把白花20朵、红花15朵、黄花10朵用柱状图比较，并在图旁用一句话说出哪种最多。',
+            '[data-chart="bar"] svg',
+            'bars',
+          ],
+        ];
     const archive = [];
-    for (const [prompt, selector, name] of [
-      [
-        '请画一幅四等分的线段图，讲解把20朵花的四分之三取出来是多少，用分数公式写出过程。',
-        '.fraction',
-        'fraction',
-      ],
-      [
-        '请把白花20朵、红花15朵、黄花10朵用柱状图比较，并在图旁用一句话说出哪种最多。',
-        '[data-chart="bar"] svg',
-        'bars',
-      ],
-    ]) {
+    for (const [prompt, selector, name] of examples) {
+      if (name === 'problem') await send('我已经理解分率了，请结束这次讲解。');
       const result = await send(prompt);
       const events = await (
         await page.request.get(
@@ -126,8 +139,25 @@ async function review(page) {
       const id = '#study-message-' + message.message_id;
       const saved = message.parts.find((p) => p.type === 'text').text;
       console.log(name, message.message_id, message.activity_ref?.activity_id, saved);
+      if (natural) await fs.writeFile(path.join(evidence, name + '.md'), saved);
       const figure = page.locator(id).locator(selector).first();
       await figure.waitFor();
+      if (name === 'concept' || name === 'problem') {
+        assert.ok((await page.locator(id).getByRole('heading').count()) >= 2, '讲解步骤应有小标题');
+        if (name === 'problem') {
+          // 1/3 与 4/12 都能正确表示题中的人数关系。
+          const taken = await figure.locator('.taken').count();
+          assert.ok(taken > 0);
+          assert.equal(await figure.locator('.segments span').count(), 3 * taken);
+          assert.match(saved, /12/);
+          assert.match(saved, /4/);
+        }
+      }
+      if (name === 'follow-up') {
+        assert.match(saved, /12|十二/);
+        assert.match(saved, /气象/);
+        assert.equal(await page.locator(id).getByRole('heading').count(), 0);
+      }
       if (name === 'fraction') {
         assert.equal(await figure.locator('.segments span').count(), 4);
         assert.equal(await figure.locator('.taken').count(), 3);
@@ -144,7 +174,9 @@ async function review(page) {
     await revisit(archive);
   } else {
     const sample = [
-      '**比较方法**',
+      '### 比较方法',
+      '',
+      '**先找整体**',
       '',
       '1. 找到整体',
       '2. 写出分率 $\\frac{3}{4}$',
@@ -186,7 +218,8 @@ async function review(page) {
     await page.goto(url);
     const reply = page.locator('.tutor-reading').filter({ hasText: '无法等分的资料' }).last();
     await reply.waitFor();
-    assert.equal(await reply.locator('strong').textContent(), '比较方法');
+    assert.equal(await reply.getByRole('heading', { level: 3 }).textContent(), '比较方法');
+    assert.equal(await reply.locator('strong').textContent(), '先找整体');
     assert.equal(await reply.locator('ol li').count(), 2);
     assert.ok(await reply.locator('math mfrac').count());
     assert.equal(await reply.locator('.reading-table th').count(), 5);

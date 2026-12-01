@@ -405,13 +405,12 @@ onBeforeUnmount(() => {
       </ElButton>
       / <span aria-current="page">{{ selected.textbook.metadata.title }}</span>
     </nav>
-    <p v-if="resultNotice" role="status">{{ resultNotice }}</p>
+    <p v-if="resultNotice && (!selected || bookView === 'files')" role="status">
+      {{ resultNotice }}
+    </p>
     <p v-if="error && !dialog" role="alert">{{ error }}</p>
 
     <template v-if="course || selected">
-      <p v-if="course && selected" class="course-book">
-        绑定教材 · {{ selected.textbook.metadata.title }}
-      </p>
       <nav class="editor-tabs" aria-label="教材详情视图">
         <ElButton
           v-for="view in bookViews"

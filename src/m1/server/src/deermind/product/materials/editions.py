@@ -24,6 +24,7 @@ from deermind.product.public.material_editions import (
     Edition,
     EditionCommand,
     EditionInfo,
+    EditionListItem,
     EditionUsage,
     MapTask,
     StudentBook,
@@ -155,17 +156,21 @@ class MaterialEditions:
                 model_keys=keys,
             )
 
-    async def listing(self, book: UUID) -> list[EditionInfo]:
+    async def listing(self, book: UUID, include_generation: bool = False) -> list[EditionListItem]:
         """列出该教材尚未丢弃的版本元数据，不展开整棵内容树。"""
         async with self.engine.connect() as db:
             rows = await db.execute(
                 text(
-                    f"SELECT {_COLUMNS} FROM product.material_edition "
-                    "WHERE textbook_id=:book AND status<>'discarded' ORDER BY created_at DESC"
+                    f"SELECT {_COLUMNS}, (SELECT count(DISTINCT p->>'source_id') "
+                    "FROM jsonb_array_elements(pages) p) AS source_count, "
+                    "CASE WHEN status='failed' THEN pending->'issues'->>0 END AS failure_reason "
+                    "FROM product.material_edition WHERE textbook_id=:book AND status<>'discarded' "
+                    "AND (:include_generation OR status IN ('draft','published')) "
+                    "ORDER BY created_at DESC"
                 ),
-                {"book": book},
+                {"book": book, "include_generation": include_generation},
             )
-            return [EditionInfo.model_validate(dict(row)) for row in rows.mappings()]
+            return [EditionListItem.model_validate(dict(row)) for row in rows.mappings()]
 
     async def detail(self, book: UUID, edition: UUID, page: UUID | None = None) -> Edition:
         """按教材身份和版本身份回读，可只展开覆盖单页的节点。"""
@@ -294,6 +299,10 @@ class MaterialEditions:
             value = await read_edition(db, book, identity)
             if value.revision != cmd.revision:
                 raise RequestError(409, "revision_conflict", "版本已变化，请刷新后重试。")
+            if value.status == "processing":
+                raise RequestError(409, "generation_pending", "版本解析中，请等待本次解析结束。")
+            if value.status == "failed" and cmd.action != "discard":
+                raise RequestError(409, "generation_failed", "解析失败的版本只能删除。")
             if cmd.action == "copy" and value.status == "published":
                 if value.kind == "extraction" and value.teaching is None:
                     raise RequestError(

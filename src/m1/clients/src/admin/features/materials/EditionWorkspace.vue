@@ -34,7 +34,7 @@ const props = defineProps<{
   view: 'tree' | 'extraction' | 'work';
 }>();
 const emit = defineEmits<{ work: [] }>();
-type Info = BookTypes['EditionInfo'];
+type Info = BookTypes['EditionListItem'];
 const versions = ref<Info[]>([]),
   pages = ref<BookTypes['BookPage'][]>([]),
   tree = ref<Edition>(),
@@ -55,11 +55,38 @@ watch(
 );
 const controller = new AbortController(),
   options = { session: props.session, signal: controller.signal };
-const trees = computed(() => versions.value.filter((v) => v.kind === 'tree'));
+const ready = (row: Info) => row.status === 'draft' || row.status === 'published';
+const trees = computed(() => versions.value.filter((v) => v.kind === 'tree' && ready(v)));
+const parsing = computed(() => versions.value.some((v) => v.status === 'processing'));
+const stateLabels = {
+  processing: '解析中',
+  failed: '解析失败',
+  draft: '草稿',
+  published: '已发布',
+  discarded: '已删除',
+} as const;
+const stateColors = {
+  processing: 'primary',
+  failed: 'danger',
+  draft: 'info',
+  published: 'success',
+  discarded: 'info',
+} as const;
 const extracts = computed(() =>
-  versions.value.filter((v) => v.kind === 'extraction' && v.tree_id === tree.value?.edition_id),
+  versions.value.filter(
+    (v) => ready(v) && v.kind === 'extraction' && v.tree_id === tree.value?.edition_id,
+  ),
 );
-const listed = computed(() => versions.value.filter((v) => v.kind === props.view));
+type VersionKind = Info['kind'];
+type Submission = { kind: VersionKind; source?: Info; request: string; message: string };
+const submission = ref<Submission>();
+const actionIssue = ref({ id: '', message: '' });
+const pollIssue = ref('');
+const listed = computed(() => {
+  const rows = versions.value.filter((v) => v.kind === props.view);
+  const pending = submission.value;
+  return pending?.kind === props.view ? [pending, ...rows] : rows;
+});
 const title = (v: Info) => 'v' + v.number + ' · ' + (v.status === 'published' ? '已发布' : '草稿');
 const treeName = (id?: string | null) => {
   const row = trees.value.find((v) => v.edition_id === id);
@@ -76,7 +103,9 @@ function read(id: string) {
 // 只列出引用当前树版本的提取版，两个版本均读完后再恢复选中的内容节点。
 async function pickTree(id?: string, selected?: string) {
   const next = id ? await read(id) : undefined;
-  const choices = versions.value.filter((v) => v.kind === 'extraction' && v.tree_id === id);
+  const choices = versions.value.filter(
+    (v) => ready(v) && v.kind === 'extraction' && v.tree_id === id,
+  );
   const target = choices.find((v) => v.edition_id === selected) ?? choices[0];
   const nextExtraction = target ? await read(target.edition_id) : undefined;
   tree.value = next;
@@ -85,23 +114,55 @@ async function pickTree(id?: string, selected?: string) {
     node.value = next?.nodes.find((n) => !n.parent_id)?.node_id ?? '';
   selectNode(node.value);
 }
+let poll: ReturnType<typeof setTimeout> | undefined;
+async function loadList() {
+  versions.value = await get(bookPath, {
+    ...options,
+    params: { book: props.book },
+    query: { include_generation: true },
+  });
+  pollIssue.value = '';
+  schedulePoll();
+}
+function schedulePoll() {
+  clearTimeout(poll);
+  if (controller.signal.aborted || !parsing.value) return;
+  poll = setTimeout(async () => {
+    if (busy.value) return schedulePoll();
+    try {
+      await loadList();
+      if (props.view === 'work' && !tree.value && trees.value[0])
+        await pickTree(trees.value[0].edition_id);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        pollIssue.value = (cause as Error).message;
+        schedulePoll();
+      }
+    }
+  }, 2500);
+}
 async function refresh(preferTree?: string, preferExtract?: string) {
-  versions.value = await get(bookPath, { ...options, params: { book: props.book } });
+  await loadList();
   const id = preferTree ?? tree.value?.edition_id;
   await pickTree(
     (trees.value.find((v) => v.edition_id === id) ?? trees.value[0])?.edition_id,
     preferExtract ?? extraction.value?.edition_id,
   );
 }
-async function act(fn: () => Promise<void>) {
+async function act(fn: () => Promise<void>, rowId = '') {
   if (busy.value) return;
   busy.value = true;
   error.value = '';
+  actionIssue.value = { id: '', message: '' };
   feedback.value = '';
   try {
     await fn();
   } catch (e) {
-    if (!controller.signal.aborted) error.value = (e as Error).message;
+    if (!controller.signal.aborted) {
+      feedback.value = '';
+      if (rowId) actionIssue.value = { id: rowId, message: (e as Error).message };
+      else error.value = (e as Error).message;
+    }
   } finally {
     busy.value = false;
   }
@@ -119,9 +180,12 @@ onMounted(() =>
     if (source && tree.value?.nodes.some((n) => n.node_id === source)) selectNode(source);
   }),
 );
-onBeforeUnmount(() => controller.abort());
+onBeforeUnmount(() => {
+  controller.abort();
+  clearTimeout(poll);
+});
 async function command(
-  v: Info,
+  v: BookTypes['EditionInfo'],
   action: BookTypes['EditionCommand']['action'],
   extra: Partial<BookTypes['EditionCommand']> = {},
 ) {
@@ -134,6 +198,7 @@ async function command(
     v.kind === 'tree' ? result.edition_id : (v.tree_id ?? undefined),
     v.kind === 'extraction' ? result.edition_id : undefined,
   );
+  if (props.view === 'tree') return;
   feedback.value =
     action === 'publish' ? '版本已发布。' : action === 'discard' ? '版本已删除。' : '草稿已保存。';
 }
@@ -162,7 +227,7 @@ async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
   } catch {
     return;
   }
-  await act(() => command(v, action));
+  await act(() => command(v, action), v.edition_id);
 }
 async function openVersion(v: Info) {
   await act(async () => {
@@ -172,29 +237,41 @@ async function openVersion(v: Info) {
     );
     if (v.kind === 'extraction' && v.status === 'published') viewingModel.value = true;
     else emit('work');
-  });
+  }, v.edition_id);
 }
 async function generate() {
-  const action = props.view === 'tree' ? 'tree' : 'extract';
-  const source = trees.value.find((v) => v.edition_id === sourceTree.value);
-  if (action === 'extract' && !source) return;
+  const kind = props.view === 'tree' ? 'tree' : 'extraction';
+  const source =
+    kind === 'extraction' ? trees.value.find((v) => v.edition_id === sourceTree.value) : undefined;
+  if (kind === 'extraction' && !source) return;
+  const previous = submission.value;
+  const request =
+    previous?.kind === kind && previous.source?.edition_id === source?.edition_id
+      ? previous.request
+      : crypto.randomUUID();
   createOpen.value = false;
   await act(async () => {
-    feedback.value = '正在生成整本草稿，可离开后再查看。';
-    const id = await generateBookDraft(
-      options,
-      props.importId,
-      { action, edition_id: source?.edition_id, revision: source?.revision },
-      action === 'tree' ? '解析整本教材内容。' : '从本版教材内容提炼教学任务。',
-    );
-    await refresh(
-      action === 'tree' ? id : source?.edition_id,
-      action === 'extract' ? id : undefined,
-    );
-    feedback.value = '草稿已生成，可在工作台编辑。';
+    submission.value = { kind, source, request, message: '' };
+    try {
+      await generateBookDraft(
+        options,
+        props.importId,
+        source
+          ? { action: 'extract', edition_id: source.edition_id, revision: source.revision }
+          : { action: 'tree' },
+        source ? '从本版教材内容提炼教学任务。' : '解析整本教材内容。',
+        request,
+      );
+      await loadList();
+      submission.value = undefined;
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        submission.value = { kind, source, request, message: (cause as Error).message };
+    }
   });
 }
 function create() {
+  if (props.view === 'tree') return generate();
   sourceTree.value = trees.value.find((v) => v.status === 'published')?.edition_id ?? '';
   createOpen.value = true;
 }
@@ -207,8 +284,8 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
 </script>
 <template>
   <section class="editions">
-    <p v-if="error" role="alert" class="problem">{{ error }}</p>
-    <p v-if="feedback" role="status">{{ feedback }}</p>
+    <p v-if="error && view === 'work'" role="alert" class="problem">{{ error }}</p>
+    <p v-if="feedback && view === 'work'" role="status">{{ feedback }}</p>
     <section
       v-if="view === 'extraction' && viewingModel && extraction && tree"
       class="version-list"
@@ -232,76 +309,136 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
       <header>
         <div>
           <h2>{{ view === 'tree' ? '教材内容版本' : '领域模型版本' }}</h2>
-          <p>
-            {{
-              view === 'tree'
-                ? '整本解析原件，草稿可在工作台逐节点编辑。'
-                : '从已发布教材内容生成教学任务，整本发布后可用于评估和目标。'
-            }}
+          <p v-if="view === 'extraction'">
+            从已发布教材内容生成教学任务，整本发布后可用于评估和目标。
           </p>
         </div>
         <ElButton
           type="primary"
           :disabled="
             busy ||
+            parsing ||
             !pages.length ||
             (view === 'extraction' && !trees.some((v) => v.status === 'published'))
           "
           @click="create"
-          >{{ view === 'tree' ? '解析教材内容' : '生成模型草稿' }}</ElButton
+          >{{ view === 'tree' ? '创建教材内容' : '生成模型草稿' }}</ElButton
         >
       </header>
-      <ElTable :data="listed" row-key="edition_id" empty-text="暂无版本"
-        ><ElTableColumn label="名称" min-width="150"
-          ><template #default>{{
-            bookTitle + (view === 'tree' ? ' · 教材内容' : ' · 领域模型')
-          }}</template></ElTableColumn
-        >
-        <ElTableColumn label="版本" width="75"
-          ><template #default="{ row }">v{{ row.number }}</template></ElTableColumn
-        >
-        <ElTableColumn v-if="view === 'extraction'" label="来源教材内容版本" min-width="110"
-          ><template #default="{ row }">{{ treeName(row.tree_id) }}</template></ElTableColumn
-        >
-        <ElTableColumn label="状态" width="90"
-          ><template #default="{ row }"
-            ><ElTag :type="row.status === 'published' ? 'success' : 'info'">{{
-              row.status === 'published' ? '已发布' : '草稿'
-            }}</ElTag></template
-          ></ElTableColumn
-        >
-        <ElTableColumn label="创建时间" min-width="145"
-          ><template #default="{ row }">{{
-            new Date(row.created_at).toLocaleString('zh-CN', { hour12: false })
-          }}</template></ElTableColumn
-        >
-        <ElTableColumn label="操作" min-width="175"
-          ><template #default="{ row }"
-            ><ElButton link type="primary" :disabled="busy" @click="openVersion(row as Info)">{{
-              row.status === 'published' ? '查看' : '编辑'
-            }}</ElButton
-            ><ElButton
-              v-if="row.status === 'published'"
-              link
-              :disabled="busy"
-              @click="confirmAction(row as Info, 'copy')"
-              >复制</ElButton
-            ><ElButton
-              v-else
+      <ElTable
+        :data="listed"
+        :row-key="
+          (row: { edition_id?: string; request?: string }) => row.edition_id ?? row.request ?? ''
+        "
+        class="edition-versions"
+        :empty-text="
+          error || (view === 'tree' && !pages.length ? '请先导入教材原件。' : '暂无版本')
+        "
+      >
+        <ElTableColumn label="名称与版本" width="230">
+          <template #default="{ row }">
+            <ElButton
+              v-if="row.edition_id && ready(row as Info)"
               link
               type="primary"
               :disabled="busy"
-              @click="confirmAction(row as Info, 'publish')"
-              >发布</ElButton
-            ><ElButton
+              @click="openVersion(row as Info)"
+              >{{ bookTitle }} · v{{ row.number }}</ElButton
+            >
+            <span v-else
+              >{{ bookTitle }}{{ row.number ? ' · v' + row.number : ' · 创建请求' }}</span
+            >
+          </template>
+        </ElTableColumn>
+        <ElTableColumn v-if="view === 'tree'" label="原件" width="92">
+          <template #default="{ row }">{{
+            row.edition_id ? row.source_count + ' 份' : '—'
+          }}</template>
+        </ElTableColumn>
+        <ElTableColumn v-else label="来源教材内容" width="136">
+          <template #default="{ row }">{{
+            treeName(row.tree_id ?? row.source?.edition_id)
+          }}</template>
+        </ElTableColumn>
+        <ElTableColumn label="状态" min-width="220">
+          <template #default="{ row }">
+            <template v-if="row.edition_id">
+              <ElTag :type="stateColors[(row as Info).status]">{{
+                view === 'extraction' && row.status === 'processing'
+                  ? '生成中'
+                  : view === 'extraction' && row.status === 'failed'
+                    ? '生成失败'
+                    : stateLabels[(row as Info).status]
+              }}</ElTag>
+              <div v-if="row.failure_reason" class="version-issue">{{ row.failure_reason }}</div>
+              <div v-if="actionIssue.id === row.edition_id" role="alert" class="version-issue">
+                {{ actionIssue.message }}
+              </div>
+              <div v-if="row.status === 'processing' && pollIssue" class="version-issue">
+                状态更新暂中断，正在重连。{{ pollIssue }}
+              </div>
+            </template>
+            <template v-else>
+              <ElTag :type="row.message ? 'warning' : 'info'">{{
+                row.message ? '提交待核对' : '正在提交'
+              }}</ElTag>
+              <div v-if="row.message" role="alert" class="version-issue">{{ row.message }}</div>
+            </template>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="创建时间" width="164">
+          <template #default="{ row }">{{
+            row.created_at
+              ? new Date(row.created_at).toLocaleString('zh-CN', {
+                  hour12: false,
+                  year: 'numeric',
+                  month: '2-digit',
+                  day: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '—'
+          }}</template>
+        </ElTableColumn>
+        <ElTableColumn label="操作" width="128">
+          <template #default="{ row }">
+            <ElButton
+              v-if="!row.edition_id && row.message"
               link
-              type="danger"
+              type="primary"
               :disabled="busy"
-              @click="confirmAction(row as Info, 'discard')"
-              >删除</ElButton
-            ></template
-          ></ElTableColumn
-        >
+              @click="
+                sourceTree = row.source?.edition_id ?? '';
+                generate();
+              "
+              >重试请求</ElButton
+            >
+            <template v-if="row.edition_id && row.status !== 'processing'">
+              <ElButton
+                v-if="row.status === 'draft'"
+                link
+                type="primary"
+                :disabled="busy"
+                @click="confirmAction(row as Info, 'publish')"
+                >发布</ElButton
+              >
+              <ElButton
+                v-if="row.status === 'published'"
+                link
+                :disabled="busy"
+                @click="confirmAction(row as Info, 'copy')"
+                >复制</ElButton
+              >
+              <ElButton
+                link
+                type="danger"
+                :disabled="busy"
+                @click="confirmAction(row as Info, 'discard')"
+                >删除</ElButton
+              >
+            </template>
+          </template>
+        </ElTableColumn>
       </ElTable>
     </section>
     <div v-else class="book-columns">
@@ -376,7 +513,7 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
     </div>
     <ElDialog
       v-model="createOpen"
-      :title="view === 'tree' ? '解析教材内容' : '生成模型草稿'"
+      :title="view === 'tree' ? '创建教材内容' : '生成模型草稿'"
       width="min(470px,92vw)"
       ><p>
         {{
@@ -427,6 +564,13 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
   color: var(--el-text-color-secondary);
   margin: 5px 0 0;
   font-size: 13px;
+}
+.version-issue {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
 }
 .book-columns {
   display: grid;

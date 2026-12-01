@@ -3,8 +3,40 @@
 import unittest
 from uuid import uuid4
 
-from deermind.product.materials.edition_proposals import OutlineBatch, OutlineItem, assemble
+from deermind.product.materials.edition_proposals import (
+    OutlineBatch,
+    OutlineItem,
+    TeachingModelBatch,
+    assemble,
+)
 from deermind.product.public.material_editions import BookPage
+
+
+class TeachingProposalTest(unittest.TestCase):
+    def test_method_must_not_require_its_own_task(self) -> None:
+        task = dict(
+            key="explain",
+            name="解释",
+            task_type="knowledge",
+            knowledge_key="fraction",
+            chapter_id=uuid4(),
+            source_nodes=[],
+            description="",
+            expected_output="",
+            completion_conditions="",
+            methods=[
+                dict(
+                    key="draw",
+                    name="画图",
+                    steps="",
+                    rationale="",
+                    applicability="",
+                    dependencies=[dict(task_key="explain", reason="重复")],
+                )
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "把本任务列为了前置"):
+            TeachingModelBatch.model_validate(dict(knowledge=[], tasks=[task], gaps=[]))
 
 
 class BookTreeTest(unittest.TestCase):
@@ -43,6 +75,19 @@ class BookTreeTest(unittest.TestCase):
         self.assertEqual(solution.covered_page_ids, [pages[1].page_id])
         self.assertEqual(pages[1].printed, "50")
         self.assertIsNone(pages[0].printed)
+
+    def test_two_batches_can_restart_sibling_order_on_a_later_page(self) -> None:
+        later = self.items[1].model_copy(update={"key": "next", "text": "练一练", "pages": [2]})
+        nodes, _ = assemble(
+            self.edition, self.pages, [OutlineBatch(nodes=self.items), OutlineBatch(nodes=[later])]
+        )
+        exercises = sorted(
+            (n for n in nodes if n.node_kind == "exercise"), key=lambda n: n.sibling_order
+        )
+        self.assertEqual(
+            [n.content for n in exercises], [{"text": "行驶多远？"}, {"text": "练一练"}]
+        )
+        self.assertEqual([n.sibling_order for n in exercises], [1, 2])
 
     def test_correction_preserves_identity_and_other_content(self) -> None:
         nodes, pages = assemble(self.edition, self.pages, [OutlineBatch(nodes=self.items)])

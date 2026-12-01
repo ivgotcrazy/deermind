@@ -2886,7 +2886,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "published" | "discarded";
+            status: "processing" | "failed" | "draft" | "published" | "discarded";
             /** Teaching */
             teaching?: components["schemas"]["TeachingModel"] | components["schemas"]["TeachingTask"][] | null;
             /**
@@ -2932,7 +2932,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "published" | "discarded";
+            status: "processing" | "failed" | "draft" | "published" | "discarded";
             /**
              * Textbook Id
              * Format: uuid
@@ -2956,6 +2956,40 @@ export interface components {
         };
         /** @enum {string} */
         EditionKind: "tree" | "extraction";
+        /** EditionListItem */
+        EditionListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Edition Id
+             * Format: uuid
+             */
+            edition_id: string;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            kind: components["schemas"]["EditionKind"];
+            /** Number */
+            number: number;
+            /** Revision */
+            revision: number;
+            /** Source Count */
+            source_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "processing" | "failed" | "draft" | "published" | "discarded";
+            /**
+             * Textbook Id
+             * Format: uuid
+             */
+            textbook_id: string;
+            /** Tree Id */
+            tree_id: string | null;
+        };
         /** EditionUsage */
         EditionUsage: {
             target_ref: components["schemas"]["Ref"];
@@ -15071,7 +15105,9 @@ export interface operations {
     };
     list_material_editions: {
         parameters: {
-            query?: never;
+            query?: {
+                include_generation?: boolean;
+            };
             header?: never;
             path: {
                 book: string;
@@ -15086,7 +15122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EditionInfo"][];
+                    "application/json": components["schemas"]["EditionListItem"][];
                 };
             };
             /** @description Bad Request */

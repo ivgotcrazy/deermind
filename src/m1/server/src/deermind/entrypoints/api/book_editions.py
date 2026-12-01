@@ -12,6 +12,7 @@ from deermind.product.public.material_editions import (
     Edition,
     EditionCommand,
     EditionInfo,
+    EditionListItem,
     EditionUsage,
     MapTask,
     StudentBook,
@@ -55,9 +56,11 @@ async def save_guide(request: Request, response: Response, body: SaveGuide) -> N
 
 # 读取指定教材的版本列表。
 @router.get(BOOK, operation_id="list_material_editions")
-async def listing(request: Request, response: Response, book: UUID) -> list[EditionInfo]:
+async def listing(
+    request: Request, response: Response, book: UUID, include_generation: bool = False
+) -> list[EditionListItem]:
     await material_admin(request, response)
-    return await request.app.state.material_editions.listing(book)
+    return await request.app.state.material_editions.listing(book, include_generation)
 
 
 # 管理员按教材读取原页目录。

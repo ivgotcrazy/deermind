@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:m1-standards-review-v1
-  client: deermind/client:m1-standards-review-v1
+  server: deermind/server:book-version-3
+  client: deermind/client:book-version-2
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files

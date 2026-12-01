@@ -4575,6 +4575,8 @@
           },
           "status": {
             "enum": [
+              "processing",
+              "failed",
               "draft",
               "published",
               "discarded"
@@ -4714,6 +4716,8 @@
           },
           "status": {
             "enum": [
+              "processing",
+              "failed",
               "draft",
               "published",
               "discarded"
@@ -4818,6 +4822,88 @@
           "extraction"
         ],
         "type": "string"
+      },
+      "EditionListItem": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edition_id": {
+            "format": "uuid",
+            "title": "Edition Id",
+            "type": "string"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EditionKind"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "processing",
+              "failed",
+              "draft",
+              "published",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "textbook_id": {
+            "format": "uuid",
+            "title": "Textbook Id",
+            "type": "string"
+          },
+          "tree_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tree Id"
+          }
+        },
+        "required": [
+          "edition_id",
+          "textbook_id",
+          "kind",
+          "number",
+          "tree_id",
+          "status",
+          "revision",
+          "created_at",
+          "source_count"
+        ],
+        "title": "EditionListItem",
+        "type": "object"
       },
       "EditionUsage": {
         "additionalProperties": false,
@@ -26529,6 +26615,16 @@
               "title": "Book",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_generation",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Generation",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -26537,7 +26633,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/EditionInfo"
+                    "$ref": "#/components/schemas/EditionListItem"
                   },
                   "title": "Response List Material Editions",
                   "type": "array"

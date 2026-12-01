@@ -38,7 +38,7 @@ def purpose(name: str, output: type[BaseModel], prompt_version: int = 1) -> Purp
 
 
 OUTLINE = purpose("book_outline", OutlineBatch)
-TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=4)
+TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=5)
 
 
 ASSESS = purpose("book_assessment", AssessmentBatch)
@@ -266,7 +266,7 @@ class EditionActivities:
                 )
             except ValueError as exc:
                 await self.assistant.finish(
-                    run, None, [], f"原页校对未通过：{exc}。请补充说明后重试。", "needs_input", []
+                    run, None, [], f"原页校对未通过：{exc}", "needs_input", []
                 )
                 return
         result = Edition(

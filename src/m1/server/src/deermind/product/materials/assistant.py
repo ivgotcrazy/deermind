@@ -20,7 +20,7 @@ from deermind.foundation.system.executions.contracts import Caller, Entry, Regis
 from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.materials import assistant_facts as facts
-from deermind.product.materials.editions import MaterialEditions, new_draft, read_edition
+from deermind.product.materials.editions import MaterialEditions, new_draft, pages_of, read_edition
 from deermind.product.materials.facts import IMPORT, MaterialImportFact, record
 from deermind.product.materials.focused_revision import revise_item
 from deermind.product.materials.proposals import MaterialProposal
@@ -428,6 +428,30 @@ class MaterialAssistant:
                 created_at=timestamp,
                 updated_at=timestamp,
             )
+            if job and job.action in {"tree", "extract"}:
+                # 受理与版号登记一同提交，锁住导入行期间复制和解析共用同一版号序列。
+                template = Edition(
+                    edition_id=action_id,
+                    textbook_id=imported["textbook_id"],
+                    kind="tree" if source is None else "extraction",
+                    number=1,
+                    tree_id=source.edition_id if source else None,
+                    status="processing",
+                    revision=1,
+                    created_at=timestamp,
+                    pages=source.pages
+                    if source
+                    else await pages_of(connection, imported["textbook_id"]),
+                    nodes=[],
+                    entries=[],
+                )
+                reserved = await new_draft(connection, template, action_id)
+                await self.editions.persist(
+                    connection,
+                    actor,
+                    reserved.model_copy(update={"status": "processing"}),
+                    action_id,
+                )
             user = self._message(
                 turn, message_id, imported["next_message_seq"], "user", command.message, sources
             )
@@ -520,23 +544,25 @@ class MaterialAssistant:
         payload: EventPayload,
     ) -> None:
         scope = (SCOPE, turn.import_id)
+        access = ProducerAccess("product", actor, frozenset({scope}))
+        draft = EventDraft(
+            uuid4(),
+            kind,
+            1,
+            SCOPE,
+            turn.import_id,
+            import_ref(turn.import_id),
+            payload.model_dump(mode="json"),
+            str(turn.request_ref),
+            source_execution_ref=None if kind == facts.RECEIVED else turn.runtime_ref,
+        )
+        # 整本来源快照可能超过内联上限，投影仍使用完整的校验后正文。
+        prepared = await self.attachments.prepare(self.events, access, (draft,))
         sequence = await lock_scope_sequence(connection, *scope)
         (event,) = await self.events.append(
             connection,
-            ProducerAccess("product", actor, frozenset({scope})),
-            [
-                EventDraft(
-                    uuid4(),
-                    kind,
-                    1,
-                    SCOPE,
-                    turn.import_id,
-                    import_ref(turn.import_id),
-                    payload.model_dump(mode="json"),
-                    str(turn.request_ref),
-                    source_execution_ref=None if kind == facts.RECEIVED else turn.runtime_ref,
-                )
-            ],
+            access,
+            prepared,
             commit_id=uuid4(),
             correlation_id=turn.request_ref,
             expected_seq={scope: sequence},
@@ -637,7 +663,16 @@ class MaterialAssistant:
                     tree = await read_edition(connection, edition.textbook_id, edition.tree_id)
                     if tree.status != "published":
                         raise RequestError(409, "invalid_reference", "本次提炼的教材内容已不可用。")
-                edition = await new_draft(connection, edition, edition.edition_id)
+                reserved = await read_edition(connection, edition.textbook_id, edition.edition_id)
+                if reserved.status != "processing":
+                    raise RequestError(409, "revision_conflict", "教材内容版本已结束解析。")
+                edition = edition.model_copy(
+                    update={
+                        "number": reserved.number,
+                        "created_at": reserved.created_at,
+                        "revision": reserved.revision + 1,
+                    }
+                )
                 await self.editions.persist(connection, actor, edition, turn.request_ref)
             batches: list[Ref] = []
             focus = turn.input.get("focus_candidate")
@@ -913,6 +948,21 @@ class MaterialAssistant:
         batches: list[Ref],
     ) -> int:
         timestamp = datetime.now(UTC)
+        job = turn.input.get("edition_job")
+        if (
+            isinstance(job, dict)
+            and job.get("action") in {"tree", "extract"}
+            and outcome != "completed"
+        ):
+            reserved = await read_edition(connection, imported["textbook_id"], turn.request_ref)
+            failed = reserved.model_copy(
+                update={
+                    "status": "failed",
+                    "issues": [reply],
+                    "revision": reserved.revision + 1,
+                }
+            )
+            await self.editions.persist(connection, actor, failed, turn.request_ref)
         reply_id = uuid4()
         seq: int = imported["next_message_seq"]
         completed = turn.model_copy(

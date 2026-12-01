@@ -147,9 +147,14 @@ class EditionInfo(FactModel):
     kind: EditionKind
     number: int
     tree_id: UUID | None
-    status: Literal["draft", "published", "discarded"]
+    status: Literal["processing", "failed", "draft", "published", "discarded"]
     revision: int
     created_at: datetime
+
+
+class EditionListItem(EditionInfo):
+    source_count: int
+    failure_reason: str | None = None
 
 
 class Edition(EditionInfo):

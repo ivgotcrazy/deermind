@@ -242,7 +242,7 @@ def verify_login(accounts: dict[str, str], role: str) -> None:
                     "X-CSRF-Token": session["csrf_token"],
                 },
             )
-        stored = request("activity-guides")
+        stored = request("activity-guides", headers={"X-Expected-Session": session["session_id"]})
         if (
             len(stored) != 4
             or {g["activity"] for g in stored} != {"explanation", "question", "detection", "chat"}

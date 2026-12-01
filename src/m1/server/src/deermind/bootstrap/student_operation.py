@@ -56,7 +56,7 @@ _KEY = "M1_STUDENT_MODEL_KEY"
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=22),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=24),
     Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=11),
     ReplyCandidate,
 )
@@ -68,7 +68,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-19",
+        revision="student-conversation-21",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,

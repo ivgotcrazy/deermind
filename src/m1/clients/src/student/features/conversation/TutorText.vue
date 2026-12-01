@@ -59,8 +59,11 @@ const passages = computed(() => readTutorText(text));
   white-space: normal;
 }
 .reading-prose :deep(:is(h1, h2, h3, h4, h5, h6)) {
-  margin: 0.35em 0 0;
+  margin: 0.7em 0 -0.25em;
   font: var(--study-font-section);
+}
+.reading-prose :deep(:is(h1, h2, h3, h4, h5, h6):first-child) {
+  margin-top: 0;
 }
 .reading-prose :deep(strong) {
   color: var(--foreground);

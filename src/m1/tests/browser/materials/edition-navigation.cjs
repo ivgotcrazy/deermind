@@ -21,6 +21,24 @@ async function login(page, route, who) {
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
+// 两张版本表共用列宽合同，拉宽窗口时备注获得空间，按钮列维持原宽。
+async function checkEditionColumns(page) {
+  const original = page.viewportSize();
+  const table = page.locator('.edition-versions');
+  let narrow;
+  for (const width of [1120, 1600]) {
+    await page.setViewportSize({ width, height: original.height });
+    await page.waitForFunction((w) => window.innerWidth === w, width);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const size = async (name) => (await table.getByRole('columnheader', { name, exact: true }).boundingBox()).width;
+    assert.equal(Math.round(await size('操作')), 128);
+    const status = await size('状态');
+    if (narrow !== undefined) assert.ok(status > narrow + 250);
+    narrow = status;
+  }
+  await page.setViewportSize(original);
+}
+
 async function imageReady(page) {
   await page.waitForFunction(
     () => document.querySelector('.original-view img')?.naturalWidth > 100,
@@ -77,7 +95,8 @@ async function admin(browser) {
   await page.getByRole('button', { name: '删除原件' }).waitFor();
   await views.getByRole('button', { name: '教材内容', exact: true }).click();
   await page.getByRole('heading', { name: '教材内容版本' }).waitFor();
-  await page.getByRole('button', { name: '解析教材内容' }).waitFor();
+  await checkEditionColumns(page);
+  await page.getByRole('button', { name: '创建教材内容' }).waitFor();
   const content = await (
     await page.request.get(
       origin + '/api/m1/textbooks/' + fixed.textbook + '/editions/' + fixed.tree,
@@ -85,15 +104,14 @@ async function admin(browser) {
     )
   ).json();
   await page
-    .getByRole('row')
-    .filter({ has: page.getByText('v' + content.number, { exact: true }) })
-    .getByRole('button', { name: '查看' })
+    .getByRole('button', { name: new RegExp(' · v' + content.number + '$') })
     .click();
   const outline = page.getByRole('tree', { name: '教材内容' });
   await outline.getByRole('treeitem').first().waitFor();
   assert.equal(await outline.getByRole('button', { name: '编辑', exact: true }).count(), 0);
   await views.getByRole('button', { name: '领域模型', exact: true }).click();
   await page.getByRole('heading', { name: '领域模型版本' }).waitFor();
+  await checkEditionColumns(page);
   const snapshot = await (
     await page.request.get(
       origin + '/api/m1/textbooks/' + fixed.textbook + '/editions/' + fixed.extraction,
@@ -102,8 +120,8 @@ async function admin(browser) {
   ).json();
   const published = page
     .getByRole('row')
-    .filter({ has: page.getByText('v' + snapshot.number, { exact: true }) });
-  await published.getByRole('button', { name: '查看' }).click();
+    .filter({ has: page.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }) });
+  await published.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }).click();
   await checkPublishedKnowledge(page, page, snapshot);
   assert.equal(await page.locator('.book-columns').count(), 0);
   await page.screenshot({
@@ -154,8 +172,8 @@ async function admin(browser) {
   const copy = await (await responseForCopy).json();
   const copyRow = page
     .getByRole('row')
-    .filter({ has: page.getByText('v' + copy.number, { exact: true }) });
-  await copyRow.getByRole('button', { name: '编辑' }).click();
+    .filter({ has: page.getByRole('button', { name: new RegExp(' · v' + copy.number + '$') }) });
+  await copyRow.getByRole('button', { name: new RegExp(' · v' + copy.number + '$') }).click();
   await area.getByRole('tab', { name: '任务', exact: true }).click();
   await title.click();
   const editing = page.getByRole('dialog', { name: fixed.task });
@@ -183,7 +201,7 @@ async function admin(browser) {
   await views.getByRole('button', { name: '教材内容', exact: true }).click();
   const draft = page.getByRole('row').filter({ hasText: '草稿' }).first();
   if (await draft.count()) {
-    await draft.getByRole('button', { name: '编辑', exact: true }).click();
+    await draft.getByRole('button', { name: / · v[0-9]+$/ }).click();
     const outline = area.getByRole('tree');
     const root = outline.locator('.node-label').first();
     const marker = '浏览器走查 ' + Date.now();
@@ -226,7 +244,7 @@ async function admin(browser) {
     await page.getByRole('option', { name: option, exact: true }).click();
   }
   await views.getByRole('button', { name: '领域模型', exact: true }).click();
-  await published.getByRole('button', { name: '查看' }).click();
+  await published.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }).click();
   await checkPublishedKnowledge(page, page, version);
   await page.getByRole('tab', { name: '任务', exact: true }).click();
   await page.getByRole('button', { name: fixed.task, exact: true }).click();

@@ -2,19 +2,21 @@
 import { get, postAccepted } from '../../../shared/api/http';
 import type { BookSession, BookTypes } from '../../../shared/book/editions';
 
-/** 返回已完成请求的引用。拒绝、失败或需补充输入时抛错，终止信号可结束本地轮询。 */
+/** 版本列表跟踪教材内容与领域模型的结果，评估标准仍等待最终收据。 */
 export async function generateBookDraft(
   options: { session: BookSession; signal: AbortSignal },
   importId: string,
   job: BookTypes['EditionJob'],
   message: string,
+  request: string = crypto.randomUUID(),
 ) {
-  const request = crypto.randomUUID();
   const work = await postAccepted(
     '/api/m1/material-imports/{import_id}/messages',
     { request_id: request, message, edition_job: job },
     { ...options, params: { import_id: importId } },
   );
+  // 教材内容在受理时已有版本行，列表负责展示后续状态。
+  if (job.action !== 'assess') return work.request_ref;
   for (;;) {
     options.signal.throwIfAborted();
     const result = await get('/api/m1/requests/receipt', {
