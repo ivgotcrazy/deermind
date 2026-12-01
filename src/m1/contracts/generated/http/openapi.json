@@ -4644,7 +4644,8 @@
               "publish",
               "discard",
               "edit_tree",
-              "edit_teaching"
+              "edit_teaching",
+              "review_teaching"
             ],
             "title": "Action",
             "type": "string"

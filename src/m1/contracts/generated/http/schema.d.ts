@@ -2903,7 +2903,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "copy" | "publish" | "discard" | "edit_tree" | "edit_teaching";
+            action: "copy" | "publish" | "discard" | "edit_tree" | "edit_teaching" | "review_teaching";
             /** Nodes */
             nodes?: components["schemas"]["ContentNode"][] | null;
             request_id: components["schemas"]["RequestId"];

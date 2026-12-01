@@ -176,6 +176,7 @@ class EditionCommand(FactModel):
         "discard",
         "edit_tree",
         "edit_teaching",
+        "review_teaching",
     ]
     revision: int = Field(ge=1)
     teaching: TeachingModel | None = None

@@ -1,18 +1,19 @@
 """将模型的局部节点编号绑定到教材和原页，组装可校验的内容树。"""
 
 import json
-from typing import Self
 from uuid import UUID, uuid5
 
 from deermind.abstractions.events import FactModel
 from deermind.product.materials.content_tree import validate_tree
+from deermind.product.materials.teaching_model import belongs_to_chapter, invalid, validate_model
 from deermind.product.public.material_editions import (
     BookPage,
     ContentNode,
+    ModelMethod,
     NodeKind,
     TeachingModel,
 )
-from pydantic import Field, JsonValue, model_validator
+from pydantic import Field, JsonValue
 
 
 # 模型用局部键及输入中的页序号指代内容，正式节点身份由程序生成。
@@ -36,19 +37,69 @@ class OutlineBatch(FactModel):
 class TeachingModelBatch(TeachingModel):
     gaps: list[str]
 
-    @model_validator(mode="after")
-    def validate_method_dependencies(self) -> Self:
-        """在模型仍可修正本批输出时指出无效边。跨批引用留给整本校验。"""
-        for task in self.tasks:
-            for method in task.methods:
-                keys = [d.task_key for d in method.dependencies]
-                if task.key in keys:
-                    raise ValueError(
-                        f"{task.key}/{method.key} 把本任务列为了前置。基础方法可用空数组。"
+
+def draft_methods(
+    task_key: str, task_name: str, methods: list[ModelMethod], known: set[str], issues: list[str]
+) -> list[ModelMethod]:
+    """整本汇总后再核对跨批依赖。无效边保留原因供编辑核对，不代猜目标。"""
+    result = []
+    for method in methods:
+        seen: set[str] = set()
+        valid = []
+        for dep in method.dependencies:
+            key = dep.task_key
+            if key not in known or key == task_key or key in seen:
+                issues.append(
+                    f"《{task_name}》的「{method.name}」需要核对前置任务 {key}。"
+                    f"模型给出的依据：{dep.reason}。请确认或重新选择前置任务。"
+                )
+                continue
+            valid.append(dep)
+            seen.add(key)
+        result.append(method.model_copy(update={"dependencies": valid}))
+    return result
+
+
+def assemble_teaching_draft(
+    batches: list[TeachingModelBatch], nodes: list[ContentNode]
+) -> tuple[TeachingModel, list[str]]:
+    """按已发布原文校对生成稿。隔离错误引用，保留任务并留下必须核对的说明。"""
+    index = {node.node_id: node for node in nodes}
+    sections = {node.node_id for node in nodes if node.node_kind in {"unit", "chapter", "section"}}
+    issues = [gap for batch in batches for gap in batch.gaps]
+    keys = {t.key for batch in batches for t in batch.tasks}
+    parents = {n.node_id: n.parent_id for n in nodes}
+    tasks = []
+    for batch in batches:
+        for task in batch.tasks:
+            if task.chapter_id not in sections:
+                raise invalid(f"《{task.name}》选择的章节不在当前教材内容版本内。")
+            verified = []
+            excluded = []
+            for source_id in dict.fromkeys(task.source_nodes):
+                if belongs_to_chapter(source_id, task.chapter_id, parents):
+                    verified.append(source_id)
+                else:
+                    other = index.get(source_id)
+                    label = (
+                        str((other.content or {}).get("text") or source_id)
+                        if other
+                        else str(source_id)
                     )
-                if len(keys) != len(set(keys)):
-                    raise ValueError(f"{task.key}/{method.key} 重复列出了同一前置任务。")
-        return self
+                    excluded.append(label[:100])
+            if excluded or not verified:
+                details = "、".join(excluded) or "未提供原文"
+                issues.append(
+                    f"《{task.name}》保留了 {len(verified)} 条本章原文。待核对：{details}。"
+                    "请核对任务说明和例题，必要时修改任务或重新选择来源。"
+                )
+            methods = draft_methods(task.key, task.name, task.methods, keys, issues)
+            tasks.append(task.model_copy(update={"source_nodes": verified, "methods": methods}))
+    if not tasks:
+        raise invalid("本次未提炼出教学任务，请核对所选教材内容。")
+    model = TeachingModel(knowledge=[k for batch in batches for k in batch.knowledge], tasks=tasks)
+    validate_model(model, nodes)
+    return model, list(dict.fromkeys(issues))
 
 
 def assemble(

@@ -14,13 +14,13 @@ from deermind.product.materials.edition_proposals import (
     OutlineBatch,
     TeachingModelBatch,
     assemble,
+    assemble_teaching_draft,
 )
 from deermind.product.materials.editions import read_edition
-from deermind.product.materials.teaching_model import validate_model
 from deermind.product.public.material_editions import BookPage, Edition, EditionJob, TeachingModel
 from deermind.spaces.evaluation.assessment_models import store_model
 from deermind.spaces.evaluation.public import AssessmentBatch, AssessmentModel
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity
@@ -38,7 +38,7 @@ def purpose(name: str, output: type[BaseModel], prompt_version: int = 1) -> Purp
 
 
 OUTLINE = purpose("book_outline", OutlineBatch)
-TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=5)
+TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=6)
 
 
 ASSESS = purpose("book_assessment", AssessmentBatch)
@@ -105,16 +105,21 @@ class EditionActivities:
                 n.node_id for n in source.nodes if n.node_kind in {"chapter", "section", "unit"}
             ]
             parents = {n.node_id: n.parent_id for n in source.nodes}
-            chosen = set(chapters[offset : offset + 4])
+            sections = set(chapters)
 
             # 按最近的章节祖先归批，跨层子节点仍随所属章节送模。
-            def relevant(node: UUID) -> bool:
-                while node not in chapters:
-                    parent = parents.get(node)
+            grouped: dict[UUID, list[dict[str, JsonValue]]] = {
+                key: [] for key in chapters[offset : offset + 4]
+            }
+            for node in source.nodes:
+                owner = node.node_id
+                while owner not in sections:
+                    parent = parents.get(owner)
                     if parent is None:
-                        return False
-                    node = parent
-                return node in chosen
+                        break
+                    owner = parent
+                if owner in grouped:
+                    grouped[owner].append(node.model_dump(mode="json"))
 
             previous = (
                 TeachingModelBatch.model_validate(
@@ -131,9 +136,8 @@ class EditionActivities:
                     if previous
                     else [],
                     "key_prefix": f"b{offset}_",
-                    "chapters": [str(c) for c in chapters[offset : offset + 4]],
-                    "nodes": [
-                        n.model_dump(mode="json") for n in source.nodes if relevant(n.node_id)
+                    "chapters": [
+                        {"chapter_id": str(c), "nodes": group} for c, group in grouped.items()
                     ],
                 }
             )
@@ -243,13 +247,8 @@ class EditionActivities:
         if job.action == "extract":
             assert source is not None
             proposals = [TeachingModelBatch.model_validate_json(canonical_json(v)) for v in values]
-            teaching = TeachingModel(
-                knowledge=[k for proposal in proposals for k in proposal.knowledge],
-                tasks=[t for proposal in proposals for t in proposal.tasks],
-            )
-            issues = [issue for proposal in proposals for issue in proposal.gaps]
             try:
-                validate_model(teaching, source.nodes)
+                teaching, issues = assemble_teaching_draft(proposals, source.nodes)
             except RequestError as exc:
                 await self.assistant.finish(
                     run, None, [], f"提炼关系需重新核对：{exc.message}", "needs_input", []

@@ -491,6 +491,12 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
         /></ElSelect>
         <template v-if="tree && extraction"
           ><p v-for="(issue, i) in extraction.issues" :key="i" role="status">{{ issue }}</p>
+          <ElButton
+            v-if="extraction.status === 'draft' && extraction.issues?.length"
+            :disabled="busy"
+            @click="act(() => command(extraction!, 'review_teaching'))"
+            >确认已逐项核对</ElButton
+          >
           <TeachingTaskEditor
             :key="extraction.edition_id"
             :edition="extraction"

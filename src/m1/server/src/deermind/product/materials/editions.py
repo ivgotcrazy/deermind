@@ -374,15 +374,19 @@ class MaterialEditions:
                     except ValueError as exc:
                         raise RequestError(422, "invalid_tree", str(exc)) from exc
                     value = value.model_copy(update={"nodes": cmd.nodes, "pending": None})
+                elif cmd.action == "review_teaching":
+                    if value.tree_id is None or not isinstance(value.teaching, TeachingModel):
+                        raise RequestError(422, "invalid_teaching", "请选择领域模型草稿。")
+                    tree = await read_edition(db, book, value.tree_id)
+                    build_teaching(value.edition_id, value.teaching, tree.nodes)
+                    value = value.model_copy(update={"issues": []})
                 elif cmd.action == "edit_teaching":
                     if value.kind != "extraction" or cmd.teaching is None:
                         raise RequestError(422, "invalid_reference", "请选择领域模型草稿。")
                     assert value.tree_id is not None
                     tree = await read_edition(db, book, value.tree_id)
                     validate_model(cmd.teaching, tree.nodes)
-                    value = value.model_copy(
-                        update={"teaching": cmd.teaching, "entries": [], "issues": []}
-                    )
+                    value = value.model_copy(update={"teaching": cmd.teaching, "entries": []})
             await self.persist(db, actor, value, receipt.request_ref)
             await complete_request(
                 db,

@@ -26,6 +26,18 @@ def invalid(message: str) -> RequestError:
     return RequestError(422, "invalid_teaching", message)
 
 
+def belongs_to_chapter(source: UUID, chapter: UUID, parents: dict[UUID, UUID | None]) -> bool:
+    """从原文沿父链核对章、节归属，缺失节点或损坏的父链不能作为来源。"""
+    seen: set[UUID] = set()
+    cursor: UUID | None = source
+    while cursor is not None and cursor in parents and cursor not in seen:
+        if cursor == chapter:
+            return True
+        seen.add(cursor)
+        cursor = parents[cursor]
+    return False
+
+
 def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
     """核对原文归属和知识任务配对，返回先导任务在前的发布顺序。"""
     tasks = {t.key: t for t in model.tasks}
@@ -47,10 +59,7 @@ def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
         if task.chapter_id not in sections:
             raise invalid(f"《{task.name}》的章节不存在。")
         for source in task.source_nodes:
-            cursor: UUID | None = source
-            while cursor is not None and cursor != task.chapter_id:
-                cursor = parents.get(cursor)
-            if cursor is None:
+            if not belongs_to_chapter(source, task.chapter_id, parents):
                 raise invalid(f"《{task.name}》的原文来源不属于所选章节。")
         edges[task.key] = set()
         if len({m.key for m in task.methods}) != len(task.methods):

@@ -1,42 +1,142 @@
 """校验整本教材的内容树、节点修订和原页定位。"""
 
 import unittest
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from deermind.foundation.system.public.errors import RequestError
 from deermind.product.materials.edition_proposals import (
     OutlineBatch,
     OutlineItem,
     TeachingModelBatch,
     assemble,
+    assemble_teaching_draft,
 )
-from deermind.product.public.material_editions import BookPage
+from deermind.product.materials.teaching_model import build_teaching
+from deermind.product.public.material_editions import (
+    BookPage,
+    ContentNode,
+    NodeKind,
+    TeachingDependency,
+    TeachingModel,
+)
 
 
-class TeachingProposalTest(unittest.TestCase):
-    def test_method_must_not_require_its_own_task(self) -> None:
-        task = dict(
-            key="explain",
-            name="解释",
-            task_type="knowledge",
-            knowledge_key="fraction",
-            chapter_id=uuid4(),
-            source_nodes=[],
-            description="",
-            expected_output="",
-            completion_conditions="",
-            methods=[
-                dict(
-                    key="draw",
-                    name="画图",
-                    steps="",
-                    rationale="",
-                    applicability="",
-                    dependencies=[dict(task_key="explain", reason="重复")],
-                )
-            ],
+class DraftSourcesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        def node(
+            parent: UUID | None = None, kind: NodeKind = "section", label: str = ""
+        ) -> ContentNode:
+            return ContentNode(
+                node_id=uuid4(),
+                parent_id=parent,
+                node_kind=kind,
+                sibling_order=1,
+                content={"text": label},
+                covered_page_ids=[],
+            )
+
+        chapter = node()
+        exercise = node(chapter.node_id, "exercise", "本章练习")
+        solution = node(exercise.node_id, "solution", "本章解法")
+        foreign = node(uuid4(), "exercise", "其他章节的填空")
+        self.nodes = [chapter, exercise, solution, foreign]
+        self.batch = TeachingModelBatch.model_validate(
+            dict(
+                knowledge=[],
+                gaps=["原有缺口"],
+                tasks=[
+                    dict(
+                        key="solve",
+                        name="练习",
+                        chapter_id=chapter.node_id,
+                        task_type="composite",
+                        knowledge_key=None,
+                        source_nodes=[],
+                        description="求解",
+                        expected_output="结果",
+                        completion_conditions="算对",
+                        methods=[
+                            dict(
+                                key="calculate",
+                                name="计算",
+                                steps="列式",
+                                rationale="据原式",
+                                applicability="本题",
+                                dependencies=[],
+                            )
+                        ],
+                    )
+                ],
+            )
         )
-        with self.assertRaisesRegex(ValueError, "把本任务列为了前置"):
-            TeachingModelBatch.model_validate(dict(knowledge=[], tasks=[task], gaps=[]))
+
+    def assemble_with(self, *sources: UUID) -> tuple[TeachingModel, list[str]]:
+        task = self.batch.tasks[0].model_copy(update={"source_nodes": list(sources)})
+        return assemble_teaching_draft(
+            [self.batch.model_copy(update={"tasks": [task]})], self.nodes
+        )
+
+    def test_valid_nested_sources_and_duplicates(self) -> None:
+        _, exercise, solution, _ = self.nodes
+        model, issues = self.assemble_with(solution.node_id, exercise.node_id, solution.node_id)
+        self.assertEqual(model.tasks[0].source_nodes, [solution.node_id, exercise.node_id])
+        self.assertEqual(issues, ["原有缺口"])
+        build_teaching(uuid4(), model, self.nodes)
+
+    def test_mixed_sources_retain_valid_and_flag_unknown_and_foreign(self) -> None:
+        _, exercise, _, foreign = self.nodes
+        missing = uuid4()
+        model, issues = self.assemble_with(foreign.node_id, exercise.node_id, missing)
+        self.assertEqual(model.tasks[0].source_nodes, [exercise.node_id])
+        self.assertIn("其他章节的填空", issues[1])
+        self.assertIn(str(missing), issues[1])
+
+    def test_empty_or_wholly_unverified_task_requires_repair_before_publication(self) -> None:
+        for sources in ([], [uuid4()]):
+            with self.subTest(sources=sources):
+                model, issues = self.assemble_with(*sources)
+                self.assertEqual(model.tasks[0].source_nodes, [])
+                self.assertEqual(len(issues), 2)
+                with self.assertRaises(RequestError):
+                    build_teaching(uuid4(), model, self.nodes)
+
+    def test_cross_batch_dependencies_keep_only_valid_edges_and_report_the_rest(self) -> None:
+        original = self.batch.tasks[0]
+        base_task = original.model_copy(
+            update={"key": "base", "source_nodes": [self.nodes[1].node_id]}
+        )
+        method = original.methods[0].model_copy(
+            update={
+                "dependencies": [
+                    TeachingDependency(task_key=key, reason="需先掌握")
+                    for key in ("base", "base", "solve", "unknown")
+                ]
+            }
+        )
+        task = original.model_copy(
+            update={"methods": [method], "source_nodes": [self.nodes[1].node_id]}
+        )
+        model, issues = assemble_teaching_draft(
+            [
+                self.batch.model_copy(update={"tasks": [task]}),
+                self.batch.model_copy(update={"tasks": [base_task]}),
+            ],
+            self.nodes,
+        )
+        self.assertEqual([d.task_key for d in model.tasks[0].methods[0].dependencies], ["base"])
+        self.assertEqual(len(issues), 4)
+        build_teaching(uuid4(), model, self.nodes)
+
+    def test_inconsistent_batch_graph_or_unknown_chapter_fails(self) -> None:
+        with self.assertRaises(RequestError):
+            assemble_teaching_draft([self.batch, self.batch], self.nodes)
+        self.batch = self.batch.model_copy(
+            update={"tasks": [self.batch.tasks[0].model_copy(update={"chapter_id": uuid4()})]}
+        )
+        with self.assertRaises(RequestError):
+            self.assemble_with()
+        with self.assertRaises(RequestError):
+            assemble_teaching_draft([], self.nodes)
 
 
 class BookTreeTest(unittest.TestCase):
