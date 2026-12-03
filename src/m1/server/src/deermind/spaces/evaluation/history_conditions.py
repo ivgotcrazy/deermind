@@ -7,12 +7,10 @@ from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventPartRef
-from deermind.product.public.learning_targets import GoalItem
 from deermind.spaces.domain.public import SolutionRef
 from deermind.spaces.evaluation.goal_calculation import THRESHOLD
 from deermind.spaces.evaluation.inputs import EvaluationMaterials, ReadPriorQuestions, ReadSource
 from deermind.spaces.evaluation.interpretation import ConditionFact
-from deermind.spaces.evaluation.public import ClaimRef
 from deermind.spaces.interaction.public import EvaluationMaterial
 from pydantic import JsonValue
 from sqlalchemy import text
@@ -20,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 MINIMUM_RETENTION = timedelta(days=7)
 MAX_HISTORY = 100
-type Key = tuple[UUID, int, UUID, int, str]
+type Key = tuple[UUID, int, UUID | None, int | None, str]
 
 
 @dataclass(frozen=True)
@@ -33,10 +31,6 @@ class History:
 
 def _known(name: str, value: JsonValue, *sources: EventPartRef) -> ConditionFact:
     return ConditionFact(condition=name, status="known", value=value, source_refs=list(sources))
-
-
-def _identifies(target: GoalItem, claim: ClaimRef, method: SolutionRef) -> bool:
-    return target.claim_ref == claim and any(item.method_ref == method for item in target.methods)
 
 
 def _times(question: EvaluationMaterial, bundle: EvaluationMaterials) -> datetime | None:
@@ -72,32 +66,13 @@ async def collect(
     """核对保持期与迁移条件，缺少历史依据时由调用方保留判断为未知。"""
     question = next((item for item in bundle.source.materials if item.role == "question"), None)
     # 缺题干或无轮次引用，无法回溯历史，直接返回空结论。
-    if question is None or bundle.source.round_ref is None:
+    if question is None or (
+        bundle.source.round_ref is None and not bundle.source.assessment_targets
+    ):
         return History({})
     start = _times(question, bundle)
     # 准备时间缺失或非法，同样不做历史条件判定。
     if start is None:
-        return History({})
-    rows = (
-        await db.execute(
-            text("""
-        SELECT p.trigger_event_id,p.source_seq,p.input,e.claim_id,e.claim_revision,e.method_id,
-            e.method_version,e.aspect_code,e.verdict,e.source_kind,r.p_obs_after,
-            r.last_observed_at,e.source_spans
-        FROM evaluation.evidence e JOIN evaluation.evaluation_input p ON p.input_id=e.input_ref
-        LEFT JOIN evaluation.belief_revision r ON r.evidence_ref=e.evidence_id
-        WHERE e.scope_id=:scope AND p.source_seq<:seq AND e.qualification='eligible'
-        ORDER BY p.source_seq, e.evidence_id LIMIT :limit
-    """),
-            {
-                "scope": bundle.source.scope_id,
-                "seq": bundle.source.source_seq,
-                "limit": MAX_HISTORY + 1,
-            },
-        )
-    ).all()
-    # 上限按整个空间中更早的合格证据计算，超限时不使用截断的历史推导条件。
-    if len(rows) > MAX_HISTORY:
         return History({})
     checks: dict[Key, ConditionFact] = {}
     comparisons: dict[UUID, EvaluationMaterial] = {}
@@ -105,17 +80,56 @@ async def collect(
     # 逐个候选主张 × 解法核对，仅保留与本次目标项对得上的组合。
     for candidate in bundle.record.input.candidate_scope:
         claim = candidate.claim_ref
-        for method in candidate.methods:
-            reference = method.method_ref
-            # 该主张与解法未出现在任何目标项上，跳过。
-            if not any(_identifies(target, claim, reference) for target in bundle.targets):
+        references: list[SolutionRef | None] = [m.method_ref for m in candidate.methods]
+        if candidate.aspect_codes:
+            if not {"transfer", "retention"}.intersection(candidate.aspect_codes):
                 continue
-            key = (claim.claim_id, claim.revision, reference.object_id, reference.version)
-            history = [
-                row
-                for row in rows
-                if (row.claim_id, row.claim_revision, row.method_id, row.method_version) == key
-            ]
+            references.append(None)
+        for reference in references:
+            if not any(
+                target.claim_ref == claim
+                and (
+                    target.aspects
+                    if reference is None
+                    else any(m.method_ref == reference for m in target.methods)
+                )
+                for target in bundle.targets
+            ):
+                continue
+            key = (
+                claim.claim_id,
+                claim.revision,
+                reference.object_id if reference else None,
+                reference.version if reference else None,
+            )
+            history = (
+                await db.execute(
+                    text("""
+                SELECT p.trigger_event_id,p.source_seq,p.input,
+                    e.aspect_code,e.verdict,e.source_kind,r.p_obs_after,
+                    r.last_observed_at,e.source_spans
+                FROM evaluation.evidence e
+                JOIN evaluation.evaluation_input p ON p.input_id=e.input_ref
+                LEFT JOIN evaluation.belief_revision r ON r.evidence_ref=e.evidence_id
+                WHERE e.scope_id=:scope AND p.source_seq<:seq AND e.qualification='eligible'
+                  AND e.claim_id=:claim AND e.claim_revision=:revision
+                  AND e.method_id IS NOT DISTINCT FROM CAST(:method AS uuid)
+                  AND e.method_version IS NOT DISTINCT FROM CAST(:version AS bigint)
+                ORDER BY p.source_seq, e.evidence_id LIMIT :limit
+            """),
+                    {
+                        "scope": bundle.source.scope_id,
+                        "seq": bundle.source.source_seq,
+                        "limit": MAX_HISTORY + 1,
+                        "claim": key[0],
+                        "revision": key[1],
+                        "method": key[2],
+                        "version": key[3],
+                    },
+                )
+            ).all()
+            if len(history) > MAX_HISTORY:
+                continue
             by_aspect: dict[str, Decimal] = {}
             anchor = None
             earlier_success = None

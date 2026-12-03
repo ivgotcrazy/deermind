@@ -4,7 +4,15 @@ from datetime import datetime
 from typing import Annotated, Literal, Protocol, cast
 from uuid import UUID
 
-from pydantic import Discriminator, Field, JsonValue, StringConstraints, Tag, field_validator
+from pydantic import (
+    Discriminator,
+    Field,
+    JsonValue,
+    StringConstraints,
+    Tag,
+    field_validator,
+    model_validator,
+)
 
 from deermind.abstractions.events import FactModel, Ref
 from deermind.foundation.system.public.errors import Issue
@@ -106,6 +114,16 @@ class TaskRef(FactModel):
     version: Version
 
 
+class BankTaskAssignment(FactModel):
+    """模型草稿用局部 Task 键固定一道题的修订及可单独判定的设问。"""
+
+    task_key: NonBlank
+    item_id: JsonUuid
+    item_version: Version
+    unit_key: NonBlank
+    can_assess: bool
+
+
 class SolutionRef(FactModel):
     kind: Literal["solution"]
     object_id: JsonUuid
@@ -177,6 +195,7 @@ class TaskDefinition(FactModel):
     """可保存未填齐的定义；就绪要求与个人评价独立。"""
 
     name: NonBlank
+    assessment_basis: Literal["methods", "task_requirements"] = "methods"
     task_type: Literal["knowledge", "composite"] | None = None
     knowledge_ref: KnowledgeRef | None = None
     responsibility: RichContent | None = None
@@ -186,6 +205,15 @@ class TaskDefinition(FactModel):
     boundaries: RichContent | None = None
     method_refs: list[SolutionRef] = Field(default_factory=list[SolutionRef])
     prerequisites: list[Prerequisite] = Field(default_factory=list[Prerequisite])
+
+    @model_validator(mode="after")
+    def task_level_requirements(self) -> "TaskDefinition":
+        if self.assessment_basis == "task_requirements" and (
+            self.method_refs
+            or any(p.applies_to != "all" or p.method_refs for p in self.prerequisites)
+        ):
+            raise ValueError("能力任务只登记任务级先修，具体解法须归属题目。")
+        return self
 
     @field_validator(
         "responsibility", "expected_output", "completion_conditions", "applicability", "boundaries"
@@ -204,19 +232,24 @@ class TaskDefinition(FactModel):
 
 def task_gaps(content: TaskDefinition) -> list[Issue]:
     """汇总任务定义尚缺的教学字段，供保存和课程检查分别呈现。"""
-    fields = (
+    fields = [
         ("responsibility", content.responsibility, "认知责任"),
         ("expected_output", content.expected_output, "预期表现"),
         ("completion_conditions", content.completion_conditions, "完成条件"),
-        ("applicability", content.applicability, "适用条件"),
-        ("boundaries", content.boundaries, "适用边界"),
-    )
+    ]
+    if content.assessment_basis == "methods":
+        fields.extend(
+            [
+                ("applicability", content.applicability, "适用条件"),
+                ("boundaries", content.boundaries, "适用边界"),
+            ]
+        )
     gaps = [
         Issue(code="missing_content", path=f"/{field}", message=f"请补充{label}。")
         for field, value, label in fields
         if value is None
     ]
-    if not content.method_refs:
+    if content.assessment_basis == "methods" and not content.method_refs:
         # 任务未关联任何方法，记缺口。
         gaps.append(Issue(code="missing_methods", path="/method_refs", message="尚未关联方法。"))
     return gaps
@@ -864,6 +897,27 @@ class DomainIntakeActions(Protocol):
 
 class BookDomainService[Tx](DomainService, Protocol):
     """教材发布与领域成员共用调用方提供的事务。"""
+
+    async def check_draft_item_links(
+        self,
+        db: Tx,
+        course_id: UUID,
+        assignments: list[BankTaskAssignment],
+    ) -> None:
+        """保存草稿前核对题目归属与固定单元，允许覆盖尚未齐全。"""
+        ...
+
+    async def publish_item_links(
+        self,
+        db: Tx,
+        course_id: UUID,
+        actor: Ref,
+        request: UUID,
+        tasks: dict[str, TaskRef],
+        assignments: list[BankTaskAssignment],
+    ) -> None:
+        """将草稿配题解析到新发布的 Task，缺少有效覆盖时回滚整次发布。"""
+        ...
 
     async def publish_members(
         self,

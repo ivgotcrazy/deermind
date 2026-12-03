@@ -1,11 +1,13 @@
 # M1 Domain API
 
-> **版本**：v0.13<br>
+> **版本**：v0.14<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-23<br>
-> **修订说明**：v0.12 → v0.13，区分教材模型读取与早期独立定义维护<br>
+> **更新日期**：2026-12-03<br>
+> **修订说明**：课程题库合同<br>
+
+**课程题库合同。** 管理员从 GET `/api/m1/courses/{course_id}/items` 查询本课题目。子路径 `textbook-candidates`、`generated-candidates` 提供两个来源，`{item_id}` 查询具体版本，POST `commands` 提交带请求号的修订、审核与配题操作。路径中的课程限定每次查询和写入。 [能力、题库与评价专项](../../design/Capability_Model_and_Item_Bank.md)
 
 共同类型与回执见[总册](../API_and_Message_Design.md)。接口只接受已授权领域及精确对象引用；所有定义/内容结构以[Domain§1](../Domain_Space_Design.md#1-领域对象身份与关系)为唯一来源。API不直接接收数据库行或模型任意生成的ID。
 
@@ -597,3 +599,4 @@ ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象
 | v0.11 | 2026-11-23 | 明确题内参考归类分别核对父题和参考，补充结论及证据口径 |
 | v0.12 | 2026-11-23 | 同步 Task 正文保存合同 |
 | v0.13 | 2026-11-28 | 明确教材模型知识读取与独立维护边界 |
+| v0.14 | 2026-12-03 | 课程题库合同 |

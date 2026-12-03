@@ -136,7 +136,12 @@ class EvaluationOperations:
             for task in prepared.input.candidate_scope
             for method in task.methods
         }
-        config, seconds = self.configure(max(1, len(selections)))
+        config, seconds = self.configure(
+            max(
+                1,
+                len(selections) + sum(len(t.aspect_codes) for t in prepared.input.candidate_scope),
+            )
+        )
         operation, _workflow, source_type = SOURCES[event.event_type]
         # 事件映射出的来源类型须与准备记录的作答/教学类型一致。
         if source_type != f"{prepared.source_kind}_event":

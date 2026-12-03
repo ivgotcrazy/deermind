@@ -12,6 +12,7 @@ defineEmits<{ select: [key: string] }>();
         <span>{{ item.name }}</span>
         <span aria-hidden="true">›</span>
       </ElButton>
+      <slot name="action" :item="item" />
     </li>
   </ul>
 </template>
@@ -24,8 +25,10 @@ defineEmits<{ select: [key: string] }>();
 }
 .knowledge-list li {
   border-bottom: 1px solid var(--el-border-color-lighter);
+  display: flex;
+  align-items: center;
 }
-.knowledge-list button {
+.knowledge-list li > button:first-child {
   display: flex;
   align-items: center;
   justify-content: space-between;

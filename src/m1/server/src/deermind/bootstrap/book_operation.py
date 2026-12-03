@@ -11,37 +11,47 @@ from deermind.foundation.system.public.errors import RequestError
 from deermind.infrastructure.ai.agent import Purpose
 from deermind.product.materials.assistant import MaterialAssistant
 from deermind.product.materials.edition_proposals import (
+    TEACHING_BATCH_SIZE,
     OutlineBatch,
     TeachingModelBatch,
     assemble,
     assemble_teaching_draft,
+    teaching_chapters,
 )
 from deermind.product.materials.editions import read_edition
-from deermind.product.public.material_editions import BookPage, Edition, EditionJob, TeachingModel
+from deermind.product.public.material_editions import (
+    BookPage,
+    Edition,
+    EditionJob,
+    TeachingModel,
+    TeachingReview,
+)
 from deermind.spaces.evaluation.assessment_models import store_model
 from deermind.spaces.evaluation.public import AssessmentBatch, AssessmentModel
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity
 
 
-def purpose(name: str, output: type[BaseModel], prompt_version: int = 1) -> Purpose:
+def purpose(
+    name: str, output: type[BaseModel], prompt_version: int = 1, schema_version: int = 1
+) -> Purpose:
     """为教材用途固定提示词版本、候选模型类型和所有者。"""
     return Purpose(
         name,
         Ref(owner="product", type="ai_purpose", id=name, version=1),
         Ref(owner="product", type="prompt", id=name, version=prompt_version),
-        Ref(owner="product", type="ai_schema", id=output.__name__, version=1),
+        Ref(owner="product", type="ai_schema", id=output.__name__, version=schema_version),
         output,
     )
 
 
 OUTLINE = purpose("book_outline", OutlineBatch)
-TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=6)
+TEACHING = purpose("book_teaching", TeachingModelBatch, prompt_version=8, schema_version=3)
 
 
-ASSESS = purpose("book_assessment", AssessmentBatch)
+ASSESS = purpose("book_assessment", AssessmentBatch, prompt_version=2, schema_version=2)
 
 
 # 单批教材输入及下批偏移；偏移单位由目录、教学或评估用途决定。
@@ -101,57 +111,60 @@ class EditionActivities:
             ).model_dump_json()
         if job.action == "extract":
             assert source is not None
-            chapters = [
-                n.node_id for n in source.nodes if n.node_kind in {"chapter", "section", "unit"}
+            grouped = teaching_chapters(source.nodes)
+            chapters = list(grouped)
+
+            prior_keys = prior.split(",") if prior else []
+            previous = [
+                TeachingModelBatch.from_saved(await self.calls.candidate_content(run, UUID(key)))
+                for key in prior_keys
             ]
-            parents = {n.node_id: n.parent_id for n in source.nodes}
-            sections = set(chapters)
-
-            # 按最近的章节祖先归批，跨层子节点仍随所属章节送模。
-            grouped: dict[UUID, list[dict[str, JsonValue]]] = {
-                key: [] for key in chapters[offset : offset + 4]
-            }
-            for node in source.nodes:
-                owner = node.node_id
-                while owner not in sections:
-                    parent = parents.get(owner)
-                    if parent is None:
-                        break
-                    owner = parent
-                if owner in grouped:
-                    grouped[owner].append(node.model_dump(mode="json"))
-
-            previous = (
-                TeachingModelBatch.model_validate(
-                    await self.calls.candidate_content(run, UUID(prior))
-                )
-                if prior
-                else None
-            )
             prompt = canonical_json(
                 {
+                    "focus": turn.input["message"],
                     "previous_tasks": [
-                        {"key": t.key, "type": t.task_type, "name": t.name} for t in previous.tasks
-                    ]
-                    if previous
-                    else [],
+                        t.model_dump(
+                            include={
+                                "key",
+                                "name",
+                                "task_type",
+                                "knowledge_key",
+                                "description",
+                                "expected_output",
+                                "completion_conditions",
+                            }
+                        )
+                        for batch in previous
+                        for t in batch.tasks
+                    ],
+                    "previous_knowledge": [
+                        k.model_dump() for batch in previous for k in batch.knowledge
+                    ],
                     "key_prefix": f"b{offset}_",
                     "chapters": [
-                        {"chapter_id": str(c), "nodes": group} for c, group in grouped.items()
+                        {
+                            "chapter_id": str(c),
+                            "nodes": [n.model_dump(mode="json") for n in grouped[c]],
+                        }
+                        for c in chapters[offset : offset + TEACHING_BATCH_SIZE]
                     ],
                 }
             )
             return EditionInput(
                 purpose=TEACHING.name,
                 prompt=prompt,
-                next_offset=offset + 4 if offset + 4 < len(chapters) else None,
+                next_offset=offset + TEACHING_BATCH_SIZE
+                if offset + TEACHING_BATCH_SIZE < len(chapters)
+                else None,
             ).model_dump_json()
         prompt = (
             str(turn.input["message"])
             + f"\n本批从全书第 {offset + 1} 页起，请使用全书页序编排同级顺序。"
         )
         if prior:
-            prev = OutlineBatch.model_validate(await self.calls.candidate_content(run, UUID(prior)))
+            prev = OutlineBatch.model_validate(
+                await self.calls.candidate_content(run, UUID(prior.split(",")[-1]))
+            )
             prompt += "\n上批目录与末尾节点，跨页续题可沿用父键：" + canonical_json(
                 [
                     n.model_dump(mode="json", exclude={"structured_json"})
@@ -243,12 +256,14 @@ class EditionActivities:
         book = UUID(str(turn.input["textbook_id"]))
         teaching: TeachingModel | None = None
         nodes = []
-        issues = []
+        reviews: list[TeachingReview] = []
         if job.action == "extract":
             assert source is not None
-            proposals = [TeachingModelBatch.model_validate_json(canonical_json(v)) for v in values]
+            proposals = [TeachingModelBatch.from_saved(v) for v in values]
             try:
-                teaching, issues = assemble_teaching_draft(proposals, source.nodes)
+                teaching, reviews = assemble_teaching_draft(
+                    turn.request_ref, proposals, source.nodes
+                )
             except RequestError as exc:
                 await self.assistant.finish(
                     run, None, [], f"提炼关系需重新核对：{exc.message}", "needs_input", []
@@ -281,7 +296,7 @@ class EditionActivities:
             entries=[],
             teaching=teaching,
             nodes=nodes,
-            issues=issues,
+            reviews=reviews,
         )
         await self.assistant.finish(
             run,

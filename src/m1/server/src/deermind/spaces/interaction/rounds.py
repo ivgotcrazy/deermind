@@ -332,7 +332,14 @@ class DetectionRounds:
             statement=task.statement.model_dump(mode="json"),
             adoption_ref=UUID(adoption.id),
             purpose="detection",
-            method_conditions=selected.requirement.model_dump(mode="json"),
+            method_conditions={
+                **selected.requirement.model_dump(mode="json"),
+                **task_facts.assessment_conditions(
+                    task.task_ref,
+                    selected.supplied,
+                    task.answer_basis.model_dump(mode="json") if task.answer_basis else None,
+                ),
+            },
             prepared_at=now,
             provided_message_ref=message_id,
         )

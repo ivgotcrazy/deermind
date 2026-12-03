@@ -412,11 +412,16 @@ function submit() {
     return;
   }
   if (kind === 'task') {
+    const selected = mode.value === 'update' ? detail.value?.content : undefined;
+    const existing = selected && 'assessment_basis' in selected ? selected : undefined;
     const body = {
       ...base,
       object_kind: 'task',
       definition: {
         name: name.value.trim(),
+        assessment_basis: existing?.assessment_basis ?? 'methods',
+        task_type: existing?.task_type,
+        knowledge_ref: existing?.knowledge_ref,
         responsibility: contentFor('responsibility'),
         expected_output: contentFor('expected_output'),
         completion_conditions: contentFor('completion_conditions'),

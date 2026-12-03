@@ -68,14 +68,15 @@ class PurposeCheck(FactModel):
 # 缺口绑定目标项、方法版本及方面，供计算目标就绪状态时逐项回查。
 class EvaluationGap(FactModel):
     item_id: UUID
-    method_id: UUID
-    method_version: int
+    method_id: UUID | None = None
+    method_version: int | None = None
     aspect_code: str
     reasons: list[str]
 
 
 # 采用记录回读这份固定快照，后续修改教材或目标不会替换其中的引用。
 class CourseSnapshot(FactModel):
+    course_id: JsonUUID | None = None
     activity_guides: list[ActivityGuide] = Field(default_factory=list[ActivityGuide])
     extraction_id: JsonUUID | None = None
     textbook_title: str

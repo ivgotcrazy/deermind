@@ -26,7 +26,10 @@ import { methodKey } from './methodNames';
 type Schema = components['schemas'];
 type Target = Schema['TargetView'];
 type Claim = Schema['ClaimView'];
-type Goal = Schema['GoalItemDraft'];
+type Goal = Schema['GoalItemDraft'] & {
+  methods: Schema['MethodRequirement'][];
+  aspects: Schema['TargetAspect'][];
+};
 type Association = Schema['ChapterAssociationView'];
 type Chapter = { id: string; title: string; revision: number; tasks: Association[] };
 type Item = { draft: Goal; key: string; claim: Claim };
@@ -144,9 +147,11 @@ const activeItem = computed(
 );
 const complete = (item: Item) =>
   !!item.draft.chapter_refs.length &&
-  !!item.draft.methods.length &&
-  item.draft.methods.every((m) => m.aspects.length > 0) &&
-  (item.draft.method_mode !== 'specified' || item.draft.methods.length === 1);
+  (item.claim.definition.aspect_rules?.length
+    ? !!item.draft.aspects.length
+    : !!item.draft.methods.length &&
+      item.draft.methods.every((m) => m.aspects.length > 0) &&
+      (item.draft.method_mode !== 'specified' || item.draft.methods.length === 1));
 const selections = computed(() =>
   activities.map((a) => guides.value.find((g) => g.id === promptChoices.value[a.id])),
 );
@@ -157,6 +162,16 @@ const ready = computed(() => [
 ]);
 const modeNames = { specified: '指定方法', any_one: '任选一种', each: '每种方法均须达标' };
 function requirement(item: Item) {
+  if (item.claim.definition.aspect_rules?.length)
+    return (
+      item.draft.aspects
+        .map(
+          (a) =>
+            item.claim.definition.aspects.find((x) => x.code === a.aspect_ref.aspect_code)?.label,
+        )
+        .filter(Boolean)
+        .join('、') || '待选评价方面'
+    );
   return (
     item.draft.methods
       .map((m) => {
@@ -296,7 +311,7 @@ async function changeBook(id: string) {
 async function changeBasis(id: string, level: 'edition' | 'model') {
   if (draftItems.value.length) {
     try {
-      await ElMessageBox.confirm('更换版本后需要重新选择任务及方法。', '更换评价依据', {
+      await ElMessageBox.confirm('更换版本后需要重新选择任务和评价方面。', '更换评价依据', {
         confirmButtonText: '更换',
         cancelButtonText: '取消',
       });
@@ -347,7 +362,9 @@ async function toggleTask(id: string, checked: boolean) {
         claim_ref: row.claim_ref,
         chapter_refs: [],
         task_conditions: { description: '' },
-        method_mode: 'each',
+        task_ref: claim.definition.aspect_rules?.length ? claim.definition.task_ref : null,
+        aspects: [],
+        method_mode: claim.definition.aspect_rules?.length ? null : 'each',
         methods: [],
       },
     };
@@ -433,7 +450,7 @@ function select(item: Item, method: Schema['SolutionRef'], checked: boolean) {
     item.draft.method_mode === 'specified' ? [chosen] : [...item.draft.methods, chosen];
 }
 function toggleAspect(
-  method: Schema['MethodRequirement'],
+  method: { aspects: Schema['TargetAspect'][] },
   claim: Claim,
   aspect: string,
   checked: boolean,
@@ -840,12 +857,34 @@ function markPublished() {
                 </div>
               </aside>
               <div class="rules">
-                <p v-if="!activeItem">勾选一个任务后，在这里选择方法和评价方面。</p>
+                <p v-if="!activeItem">勾选一个任务后，在这里选择评价方面。</p>
                 <section v-for="item in activeItem ? [activeItem] : []" :key="item.key">
                   <h3>
                     {{ taskName(item.claim.definition.task_ref, item.claim.definition.title) }}
                   </h3>
-                  <label
+                  <fieldset v-if="item.claim.definition.aspect_rules?.length" class="aspects">
+                    <legend>达标方面</legend>
+                    <div v-for="rule in item.claim.definition.aspect_rules" :key="rule.aspect_code">
+                      <ElCheckbox
+                        :disabled="published"
+                        :model-value="
+                          item.draft.aspects.some(
+                            (a) => a.aspect_ref.aspect_code === rule.aspect_code,
+                          )
+                        "
+                        @change="
+                          toggleAspect(item.draft, item.claim, rule.aspect_code, Boolean($event))
+                        "
+                      >
+                        {{
+                          item.claim.definition.aspects.find((a) => a.code === rule.aspect_code)
+                            ?.label
+                        }}
+                      </ElCheckbox>
+                      <small>{{ rule.evidence_requirements.join('；') }}</small>
+                    </div>
+                  </fieldset>
+                  <label v-else
                     >达标方式
                     <ElSelect
                       v-model="item.draft.method_mode"
@@ -930,7 +969,12 @@ function markPublished() {
             <div v-for="i in draftItems" :key="i.key" class="requirement">
               <strong>{{ i.draft.title }}</strong>
               <p>
-                {{ i.draft.methods.length === 1 ? '使用' : modeNames[i.draft.method_mode] + ' · '
+                {{
+                  !i.draft.method_mode
+                    ? ''
+                    : i.draft.methods.length === 1
+                      ? '使用'
+                      : modeNames[i.draft.method_mode] + ' · '
                 }}{{ requirement(i) }}
               </p>
             </div>

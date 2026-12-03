@@ -20,7 +20,7 @@ class GeneratedQuestion(FactModel):
     title: Title
     statement: QuestionText
     answer_basis: QuestionText
-    method_number: Annotated[int, Field(gt=0)]
+    method_number: Annotated[int, Field(gt=0)] | None = None
     method_body: QuestionText
 
 
@@ -47,7 +47,7 @@ def materialize(
     question_number: int,
 ) -> TaskInstance:
     """校验候选的结构、来源及方法，暂不保存。"""
-    if candidate.method_number > len(methods):
+    if candidate.method_number is None or candidate.method_number > len(methods):
         # 候选引用的方法序号超出本次请求提供的方法范围。
         raise ValueError("Generated question referred to a method outside the request")
     return TaskInstance(

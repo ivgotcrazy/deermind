@@ -81,6 +81,7 @@ class ClaimDefinition(FactModel):
     aspects: list[AspectDefinition] = Field(min_length=1)
     criteria: list[ExecutionCriterion]
     methods: list[MethodDefinition]
+    aspect_rules: list[AspectRule] = Field(default_factory=list[AspectRule])
 
 
 class CreateClaim(FactModel):
@@ -215,7 +216,8 @@ class MethodDecision(Decision):
 class ItemDecision(Decision):
     item_id: UUID
     claim_ref: ClaimRef
-    method_mode: Literal["specified", "any_one", "each"]
+    method_mode: Literal["specified", "any_one", "each"] | None = None
+    aspects: list[AspectDecision] = Field(default_factory=list[AspectDecision])
     methods: list[MethodDecision]
 
 
@@ -240,8 +242,8 @@ class EvidenceSummary(FactModel):
     task_title: str
     claim_id: UUID
     claim_revision: int
-    method_id: UUID
-    method_version: int
+    method_id: UUID | None
+    method_version: int | None
     evidence_ref: Ref
     occurred_at: datetime | None
     source_activity: Literal["detection", "answer", "teaching"] | None
@@ -270,6 +272,8 @@ class BeliefChange(FactModel):
 
 
 class EvidenceView(FactModel):
+    task_instance_ref: Ref | None = None
+    task_use_ref: Ref | None = None
     evidence_id: UUID
     activity_ref: Ref | None = None
     occurred_at: datetime | None = None
@@ -341,8 +345,8 @@ class EvaluationBasisService(Protocol):
         snapshot: UUID,
         claim: UUID,
         revision: int,
-        method: UUID,
-        version: int,
+        method: UUID | None,
+        version: int | None,
         aspect: str,
         after: UUID | None,
         limit: int,
@@ -360,19 +364,23 @@ class EvidenceRule(FactModel):
     evidence: Explanation
 
 
-class MethodStandard(FactModel):
-    method_id: JsonUUID
+class PerformanceStandard(FactModel):
     pass_description: Explanation
     fail_description: Explanation
     unknown_description: Explanation
     aspects: list[EvidenceRule]
 
 
+class MethodStandard(PerformanceStandard):
+    method_id: JsonUUID
+
+
 class TaskStandard(FactModel):
     task_id: JsonUUID
     title: Title
     description: Explanation
-    methods: list[MethodStandard]
+    performance: PerformanceStandard | None = None
+    methods: list[MethodStandard] = Field(default_factory=list[MethodStandard])
 
 
 class AssessmentBatch(FactModel):

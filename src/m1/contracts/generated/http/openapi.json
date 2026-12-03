@@ -1053,6 +1053,360 @@
         ],
         "type": "string"
       },
+      "BankAction": {
+        "enum": [
+          "create",
+          "revise",
+          "approve",
+          "retire",
+          "link",
+          "unlink"
+        ],
+        "type": "string"
+      },
+      "BankCandidates": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BankItemContent"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BankCandidates",
+        "type": "object"
+      },
+      "BankCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BankAction"
+          },
+          "change_note": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankItemContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Version"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "required": [
+          "request_id",
+          "action",
+          "change_note"
+        ],
+        "title": "BankCommand",
+        "type": "object"
+      },
+      "BankItemContent": {
+        "additionalProperties": false,
+        "properties": {
+          "missing_materials": {
+            "items": {
+              "$ref": "#/components/schemas/NonBlank"
+            },
+            "title": "Missing Materials",
+            "type": "array"
+          },
+          "solutions": {
+            "items": {
+              "$ref": "#/components/schemas/WorkedSolution"
+            },
+            "title": "Solutions",
+            "type": "array"
+          },
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "generated": "#/components/schemas/GeneratedOrigin",
+                "manual": "#/components/schemas/ManualOrigin",
+                "textbook": "#/components/schemas/TextbookOrigin"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/TextbookOrigin"
+              },
+              {
+                "$ref": "#/components/schemas/GeneratedOrigin"
+              }
+            ],
+            "title": "Source"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "title": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/BankUnit"
+            },
+            "minItems": 1,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "statement",
+          "source"
+        ],
+        "title": "BankItemContent",
+        "type": "object"
+      },
+      "BankItemList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BankItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "BankItemList",
+        "type": "object"
+      },
+      "BankItemView": {
+        "additionalProperties": false,
+        "properties": {
+          "at_risk_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRef"
+            },
+            "title": "At Risk Tasks",
+            "type": "array"
+          },
+          "content": {
+            "$ref": "#/components/schemas/BankItemContent"
+          },
+          "course_id": {
+            "format": "uuid",
+            "title": "Course Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/BankLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "selected_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Version"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/BankStatus"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "course_id",
+          "item_id",
+          "revision",
+          "version",
+          "selected_version",
+          "status",
+          "content",
+          "links",
+          "at_risk_tasks"
+        ],
+        "title": "BankItemView",
+        "type": "object"
+      },
+      "BankLink": {
+        "additionalProperties": false,
+        "properties": {
+          "can_assess": {
+            "title": "Can Assess",
+            "type": "boolean"
+          },
+          "item_version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "task_ref": {
+            "$ref": "#/components/schemas/TaskRef"
+          },
+          "unit_key": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        },
+        "required": [
+          "item_version",
+          "unit_key",
+          "task_ref",
+          "can_assess"
+        ],
+        "title": "BankLink",
+        "type": "object"
+      },
+      "BankReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "request_ref": {
+            "format": "uuid",
+            "title": "Request Ref",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/BankItemView"
+          }
+        },
+        "required": [
+          "request_ref",
+          "result"
+        ],
+        "title": "BankReceipt",
+        "type": "object"
+      },
+      "BankStatus": {
+        "enum": [
+          "draft",
+          "approved",
+          "retired"
+        ],
+        "type": "string"
+      },
+      "BankTaskAssignment": {
+        "additionalProperties": false,
+        "description": "模型草稿用局部 Task 键固定一道题的修订及可单独判定的设问。",
+        "properties": {
+          "can_assess": {
+            "title": "Can Assess",
+            "type": "boolean"
+          },
+          "item_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "item_version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "task_key": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "unit_key": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        },
+        "required": [
+          "task_key",
+          "item_id",
+          "item_version",
+          "unit_key",
+          "can_assess"
+        ],
+        "title": "BankTaskAssignment",
+        "type": "object"
+      },
+      "BankUnit": {
+        "additionalProperties": false,
+        "properties": {
+          "answer_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "$ref": "#/components/schemas/NonBlank",
+            "default": "whole"
+          },
+          "prompt": {
+            "default": "",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "title": "BankUnit",
+        "type": "object"
+      },
       "BasisView": {
         "additionalProperties": false,
         "properties": {
@@ -1519,6 +1873,121 @@
           "basis_revision"
         ],
         "title": "CandidateRef",
+        "type": "object"
+      },
+      "CapabilityModel": {
+        "additionalProperties": false,
+        "properties": {
+          "item_links": {
+            "items": {
+              "$ref": "#/components/schemas/BankTaskAssignment"
+            },
+            "title": "Item Links",
+            "type": "array"
+          },
+          "knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/ModelKnowledge"
+            },
+            "title": "Knowledge",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/CapabilityTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "knowledge",
+          "tasks"
+        ],
+        "title": "CapabilityModel",
+        "type": "object"
+      },
+      "CapabilityTask": {
+        "additionalProperties": false,
+        "properties": {
+          "chapter_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "completion_conditions": {
+            "title": "Completion Conditions",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "expected_output": {
+            "title": "Expected Output",
+            "type": "string"
+          },
+          "insufficient_example": {
+            "default": "",
+            "title": "Insufficient Example",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "knowledge_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "prerequisites": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingDependency"
+            },
+            "title": "Prerequisites",
+            "type": "array"
+          },
+          "reuse_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Reuse Nodes",
+            "type": "array"
+          },
+          "source_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Source Nodes",
+            "type": "array"
+          },
+          "task_type": {
+            "enum": [
+              "knowledge",
+              "composite"
+            ],
+            "title": "Task Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "task_type",
+          "knowledge_key",
+          "chapter_id",
+          "source_nodes",
+          "description",
+          "expected_output",
+          "completion_conditions"
+        ],
+        "title": "CapabilityTask",
         "type": "object"
       },
       "ChapterAssociationCommand": {
@@ -2001,6 +2470,13 @@
       "ClaimDefinition": {
         "additionalProperties": false,
         "properties": {
+          "aspect_rules": {
+            "items": {
+              "$ref": "#/components/schemas/AspectRule"
+            },
+            "title": "Aspect Rules",
+            "type": "array"
+          },
           "aspects": {
             "items": {
               "$ref": "#/components/schemas/AspectDefinition"
@@ -2971,6 +3447,16 @@
             },
             "title": "Chapters",
             "type": "array"
+          },
+          "course_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "evaluation_gaps": {
             "items": {
@@ -4569,6 +5055,13 @@
             "title": "Related Tasks",
             "type": "array"
           },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingReview"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -4650,6 +5143,16 @@
             "title": "Action",
             "type": "string"
           },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "nodes": {
             "anyOf": [
               {
@@ -4664,8 +5167,23 @@
             ],
             "title": "Nodes"
           },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"
+          },
+          "review_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "revision": {
             "minimum": 1.0,
@@ -4675,7 +5193,7 @@
           "teaching": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TeachingModel"
+                "$ref": "#/components/schemas/CapabilityModel"
               },
               {
                 "type": "null"
@@ -4855,6 +5373,10 @@
             "title": "Number",
             "type": "integer"
           },
+          "pending_review_count": {
+            "title": "Pending Review Count",
+            "type": "integer"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -4901,7 +5423,8 @@
           "status",
           "revision",
           "created_at",
-          "source_count"
+          "source_count",
+          "pending_review_count"
         ],
         "title": "EditionListItem",
         "type": "object"
@@ -5018,13 +5541,27 @@
             "type": "string"
           },
           "method_id": {
-            "format": "uuid",
-            "title": "Method Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Id"
           },
           "method_version": {
-            "title": "Method Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Version"
           },
           "reasons": {
             "items": {
@@ -5036,8 +5573,6 @@
         },
         "required": [
           "item_id",
-          "method_id",
-          "method_version",
           "aspect_code",
           "reasons"
         ],
@@ -5176,13 +5711,27 @@
             "$ref": "#/components/schemas/Ref"
           },
           "method_id": {
-            "format": "uuid",
-            "title": "Method Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Id"
           },
           "method_version": {
-            "title": "Method Version",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method Version"
           },
           "occurred_at": {
             "anyOf": [
@@ -5347,6 +5896,26 @@
             },
             "title": "Source Spans",
             "type": "array"
+          },
+          "task_instance_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_use_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ref"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "verdict": {
             "anyOf": [
@@ -5572,6 +6141,29 @@
         "title": "Finding",
         "type": "object"
       },
+      "GeneratedOrigin": {
+        "additionalProperties": false,
+        "properties": {
+          "check_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "generated_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "kind": {
+            "const": "generated",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "generated_id",
+          "check_id"
+        ],
+        "title": "GeneratedOrigin",
+        "type": "object"
+      },
       "GoalDecision": {
         "additionalProperties": false,
         "properties": {
@@ -5682,6 +6274,13 @@
       "GoalItem": {
         "additionalProperties": false,
         "properties": {
+          "aspects": {
+            "items": {
+              "$ref": "#/components/schemas/TargetAspect"
+            },
+            "title": "Aspects",
+            "type": "array"
+          },
           "chapter_refs": {
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
@@ -5696,13 +6295,20 @@
             "$ref": "#/components/schemas/JsonUUID"
           },
           "method_mode": {
-            "enum": [
-              "specified",
-              "any_one",
-              "each"
+            "anyOf": [
+              {
+                "enum": [
+                  "specified",
+                  "any_one",
+                  "each"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Method Mode",
-            "type": "string"
+            "title": "Method Mode"
           },
           "methods": {
             "items": {
@@ -5714,6 +6320,16 @@
           "task_conditions": {
             "$ref": "#/components/schemas/TaskConditions"
           },
+          "task_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "$ref": "#/components/schemas/Label"
           }
@@ -5723,8 +6339,6 @@
           "claim_ref",
           "chapter_refs",
           "task_conditions",
-          "method_mode",
-          "methods",
           "item_id"
         ],
         "title": "GoalItem",
@@ -5733,6 +6347,13 @@
       "GoalItemDraft": {
         "additionalProperties": false,
         "properties": {
+          "aspects": {
+            "items": {
+              "$ref": "#/components/schemas/TargetAspect"
+            },
+            "title": "Aspects",
+            "type": "array"
+          },
           "chapter_refs": {
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
@@ -5754,13 +6375,20 @@
             ]
           },
           "method_mode": {
-            "enum": [
-              "specified",
-              "any_one",
-              "each"
+            "anyOf": [
+              {
+                "enum": [
+                  "specified",
+                  "any_one",
+                  "each"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Method Mode",
-            "type": "string"
+            "title": "Method Mode"
           },
           "methods": {
             "items": {
@@ -5772,6 +6400,16 @@
           "task_conditions": {
             "$ref": "#/components/schemas/TaskConditions"
           },
+          "task_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "$ref": "#/components/schemas/Label"
           }
@@ -5780,9 +6418,7 @@
           "title",
           "claim_ref",
           "chapter_refs",
-          "task_conditions",
-          "method_mode",
-          "methods"
+          "task_conditions"
         ],
         "title": "GoalItemDraft",
         "type": "object"
@@ -6487,6 +7123,13 @@
       "ItemDecision": {
         "additionalProperties": false,
         "properties": {
+          "aspects": {
+            "items": {
+              "$ref": "#/components/schemas/AspectDecision"
+            },
+            "title": "Aspects",
+            "type": "array"
+          },
           "attainment": {
             "anyOf": [
               {
@@ -6506,13 +7149,20 @@
             "type": "string"
           },
           "method_mode": {
-            "enum": [
-              "specified",
-              "any_one",
-              "each"
+            "anyOf": [
+              {
+                "enum": [
+                  "specified",
+                  "any_one",
+                  "each"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Method Mode",
-            "type": "string"
+            "title": "Method Mode"
           },
           "methods": {
             "items": {
@@ -6538,7 +7188,6 @@
           "reasons",
           "item_id",
           "claim_ref",
-          "method_mode",
           "methods"
         ],
         "title": "ItemDecision",
@@ -6959,9 +7608,33 @@
         "title": "LocalBinding",
         "type": "object"
       },
+      "ManualOrigin": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "manual",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ManualOrigin",
+        "type": "object"
+      },
       "MapTask": {
         "additionalProperties": false,
         "properties": {
+          "assessment_basis": {
+            "default": "methods",
+            "enum": [
+              "methods",
+              "task_requirements"
+            ],
+            "title": "Assessment Basis",
+            "type": "string"
+          },
           "chapter_id": {
             "$ref": "#/components/schemas/JsonUUID"
           },
@@ -7020,6 +7693,17 @@
             },
             "title": "Source Nodes",
             "type": "array"
+          },
+          "task_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Key"
           },
           "task_ref": {
             "$ref": "#/components/schemas/TaskRef"
@@ -8435,11 +9119,11 @@
           }
         },
         "required": [
-          "method_id",
           "pass_description",
           "fail_description",
           "unknown_description",
-          "aspects"
+          "aspects",
+          "method_id"
         ],
         "title": "MethodStandard",
         "type": "object"
@@ -8576,6 +9260,20 @@
           "name": {
             "$ref": "#/components/schemas/Name"
           },
+          "prerequisites": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingDependency"
+            },
+            "title": "Prerequisites",
+            "type": "array"
+          },
+          "reuse_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Reuse Nodes",
+            "type": "array"
+          },
           "source_nodes": {
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
@@ -8601,8 +9299,7 @@
           "source_nodes",
           "description",
           "expected_output",
-          "completion_conditions",
-          "methods"
+          "completion_conditions"
         ],
         "title": "ModelTask",
         "type": "object"
@@ -8738,6 +9435,14 @@
         ],
         "title": "OpenDetectionRound",
         "type": "object"
+      },
+      "OriginKind": {
+        "enum": [
+          "manual",
+          "textbook",
+          "generated"
+        ],
+        "type": "string"
       },
       "OriginalMedia": {
         "enum": [
@@ -8938,6 +9643,35 @@
           "candidate_ref"
         ],
         "title": "ParentBinding",
+        "type": "object"
+      },
+      "PerformanceStandard": {
+        "additionalProperties": false,
+        "properties": {
+          "aspects": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRule"
+            },
+            "title": "Aspects",
+            "type": "array"
+          },
+          "fail_description": {
+            "$ref": "#/components/schemas/Explanation"
+          },
+          "pass_description": {
+            "$ref": "#/components/schemas/Explanation"
+          },
+          "unknown_description": {
+            "$ref": "#/components/schemas/Explanation"
+          }
+        },
+        "required": [
+          "pass_description",
+          "fail_description",
+          "unknown_description",
+          "aspects"
+        ],
+        "title": "PerformanceStandard",
         "type": "object"
       },
       "Position": {
@@ -9597,6 +10331,9 @@
                 "$ref": "#/components/schemas/InstanceView"
               },
               {
+                "$ref": "#/components/schemas/BankItemView"
+              },
+              {
                 "$ref": "#/components/schemas/ChapterAssociationResult"
               },
               {
@@ -9643,7 +10380,7 @@
         "required": [
           "receipt_state"
         ],
-        "title": "ReceiptView[Union[ConfirmationResult, SaveResult, ConfirmKCPathResult, MaterialResult, MaterialTurnResult, AdoptedMaterialResult, IntakeSubmissionView, AnalysisReceipt, IntakeActionResult, InstanceView, ChapterAssociationResult, MaterialDeletionResult, ClaimResult, ConfigResult, TargetDetail, CourseCheckResult, CourseApplyResult, SpaceOpenResult, ActivityControlResult, LearningTurnResult]]",
+        "title": "ReceiptView[Union[ConfirmationResult, SaveResult, ConfirmKCPathResult, MaterialResult, MaterialTurnResult, AdoptedMaterialResult, IntakeSubmissionView, AnalysisReceipt, IntakeActionResult, InstanceView, BankItemView, ChapterAssociationResult, MaterialDeletionResult, ClaimResult, ConfigResult, TargetDetail, CourseCheckResult, CourseApplyResult, SpaceOpenResult, ActivityControlResult, LearningTurnResult]]",
         "type": "object"
       },
       "RequiredFact": {
@@ -9733,6 +10470,14 @@
         ],
         "title": "RetryLearningWork",
         "type": "object"
+      },
+      "ReviewDecision": {
+        "enum": [
+          "resolved",
+          "kept",
+          "reopen"
+        ],
+        "type": "string"
       },
       "ReviseTarget": {
         "additionalProperties": false,
@@ -11800,6 +12545,15 @@
               }
             ]
           },
+          "assessment_basis": {
+            "default": "methods",
+            "enum": [
+              "methods",
+              "task_requirements"
+            ],
+            "title": "Assessment Basis",
+            "type": "string"
+          },
           "boundaries": {
             "anyOf": [
               {
@@ -11902,6 +12656,15 @@
                 "type": "null"
               }
             ]
+          },
+          "assessment_basis": {
+            "default": "methods",
+            "enum": [
+              "methods",
+              "task_requirements"
+            ],
+            "title": "Assessment Basis",
+            "type": "string"
           },
           "boundaries": {
             "anyOf": [
@@ -12198,6 +12961,16 @@
             "title": "Methods",
             "type": "array"
           },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerformanceStandard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "task_id": {
             "$ref": "#/components/schemas/JsonUUID"
           },
@@ -12208,8 +12981,7 @@
         "required": [
           "task_id",
           "title",
-          "description",
-          "methods"
+          "description"
         ],
         "title": "TaskStandard",
         "type": "object"
@@ -12352,6 +13124,13 @@
       "TeachingModel": {
         "additionalProperties": false,
         "properties": {
+          "item_links": {
+            "items": {
+              "$ref": "#/components/schemas/BankTaskAssignment"
+            },
+            "title": "Item Links",
+            "type": "array"
+          },
           "knowledge": {
             "items": {
               "$ref": "#/components/schemas/ModelKnowledge"
@@ -12372,6 +13151,100 @@
           "tasks"
         ],
         "title": "TeachingModel",
+        "type": "object"
+      },
+      "TeachingReview": {
+        "additionalProperties": false,
+        "description": "同一版内身份不变，最近一次决定随教材事件留存。",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "item",
+              "note"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "resolved",
+                  "kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "task_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Task Keys",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail",
+          "kind",
+          "node_ids",
+          "task_keys",
+          "key"
+        ],
+        "title": "TeachingReview",
         "type": "object"
       },
       "TeachingTask": {
@@ -12608,6 +13481,43 @@
           "copyright_page_ref"
         ],
         "title": "TextbookMetadata",
+        "type": "object"
+      },
+      "TextbookOrigin": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "textbook",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUuid"
+            },
+            "minItems": 1,
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "page_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUuid"
+            },
+            "minItems": 1,
+            "title": "Page Ids",
+            "type": "array"
+          },
+          "tree_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          }
+        },
+        "required": [
+          "kind",
+          "tree_id",
+          "node_ids",
+          "page_ids"
+        ],
+        "title": "TextbookOrigin",
         "type": "object"
       },
       "TextbookRow": {
@@ -12986,6 +13896,43 @@
         "maxLength": 4096,
         "minLength": 1,
         "type": "string"
+      },
+      "WorkedSolution": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "kc_refs": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeRef"
+            },
+            "title": "Kc Refs",
+            "type": "array"
+          },
+          "origin": {
+            "enum": [
+              "textbook",
+              "teacher",
+              "system"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "unit_keys": {
+            "items": {
+              "$ref": "#/components/schemas/NonBlank"
+            },
+            "title": "Unit Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "origin"
+        ],
+        "title": "WorkedSolution",
+        "type": "object"
       }
     }
   },
@@ -14672,6 +15619,942 @@
         "summary": "Course Options",
         "tags": [
           "courses-and-spaces"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items": {
+      "get": {
+        "operationId": "domain_list_course_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BankStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OriginKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 40,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankItemList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Items",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/commands": {
+      "post": {
+        "operationId": "domain_manage_course_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Save Item",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/generated-candidates": {
+      "get": {
+        "operationId": "domain_list_generated_item_candidates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Generated Candidates",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/textbook-candidates": {
+      "get": {
+        "operationId": "domain_list_textbook_item_candidates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tree_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tree Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Textbook Candidates",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/{item_id}": {
+      "get": {
+        "operationId": "domain_read_course_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankItemView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Item",
+        "tags": [
+          "course-item-bank"
         ]
       }
     },

@@ -202,7 +202,7 @@ class DetectionPreparation:
             principal = UUID((await store.authorization(db, run.execution_id)).initiator_ref.id)
             items: list[detection_plans.PlanItem] = []
             gaps = list(prepared.gaps)
-            selected: set[Ref] = set()
+            selected: set[str] = set()
             for entry in prepared.groups:
                 # 仅等待已就绪的触发才读取供题结果。
                 result = (
@@ -210,16 +210,16 @@ class DetectionPreparation:
                     if entry.trigger in available
                     else None
                 )
-                if result is None or result[1].task_instance_ref in selected:
+                if result is None or result[1].task_instance_ref.id in selected:
                     # 无结果或题目实例已被选中，记入缺口并跳过。
-                    gaps.append("暂时没有满足该方法和范围的题目。")
+                    gaps.append("暂时没有满足本项达标要求和范围的新题。")
                     continue
                 instance, supplied, _event = result
                 if instance.task_ref != entry.requirement.task_ref:
                     # 供题任务与原要求任务不符，记入缺口并跳过。
                     gaps.append("供题结果与原 Task 不一致。")
                     continue
-                selected.add(supplied.task_instance_ref)
+                selected.add(supplied.task_instance_ref.id)
                 items.append(
                     detection_plans.PlanItem(
                         item_id=str(entry.trigger),

@@ -34,6 +34,7 @@ from deermind.spaces.domain.analysis_facts import REGISTRATIONS as DOMAIN_ANALYS
 from deermind.spaces.domain.facts import DOMAIN_SAVED
 from deermind.spaces.domain.instance_facts import REGISTRATIONS as DOMAIN_INSTANCES
 from deermind.spaces.domain.intake import REGISTRATIONS as DOMAIN_INTAKE
+from deermind.spaces.domain.item_bank.facts import REGISTRATION as COURSE_ITEM_BANK
 from deermind.spaces.domain.kc_path_facts import PATH_REGISTRATIONS
 from deermind.spaces.domain.supply_facts import REGISTRATIONS as TASK_SUPPLY
 from deermind.spaces.evaluation.assessment_models import REGISTRATION as ASSESSMENT_MODEL
@@ -90,6 +91,7 @@ REGISTRATIONS = [
     *DOMAIN_INTAKE,
     *DOMAIN_ANALYSIS,
     *DOMAIN_INSTANCES,
+    COURSE_ITEM_BANK,
     *PATH_REGISTRATIONS,
     CLAIM_DEFINITION,
     ASSESSMENT_MODEL,

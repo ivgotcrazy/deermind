@@ -35,14 +35,14 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "interpret_submission",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_submission", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=1),
+    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=2),
     Ref(owner="evaluation", type="ai_schema", id=INTERPRETATION_REF, version=1),
     interpretation.Interpretation,
 )
 TEACHING = Purpose(
     "interpret_teaching",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_teaching", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=1),
+    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=2),
     PURPOSE.schema_ref,
     interpretation.Interpretation,
 )

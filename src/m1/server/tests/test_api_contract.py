@@ -114,6 +114,7 @@ class ApiContractTests(unittest.IsolatedAsyncioTestCase):
                 "#/components/schemas/ActivityControlResult",
                 "#/components/schemas/AdoptedMaterialResult",
                 "#/components/schemas/AnalysisReceipt",
+                "#/components/schemas/BankItemView",
                 "#/components/schemas/ChapterAssociationResult",
                 "#/components/schemas/ClaimResult",
                 "#/components/schemas/ConfigResult",

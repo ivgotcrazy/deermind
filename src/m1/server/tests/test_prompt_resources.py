@@ -11,6 +11,7 @@ from deermind.abstractions.events import Ref
 from deermind.bootstrap.evaluation_operation import PURPOSE, TEACHING
 from deermind.bootstrap.material_operation import PURPOSE as MATERIAL
 from deermind.bootstrap.prompts import configure_prompts
+from deermind.bootstrap.student_operation import PURPOSE as STUDENT
 from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
 from deermind.spaces.domain.public import RichContent
 from deermind.spaces.domain.rich_content import MathExpression
@@ -31,6 +32,17 @@ class PromptResourceTests(TestCase):
         prompts = configure_prompts()
         self.assertIn("method_source", prompts.read(PURPOSE.prompt_ref, ["instructions"]))
         self.assertIn("教学机会", prompts.read(TEACHING.prompt_ref, ["instructions"]))
+
+    def test_student_prompt_binds_first_turn_practice_and_preserves_pinned_replies(self) -> None:
+        prompts = configure_prompts()
+        latest = prompts.read(STUDENT.prompt_ref, ["instructions"])
+        self.assertIn("question.purpose=practice", latest)
+        self.assertIn("intent=detection", latest)
+        self.assertIn("placement=continue", latest)
+        old = STUDENT.prompt_ref.model_copy(update={"version": 24})
+        self.assertNotEqual(prompts.read(old, ["instructions"]), latest)
+        for part in ("after_round", "after_evaluation", "summary", "check_teaching"):
+            self.assertEqual(prompts.read(old, [part]), prompts.read(STUDENT.prompt_ref, [part]))
 
     def test_default_version_does_not_replace_an_accepted_version(self) -> None:
         first = Ref(owner="evaluation", type="prompt", id="answer", version=1)

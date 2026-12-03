@@ -177,9 +177,7 @@ async def read_basis(
     # 按视图类型分派对应评价依据查询，每种视图要求的引用参数不同。
     if view == "target" and result_id and item_id:
         # 目标视图：按结果与条目定位目标掌握情况。
-        if any((method_id, method_version, aspect_code)) and not all(
-            (method_id, method_version, aspect_code)
-        ):
+        if any((method_id, method_version)) and not all((method_id, method_version, aspect_code)):
             raise RequestError(400, "invalid_request", "请选择完整的方法版本和评价方面。")
         result = await service.target(
             scope_id, result_id, item_id, after, limit, method_id, method_version, aspect_code
@@ -196,7 +194,11 @@ async def read_basis(
         # 处理过程视图：返回单事件的处理轨迹。
         return await service.processing(scope_id, event_id)
     elif view == "belief" and (
-        snapshot_id and claim_id and claim_revision and method_id and method_version and aspect_code
+        snapshot_id
+        and claim_id
+        and claim_revision
+        and (method_id is None) == (method_version is None)
+        and aspect_code
     ):
         # 信念视图：快照、知识主张、方法与方面引用齐全才允许查询。
         result = await service.belief(

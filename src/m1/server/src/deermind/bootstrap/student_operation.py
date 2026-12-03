@@ -38,6 +38,7 @@ from deermind.spaces.interaction.public import PREPARE_DETECTION, QuestionPart
 from deermind.spaces.interaction.reply_candidate import ReplyCandidate
 from deermind.spaces.interaction.student_context import ACKNOWLEDGE_ANSWER, ReadQuestion
 from deermind.spaces.interaction.student_turns import StudentTurns
+from deermind.spaces.interaction.task_facts import assessment_conditions
 from deermind.spaces.interaction.teaching_questions import (
     TeachingCard,
     question_trigger,
@@ -56,7 +57,7 @@ _KEY = "M1_STUDENT_MODEL_KEY"
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=24),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=25),
     Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=11),
     ReplyCandidate,
 )
@@ -68,7 +69,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-21",
+        revision="student-conversation-22",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -625,8 +626,7 @@ class StudentActivities:
         if (
             proposal.question is None
             or proposal.teaching is None
-            or proposal.teaching.placement != "continue"
-            or proposal.intent not in {"explanation", "question_answer"}
+            or (proposal.intent != "explanation" and proposal.intent != "question_answer")
             or proposal.teaching.action != "reply"
         ):
             # 缺题目、教学定位不符或动作不是回复，不触发出题等待。
@@ -637,6 +637,8 @@ class StudentActivities:
             self.service.activity_config,
             run,
             proposal.question,
+            proposal.intent,
+            proposal.teaching.placement,
             self.waits,
             self.domain_for,
         )
@@ -678,10 +680,17 @@ class StudentActivities:
                 task_use_ref=Ref(owner="interaction", type="task_use", id=str(identity)),
                 statement=question.statement,
                 # 仅示范用途附带已解出的解法。
-                worked_solution=solution if request.purpose == "example" else None,
+                worked_solution=(solution or question.answer_basis)
+                if request.purpose == "example"
+                else None,
             ),
             instance_ref=supplied.task_instance_ref,
             method_refs=supplied.matched_method_refs,
+            assessment_conditions=assessment_conditions(
+                question.task_ref,
+                supplied,
+                question.answer_basis.model_dump(mode="json") if question.answer_basis else None,
+            ),
             supply_event_id=cause,
         )
 

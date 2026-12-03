@@ -25,6 +25,27 @@ async def check_methods(
     task = TaskDefinition.model_validate(await require_definition(connection, domain, task_ref))
     detection = task_gaps(task)
     explanation = [*detection]
+    if task.assessment_basis == "task_requirements":
+        # 发布版 Task 身份是课程独有的；只核对当前仍在供题的题目修订和作答单元。
+        covered = await connection.scalar(
+            text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM domain.item_task_link l JOIN domain.bank_entry b
+                    ON (b.course_id,b.item_id,b.selected_version) =
+                       (l.course_id,l.item_id,l.item_version)
+                    WHERE l.task_id=:task AND l.task_version=:version AND l.active AND l.can_assess
+                )
+            """),
+            {"task": task_ref.object_id, "version": task_ref.version},
+        )
+        if not covered:
+            issue = Issue(
+                code="item_coverage_missing",
+                path="/items",
+                message=f"《{task.name}》缺少当前可评价全部要求的课程题。",
+            )
+            detection.append(issue)
+        return explanation, detection
     for method in methods:
         solution = SolutionDefinition.model_validate(
             await require_definition(connection, domain, method)

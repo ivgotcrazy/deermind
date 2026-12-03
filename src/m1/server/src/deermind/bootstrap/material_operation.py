@@ -70,7 +70,7 @@ def material_config() -> ExecutionConfig | None:
         # 未显式启用教材抽取模型，返回空配置关闭该路径。
         return None
     config = ExecutionConfig(
-        revision="material-extraction-7-book-teaching-6",
+        revision="material-extraction-7-book-teaching-8",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -171,9 +171,12 @@ class MaterialWorkflow(PydanticAIWorkflow):
             while True:
                 variant = ""
                 if workflow.patched("material-book-editions"):
+                    prior = str(candidates[-1]) if candidates else None
+                    if candidates and workflow.patched("material-whole-book-task-catalog"):
+                        prior = ",".join(map(str, candidates))
                     variant = await workflow.execute_activity(
                         "material.edition_input",
-                        args=[body, offset, str(candidates[-1]) if candidates else None],
+                        args=[body, offset, prior],
                         result_type=str,
                         **STEP_OPTIONS,
                     )

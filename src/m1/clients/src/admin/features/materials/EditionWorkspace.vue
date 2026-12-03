@@ -25,9 +25,11 @@ import {
 import OriginalPage from '../../../shared/book/OriginalPage.vue';
 import BookTreeEditor from './BookTreeEditor.vue';
 import TeachingTaskEditor from './TeachingTaskEditor.vue';
+import TeachingReviewPanel from './TeachingReviewPanel.vue';
 import { generateBookDraft } from './generation';
 const props = defineProps<{
   book: string;
+  courseId: string;
   bookTitle: string;
   session: BookSession;
   importId: string;
@@ -47,6 +49,29 @@ const page = ref(''),
   createOpen = ref(false),
   sourceTree = ref('');
 const viewingModel = ref(false);
+const reviewOpen = ref(false),
+  reviewKey = ref('');
+const taskEditor = ref<InstanceType<typeof TeachingTaskEditor>>();
+const pendingReviews = computed(() =>
+  (extraction.value?.reviews ?? []).filter((r) => !r.resolution && r.kind !== 'note'),
+);
+function reviewForObject(key: string) {
+  const review = pendingReviews.value.find((r) => r.key === key);
+  if (review) {
+    reviewKey.value = review.key;
+    reviewOpen.value = true;
+    if (review.node_ids?.[0]) selectNode(review.node_ids[0]);
+  }
+}
+function toggleReview(open: boolean) {
+  reviewKey.value = '';
+  reviewOpen.value = open;
+}
+watch(
+  () => extraction.value?.edition_id,
+  () => toggleReview(false),
+  { flush: 'sync' },
+);
 watch(
   () => props.view,
   () => {
@@ -106,7 +131,8 @@ async function pickTree(id?: string, selected?: string) {
   const choices = versions.value.filter(
     (v) => ready(v) && v.kind === 'extraction' && v.tree_id === id,
   );
-  const target = choices.find((v) => v.edition_id === selected) ?? choices[0];
+  const target = selected ? choices.find((v) => v.edition_id === selected) : choices[0];
+  if (selected && !target) throw Error('所选领域模型与教材内容版本不匹配。');
   const nextExtraction = target ? await read(target.edition_id) : undefined;
   tree.value = next;
   extraction.value = nextExtraction;
@@ -131,7 +157,7 @@ function schedulePoll() {
     if (busy.value) return schedulePoll();
     try {
       await loadList();
-      if (props.view === 'work' && !tree.value && trees.value[0])
+      if (props.view === 'work' && !error.value && !tree.value && trees.value[0])
         await pickTree(trees.value[0].edition_id);
     } catch (cause) {
       if (!controller.signal.aborted) {
@@ -143,11 +169,14 @@ function schedulePoll() {
 }
 async function refresh(preferTree?: string, preferExtract?: string) {
   await loadList();
-  const id = preferTree ?? tree.value?.edition_id;
-  await pickTree(
-    (trees.value.find((v) => v.edition_id === id) ?? trees.value[0])?.edition_id,
-    preferExtract ?? extraction.value?.edition_id,
+  const model = versions.value.find(
+    (v) => v.edition_id === preferExtract && v.kind === 'extraction' && ready(v),
   );
+  if (preferExtract && !model) throw Error('指定的领域模型版本无法打开，请从版本列表重新选择。');
+  const id = preferTree ?? model?.tree_id ?? trees.value[0]?.edition_id;
+  if (id && !trees.value.some((v) => v.edition_id === id))
+    throw Error('指定的教材内容版本无法打开。');
+  await pickTree(id, preferExtract);
 }
 async function act(fn: () => Promise<void>, rowId = '') {
   if (busy.value) return;
@@ -191,18 +220,23 @@ async function command(
 ) {
   const result = await post(
     editionPath,
-    { request_id: crypto.randomUUID(), action, revision: v.revision, ...extra },
+    { request_id: crypto.randomUUID(), action, revision: v.revision, reason: '', ...extra },
     { ...options, params: { book: props.book, edition: v.edition_id } },
   );
   await refresh(
-    v.kind === 'tree' ? result.edition_id : (v.tree_id ?? undefined),
-    v.kind === 'extraction' ? result.edition_id : undefined,
+    v.kind === 'tree'
+      ? action === 'discard'
+        ? undefined
+        : result.edition_id
+      : (v.tree_id ?? undefined),
+    v.kind === 'extraction' && action !== 'discard' ? result.edition_id : undefined,
   );
   if (props.view === 'tree') return;
   feedback.value =
     action === 'publish' ? '版本已发布。' : action === 'discard' ? '版本已删除。' : '草稿已保存。';
 }
 async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
+  if (action === 'publish' && v.pending_review_count) return openVersion(v, true);
   const label = action === 'publish' ? '发布' : action === 'discard' ? '删除' : '复制';
   try {
     await ElMessageBox.confirm(
@@ -229,14 +263,17 @@ async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
   }
   await act(() => command(v, action), v.edition_id);
 }
-async function openVersion(v: Info) {
+async function openVersion(v: Info, review = false) {
   await act(async () => {
     await pickTree(
       v.kind === 'tree' ? v.edition_id : v.tree_id!,
       v.kind === 'extraction' ? v.edition_id : undefined,
     );
     if (v.kind === 'extraction' && v.status === 'published') viewingModel.value = true;
-    else emit('work');
+    else {
+      toggleReview(review);
+      emit('work');
+    }
   }, v.edition_id);
 }
 async function generate() {
@@ -278,8 +315,18 @@ function create() {
 async function saveTree(nodes: Node[]) {
   if (tree.value) await command(tree.value, 'edit_tree', { nodes });
 }
-async function saveTasks(teaching: BookTypes['TeachingModel']) {
+async function saveTasks(teaching: BookTypes['CapabilityModel']) {
   if (extraction.value) await command(extraction.value, 'edit_teaching', { teaching });
+}
+async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
+  if (!extraction.value || busy.value) throw Error('请等待当前操作完成。');
+  busy.value = true;
+  try {
+    await command(extraction.value, 'review_teaching', extra);
+    feedback.value = '';
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 <template>
@@ -295,6 +342,8 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
       <p>已发布 · 来源：教材内容 v{{ tree.number }}</p>
       <TeachingTaskEditor
         :key="extraction.edition_id"
+        :course-id="courseId"
+        :session="session"
         :edition="extraction"
         :tree="tree"
         @source="
@@ -371,6 +420,9 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
                     : stateLabels[(row as Info).status]
               }}</ElTag>
               <div v-if="row.failure_reason" class="version-issue">{{ row.failure_reason }}</div>
+              <div v-if="row.status === 'draft' && row.pending_review_count" class="version-issue">
+                发布前还有 {{ row.pending_review_count }} 项需要核对
+              </div>
               <div v-if="actionIssue.id === row.edition_id" role="alert" class="version-issue">
                 {{ actionIssue.message }}
               </div>
@@ -420,7 +472,7 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
                 type="primary"
                 :disabled="busy"
                 @click="confirmAction(row as Info, 'publish')"
-                >发布</ElButton
+                >{{ row.pending_review_count ? '去核对' : '发布' }}</ElButton
               >
               <ElButton
                 v-if="row.status === 'published'"
@@ -471,7 +523,24 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
         /><ElEmpty v-else description="尚无教材内容" :image-size="60" />
       </section>
       <section>
-        <h3>领域模型</h3>
+        <div class="model-heading">
+          <h3>领域模型</h3>
+          <ElButton
+            v-if="extraction?.reviews?.length"
+            size="small"
+            :type="pendingReviews.length ? 'warning' : undefined"
+            plain
+            @click="toggleReview(!reviewOpen)"
+          >
+            {{
+              reviewOpen
+                ? '返回模型'
+                : pendingReviews.length
+                  ? '待核对 ' + pendingReviews.length + ' 项'
+                  : '核对记录'
+            }}
+          </ElButton>
+        </div>
         <ElSelect
           v-if="extracts.length"
           aria-label="领域模型版本"
@@ -489,20 +558,31 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
             :label="title(v)"
             :value="v.edition_id"
         /></ElSelect>
-        <template v-if="tree && extraction"
-          ><p v-for="(issue, i) in extraction.issues" :key="i" role="status">{{ issue }}</p>
-          <ElButton
-            v-if="extraction.status === 'draft' && extraction.issues?.length"
-            :disabled="busy"
-            @click="act(() => command(extraction!, 'review_teaching'))"
-            >确认已逐项核对</ElButton
-          >
+        <template v-if="tree && extraction">
+          <TeachingReviewPanel
+            v-if="reviewOpen"
+            :edition="extraction"
+            :tree="tree"
+            :selected="reviewKey"
+            :busy="busy"
+            :save="saveReview"
+            @close="toggleReview(false)"
+            @select="reviewKey = $event"
+            @source="selectNode"
+            @edit="taskEditor?.show($event)"
+          />
           <TeachingTaskEditor
+            ref="taskEditor"
             :key="extraction.edition_id"
+            :course-id="courseId"
+            :session="session"
             :edition="extraction"
             :tree="tree"
             :save="saveTasks"
+            :list-hidden="reviewOpen"
+            show-reviews
             :chapter="sectionOf(tree.nodes, node)"
+            @review="reviewForObject"
             @source="selectNode"
           />
         </template>
@@ -545,6 +625,16 @@ async function saveTasks(teaching: BookTypes['TeachingModel']) {
 <style scoped>
 .editions {
   margin-top: 18px;
+}
+.model-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.book-columns .model-heading h3 {
+  margin: 0;
 }
 .version-list,
 .book-columns > section {

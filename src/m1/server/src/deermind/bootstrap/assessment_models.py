@@ -97,7 +97,12 @@ class AssessmentAuthoring:
                     actor,
                     receipt.request_ref,
                     row.domain_id,
-                    {entry.task_ref: entry.method_refs for entry in source.entries},
+                    {
+                        entry.task_ref: None
+                        if entry.assessment_basis == "task_requirements"
+                        else entry.method_refs
+                        for entry in source.entries
+                    },
                 )
             event_id = await store_model(
                 db,

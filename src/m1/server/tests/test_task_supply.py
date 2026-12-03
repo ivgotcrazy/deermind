@@ -1,19 +1,25 @@
 """已存题目按固定 Task、方法、用途和学生接触事实筛选。"""
 
+from datetime import UTC, datetime
 from unittest import TestCase
 from uuid import UUID
 
+from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.task_supply import TaskSupplyRequested
+from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
+    GeneratedQuestions,
     QualityChecks,
     QuestionCheck,
     accepted_numbers,
     materialize,
 )
 from deermind.spaces.domain.public import InstanceView
+from deermind.spaces.domain.supply_generation import Basis, verified_questions
 from deermind.spaces.domain.supply_selection import select_instances
+from deermind.spaces.interaction.task_facts import assessment_conditions
 from pydantic import JsonValue
 
 TASK = UUID(int=1)
@@ -86,6 +92,69 @@ def request() -> TaskSupplyRequested:
 
 
 class TaskSupplyTests(TestCase):
+    def test_course_item_freezes_the_actual_unit_and_only_assessable_practice_counts(self) -> None:
+        req = request().model_copy(
+            update={
+                "course_id": UUID(int=14),
+                "purpose": "practice",
+                "claim_aspects": [
+                    Ref(
+                        owner="evaluation",
+                        type="claim",
+                        id=str(SCOPE),
+                        revision=2,
+                        path="independent",
+                    )
+                ],
+            }
+        )
+        task = instance(10).content.task_ref
+        fixed = question_snapshot(task, "求全班人数", "6 人占全班 2/9，全班有多少人？", "27 人")
+        for allowed in (True, False):
+            item, check = freeze_question(
+                req,
+                SCOPE,
+                req.supply_input_ref,
+                UUID(int=20),
+                2,
+                "q1",
+                fixed,
+                "6 人占全班 2/9，全班有多少人？",
+                "27 人",
+                allowed,
+                datetime.now(UTC),
+                link_event=UUID(int=21),
+            )
+            self.assertEqual(item.task_instance_ref.path, f"/supply/{check.artifact_id}")
+            self.assertEqual(check.payload["unit_key"], "q1")
+            conditions = assessment_conditions(task, item, "27 人")
+            self.assertEqual(bool(conditions["assessment_targets"]), allowed)
+            self.assertEqual(item.matched_method_refs, [])
+
+    def test_temporary_example_shows_its_worked_solution_and_keeps_original_answer(self) -> None:
+        req = request().model_copy(update={"course_id": UUID(int=14), "purpose": "example"})
+        task = instance(10).content.task_ref
+        fixed = question_snapshot(task, "求全班人数", "6 人占全班 2/9，全班有多少人？", "27 人")
+        item, check = freeze_question(
+            req,
+            SCOPE,
+            req.supply_input_ref,
+            UUID(int=20),
+            1,
+            "whole",
+            fixed,
+            "6 人占全班 2/9，全班有多少人？",
+            "27 人",
+            True,
+            datetime.now(UTC),
+            generated_by=UUID(int=23),
+            solution="每一份是 3 人，九份是 27 人。",
+        )
+        self.assertEqual(item.task_instance_ref.type, "generated_item")
+        self.assertEqual(check.payload["answer_basis"], "27 人")
+        self.assertIn("九份", str(check.payload["question"]))
+        self.assertNotIn("九份", str(fixed.statement))
+
     def test_generated_question_requires_complete_independent_check(self) -> None:
         checks = QualityChecks(
             checks=[
@@ -98,6 +167,37 @@ class TaskSupplyTests(TestCase):
         self.assertEqual(
             accepted_numbers(QualityChecks(checks=[*checks.checks, checks.checks[0]]), 2), []
         )
+
+    def test_one_missing_question_takes_first_verified_unseen_from_larger_batch(self) -> None:
+        task = instance(10).content.task_ref
+        old = GeneratedQuestion(
+            title="旧题", statement="求甲", answer_basis="3", method_body="除法"
+        )
+        next_one = old.model_copy(update={"statement": "求乙"})
+        extra = old.model_copy(update={"statement": "求丙"})
+        batch = GeneratedQuestions(questions=[old, next_one, extra])
+        checks = QualityChecks(
+            checks=[
+                QuestionCheck(question_number=i, judgment="pass", reason="已核对")
+                for i in (1, 2, 3)
+            ]
+        )
+        old_statement = question_snapshot(
+            task, old.title, old.statement, old.answer_basis
+        ).statement
+        basis = Basis(
+            scope_id=SCOPE,
+            trigger_event_id=SCOPE,
+            task=task,
+            methods=[],
+            existing=[],
+            requested=request().model_copy(update={"course_id": SCOPE}),
+            remaining=1,
+            task_text={},
+            method_text=[],
+            seen_statements=[canonical_json(old_statement.model_dump(mode="json"))],
+        )
+        self.assertEqual(verified_questions(basis, batch, checks), ([], [next_one]))
 
     def test_generation_cannot_choose_method_outside_fixed_request(self) -> None:
         original = instance(20).content

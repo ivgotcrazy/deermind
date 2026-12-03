@@ -11,10 +11,7 @@ from deermind.spaces.domain.public import (
     KnowledgeComponent,
     KnowledgeRef,
     MemberRef,
-    MethodDependency,
     Prerequisite,
-    SolutionDefinition,
-    SolutionRef,
     TaskDefinition,
     TaskRef,
     paragraph,
@@ -39,43 +36,48 @@ def belongs_to_chapter(source: UUID, chapter: UUID, parents: dict[UUID, UUID | N
 
 
 def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
-    """核对原文归属和知识任务配对，返回先导任务在前的发布顺序。"""
+    """校验同版知识配对、章节依据和必备先修，返回先修在前的任务键。"""
     tasks = {t.key: t for t in model.tasks}
     knowledge = {k.key for k in model.knowledge}
     if len(tasks) != len(model.tasks) or len(knowledge) != len(model.knowledge):
         raise invalid("同版任务或知识标识重复。")
     paired: set[str] = set()
     edges: dict[str, set[str]] = {}
-    sections = {n.node_id for n in nodes if n.node_kind in {"section", "chapter", "unit"}}
     parents = {n.node_id: n.parent_id for n in nodes}
+    sections = {n.node_id for n in nodes if n.node_kind in {"section", "chapter", "unit"}}
     for task in tasks.values():
+        if task.methods:
+            raise invalid(f"《{task.name}》含旧版任务方法，请核对任务要求并将具体解法收录到题目。")
         key = task.knowledge_key
         if task.task_type == "knowledge":
-            if key not in knowledge or not key or key in paired:
+            if not key or key not in knowledge or key in paired:
                 raise invalid(f"《{task.name}》须单独对应本版的一个知识。")
             paired.add(key)
         elif key is not None:
-            raise invalid(f"综合任务《{task.name}》不能绑定知识。")
+            raise invalid(f"应用任务《{task.name}》不能直接绑定知识。")
         if task.chapter_id not in sections:
-            raise invalid(f"《{task.name}》的章节不存在。")
-        for source in task.source_nodes:
-            if not belongs_to_chapter(source, task.chapter_id, parents):
-                raise invalid(f"《{task.name}》的原文来源不属于所选章节。")
-        edges[task.key] = set()
-        if len({m.key for m in task.methods}) != len(task.methods):
-            raise invalid(f"《{task.name}》的方法标识重复。")
-        for method in task.methods:
-            seen: set[str] = set()
-            for dep in method.dependencies:
-                target = tasks.get(dep.task_key)
-                if not target or target == task or target.key in seen:
-                    raise invalid(f"《{task.name}》的「{method.name}」引用了缺失、重复或自身任务。")
-                if task.task_type == "knowledge" and target.task_type != "knowledge":
-                    raise invalid(f"《{task.name}》的「{method.name}」只能依赖知识任务。")
-                seen.add(target.key)
-            edges[task.key].update(seen)
+            raise invalid(f"《{task.name}》的主教学章节不存在。")
+        if any(not belongs_to_chapter(s, task.chapter_id, parents) for s in task.source_nodes):
+            raise invalid(f"《{task.name}》的原文来源不属于主教学章节。")
+        if any(s not in parents or s in task.source_nodes for s in task.reuse_nodes):
+            raise invalid(f"《{task.name}》的复用出处缺失或已登记为主教学来源。")
+        deps: set[str] = set()
+        for dep in task.prerequisites:
+            target = tasks.get(dep.task_key)
+            if not target or target.key == task.key or target.key in deps:
+                raise invalid(f"《{task.name}》的前置任务缺失、重复或引用自身。")
+            if task.task_type == "knowledge" and target.task_type != "knowledge":
+                raise invalid(f"知识任务《{task.name}》只能依赖知识任务。")
+            deps.add(target.key)
+        edges[task.key] = deps
     if paired != knowledge:
         raise invalid("每个知识都须有唯一的知识任务。")
+    seen_links: set[tuple[str, UUID, int, str]] = set()
+    for link in model.item_links:
+        binding = (link.task_key, link.item_id, link.item_version, link.unit_key)
+        if link.task_key not in tasks or binding in seen_links:
+            raise invalid("配题引用了缺失的任务或重复的作答单元。")
+        seen_links.add(binding)
     try:
         return list(TopologicalSorter(edges).static_order())
     except CycleError as exc:
@@ -96,29 +98,36 @@ def published_method_id(task_id: UUID, key: str) -> UUID:
 def build_teaching(
     edition: UUID, model: TeachingModel, nodes: list[ContentNode]
 ) -> tuple[list[MapTask], list[tuple[MemberRef, DefinitionContent]], list[ConfirmKCPathRequest]]:
-    """返回章节目录、待发布的领域成员及固定检验路径，供教材发布事务写入。"""
+    """形成同版能力、知识及其课程目录。知识任务直接引用 KC，题目和解法另行维护。"""
     order = validate_model(model, nodes)
     if not order:
         raise invalid("请先添加教学任务。")
+    concepts = {(k.name, k.meaning.strip(), k.applicability.strip()) for k in model.knowledge}
+    if len(concepts) != len(model.knowledge):
+        raise invalid("本版有名称、含义和适用条件全部相同的知识，请合并并保留复用出处。")
+    signatures = {
+        (t.name, t.description.strip(), t.expected_output.strip(), t.completion_conditions.strip())
+        for t in model.tasks
+    }
+    if len(signatures) != len(model.tasks):
+        raise invalid("本版有名称、能力目标及合格要求相同的任务，请合并并保留复用出处。")
     tasks = {t.key: t for t in model.tasks}
-    concepts = {k.key: k for k in model.knowledge}
     refs = {
         key: TaskRef(kind="task", object_id=published_task_id(edition, key), version=1)
         for key in order
     }
-    kcs = {
-        key: KnowledgeRef(kind="kc", object_id=uuid5(edition, "kc:" + key), version=1)
-        for key in concepts
-    }
     members: list[tuple[MemberRef, DefinitionContent]] = []
-    entries: list[MapTask] = []
-    paths: list[ConfirmKCPathRequest] = []
-    for key, concept in concepts.items():
+    kcs = {
+        k.key: KnowledgeRef(kind="kc", object_id=uuid5(edition, "kc:" + k.key), version=1)
+        for k in model.knowledge
+    }
+    names = {k.key: k.name for k in model.knowledge}
+    for concept in model.knowledge:
         if not concept.meaning.strip() or not concept.applicability.strip():
             raise invalid(f"请补充知识《{concept.name}》的含义和适用条件。")
         members.append(
             (
-                kcs[key],
+                kcs[concept.key],
                 KnowledgeComponent(
                     name=concept.name,
                     definition=paragraph(concept.meaning, "definition"),
@@ -126,106 +135,66 @@ def build_teaching(
                 ),
             )
         )
+    entries: list[MapTask] = []
+    sections = {n.node_id for n in nodes if n.node_kind in {"chapter", "section", "unit"}}
+    parents = {n.node_id: n.parent_id for n in nodes}
+    content = {
+        n.node_id
+        for n in nodes
+        if n.node_kind not in {"book", "unit", "chapter", "section", "heading", "group"}
+        and n.content
+    }
     for key in order:
         task = tasks[key]
-        if (
-            not task.methods
-            or not task.source_nodes
-            or not all(
-                x.strip()
-                for x in (task.description, task.expected_output, task.completion_conditions)
-            )
+        if not any(s in content for s in task.source_nodes) or not all(
+            x.strip() for x in (task.description, task.expected_output, task.completion_conditions)
         ):
-            raise invalid(f"请补全《{task.name}》的来源、任务说明、预期产出、完成条件和方法。")
-        ref = refs[key]
+            raise invalid(f"请补全《{task.name}》的教材正文依据、能力目标、预期作品和合格要求。")
+        if task.knowledge_key and not task.insufficient_example.strip():
+            raise invalid(f"请补充《{task.name}》的证据不足示例。")
         direct = kcs[task.knowledge_key] if task.knowledge_key else None
-        methods: list[SolutionRef] = []
-        uses: dict[str, list[SolutionRef]] = {}
-        reasons: dict[str, list[str]] = {}
-        method_kcs: list[list[KnowledgeRef]] = []
-        relevant = [task.knowledge_key] if task.knowledge_key else []
-        for m in task.methods:
-            if not all(x.strip() for x in (m.steps, m.rationale, m.applicability)):
-                raise invalid(f"请补全《{task.name}》方法「{m.name}」的步骤、依据和适用条件。")
-            method = SolutionRef(
-                kind="solution", object_id=published_method_id(ref.object_id, m.key), version=1
-            )
-            methods.append(method)
-            deps: list[MethodDependency] = []
-            used: list[KnowledgeRef] = []
-            for d in m.dependencies:
-                deps.append(MethodDependency(task_ref=refs[d.task_key], reason=d.reason))
-                uses.setdefault(d.task_key, []).append(method)
-                reasons.setdefault(d.task_key, []).append(d.reason)
-                k = tasks[d.task_key].knowledge_key
-                if k:
-                    used.append(kcs[k])
-                    if k not in relevant:
-                        relevant.append(k)
-            method_kcs.append(used)
-            members.append(
-                (
-                    method,
-                    SolutionDefinition(
-                        name=m.name,
-                        approach=paragraph(m.steps, "definition"),
-                        key_process=paragraph(m.steps, "definition"),
-                        rationale=paragraph(m.rationale, "definition"),
-                        applicability=paragraph(m.applicability, "definition"),
-                        dependencies=deps,
-                    ),
-                )
-            )
-            # 只有知识任务直接检验对应知识，复合任务的方法依赖单独记录。
-            if direct:
-                if not task.insufficient_example.strip():
-                    raise invalid(f"请补充《{task.name}》的证据不足示例。")
-                paths.append(
-                    ConfirmKCPathRequest(
-                        request_id=str(edition),
-                        task_ref=ref,
-                        solution_ref=method,
-                        kc_ref=direct,
-                        observable_behavior=task.expected_output,
-                        insufficient_examples=[task.insufficient_example],
-                    )
-                )
-        union = [
-            Prerequisite(
-                task_ref=refs[k],
-                reason="；".join(dict.fromkeys(reasons[k])),
-                applies_to="specified",
-                method_refs=which,
-            )
-            for k, which in uses.items()
+        prerequisites = [
+            Prerequisite(task_ref=refs[d.task_key], reason=d.reason, applies_to="all")
+            for d in task.prerequisites
         ]
         members.append(
             (
-                ref,
+                refs[key],
                 TaskDefinition(
                     name=task.name,
+                    assessment_basis="task_requirements",
                     task_type=task.task_type,
                     knowledge_ref=direct,
                     responsibility=paragraph(task.description, "definition"),
                     expected_output=paragraph(task.expected_output, "definition"),
                     completion_conditions=paragraph(task.completion_conditions, "definition"),
-                    method_refs=methods,
-                    prerequisites=union,
+                    prerequisites=prerequisites,
                 ),
             )
         )
-        entries.append(
-            MapTask(
-                chapter_id=task.chapter_id,
-                task_ref=ref,
-                name=task.name,
-                method_refs=methods,
-                method_names=[m.name for m in task.methods],
-                method_knowledge=method_kcs,
-                knowledge=[kcs[k] for k in relevant],
-                knowledge_names=[concepts[k].name for k in relevant],
-                prerequisites=union,
-                source_nodes=task.source_nodes,
+        sources = {task.chapter_id: task.source_nodes.copy()}
+        for node in task.reuse_nodes:
+            chapter: UUID | None = node
+            while chapter is not None and chapter not in sections:
+                chapter = parents.get(chapter)
+            if chapter is None or node not in content:
+                raise invalid(f"请为《{task.name}》选择有章节归属的复用正文。")
+            sources.setdefault(chapter, []).append(node)
+        for chapter, chapter_sources in sources.items():
+            entries.append(
+                MapTask(
+                    task_key=key,
+                    assessment_basis="task_requirements",
+                    chapter_id=chapter,
+                    task_ref=refs[key],
+                    name=task.name,
+                    method_refs=[],
+                    method_names=[],
+                    method_knowledge=[],
+                    knowledge=[direct] if direct else [],
+                    knowledge_names=[names[task.knowledge_key]] if task.knowledge_key else [],
+                    prerequisites=prerequisites,
+                    source_nodes=chapter_sources,
+                )
             )
-        )
-    return entries, members, paths
+    return entries, members, []

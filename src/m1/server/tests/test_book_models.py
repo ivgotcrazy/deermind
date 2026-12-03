@@ -5,16 +5,20 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.materials.teaching_copy import editable_copy, legacy_review
 from deermind.product.materials.teaching_model import build_teaching
 from deermind.product.public.material_editions import (
+    CapabilityModel,
     ContentNode,
     ModelKnowledge,
     ModelMethod,
     ModelTask,
+    TeachingConcept,
     TeachingDependency,
     TeachingModel,
+    TeachingTask,
 )
-from deermind.spaces.domain.public import TaskRef
+from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.evaluation.assessment_models import definitions
 from deermind.spaces.evaluation.conditions import resolve_conditions
 from deermind.spaces.evaluation.public import (
@@ -24,6 +28,7 @@ from deermind.spaces.evaluation.public import (
     MethodStandard,
     TaskStandard,
 )
+from pydantic import ValidationError
 
 
 class BookModelTests(unittest.TestCase):
@@ -36,6 +41,14 @@ class BookModelTests(unittest.TestCase):
             content=None,
             covered_page_ids=[uuid4()],
         )
+        self.source = self.chapter.model_copy(
+            update={
+                "node_id": uuid4(),
+                "node_kind": "paragraph",
+                "parent_id": self.chapter.node_id,
+                "content": {"text": "部分与整体之比称为分率。"},
+            }
+        )
         self.task = ModelTask(
             key="recognize",
             task_type="knowledge",
@@ -46,17 +59,7 @@ class BookModelTests(unittest.TestCase):
             description="说明单位量",
             expected_output="说明分率",
             completion_conditions="写明部分与整体的关系",
-            source_nodes=[self.chapter.node_id],
-            methods=[
-                ModelMethod(
-                    key="diagram",
-                    name="画图",
-                    steps="标出单位量",
-                    rationale="比较同一量",
-                    applicability="已知整体",
-                    dependencies=[],
-                )
-            ],
+            source_nodes=[self.source.node_id],
         )
         self.model = TeachingModel(
             knowledge=[
@@ -74,105 +77,182 @@ class BookModelTests(unittest.TestCase):
         first, second = uuid4(), uuid4()
 
         def ident(edition: UUID) -> TaskRef:
-            entries, _, _ = build_teaching(edition, self.model, [self.chapter])
+            entries, _, _ = build_teaching(edition, self.model, [self.chapter, self.source])
             return entries[0].task_ref
 
         self.assertEqual(ident(first), ident(first))
         self.assertNotEqual(ident(first), ident(second))
 
-    def test_broken_graph_and_missing_source_rejected(self) -> None:
+    def test_course_capability_is_published_without_a_solution(self) -> None:
+        entries, members, paths = build_teaching(uuid4(), self.model, [self.chapter, self.source])
+        self.assertEqual(entries[0].assessment_basis, "task_requirements")
+        self.assertEqual([ref.kind for ref, _ in members], ["kc", "task"])
+        self.assertEqual(entries[0].method_refs, [])
+        self.assertEqual(paths, [])
+
+    def test_broken_graph_and_missing_evidence_rejected(self) -> None:
         dep = TeachingDependency(task_key=self.task.key, reason="准备")
         for changes in (
             {"source_nodes": [uuid4()]},
+            {"source_nodes": [self.chapter.node_id]},
             {"knowledge_key": "unknown"},
-            {"methods": [self.task.methods[0].model_copy(update={"dependencies": [dep]})]},
+            {"prerequisites": [dep]},
         ):
             model = self.model.model_copy(update={"tasks": [self.task.model_copy(update=changes)]})
             with self.subTest(changes=changes), self.assertRaises(RequestError):
-                build_teaching(uuid4(), model, [self.chapter])
+                build_teaching(uuid4(), model, [self.chapter, self.source])
 
-    def test_dependency_belongs_to_one_method_and_rename_preserves_identity(self) -> None:
-        first = self.task.methods[0]
-        uses = first.model_copy(
-            update={"dependencies": [TeachingDependency(task_key=self.task.key, reason="识别分率")]}
+    def test_old_method_is_readable_but_cannot_be_submitted_as_a_capability(self) -> None:
+        method = ModelMethod(
+            key="diagram",
+            name="画图",
+            steps="标出单位量",
+            rationale="等份",
+            applicability="整体已知",
+            dependencies=[],
         )
-        other = first.model_copy(update={"key": "other", "name": "直接测量"})
+        old = self.model.model_copy(
+            update={
+                "tasks": [self.task.model_copy(update={"methods": [method]})],
+            }
+        )
+        with self.assertRaises(ValidationError):
+            CapabilityModel.model_validate(old.model_dump())
+        converted = editable_copy(old)
+        assert converted is not None
+        self.assertEqual(old.tasks[0].methods, [method])
+        self.assertEqual(converted.tasks[0].methods, [])
+        self.assertTrue(legacy_review(old))
+        self.assertEqual(legacy_review(converted), [])
+
+    def test_direct_prerequisites_and_rename_preserve_task_identity(self) -> None:
         composite = self.task.model_copy(
             update={
                 "key": "apply",
                 "name": "计算",
                 "task_type": "composite",
                 "knowledge_key": None,
-                "methods": [uses, other],
+                "prerequisites": [TeachingDependency(task_key=self.task.key, reason="识别分率")],
             }
         )
         model = self.model.model_copy(update={"tasks": [composite, self.task]})
+        nodes = [self.chapter, self.source]
         edition = uuid4()
-        entries, _, _ = build_teaching(edition, model, [self.chapter])
-        target = next(e for e in entries if e.name == "计算")
-        self.assertEqual(target.prerequisites[0].method_refs, [target.method_refs[0]])
-        self.assertEqual(target.method_knowledge[1], [])
+        entries, _, _ = build_teaching(edition, model, nodes)
+        target = entries[-1]
+        self.assertEqual(target.prerequisites[0].task_ref, entries[0].task_ref)
+        self.assertEqual(target.prerequisites[0].applies_to, "all")
+        self.assertEqual(target.prerequisites[0].method_refs, [])
         renamed = composite.model_copy(update={"name": "改名"})
         result, _, _ = build_teaching(
-            edition, model.model_copy(update={"tasks": [self.task, renamed]}), [self.chapter]
+            edition, model.model_copy(update={"tasks": [self.task, renamed]}), nodes
         )
         self.assertEqual(result[-1].task_ref, target.task_ref)
         reverse = self.task.model_copy(
-            update={
-                "methods": [
-                    first.model_copy(
-                        update={
-                            "dependencies": [TeachingDependency(task_key="apply", reason="无效")]
-                        }
-                    )
-                ]
-            }
+            update={"prerequisites": [TeachingDependency(task_key="apply", reason="无效")]}
         )
         with self.assertRaisesRegex(RequestError, "知识任务"):
-            build_teaching(
-                edition, model.model_copy(update={"tasks": [reverse, composite]}), [self.chapter]
-            )
+            build_teaching(edition, model.model_copy(update={"tasks": [reverse, composite]}), nodes)
         for tasks in ([composite], [self.task, self.task.model_copy(update={"key": "second"})]):
             with self.assertRaises(RequestError):
-                build_teaching(edition, model.model_copy(update={"tasks": tasks}), [self.chapter])
+                build_teaching(edition, model.model_copy(update={"tasks": tasks}), nodes)
 
-    def test_cross_chapter_dependency_and_indirect_cycle(self) -> None:
+    def test_old_repeated_knowledge_preserves_chapters_and_distinct_meanings(self) -> None:
         second = self.chapter.model_copy(update={"node_id": uuid4()})
-        first_method = self.task.methods[0]
-
-        def method_to(key: str) -> ModelMethod:
-            return first_method.model_copy(
-                update={"dependencies": [TeachingDependency(task_key=key, reason="先辨认单位量")]}
-            )
-
-        later = self.task.model_copy(
+        later = self.source.model_copy(update={"node_id": uuid4(), "parent_id": second.node_id})
+        concept = TeachingConcept(
+            name="分率",
+            meaning="部分量与整体量之比",
+            applicability="同单位",
+            observable_behavior="解释谁占谁的几分之几",
+            insufficient_example="只报得数",
+            test_method="画图",
+        )
+        first = TeachingTask(
+            name="辨认基准量",
+            chapter_id=self.chapter.node_id,
+            source_nodes=[self.source.node_id],
+            description="说明基准量",
+            expected_output="指出整体",
+            completion_conditions="所指符合题意",
+            methods=[],
+            prerequisites=[],
+            direct_knowledge=[concept],
+        )
+        follow = first.model_copy(
             update={
-                "key": "later",
-                "task_type": "composite",
-                "knowledge_key": None,
+                "name": "列式求整体量",
                 "chapter_id": second.node_id,
-                "source_nodes": [second.node_id],
-                "methods": [method_to(self.task.key)],
+                "source_nodes": [later.node_id],
+                "prerequisites": [first.name],
+                "direct_knowledge": [
+                    concept,
+                    concept.model_copy(
+                        update={"meaning": "变化量与原量之比", "observable_behavior": "说明变化率"}
+                    ),
+                ],
             }
         )
-        third = later.model_copy(update={"key": "third", "methods": [method_to("later")]})
-        nodes = [self.chapter, second]
-        edition = uuid4()
-        graph = self.model.model_copy(update={"tasks": [third, later, self.task]})
-        entries, _, _ = build_teaching(edition, graph, nodes)
-        self.assertEqual(entries[1].prerequisites[0].task_ref, entries[0].task_ref)
-        for dependency in ("third", "absent"):
-            invalid = later.model_copy(update={"methods": [method_to(dependency)]})
-            with self.subTest(dependency=dependency), self.assertRaises(RequestError):
+        copied = editable_copy([first, follow])
+        assert copied is not None
+        self.assertEqual(len(copied.knowledge), 2)
+        paired, distinct, before, after = copied.tasks
+        self.assertEqual(paired.source_nodes, [self.source.node_id])
+        self.assertEqual(paired.reuse_nodes, [later.node_id])
+        self.assertEqual(distinct.chapter_id, second.node_id)
+        self.assertNotEqual(paired.knowledge_key, distinct.knowledge_key)
+        self.assertEqual([p.task_key for p in after.prerequisites], [before.key])
+        self.assertEqual(first.source_nodes, [self.source.node_id])
+        entries, _, _ = build_teaching(uuid4(), copied, [self.chapter, self.source, second, later])
+        self.assertEqual(
+            {e.chapter_id for e in entries if e.task_key == paired.key},
+            {self.chapter.node_id, second.node_id},
+        )
+
+    def test_cross_chapter_reuse_and_indirect_cycle(self) -> None:
+        second = self.chapter.model_copy(update={"node_id": uuid4()})
+        reused = self.source.model_copy(update={"node_id": uuid4(), "parent_id": second.node_id})
+        nodes = [self.chapter, self.source, second, reused]
+        first = self.task.model_copy(update={"reuse_nodes": [reused.node_id]})
+        later = first.model_copy(
+            update={
+                "key": "later",
+                "name": "求部分量",
+                "task_type": "composite",
+                "knowledge_key": None,
+                "reuse_nodes": [],
+                "prerequisites": [TeachingDependency(task_key=first.key, reason="先辨认单位量")],
+            }
+        )
+        third = later.model_copy(
+            update={
+                "key": "third",
+                "name": "根据分率比较数量",
+                "prerequisites": [TeachingDependency(task_key=later.key, reason="准备")],
+            }
+        )
+        graph = self.model.model_copy(update={"tasks": [third, later, first]})
+        entries, members, _ = build_teaching(uuid4(), graph, nodes)
+        self.assertEqual(entries[0].task_ref, entries[1].task_ref)
+        self.assertEqual(entries[1].chapter_id, second.node_id)
+        self.assertEqual(len([r for r, _ in members if r.kind == "task"]), 3)
+        for target in ("third", "absent"):
+            damaged = later.model_copy(
+                update={
+                    "prerequisites": [TeachingDependency(task_key=target, reason="错误")],
+                }
+            )
+            with self.subTest(target=target), self.assertRaises(RequestError):
                 build_teaching(
-                    edition, graph.model_copy(update={"tasks": [self.task, invalid, third]}), nodes
+                    uuid4(), graph.model_copy(update={"tasks": [first, damaged, third]}), nodes
                 )
 
     def test_distinct_assessment_sets_cannot_share_claim_identity(self) -> None:
-        entries, _, _ = build_teaching(uuid4(), self.model, [self.chapter])
-        entry = entries[0]
+        # 历史评估标准按方法组织；原来固定的版本应能继续解析。
+        task_ref = TaskRef(kind="task", object_id=uuid4(), version=1)
+        method_ref = SolutionRef(kind="solution", object_id=uuid4(), version=1)
         method = MethodStandard(
-            method_id=entry.method_refs[0].object_id,
+            method_id=method_ref.object_id,
             pass_description="说明单位量",
             fail_description="混淆单位量",
             unknown_description="缺少作答",
@@ -182,7 +262,7 @@ class BookModelTests(unittest.TestCase):
             ],
         )
         standard = TaskStandard(
-            task_id=entry.task_ref.object_id,
+            task_id=task_ref.object_id,
             title=self.task.name,
             description="说明单位量",
             methods=[method],
@@ -197,7 +277,7 @@ class BookModelTests(unittest.TestCase):
             created_at=datetime.now(UTC),
             claims=[standard],
         )
-        expected = dict(zip([entry.task_ref], [entry.method_refs], strict=True))
+        expected = dict(zip([task_ref], [[method_ref]], strict=True))
         domain = uuid4()
         ref, definition = definitions(model, domain, expected)[0]
         for rule in definition.methods[0].aspect_rules:

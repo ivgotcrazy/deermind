@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
-from uuid import UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from deermind.abstractions.events import EventDraft, FactModel, Ref
 from deermind.abstractions.executions import Execution, RunInput
@@ -17,9 +17,11 @@ from deermind.product.public.courses import CourseSnapshot
 from deermind.spaces.domain.public import TaskRef
 from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import history, task_facts
+from deermind.spaces.interaction.blueprints import entry_node
 from deermind.spaces.interaction.conversation import Conversation, draft, ref
 from deermind.spaces.interaction.public import ActivityView, QuestionPart
 from deermind.spaces.interaction.supply_wait import PROBE
+from pydantic import Field, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -39,6 +41,7 @@ class TeachingCard(FactModel):
     instance_ref: Ref
     method_refs: list[Ref]
     supply_event_id: UUID
+    assessment_conditions: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
 def teaching_options(course: CourseSnapshot) -> list[TaskRef]:
@@ -46,8 +49,7 @@ def teaching_options(course: CourseSnapshot) -> list[TaskRef]:
     options: dict[tuple[UUID, int], TaskRef] = {}
     for chapter in course.chapters:
         for link in chapter.associations:
-            # 只收集启用且带方法的关联，按任务编号+版本去重。
-            if link.active and link.method_refs:
+            if link.active and (link.method_refs or course.course_id):
                 options[(link.task_ref.object_id, link.task_ref.version)] = link.task_ref
     return list(options.values())
 
@@ -58,8 +60,7 @@ def teaching_sources(course: CourseSnapshot, task: TaskRef) -> tuple[list[Ref], 
     sources: list[Ref] = []
     for chapter in course.chapters:
         for link in chapter.associations:
-            # 跳过未启用、任务不符或无方法的关联。
-            if not link.active or link.task_ref != task or not link.method_refs:
+            if not link.active or link.task_ref != task:
                 continue
             sources.append(link.association_ref)
             for method in link.method_refs:
@@ -83,7 +84,7 @@ async def wait_for_question(
     waits: Waits,
     run: RunInput,
     work: Execution,
-    leaf: ActivityView,
+    activity_ref: Ref | None,
     course: CourseSnapshot,
     question: TeachingQuestion,
     domain_for: Callable[[AsyncConnection, UUID], Awaitable[UUID]],
@@ -92,8 +93,8 @@ async def wait_for_question(
 ) -> Wait | None:
     """按采用快照中的任务与方法登记供题及其等待，时间不足时放弃。"""
     methods, sources = teaching_sources(course, question.task)
-    if not methods:
-        # 该任务在课程中没有可用方法，不发起供题。
+    course_id = course.course_id if not methods else None
+    if not sources or not (course_id or methods):
         return None
     now = await db.scalar(text("SELECT clock_timestamp()"))
     deadline = min(now + timedelta(seconds=180), run.deadline_at - timedelta(seconds=20))
@@ -117,11 +118,35 @@ async def wait_for_question(
                 {"scope": scope},
             )
         ).all()
+        goals = [
+            goal
+            for goal in course.items
+            if course_id and question.purpose == "practice" and goal.task_ref == question.task
+        ]
+        conditions = list(
+            dict.fromkeys(
+                goal.task_conditions.description
+                for goal in goals
+                if goal.task_conditions.description
+            )
+        )
         requested = TaskSupplyRequested(
             request_ref=owner,
             supply_input_ref=work.input_ref,
             domain_id=await domain_for(db, scope),
-            activity_ref=ref("activity", leaf.activity_ref.activity_id, leaf.activity_ref.revision),
+            course_id=course_id,
+            claim_aspects=[
+                Ref(
+                    owner="evaluation",
+                    type="claim",
+                    id=str(goal.claim_ref.claim_id),
+                    revision=goal.claim_ref.revision,
+                    path=aspect.aspect_ref.aspect_code,
+                )
+                for goal in goals
+                for aspect in goal.aspects
+            ],
+            activity_ref=activity_ref,
             purpose=question.purpose,
             task_ref=Ref(
                 owner="domain",
@@ -131,7 +156,7 @@ async def wait_for_question(
             ),
             allowed_method_refs=methods,
             assessment_constraints_ref=owner,
-            assessment_constraints=None,
+            assessment_constraints="\n".join(conditions) or None,
             method_source_refs=sources,
             exposure_refs=[
                 Ref(owner="interaction", type="task_use_event", id=str(item.source_event_id))
@@ -184,7 +209,8 @@ def presented_card(
         adoption_ref=adoption,
         purpose=card.part.purpose,
         method_conditions={
-            "method_refs": [item.model_dump(mode="json") for item in card.method_refs]
+            "method_refs": [item.model_dump(mode="json") for item in card.method_refs],
+            **card.assessment_conditions,
         },
         prepared_at=message.committed_at,
         provided_message_ref=message.message_id,
@@ -214,6 +240,8 @@ async def request_question(
     activity_config: ActivityConfig,
     run: RunInput,
     question: TeachingQuestion,
+    intent: Literal["explanation", "question_answer"],
+    placement: str,
     waits: Waits,
     domain_for: Callable[[AsyncConnection, UUID], Awaitable[UUID]],
 ) -> WaitCall | None:
@@ -221,24 +249,53 @@ async def request_question(
     async with conversation.engine.connect() as db:
         work = await store.load(db, run.execution_id)
         active = (await history.current(db, work.scope_id)).current_activity
-        # 仅讲解与答疑类活动可发起例题/练习供题。
-        if active is None or active.type not in {"explanation", "question_answer"}:
+        first_turn = active is None or active.type == "free_chat"
+        if first_turn:
+            # 首轮先供题，题卡由同一次执行在创建正式活动后呈现。
+            bundle = (
+                await db.execute(
+                    text(
+                        "SELECT adoption_ref,guide_ref FROM interaction.context_bundles "
+                        "WHERE bundle_id=:id AND scope_id=:scope AND guide_ref IS NOT NULL"
+                    ),
+                    {
+                        "id": uuid5(NAMESPACE_URL, f"{run.execution_id}:{intent}:entry"),
+                        "scope": work.scope_id,
+                    },
+                )
+            ).one_or_none()
+            if bundle is None:
+                return None
+            adoption, kind, settings = bundle.adoption_ref, intent, bundle.guide_ref
+        elif (
+            active and active.type in {"explanation", "question_answer"} and placement == "continue"
+        ):
+            state = await history.activity_at(db, work.scope_id, active.activity_ref.activity_id)
+            adoption, kind, settings = (
+                state.identity.adoption_ref,
+                active.type,
+                state.identity.settings_id,
+            )
+        else:
             return None
-        state = await history.activity_at(db, work.scope_id, active.activity_ref.activity_id)
-    config, course = await activity_config(
-        work.scope_id, state.identity.adoption_ref, active.type, state.identity.settings_id
+    config, course = await activity_config(work.scope_id, adoption, kind, settings)
+    if config is None:
+        return None
+    blueprint = config.definition.blueprint
+    node = (
+        entry_node(blueprint)
+        if first_turn
+        else next(
+            (node for node in blueprint.nodes if active and node.node_id == active.node_id), None
+        )
     )
-    # 当前蓝图节点须授权 reply，才允许出题。
-    if config is None or not any(
-        node.node_id == active.node_id and "reply" in node.allowed_actions
-        for node in config.definition.blueprint.nodes
-    ):
+    if node is None or "reply" not in node.allowed_actions:
         return None
     async with conversation.engine.begin() as db:
         work = await store.active(db, registry, run, "step")
         leaf = (await history.current(db, work.scope_id)).current_activity
         # 事务内重新读叶活动，与初次判定不一致则中止，避免活动已切换。
-        if leaf is None or active.activity_ref != leaf.activity_ref:
+        if (leaf.activity_ref if leaf else None) != (active.activity_ref if active else None):
             return None
         principal = UUID((await store.authorization(db, run.execution_id)).initiator_ref.id)
         request_id = await db.scalar(
@@ -254,7 +311,9 @@ async def request_question(
             waits,
             run,
             work,
-            leaf,
+            ref("activity", leaf.activity_ref.activity_id, leaf.activity_ref.revision)
+            if leaf and not first_turn
+            else None,
             course,
             question,
             domain_for,

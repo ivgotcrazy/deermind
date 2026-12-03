@@ -107,13 +107,9 @@ bash scripts/deploy.sh --kubeconfig /root/.kube/deermind-m1.yaml \
 
 后续应用版本只升级`deermind-app`，不重装已完成的初始化Job。改namespace时先审阅配置，再用新的初始化release显式创建。部署入口不改变默认context，不安装或升级PG、Temporal、NATS。
 
-```bash
-kubectl --kubeconfig=/root/.kube/deermind-m1.yaml --context=deermind-m1 \
-  --namespace=deermind-m1 port-forward service/deermind-app-client 5184:8080 \
-  --address=127.0.0.1
-```
+浏览器访问已部署的[学生端](http://127.0.0.1:5184/student/)和[管理端](http://127.0.0.1:5184/admin/)。入口安装、登录启动项及排查方法见[本机浏览器入口](README.md#本机浏览器入口)。
 
-保持该终端运行，打开`http://127.0.0.1:5184/student/`或`/admin/`。本轮仅启动页，不代表学习或管理功能完成；不复用原型的5182端口。
+2026-12-02 在现有 K3s 切换到 Traefik 后，Windows Chrome 分别完成管理端和学生端登录，两个会话均返回对应角色。学生端 WebSocket 成功协商 `deermind.v1`。重启 WSL 监听单元并停止转发服务后，下一次访问自动启动服务。向节点公共 HTTP 端口发送 `Host: localhost` 请求返回 404。
 
 Worker配置：namespace=`dm-local-wsl`，队列=`dm.local-wsl.application`，执行并发2／4；拉取各2、缓存8、线程池2／4按W02候选接线，随本增量评审。就绪文件只表示启动校验通过，持续执行能力仍须通过探测与后续运行机制验证。
 

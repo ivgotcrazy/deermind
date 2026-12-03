@@ -119,6 +119,9 @@ watch(
           .filter(Boolean)
           .join(' · ')
       }}</small>
+      <small v-if="row.detail.task_instance_ref?.version"
+        >题目版本 v{{ row.detail.task_instance_ref.version }}</small
+      >
       <p>{{ row.detail.reason }}</p>
       <blockquote v-for="(span, i) in row.detail.source_spans" :key="i">
         {{ span.quote }}

@@ -18,7 +18,7 @@ type Qualification = Literal["eligible", "ineligible", "unknown"]
 type Verdict = Literal["positive", "negative"]
 type Wording = Annotated[str, Field(min_length=1, max_length=768)]
 type Index = Annotated[int, Field(ge=1)]
-type HistoryKey = tuple[UUID, int, UUID, int, str]
+type HistoryKey = tuple[UUID, int, UUID | None, int | None, str]
 
 
 # 材料编号以本次冻结的清单为准，引文必须能在该材料的正式原文中定位。
@@ -80,7 +80,7 @@ class ConditionFact(FactModel):
 # 资格与正反证区分保存；教学机会可合格而无作答观测结论。
 class CheckedEvidence(FactModel):
     claim_ref: ClaimRef
-    method_ref: SolutionRef
+    method_ref: SolutionRef | None
     aspect_code: str
     rule_ref: Ref
     execution_checks: list[ExecutionCheck]
@@ -98,7 +98,7 @@ class Choice:
     """把固定 Claim、方法版本、评价方面和可用判据绑定为一个模型可选分项。"""
 
     claim: ClaimRef
-    method: SolutionRef
+    method: SolutionRef | None
     aspect: str
     criterion_ids: tuple[UUID, ...]
     definition: dict[str, JsonValue]
@@ -111,6 +111,22 @@ def choices(bundle: EvaluationMaterials) -> list[Choice]:
     for candidate in bundle.record.input.candidate_scope:
         definition = definitions[candidate.claim_ref]
         criteria = {criterion.criterion_id: criterion for criterion in definition.criteria}
+        for rule in definition.aspect_rules:
+            if rule.aspect_code in candidate.aspect_codes:
+                options.append(
+                    Choice(
+                        candidate.claim_ref,
+                        None,
+                        rule.aspect_code,
+                        tuple(criteria),
+                        {
+                            "task_title": definition.title,
+                            "task_ref": definition.task_ref.model_dump(mode="json"),
+                            "rule": rule.model_dump(mode="json"),
+                            "criteria": [c.model_dump(mode="json") for c in criteria.values()],
+                        },
+                    )
+                )
         allowed = {
             (item.method_ref.object_id, item.method_ref.version) for item in candidate.methods
         }
@@ -224,7 +240,10 @@ def _independence(bundle: EvaluationMaterials, external_help: bool) -> str | Non
     if not isinstance(basis, dict) or basis.get("help_event_ids") is None:
         return "help_history_unknown"
     # 非检测模式或无轮次引用，本轮不构成独立作答场景。
-    if basis.get("mode") != "detection" or bundle.source.round_ref is None:
+    if basis.get("mode") == "practice" and bundle.source.assessment_targets is not None:
+        if bundle.source.task_use_ref is None:
+            return "task_use_missing"
+    elif basis.get("mode") != "detection" or bundle.source.round_ref is None:
         return "not_an_independent_round"
     # 轮次事实本身缺失，独立性无法核验。
     if "round_facts_missing" in bundle.source.missing_reasons:
@@ -241,6 +260,10 @@ def _independence(bundle: EvaluationMaterials, external_help: bool) -> str | Non
         for item in bundle.source.materials
     ):
         return "substantive_help"
+    if basis.get("mode") == "practice" and any(
+        material.role == "provided_help" for material in bundle.source.materials
+    ):
+        return "practice_help_unverified"
     # 既往任务使用记录缺失，暴露情况未知。
     if basis.get("prior_task_use_event_ids") is None:
         return "prior_exposure_unknown"
@@ -254,8 +277,8 @@ def _history_key(choice: Choice) -> HistoryKey:
     return (
         choice.claim.claim_id,
         choice.claim.revision,
-        choice.method.object_id,
-        choice.method.version,
+        choice.method.object_id if choice.method else None,
+        choice.method.version if choice.method else None,
         choice.aspect,
     )
 
@@ -288,6 +311,8 @@ def check(
         if candidate.method_source is None:
             continue
         choice = options[candidate.choice - 1]
+        if choice.method is None:
+            continue
         source = _span(materials, candidate.method_source, kind)
         identity = (choice.claim.claim_id, str(source.ref.event_id), source.quote)
         methods.setdefault(identity, set()).add(choice.method.object_id)
@@ -298,7 +323,9 @@ def check(
         choice = options[candidate.choice - 1]
         fragment = [_span(materials, quote, kind) for quote in candidate.source_spans]
         signature = (
-            _span(materials, candidate.method_source, kind) if candidate.method_source else None
+            _span(materials, candidate.method_source, kind)
+            if candidate.method_source and choice.method
+            else None
         )
         checks = candidate.execution_checks
         for criterion in checks:
@@ -315,9 +342,14 @@ def check(
             bundle, interpretation, candidate, choice, fragment, verified
         )
         # 合格但解法缺少归属依据，或同一引文被多个解法共用，降级为未归属。
-        if qualification == "eligible" and (
-            signature is None
-            or len(methods[choice.claim.claim_id, str(signature.ref.event_id), signature.quote]) > 1
+        if (
+            choice.method is not None
+            and qualification == "eligible"
+            and (
+                signature is None
+                or len(methods[choice.claim.claim_id, str(signature.ref.event_id), signature.quote])
+                > 1
+            )
         ):
             qualification, reason = "unknown", "method_unattributed"
         verdict: Verdict | None = None
@@ -331,7 +363,11 @@ def check(
             rule_ref=Ref(
                 owner="evaluation",
                 type="aspect_rule",
-                id=f"{choice.claim.claim_id}:{choice.method.object_id}:{choice.aspect}",
+                id=(
+                    f"{choice.claim.claim_id}:{choice.method.object_id}:{choice.aspect}"
+                    if choice.method
+                    else f"{choice.claim.claim_id}:{choice.aspect}"
+                ),
                 revision=choice.claim.revision,
             ),
             execution_checks=checks,
@@ -344,7 +380,9 @@ def check(
             qualification=qualification,
             verdict=verdict,
             reason_codes=[reason],
-            reason=candidate.reason,
+            reason="作答前已收到教学回复，无法确认独立完成。"
+            if reason == "practice_help_unverified"
+            else candidate.reason,
             limitations=candidate.limitations,
         )
         previous = results.get(candidate.choice)
@@ -371,7 +409,10 @@ def _question_scopes(
             continue
         question = bundle.source.materials[check.source.material - 1]
         # 角色不符或引文检索不到，保留已独立核验的表现，不写入范围条件。
-        if question.role != "question" or not _contains(question.content, check.source.quote):
+        content = question.content
+        if bundle.source.assessment_targets is not None and isinstance(content, dict):
+            content = content.get("statement")
+        if question.role != "question" or not _contains(content, check.source.quote):
             continue
         conditions.setdefault(target.claim_ref.claim_id, []).append(
             ConditionFact(
@@ -415,7 +456,14 @@ def _help_conditions(
             condition="system_help_history_complete",
             status="known",
             value=known,
-            source_refs=[basis.ref],
+            source_refs=[
+                basis.ref,
+                *(
+                    item.ref
+                    for item in bundle.source.materials
+                    if item.role in {"help", "provided_help"}
+                ),
+            ],
         ),
     ]
 
@@ -443,12 +491,45 @@ def _qualification(
     if not any(item.role == "question" for item in bundle.source.materials):
         return "unknown", "original_question_missing"
     # 任务实例的领域事实未取到，固定引用缺失。
-    if bundle.source.task_instance_ref not in bundle.domain:
+    if choice.method is None:
+        if bundle.source.task_use_ref is None or bundle.source.task_instance_ref is None:
+            return "unknown", "fixed_reference_missing"
+        task = next(
+            claim.definition.task_ref for claim in bundle.claims if claim.claim_ref == choice.claim
+        )
+        reference = Ref(owner="domain", type="task", id=str(task.object_id), version=task.version)
+        if reference not in bundle.domain:
+            return "unknown", "fixed_reference_missing"
+        question = next(
+            material.content for material in bundle.source.materials if material.role == "question"
+        )
+        context = question.get("method_conditions") if isinstance(question, dict) else None
+        if not isinstance(context, dict) or not context.get("answer_basis"):
+            return "unknown", "answer_basis_missing"
+        by_id: dict[UUID, set[Judgement]] = {}
+        for check in candidate.execution_checks:
+            by_id.setdefault(check.criterion_id, set()).add(check.judgement)
+        if any(len(values) != 1 for values in by_id.values()):
+            return "unknown", "conflicting_candidate"
+        if not choice.criterion_ids or not set(choice.criterion_ids) <= by_id.keys():
+            return "unknown", "execution_checks_missing"
+        outcomes = [next(iter(by_id[cid])) for cid in choice.criterion_ids]
+        if candidate.aspect_judgement == "met" and any(value != "met" for value in outcomes):
+            return "unknown", "execution_checks_missing"
+        if candidate.aspect_judgement == "not_met" and "not_met" not in outcomes:
+            return "unknown", "execution_checks_missing"
+    elif bundle.source.task_instance_ref not in bundle.domain:
         return "unknown", "fixed_reference_missing"
     if choice.aspect in {"independent", "transfer", "retention"}:
         issue = _independence(bundle, interpretation.declared_external_help is not None)
         # 信息缺失类问题记未知，待补证。
-        if issue in {"help_history_unknown", "round_facts_missing", "prior_exposure_unknown"}:
+        if issue in {
+            "help_history_unknown",
+            "round_facts_missing",
+            "practice_help_unverified",
+            "prior_exposure_unknown",
+            "task_use_missing",
+        }:
             return "unknown", issue
         # 其余独立性问题判不合格。
         if issue:

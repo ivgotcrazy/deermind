@@ -32,7 +32,9 @@ from deermind.foundation.system.events.store import EventStore, lock_scope_seque
 from deermind.foundation.system.executions import commands, store
 from deermind.foundation.system.executions.contracts import Caller, Entry, Registry
 from deermind.spaces.domain import analysis_facts, supply_facts
+from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
 from deermind.spaces.domain.generated_tasks import (
+    GeneratedQuestion,
     GeneratedQuestions,
     QualityChecks,
     accepted_numbers,
@@ -64,6 +66,39 @@ class Basis(FactModel):
 def reference(kind: str, identity: UUID) -> Ref:
     """用领域所有者与产物种类标识本次供题输入或结果。"""
     return Ref(owner="domain", type=kind, id=str(identity))
+
+
+def verified_questions(
+    basis: Basis, proposed: GeneratedQuestions, checks: QualityChecks
+) -> tuple[list[TaskInstance], list[GeneratedQuestion]]:
+    """从独立核验通过的候选中按缺额取题；重复、无效或多给的候选不占名额。"""
+    instances: list[TaskInstance] = []
+    questions: list[GeneratedQuestion] = []
+    seen = set(basis.seen_statements)
+    for number in accepted_numbers(checks, len(proposed.questions)):
+        if len(questions) + len(instances) >= basis.remaining:
+            break
+        candidate = proposed.questions[number - 1]
+        if basis.requested.course_id:
+            fixed = question_snapshot(
+                basis.task, candidate.title, candidate.statement, candidate.answer_basis
+            )
+        else:
+            try:
+                fixed = materialize(
+                    candidate, basis.task, basis.methods, basis.trigger_event_id, number
+                )
+            except ValueError:
+                continue
+        key = canonical_json(fixed.statement.model_dump(mode="json"))
+        if key in seen:
+            continue
+        seen.add(key)
+        if basis.requested.course_id:
+            questions.append(candidate)
+        else:
+            instances.append(fixed)
+    return instances, questions
 
 
 def record(kind: str, identity: UUID, body: FactModel) -> FactRecord:
@@ -192,28 +227,9 @@ class GenerateSupply:
         trigger = basis.trigger_event_id
         domain = execution.scope_id
         now = datetime.now(UTC)
-        identities: list[TaskInstance] = []
-        questions = proposed.questions
-        accepted = accepted_numbers(checks, len(questions))
-        seen = set(basis.seen_statements)
-        if len(questions) <= basis.remaining:
-            # 候选数量不超缺口，逐条物化通过检查的题目。
-            for number in accepted:
-                try:
-                    task = materialize(
-                        questions[number - 1], basis.task, basis.methods, trigger, number
-                    )
-                except ValueError:
-                    # 物化校验失败，跳过该候选。
-                    continue
-                statement = canonical_json(task.statement.model_dump(mode="json"))
-                if statement in seen:
-                    # 题面与既有题目重复，去重。
-                    continue
-                seen.add(statement)
-                identities.append(task)
+        identities, course_questions = verified_questions(basis, proposed, checks)
         prepared, result, versions = await self._prepare(
-            basis, execution, identities, check_candidate, now
+            basis, execution, identities, check_candidate, now, course_questions
         )
         async with self.engine.begin() as db:
             saved = await store.lock_owned(db, self.registry, run.execution_id)
@@ -251,6 +267,7 @@ class GenerateSupply:
         new: list[TaskInstance],
         check_candidate: UUID,
         now: datetime,
+        course_questions: list[GeneratedQuestion] | None = None,
     ) -> tuple[PreparedEvents, Ref, dict[UUID, InstanceVersion]]:
         trigger, scope, domain = basis.trigger_event_id, basis.scope_id, work.scope_id
         requested = basis.requested
@@ -260,6 +277,28 @@ class GenerateSupply:
         items = list(basis.existing)
         drafts: list[EventDraft] = []
         versions: dict[UUID, InstanceVersion] = {}
+        # 临时题的题面、判据和解法只随本次检查保存。管理员收录后才进入课程题库。
+        for number, proposal in enumerate(course_questions or [], 1):
+            fixed = question_snapshot(
+                basis.task, proposal.title, proposal.statement, proposal.answer_basis
+            )
+            item, artifact = freeze_question(
+                requested,
+                trigger,
+                input_ref,
+                uuid5(trigger, f"generated-question:{number}"),
+                1,
+                "whole",
+                fixed,
+                proposal.statement,
+                proposal.answer_basis,
+                True,
+                now,
+                generated_by=check_candidate,
+                solution=proposal.method_body,
+            )
+            items.append(item)
+            check_records.append(record(analysis_facts.ARTIFACT, artifact.artifact_id, artifact))
         for number, question in enumerate(new, 1):
             # 为每道新题生成检查产物、实例事件与供题条目。
             identity = uuid5(trigger, f"generated-question:{number}")
@@ -343,7 +382,7 @@ class GenerateSupply:
             )
         batch_id, event_id = uuid5(trigger, "task-supply-batch"), uuid4()
         result = reference("supply_batch", batch_id)
-        still_missing = basis.remaining - len(new)
+        still_missing = requested.count - len(items)
         missing = (
             [
                 UnfilledSupply(

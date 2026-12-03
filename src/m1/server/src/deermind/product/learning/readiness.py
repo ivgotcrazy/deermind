@@ -16,6 +16,7 @@ from deermind.product.public.courses import (
 from deermind.product.public.learning_targets import TargetView
 from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.interaction.public import ConfigView
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 type MethodCheck = Callable[
@@ -115,6 +116,20 @@ async def prepare_course(
 
     # 核对目标项及其方法是否都落在本课程章节关联内，并汇总评价缺口。
     for i, item in enumerate(target.items):
+        for k, aspect in enumerate(item.aspects):
+            missing = [
+                gap.code
+                for gap in target.gaps
+                if gap.path in {f"/items/{i}", f"/items/{i}/aspects/{k}"}
+            ]
+            if missing:
+                evaluation.append(
+                    EvaluationGap(
+                        item_id=item.item_id,
+                        aspect_code=aspect.aspect_ref.aspect_code,
+                        reasons=missing,
+                    )
+                )
         for j, method in enumerate(item.methods):
             for chapter_id in method.chapter_refs:
                 chapter = by_chapter.get(chapter_id)
@@ -162,7 +177,14 @@ async def prepare_course(
             basis_refs=target.chapter_basis_refs,
         )
     )
+    course_id = await db.scalar(
+        text("SELECT course_id FROM product.textbook WHERE textbook_id=:book"),
+        {"book": target.textbook_id},
+    )
+    if course_id is None and any(item.task_ref for item in target.items):
+        raise RequestError(409, "invalid_reference", "该任务目标的教材尚未归属课程。")
     return CourseSnapshot(
+        course_id=course_id,
         activity_guides=target.activity_guides,
         textbook_title=textbook_title,
         target_ref=target.target_ref,

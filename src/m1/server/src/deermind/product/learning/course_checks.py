@@ -302,6 +302,8 @@ class CourseChecks:
         target = (
             await self.targets.detail(command.target_ref.target_id, command.target_ref.revision)
         ).target
+        if target.textbook_id != textbook:
+            raise RequestError(409, "invalid_reference", "学习目标不属于本课程教材。")
         if (
             not target.title.strip()
             or not target.extraction_id
@@ -310,7 +312,7 @@ class CourseChecks:
             or not target.items
             or any(
                 not i.chapter_refs
-                or not i.methods
+                or not (i.aspects or i.methods)
                 or any(not m.aspects or not m.chapter_refs for m in i.methods)
                 for i in target.items
             )

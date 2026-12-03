@@ -7,7 +7,13 @@ from uuid import UUID
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.material_intake import JsonUUID
 from deermind.product.public.materials import Name, RequestId
-from deermind.spaces.domain.public import KnowledgeRef, Prerequisite, SolutionRef, TaskRef
+from deermind.spaces.domain.public import (
+    BankTaskAssignment,
+    KnowledgeRef,
+    Prerequisite,
+    SolutionRef,
+    TaskRef,
+)
 from pydantic import Field, JsonValue
 
 type NodeKind = Literal[
@@ -30,6 +36,7 @@ type NodeKind = Literal[
     "image",
 ]
 type EditionKind = Literal["tree", "extraction"]
+type ReviewDecision = Literal["resolved", "kept", "reopen"]
 
 
 # index 是原件中的物理页，printed 是原书印刷页标，两者可不同。
@@ -60,6 +67,8 @@ class ChapterTask(FactModel):
 
 
 class MapTask(ChapterTask):
+    task_key: str | None = None
+    assessment_basis: Literal["methods", "task_requirements"] = "methods"
     name: str
     method_names: list[str]
     method_knowledge: list[list[KnowledgeRef]]
@@ -120,7 +129,7 @@ class ModelKnowledge(FactModel):
     applicability: str
 
 
-class ModelTask(FactModel):
+class CapabilityTask(FactModel):
     key: Name
     name: Name
     task_type: Literal["knowledge", "composite"]
@@ -131,13 +140,26 @@ class ModelTask(FactModel):
     expected_output: str
     completion_conditions: str
     insufficient_example: str = ""
-    methods: list[ModelMethod]
+    prerequisites: list[TeachingDependency] = Field(default_factory=list[TeachingDependency])
+    reuse_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
+
+
+# 历史快照仍能读出原有方法，新命令与生成合同只接收 CapabilityTask。
+class ModelTask(CapabilityTask):
+    methods: list[ModelMethod] = Field(default_factory=list[ModelMethod])
+
+
+class CapabilityModel(FactModel):
+    knowledge: list[ModelKnowledge]
+    tasks: list[CapabilityTask]
+    item_links: list[BankTaskAssignment] = Field(default_factory=list[BankTaskAssignment])
 
 
 # 草稿中的 key 用于同版互引，发布时才映射成领域对象的固定编号。
 class TeachingModel(FactModel):
     knowledge: list[ModelKnowledge]
     tasks: list[ModelTask]
+    item_links: list[BankTaskAssignment] = Field(default_factory=list[BankTaskAssignment])
 
 
 # number 是教材同类版本的版号，revision 识别该版草稿的并发编辑。
@@ -154,7 +176,28 @@ class EditionInfo(FactModel):
 
 class EditionListItem(EditionInfo):
     source_count: int
+    pending_review_count: int
     failure_reason: str | None = None
+
+
+class ReviewFinding(FactModel):
+    """一条待核对的提炼依据，涉及的原文节点和任务局部键均属于本版。"""
+
+    title: str
+    detail: str
+    kind: Literal["model", "item", "note"]
+    node_ids: list[JsonUUID]
+    task_keys: list[str]
+
+
+class TeachingReview(ReviewFinding):
+    """同一版内身份不变，最近一次决定随教材事件留存。"""
+
+    key: str
+    resolution: Literal["resolved", "kept"] | None = None
+    reason: str = ""
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
 
 
 class Edition(EditionInfo):
@@ -166,6 +209,7 @@ class Edition(EditionInfo):
     related_tasks: list[MapTask] = Field(default_factory=list[MapTask])
     pending: list[ContentNode] | None = None
     issues: list[str] = Field(default_factory=list)
+    reviews: list[TeachingReview] = Field(default_factory=list[TeachingReview])
 
 
 class EditionCommand(FactModel):
@@ -179,8 +223,11 @@ class EditionCommand(FactModel):
         "review_teaching",
     ]
     revision: int = Field(ge=1)
-    teaching: TeachingModel | None = None
+    teaching: CapabilityModel | None = None
     nodes: list[ContentNode] | None = None
+    review_key: Name | None = None
+    decision: ReviewDecision | None = None
+    reason: str = ""
 
 
 class EditionJob(FactModel):

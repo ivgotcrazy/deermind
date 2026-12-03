@@ -1,5 +1,6 @@
 """核对并发布某一教材提炼版本下整套任务的评价定义。"""
 
+from collections.abc import Mapping
 from uuid import UUID, uuid4, uuid5
 
 from deermind.abstractions.encoding import canonical_json
@@ -29,6 +30,7 @@ from deermind.spaces.evaluation.public import (
     ClaimRef,
     ExecutionCriterion,
     MethodDefinition,
+    PerformanceStandard,
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -146,7 +148,7 @@ async def store_model(
 
 
 def definitions(
-    model: AssessmentModel, domain: UUID, expected: dict[TaskRef, list[SolutionRef]]
+    model: AssessmentModel, domain: UUID, expected: Mapping[TaskRef, list[SolutionRef] | None]
 ) -> list[tuple[ClaimRef, ClaimDefinition]]:
     """按所选提炼版核对任务、方法和评价方面的覆盖，再生成固定版本的 Claim。"""
     by_task = {entry.task_id: entry for entry in model.claims}
@@ -159,29 +161,36 @@ def definitions(
     result: list[tuple[ClaimRef, ClaimDefinition]] = []
     for task, methods in expected.items():
         standard = by_task[task.object_id]
-        rules = {m.method_id: m for m in standard.methods}
-        if (
-            not methods
-            or len(rules) != len(standard.methods)
-            or set(rules) != {m.object_id for m in methods}
-        ):
-            raise RequestError(
-                422, "incomplete", f"《{standard.title}》的判据须覆盖本任务的全部方法。"
-            )
-        # 同一套标准中的任务与方法决定 Claim 和判据的身份，回读时可稳定定位。
         claim_id = uuid5(model.model_id, str(task.object_id))
         criteria: list[ExecutionCriterion] = []
         method_defs: list[MethodDefinition] = []
-        for method in methods:
-            rule = rules[method.object_id]
+        task_rules: list[AspectRule] = []
+        # 新版任务整体评价，旧版仍按发布模型中的方法解释。
+        if methods is None:
+            if standard.performance is None or standard.methods:
+                raise RequestError(422, "incomplete", f"《{standard.title}》需要整体表现判据。")
+            entries: list[tuple[SolutionRef | None, PerformanceStandard]] = [
+                (None, standard.performance)
+            ]
+        else:
+            rules = {m.method_id: m for m in standard.methods}
             if (
-                len(rule.aspects) != len(STANDARD_ASPECTS)
-                or {a.aspect for a in rule.aspects} != STANDARD_ASPECTS.keys()
+                not methods
+                or standard.performance is not None
+                or len(rules) != len(standard.methods)
+                or set(rules) != {m.object_id for m in methods}
             ):
-                raise RequestError(
-                    422, "incomplete", f"《{standard.title}》的方法缺少四方面证据判据。"
-                )
-            cid = uuid5(claim_id, str(method.object_id))
+                raise RequestError(422, "incomplete", f"《{standard.title}》的判据须覆盖全部方法。")
+            entries = [(method, rules[method.object_id]) for method in methods]
+        for method, rule in entries:
+            codes = {a.aspect for a in rule.aspects}
+            if (
+                not codes
+                or len(codes) != len(rule.aspects)
+                or (method and codes != STANDARD_ASPECTS.keys())
+            ):
+                raise RequestError(422, "incomplete", f"《{standard.title}》的评价方面重复或缺失。")
+            cid = uuid5(claim_id, str(method.object_id) if method else "task")
             criteria.append(
                 ExecutionCriterion(
                     criterion_id=cid,
@@ -193,22 +202,24 @@ def definitions(
                     unknown_description=rule.unknown_description,
                 )
             )
-            method_defs.append(
-                MethodDefinition(
-                    method_ref=method,
-                    criterion_ids=[cid],
-                    aspect_rules=[
-                        AspectRule(
-                            aspect_code=a.aspect,
-                            judgement_basis=a.evidence,
-                            evidence_requirements=[a.evidence],
-                            condition_schema={"type": "object", "additionalProperties": False},
-                            default_values={},
-                        )
-                        for a in rule.aspects
-                    ],
+            aspect_rules = [
+                AspectRule(
+                    aspect_code=a.aspect,
+                    judgement_basis=a.evidence,
+                    evidence_requirements=[a.evidence],
+                    condition_schema={"type": "object", "additionalProperties": False},
+                    default_values={},
                 )
-            )
+                for a in rule.aspects
+            ]
+            if method:
+                method_defs.append(
+                    MethodDefinition(
+                        method_ref=method, criterion_ids=[cid], aspect_rules=aspect_rules
+                    )
+                )
+            else:
+                task_rules = aspect_rules
         result.append(
             (
                 ClaimRef(claim_id=claim_id, revision=1),
@@ -220,9 +231,11 @@ def definitions(
                     aspects=[
                         AspectDefinition(code=k, label=v, description=v)
                         for k, v in STANDARD_ASPECTS.items()
+                        if method_defs or any(r.aspect_code == k for r in task_rules)
                     ],
                     criteria=criteria,
                     methods=method_defs,
+                    aspect_rules=task_rules,
                 ),
             )
         )
@@ -237,7 +250,7 @@ async def publish_claims(
     actor: Ref,
     request: UUID,
     domain: UUID,
-    expected: dict[TaskRef, list[SolutionRef]],
+    expected: Mapping[TaskRef, list[SolutionRef] | None],
 ) -> None:
     """在调用方事务中追加每个 Claim 的事实并更新投影，任一失败均由调用方回滚。"""
     for ref, definition in definitions(model, domain, expected):

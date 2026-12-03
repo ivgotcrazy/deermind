@@ -47,14 +47,7 @@ bash scripts/test.sh auth
 bash scripts/test.sh application
 ```
 
-浏览正式登录页：
-
-```bash
-kubectl --kubeconfig=/root/.kube/deermind-m1.yaml --context=deermind-m1 \
-  -n deermind-m1 port-forward --address=127.0.0.1 svc/deermind-app-client 5184:8080
-```
-
-打开`http://127.0.0.1:5184/admin/`或`/student/`。当前无正式账号，不能用测试密码登录业务库。完整登录走查使用`auth_browser.py`建立随机测试库、两个合成管理员和真实API，服务只监听127.0.0.1:5185；退出后删除该测试库。夹具需要与数据库测试相同的受控环境变量，禁止指向业务库或真实学生数据。
+正式登录页通过[本机浏览器入口](README.md#本机浏览器入口)访问。本增量验收时使用 `auth_browser.py` 建立随机测试库、两个合成管理员和真实API，服务只监听127.0.0.1:5185；退出后删除该测试库。夹具需要与数据库测试相同的受控环境变量，禁止指向业务库或真实学生数据。
 
 OpenAPI由实际FastAPI代码导出，再由openapi-typescript 7.13.0生成TS类型。修改合同后执行：
 

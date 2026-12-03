@@ -41,8 +41,8 @@ class Subitem(FactModel):
     scope_id: UUID
     claim_id: UUID
     claim_revision: int
-    method_id: UUID
-    method_version: int
+    method_id: UUID | None
+    method_version: int | None
     aspect_code: Aspect
 
 

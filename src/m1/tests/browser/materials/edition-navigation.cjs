@@ -29,8 +29,14 @@ async function checkEditionColumns(page) {
   for (const width of [1120, 1600]) {
     await page.setViewportSize({ width, height: original.height });
     await page.waitForFunction((w) => window.innerWidth === w, width);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const size = async (name) => (await table.getByRole('columnheader', { name, exact: true }).boundingBox()).width;
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)),
+        ),
+    );
+    const size = async (name) =>
+      (await table.getByRole('columnheader', { name, exact: true }).boundingBox()).width;
     assert.equal(Math.round(await size('操作')), 128);
     const status = await size('状态');
     if (narrow !== undefined) assert.ok(status > narrow + 250);
@@ -89,6 +95,7 @@ async function admin(browser) {
     '教材原件',
     '教材内容',
     '领域模型',
+    '课程题库',
     '工作台',
   ]);
   await imageReady(page);
@@ -103,9 +110,7 @@ async function admin(browser) {
       { headers },
     )
   ).json();
-  await page
-    .getByRole('button', { name: new RegExp(' · v' + content.number + '$') })
-    .click();
+  await page.getByRole('button', { name: new RegExp(' · v' + content.number + '$') }).click();
   const outline = page.getByRole('tree', { name: '教材内容' });
   await outline.getByRole('treeitem').first().waitFor();
   assert.equal(await outline.getByRole('button', { name: '编辑', exact: true }).count(), 0);
@@ -118,9 +123,9 @@ async function admin(browser) {
       { headers: { 'X-Expected-Session': session.session_id } },
     )
   ).json();
-  const published = page
-    .getByRole('row')
-    .filter({ has: page.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }) });
+  const published = page.getByRole('row').filter({
+    has: page.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }),
+  });
   await published.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }).click();
   await checkPublishedKnowledge(page, page, snapshot);
   assert.equal(await page.locator('.book-columns').count(), 0);

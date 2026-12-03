@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   ElButton,
+  ElCheckbox,
   ElDialog,
   ElEmpty,
   ElForm,
@@ -49,6 +50,19 @@ const tasks = computed(() =>
 const current = computed(() =>
   tasks.value.find((t) => t.task_ref.object_id === draft.value?.task_id),
 );
+const standards = computed(() => {
+  const c = draft.value;
+  if (!c) return [];
+  return c.performance
+    ? [{ title: '任务整体表现', rule: c.performance }]
+    : (c.methods ?? []).map((rule, i) => ({ title: current.value?.method_names[i], rule }));
+});
+function toggleAspect(code: keyof typeof aspects, selected: boolean) {
+  const rule = draft.value?.performance;
+  if (!rule) return;
+  if (selected) rule.aspects.push({ aspect: code, evidence: '' });
+  else rule.aspects = rule.aspects.filter((a) => a.aspect !== code);
+}
 // 教材切换会使旧提取版及其评价模型一起过期，两项读完后核对同一个选择序号。
 async function scope(b?: Book, edition?: BookTypes['EditionInfo']) {
   const token = ++revision;
@@ -134,8 +148,17 @@ function openTask(t: BookTypes['MapTask']) {
     task_id: t.task_ref.object_id,
     title: existing?.title ?? t.name,
     description: existing?.description ?? '',
+    performance:
+      t.assessment_basis === 'task_requirements'
+        ? {
+            pass_description: existing?.performance?.pass_description ?? '',
+            fail_description: existing?.performance?.fail_description ?? '',
+            unknown_description: existing?.performance?.unknown_description ?? '',
+            aspects: existing?.performance?.aspects.map((a) => ({ ...a })) ?? [],
+          }
+        : null,
     methods: t.method_refs.map((m) => {
-      const rule = existing?.methods.find((r) => r.method_id === m.object_id);
+      const rule = existing?.methods?.find((r) => r.method_id === m.object_id);
       return {
         method_id: m.object_id,
         pass_description: rule?.pass_description ?? '',
@@ -323,8 +346,8 @@ async function save(action: 'save' | 'publish') {
           <p class="field-label">可观察的学习表现</p>
           <p>{{ draft.description }}</p>
         </header>
-        <section v-for="(m, i) in draft.methods" :key="m.method_id">
-          <h3>{{ current?.method_names[i] }}</h3>
+        <section v-for="{ rule: m, title } in standards" :key="title">
+          <h3>{{ title }}</h3>
           <dl>
             <dt>通过</dt>
             <dd>{{ m.pass_description }}</dd>
@@ -344,8 +367,8 @@ async function save(action: 'save' | 'publish') {
         ><ElFormItem label="可观察的学习表现"
           ><ElInput v-model="draft.description" type="textarea"
         /></ElFormItem>
-        <section v-for="(m, i) in draft.methods" :key="m.method_id">
-          <h3>{{ current?.method_names[i] }}</h3>
+        <section v-for="{ rule: m, title } in standards" :key="title">
+          <h3>{{ title }}</h3>
           <ElFormItem label="通过"
             ><ElInput v-model="m.pass_description" type="textarea" /></ElFormItem
           ><ElFormItem label="未通过"
@@ -353,6 +376,15 @@ async function save(action: 'save' | 'publish') {
           ><ElFormItem label="证据不足"
             ><ElInput v-model="m.unknown_description" type="textarea"
           /></ElFormItem>
+          <div v-if="draft.performance">
+            <ElCheckbox
+              v-for="(label, code) in aspects"
+              :key="code"
+              :model-value="m.aspects.some((a) => a.aspect === code)"
+              @change="toggleAspect(code, Boolean($event))"
+              >{{ label }}</ElCheckbox
+            >
+          </div>
           <ElFormItem v-for="a in m.aspects" :key="a.aspect" :label="aspects[a.aspect] + '的证据'"
             ><ElInput v-model="a.evidence" type="textarea"
           /></ElFormItem></section

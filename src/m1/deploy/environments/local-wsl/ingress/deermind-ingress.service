@@ -1,0 +1,17 @@
+[Unit]
+Description=Relay the local browser socket to the private Traefik entry point
+Requires=deermind-ingress.socket
+After=k3s.service deermind-ingress.socket
+StartLimitIntervalSec=0
+
+[Service]
+# Resolve on activation so a recreated Service can get a different cluster IP.
+# Only this short lookup uses the local K3s identity. The TCP relay runs unprivileged.
+ExecStartPre=+/bin/sh -ec '/usr/local/bin/kubectl --kubeconfig=/etc/rancher/k3s/k3s.yaml --request-timeout=10s -n kube-system get svc deermind-local-ingress -o jsonpath="TARGET={.spec.clusterIP}:5184" > /run/deermind-ingress-target'
+EnvironmentFile=-/run/deermind-ingress-target
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=30s ${TARGET}
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=3s

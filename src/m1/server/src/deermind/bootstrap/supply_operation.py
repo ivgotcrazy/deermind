@@ -30,14 +30,14 @@ from temporalio.exceptions import ActivityError, ApplicationError
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=2),
-    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=2),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=3),
+    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=3),
     GeneratedQuestions,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=1),
+    Ref(owner="domain", type="prompt", id="check_supply", version=2),
     Ref(owner="domain", type="ai_schema", id="QualityChecks", version=1),
     QualityChecks,
 )
@@ -51,7 +51,7 @@ def supply_config() -> ExecutionConfig | None:
         return None
     profile = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
     return ExecutionConfig(
-        revision="domain-supply-2",
+        revision="domain-supply-3",
         purpose_bindings={
             item.name: PurposeBinding(
                 contract_ref=item.contract_ref,

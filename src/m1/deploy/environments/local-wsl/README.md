@@ -2,6 +2,26 @@
 
 本目录对应独立的`DeerMind-M1` WSL／单节点K3s测试环境，仅用于低并发功能验证，不代表100人试用容量。部署配置保存在本目录的values文件中，交付记录按增量编号组织。
 
+## 本机浏览器入口
+
+在 Windows 上打开[管理后台](http://127.0.0.1:5184/admin/)或[学生端](http://127.0.0.1:5184/student/)。两个页面、登录 API 和 WebSocket 共用一个入口。关闭终端后仍可访问。
+
+首次配置或重建本机集群后，在仓库根目录用当前 Windows 用户的 PowerShell 执行一次。前提是 `DeerMind-M1` 的 K3s、内置 Traefik 和 `deermind-app` 已部署。
+
+```powershell
+.\src\m1\deploy\environments\local-wsl\ingress\install.ps1
+```
+
+安装器可以重复执行。它在现有 Traefik 上增加专用入口，由 WSL 中的 systemd 监听 `127.0.0.1:5184`，路由到 `deermind-app-client:8080`。节点的公共 80、443 端口不承载这条路由。配置在[入口清单](ingress/traefik.yaml)。
+
+安装器还会为当前 Windows 用户建立登录启动项 `DeerMind-M1 local cluster`。如果手动终止过 WSL，可以在 Windows 的 `shell:startup` 中双击该启动项。若仍无法访问，可在 PowerShell 执行以下检查。第一条应返回 `active`，第二条应显示 Traefik 有可用副本，第三条应返回 HTTP 200。
+
+```powershell
+wsl -d DeerMind-M1 -u root --exec systemctl is-active deermind-ingress.socket
+wsl -d DeerMind-M1 -u root --exec kubectl -n kube-system get deploy traefik
+curl.exe --noproxy "*" -I http://127.0.0.1:5184/admin/
+```
+
 ## 一键重新初始化开发数据库
 
 在 PowerShell 运行：
@@ -95,6 +115,8 @@ wsl -d DeerMind-M1 -u root -- python3 /mnt/d/code/deermind/deermind/src/m1/scrip
 | E05-10 | 两种方法及四个评价方面的闭环回归 | [评价闭环验证](E05-10-evaluation-loop.md) |
 
 ## 查阅规则
+
+跨增量专项按交付计划的章节查阅。《分数除法》从原题入库到学生作答评价的页面和记录见[课程能力、题库与评价试点](course-item-bank.md)，对应实施计划 §1.12。
 
 - 文件命名统一为`EXX-XX-主题.md`，编号与[实施计划](../../../../../doc/mvp/m1/engineering/Delivery_Plan.md#1-范围与顺序)一致。
 - 每份记录保留对应增量的交付范围、复核命令、测试证据和限制。历史命令反映当时版本；当前部署镜像由[应用配置](application.values.yaml)维护。

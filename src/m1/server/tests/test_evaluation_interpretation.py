@@ -197,6 +197,7 @@ class InterpretationTests(TestCase):
     def test_unverified_scope_keeps_independent_evidence_without_target_coverage(self) -> None:
         value = bundle()
         choice = interpretation.choices(value)[0]
+        assert choice.method is not None
         chapter = uuid4()
         item = GoalItem(
             item_id=uuid4(),
@@ -249,6 +250,7 @@ class InterpretationTests(TestCase):
     def test_retention_uses_qualified_server_history(self) -> None:
         value = bundle()
         selected = interpretation.choices(value)[1]
+        assert selected.method is not None
         key = (
             selected.claim.claim_id,
             selected.claim.revision,

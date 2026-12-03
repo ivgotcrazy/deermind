@@ -13,7 +13,13 @@ from deermind.product.public.learning_targets import (
     TaskConditions,
 )
 from deermind.spaces.domain.public import SolutionRef
-from deermind.spaces.evaluation.goal_calculation import CoveredAnswer, Observation, derive_target
+from deermind.spaces.evaluation.goal_calculation import (
+    BeliefKey,
+    CoveredAnswer,
+    GoalKey,
+    Observation,
+    derive_target,
+)
 from deermind.spaces.evaluation.public import ClaimRef
 
 
@@ -45,7 +51,7 @@ class GoalCalculationTests(unittest.TestCase):
         correct_scope = CoveredAnswer(evidence, "eligible", {"help": "none"}, "增加四分之一")
         other_scope = CoveredAnswer(evidence, "eligible", {"help": "none"}, "增加五分之一")
         first_key, second_key = (claim, first, "independent"), (claim, second, "independent")
-        snapshot = {
+        snapshot: dict[BeliefKey, Observation] = {
             first_key: Observation(Decimal("0.9000"), [correct_scope]),
             second_key: Observation(Decimal("0.96"), [other_scope]),
         }
@@ -54,6 +60,8 @@ class GoalCalculationTests(unittest.TestCase):
         self.assertEqual(derive_target([alternative], {}, snapshot).attainment, "met")
         snapshot[second_key] = Observation(Decimal("0.89999"), [correct_scope])
         self.assertEqual(derive_target([item], {}, snapshot).attainment, "needs_strengthening")
-        gaps = {(item.item_id, second, "independent"): ["missing_aspect_rule"]}
+        gaps: dict[GoalKey, list[str]] = {
+            (item.item_id, second, "independent"): ["missing_aspect_rule"]
+        }
         self.assertEqual(derive_target([item], gaps, snapshot).readiness, "unprepared")
         self.assertEqual(derive_target([alternative], gaps, snapshot).attainment, "met")

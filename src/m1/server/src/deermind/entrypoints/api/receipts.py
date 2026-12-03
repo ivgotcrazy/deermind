@@ -30,6 +30,7 @@ from deermind.product.public.materials import (
     MaterialResult,
 )
 from deermind.product.public.usage import ConfirmationResult
+from deermind.spaces.domain.item_bank.public import MANAGE_BANK, BankItemView
 from deermind.spaces.domain.public import (
     CLASSIFY,
     CONFIRM_PATH_ACTION,
@@ -65,6 +66,7 @@ type RequestReceipt = ReceiptView[
     | AnalysisReceipt
     | IntakeActionResult
     | InstanceView
+    | BankItemView
     | ChapterAssociationResult
     | MaterialDeletionResult
     | ClaimResult
@@ -110,6 +112,7 @@ async def receipt(
             CLASSIFY,
             PROCESS_INTAKE,
             SAVE_INSTANCE,
+            MANAGE_BANK,
             DELETE_MATERIAL,
             CHAPTER_ACTION,
             MANAGE_CLAIM,

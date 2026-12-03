@@ -18,7 +18,10 @@ class TaskSupplyRequested(EventPayload):
     request_ref: Ref
     supply_input_ref: Ref
     domain_id: UUID
-    activity_ref: Ref
+    course_id: UUID | None = None
+    claim_aspects: list[Ref] = Field(default_factory=list[Ref])
+    # 学生可在首条消息索题；供题时活动尚未创建，实际归属由呈现事实记录。
+    activity_ref: Ref | None
     purpose: SupplyPurpose
     task_ref: Ref
     allowed_method_refs: list[Ref]
@@ -47,6 +50,8 @@ class SuppliedTask(FactModel):
     matched_method_refs: list[Ref]
     use_check_ref: Ref
     source: Literal["existing", "generated"]
+    can_assess: bool | None = None
+    claim_aspects: list[Ref] = Field(default_factory=list[Ref])
 
 
 class UnfilledSupply(FactModel):

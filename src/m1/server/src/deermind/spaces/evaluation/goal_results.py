@@ -127,7 +127,11 @@ class GoalResults:
         adoption_ref, basis_ref = applied.adoption_ref, applied.target_basis_ref
         snapshot = await self.read_snapshot(db, scope, pinned)
         gaps = applied.snapshot.evaluation_gaps
-        by_aspect: dict[GoalKey, list[str]] = {}
+        by_aspect: dict[GoalKey, list[str]] = {
+            (gap.item_id, None, gap.aspect_code): gap.reasons
+            for gap in gaps
+            if gap.method_id is None
+        }
         # 把教材差距按 目标项 → 解法 → 方面 归集到对应决策键。
         for item in applied.snapshot.items:
             for method in item.methods:
@@ -306,7 +310,9 @@ class GoalResults:
         for row in rows:
             key = (
                 ClaimRef(claim_id=row.claim_id, revision=row.claim_revision),
-                SolutionRef(kind="solution", object_id=row.method_id, version=row.method_version),
+                SolutionRef(kind="solution", object_id=row.method_id, version=row.method_version)
+                if row.method_id and row.method_version
+                else None,
                 str(row.aspect_code),
             )
             # 取已知条件值，排除专用范围条件（范围单独收集）。
@@ -335,7 +341,9 @@ class GoalResults:
         for item in snapshot.items:
             key = (
                 ClaimRef(claim_id=item.claim_id, revision=item.claim_revision),
-                SolutionRef(kind="solution", object_id=item.method_id, version=item.method_version),
+                SolutionRef(kind="solution", object_id=item.method_id, version=item.method_version)
+                if item.method_id and item.method_version
+                else None,
                 str(item.aspect_code),
             )
             result[key] = Observation(

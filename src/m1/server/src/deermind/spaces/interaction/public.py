@@ -10,7 +10,8 @@ from deermind.foundation.system.files.uploads import JsonUUID
 from deermind.foundation.system.public.errors import Issue
 from deermind.product.public.authentication import AccountView
 from deermind.product.public.materials import RequestId, Revision
-from deermind.spaces.domain.public import RichContent
+from deermind.spaces.domain.public import RichContent, TaskRef
+from deermind.spaces.evaluation.public import ClaimRef
 from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, model_validator
 
 MANAGE_ACTIVITY = "interaction.manage_activity_config"
@@ -42,8 +43,17 @@ class EvaluationMaterial(FactModel):
     content: JsonValue
 
 
-# 缺失的轮次、题目或帮助材料单列原因，供评价区分未知和已证实。
+class AssessmentTarget(FactModel):
+    """随用题固定的评价对象，评分时沿原 Claim 及方面取证。"""
+
+    task_ref: TaskRef
+    claim_ref: ClaimRef
+    aspect_codes: list[str]
+
+
 class EvaluationSource(FactModel):
+    """缺失的轮次、题目或帮助材料单列原因，供评价区分未知和已证实。"""
+
     scope_id: UUID
     trigger_event_id: UUID
     source_seq: int
@@ -55,6 +65,7 @@ class EvaluationSource(FactModel):
     round_ref: Ref | None
     plan_ref: Ref | None
     task_instance_ref: Ref | None
+    assessment_targets: list[AssessmentTarget] | None = None
     occurred_at: AwareDatetime
     materials: list[EvaluationMaterial]
     missing_reasons: list[str]

@@ -26,7 +26,7 @@ ACTOR = Ref(owner="evaluation", type="handler", id="evaluation.prepare_input")
 
 type ReadSource = Callable[[UUID, UUID], Awaitable[EvaluationSource]]
 type ReadPriorQuestions = Callable[
-    [UUID, int, TaskRef, SolutionRef], Awaitable[list[EvaluationMaterial] | None]
+    [UUID, int, TaskRef, SolutionRef | None], Awaitable[list[EvaluationMaterial] | None]
 ]
 type ReadAdoption = Callable[[AsyncConnection, UUID, UUID], Awaitable[AdoptionView]]
 type ReadClaim = Callable[[UUID, int], Awaitable[ClaimDetail]]
@@ -47,7 +47,9 @@ class EvaluationMaterials:
 
 
 def candidate_scope(
-    snapshot: CourseSnapshot, claims: dict[ClaimRef, ClaimView]
+    snapshot: CourseSnapshot,
+    claims: dict[ClaimRef, ClaimView],
+    source: EvaluationSource | None = None,
 ) -> list[input_facts.CandidateTask]:
     """取得目标采用的 Task，并按教材保留每种方法的独立出处。"""
     selected: dict[TaskRef, dict[SolutionRef, list[Ref]]] = {}
@@ -64,6 +66,40 @@ def candidate_scope(
     for claim in dict.fromkeys(item.claim_ref for item in snapshot.items):
         definition = claims[claim].definition
         adopted = selected.get(definition.task_ref, {})
+        if definition.aspect_rules:
+            permitted = {
+                aspect.aspect_ref.aspect_code
+                for item in snapshot.items
+                if item.claim_ref == claim and item.task_ref == definition.task_ref
+                for aspect in item.aspects
+            }
+            if source is not None and source.source_kind == "answer":
+                # 作答只允许本次发题时冻结的目标，旧题或纯练习不得补认掌握。
+                selected_codes = {
+                    code
+                    for target in source.assessment_targets or []
+                    if target.claim_ref == claim and target.task_ref == definition.task_ref
+                    for code in target.aspect_codes
+                }
+                permitted &= selected_codes
+            codes = [
+                rule.aspect_code
+                for rule in definition.aspect_rules
+                if rule.aspect_code in permitted
+            ]
+            if codes and definition.task_ref in selected:
+                result.append(
+                    input_facts.CandidateTask(
+                        task_ref=definition.task_ref,
+                        claim_ref=claim,
+                        methods=[],
+                        aspect_codes=codes,
+                        gaps=[],
+                    )
+                )
+            continue
+        if source is not None and source.assessment_targets is not None:
+            continue
         choices = [
             input_facts.CandidateMethod(method_ref=item.method_ref, chapter_sources=sources)
             for item in definition.methods
@@ -144,7 +180,7 @@ class EvaluationInputs:
         # 回读到的主张引用须与请求的版本标识一致，防止串到其他修订版。
         if any(key != value.claim_ref for key, value in claims.items()):
             raise ValueError("Claim lookup returned a different revision")
-        candidates = candidate_scope(adopted.snapshot, claims)
+        candidates = candidate_scope(adopted.snapshot, claims, source)
         domain, domain_locators, domain_gaps = await self._read_domain(source, candidates, claims)
         saved = await self._save(
             source,
@@ -198,7 +234,7 @@ class EvaluationInputs:
         allowed_tasks = [item.task_ref for item in candidates]
         async with self.engine.connect() as db:
             # 作答类还需核对提交时绑定的任务实例是否落在评价范围内。
-            if source.source_kind == "answer":
+            if source.source_kind == "answer" and source.assessment_targets is None:
                 fixed = source.task_instance_ref
                 if fixed is None:
                     gaps.append("task_instance_missing")

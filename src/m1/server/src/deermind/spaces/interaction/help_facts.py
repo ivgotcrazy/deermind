@@ -141,14 +141,50 @@ async def answer_basis(
         text(
             "SELECT prior.source_event_id FROM interaction.task_uses prior "
             "JOIN interaction.task_uses used ON used.scope_id=prior.scope_id "
-            "AND used.instance_ref=prior.instance_ref "
+            "AND (used.instance_ref=prior.instance_ref OR (used.instance_ref->>'type' "
+            "IN ('bank_item','generated_item') "
+            "AND prior.instance_ref->>'id'=used.instance_ref->>'id')) "
             "WHERE used.scope_id=:scope AND used.task_use_id=:id AND prior.task_use_id<>:id "
             "AND prior.provided_message_ref IS NOT NULL "
             "ORDER BY prior.prepared_at,prior.task_use_id"
         ),
         {"scope": scope, "id": task},
     )
+    practice_reply: JsonValue = None
+    if mode == "practice":
+        # 同一次学习中，从出题到交卷之间的教学回复可能给出做法。冻结实际片段供资格核对。
+        row = (
+            await db.execute(
+                text("""
+                    SELECT m.message_id, piece.n-1 AS part
+                    FROM interaction.task_uses u
+                    JOIN interaction.messages anchor ON anchor.message_id=u.provided_message_ref
+                    JOIN interaction.activities lesson ON lesson.activity_id=u.activity_id
+                    JOIN interaction.activities a ON a.root_id=lesson.root_id
+                    JOIN interaction.message_assignments x ON x.activity_id=a.activity_id
+                    JOIN interaction.messages m ON m.message_id=x.message_id
+                    JOIN interaction.inputs i ON i.input_id=m.source_input_ref
+                    CROSS JOIN LATERAL jsonb_array_elements(m.parts) WITH ORDINALITY piece(body,n)
+                    WHERE u.task_use_id=:task AND u.scope_id=:scope AND m.scope_id=:scope
+                      AND jsonb_array_length(u.method_conditions->'assessment_targets')>0
+                      AND m.message_seq>anchor.message_seq
+                      AND a.type IN ('explanation','question_answer') AND i.kind='message'
+                      AND m.role='assistant' AND (piece.body->>'type'='text'
+                        OR piece.body->>'purpose'='example')
+                    ORDER BY m.message_seq DESC, piece.n DESC LIMIT 1
+                """),
+                {"scope": scope, "task": task},
+            )
+        ).one_or_none()
+        if row is not None:
+            practice_reply = Ref(
+                owner="interaction",
+                type="message",
+                id=str(row.message_id),
+                path=f"/parts/{row.part}",
+            ).model_dump(mode="json")
     return {
+        "practice_reply_ref": practice_reply,
         "mode": mode,
         "task_use_event_id": str(event),
         "help_event_ids": [str(identity) for identity in help_events],

@@ -46,6 +46,7 @@ from deermind.entrypoints.api.body_limit import RequestBodyLimit
 from deermind.entrypoints.api.book_editions import router as editions_router
 from deermind.entrypoints.api.conversation import connect_realtime
 from deermind.entrypoints.api.conversation import router as conversation_router
+from deermind.entrypoints.api.course_items import router as course_items_router
 from deermind.entrypoints.api.courses import router as courses_router
 from deermind.entrypoints.api.domain import router as domain_router
 from deermind.entrypoints.api.errors import api_error
@@ -71,6 +72,7 @@ from deermind.product.public.learning_targets import SAVE_TARGET
 from deermind.product.public.material_assistant import CONVERSE, DECIDE
 from deermind.product.public.material_intake import SUBMIT_INTAKE
 from deermind.product.public.materials import DELETE_MATERIAL, RECEIVE_MATERIAL
+from deermind.spaces.domain.item_bank.public import MANAGE_BANK
 from deermind.spaces.domain.public import (
     CLASSIFY,
     CONFIRM_PATH_ACTION,
@@ -148,6 +150,7 @@ def create_app(
                     engine, settings.files_root, backend=settings.files_backend
                 )
                 app.state.domain = domain
+                app.state.course_bank = domain.bank
                 claims = configure_claims(engine, settings)
                 app.state.claims = claims
                 app.state.evaluation_basis = configure_evaluation_basis(claims)
@@ -219,6 +222,7 @@ def create_app(
                         (CLASSIFY, "domain"): analysis.receipt,
                         (PROCESS_INTAKE, "domain"): processing.receipt,
                         (SAVE_INSTANCE, "domain"): instances.receipt,
+                        (MANAGE_BANK, "course"): domain.bank.receipt,
                         (DELETE_MATERIAL, "material_import"): deletion.receipt,
                         (CHAPTER_ACTION, "textbook"): chapters.receipt,
                         (MANAGE_CLAIM, "domain"): claims.receipt,
@@ -272,6 +276,7 @@ def create_app(
     app.include_router(activity_router)
     app.include_router(target_router)
     app.include_router(courses_router)
+    app.include_router(course_items_router)
     app.include_router(conversation_router)
     app.include_router(receipts_router)
     app.include_router(realtime_router)

@@ -63,7 +63,7 @@ def _check_aspects(aspects: list[AspectDefinition]) -> None:
 def _gaps(definition: ClaimDefinition) -> list[Issue]:
     result: list[Issue] = []
     # 任务缺少任何直接方法，记整体缺口。
-    if not definition.methods:
+    if not definition.methods and not definition.aspect_rules:
         result.append(Issue(code="missing_methods", path="/methods", message="任务没有直接方法。"))
     for index, method in enumerate(definition.methods):
         path = f"/methods/{index}"
@@ -372,6 +372,8 @@ class ClaimDefinitions:
         previous = None
         # 新建分支：以任务下已有方法构造初始空定义。
         if isinstance(command, CreateClaim):
+            if task.assessment_basis == "task_requirements":
+                raise _invalid("请在课程评估标准中维护该任务的整体判据。")
             _check_aspects(command.aspects)
             reference = ClaimRef(claim_id=uuid4(), revision=1)
             definition = ClaimDefinition(
@@ -389,6 +391,8 @@ class ClaimDefinitions:
             affected, criteria = task.method_refs, []
         else:
             prior, _ = await self._version(command.claim_id, command.expected_revision)
+            if prior.model_id is not None:
+                raise _invalid("已发布评估标准的 Claim 不可修改。")
             # 旧定义的领域与任务版本必须与命令指定的一致。
             if (prior.definition.domain_id, prior.definition.task_ref) != (
                 command.domain_id,

@@ -30,8 +30,8 @@ type Selection =
   | {
       result_id: string;
       item_id: string;
-      method_id: string;
-      method_version: number;
+      method_id?: string;
+      method_version?: number;
       aspect_code: 'independent' | 'understanding' | 'transfer' | 'retention';
     }
   | { event_id: string };
@@ -128,11 +128,17 @@ async function readEvidenceList(cursor?: string) {
       const labels = await methodNames(
         props.session,
         props.domain,
-        missing.map((r) => ({
-          kind: 'solution',
-          object_id: r.method_id,
-          version: r.method_version,
-        })),
+        missing.flatMap((r) =>
+          r.method_id && r.method_version
+            ? [
+                {
+                  kind: 'solution' as const,
+                  object_id: r.method_id,
+                  version: r.method_version,
+                },
+              ]
+            : [],
+        ),
       );
       if (request === traceRequest) Object.assign(extraLabels.value, labels);
     }
@@ -330,11 +336,14 @@ defineExpose({
               evidenceSubjects[item.evidence_ref.id] ||
               [
                 item.task_title,
-                methodLabels[item.method_id + ':' + item.method_version] ||
-                  extraLabels[item.method_id + ':' + item.method_version] ||
-                  '方法 ' + item.method_id,
+                item.method_id &&
+                  (methodLabels[item.method_id + ':' + item.method_version] ||
+                    extraLabels[item.method_id + ':' + item.method_version] ||
+                    '方法 ' + item.method_id),
                 aspects[item.aspect_code],
-              ].join(' · ')
+              ]
+                .filter(Boolean)
+                .join(' · ')
             }}
           </p>
           <p>{{ item.reason }}</p>

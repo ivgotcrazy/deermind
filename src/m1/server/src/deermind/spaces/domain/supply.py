@@ -25,11 +25,15 @@ from deermind.abstractions.task_supply import (
     DomainTaskSupplyCompleted,
     SuppliedTask,
     TaskSupplyRequested,
+    UnfilledSupply,
 )
 from deermind.abstractions.waits import Match
 from deermind.foundation.system.events.query import EventReader
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
+from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain import analysis_facts, supply_facts
+from deermind.spaces.domain.bank_queries import require_course_member
+from deermind.spaces.domain.course_supply import course_stock, read_snapshot
 from deermind.spaces.domain.instances import chapter_methods, require_definition
 from deermind.spaces.domain.public import (
     InstanceRef,
@@ -80,15 +84,91 @@ def _artifact(
     )
 
 
+async def _method_stock(
+    db: AsyncConnection,
+    requested: TaskSupplyRequested,
+    task: TaskRef,
+    trigger: UUID,
+    when: datetime,
+) -> tuple[list[SuppliedTask], list[FactRecord], UnfilledSupply | None, list[str]]:
+    """按原空间保存的方法约束选择库存。"""
+    instances = await db.execute(
+        text(
+            "SELECT i.object_id,v.version,v.content FROM domain.object_identity i "
+            "JOIN domain.object_version v "
+            "ON (v.object_id,v.version)=(i.object_id,i.head_version) "
+            "WHERE i.domain_id=:domain AND i.kind='task_instance' AND NOT v.is_deleted "
+            "AND v.content #>> '{task_ref,object_id}' = :task "
+            "AND v.content #>> '{task_ref,version}' = :version ORDER BY i.object_id"
+        ),
+        {
+            "domain": requested.domain_id,
+            "task": str(task.object_id),
+            "version": str(task.version),
+        },
+    )
+    available = [
+        InstanceView(
+            instance_ref=InstanceRef(object_id=row.object_id, version=row.version),
+            content=TaskInstance.model_validate_json(canonical_json(row.content)),
+            is_deleted=False,
+        )
+        for row in instances
+    ]
+    chosen, unfilled = select_instances(requested, available)
+    records: list[FactRecord] = []
+    supplied: list[SuppliedTask] = []
+    for candidate in chosen:
+        # 每道入选库存题落一条使用检查产物与供题条目。
+        instance = candidate.instance.instance_ref
+        identity = instance.reference()
+        check_id = uuid5(trigger, f"{identity.id}:{identity.version}")
+        check = _ref("use_check", check_id)
+        method_refs = list(
+            dict.fromkeys(
+                _ref("solution", method.solution_ref.object_id, method.solution_ref.version)
+                for method in candidate.references
+            )
+        )
+        check_body: dict[str, JsonValue] = {
+            "instance_ref": identity.model_dump(mode="json"),
+            "purpose": requested.purpose,
+            "matched_method_refs": [method.model_dump(mode="json") for method in method_refs],
+            "passed": True,
+        }
+        evidence = _artifact(requested, check_id, "use_check", check_body, when)
+        records.append(_record(analysis_facts.ARTIFACT, check_id, evidence))
+        supplied.append(
+            SuppliedTask(
+                task_instance_ref=identity,
+                content_ref=identity.model_copy(update={"path": "/statement"}),
+                reference_solution_refs=[
+                    _ref("reference_solution", method.reference_id, instance.version)
+                    for method in candidate.references
+                ],
+                matched_method_refs=method_refs,
+                use_check_ref=check,
+                source="existing",
+            )
+        )
+    seen = [canonical_json(item.content.statement.model_dump(mode="json")) for item in available]
+    return supplied, records, unfilled, seen
+
+
 class TaskSupply:
     """在固定任务与方法范围内选择可用题目，为缺额登记后续生成所需的依据。"""
 
     def __init__(
-        self, events: EventStore, reader: EventReader, generation: GenerateSupply | None = None
+        self,
+        events: EventStore,
+        reader: EventReader,
+        generation: GenerateSupply | None = None,
+        sources: CourseBankSources[AsyncConnection] | None = None,
     ) -> None:
         self.events = events
         self.reader = reader
         self.generation = generation
+        self.sources = sources
 
     @staticmethod
     async def read_batch(
@@ -131,6 +211,12 @@ class TaskSupply:
     @staticmethod
     async def read_fixed_question(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
         """核对题目实例引用的所有者、种类及版本后回读。"""
+        if (
+            fixed.owner == "domain"
+            and fixed.version
+            and fixed.type in {"bank_item", "generated_item"}
+        ):
+            return await read_snapshot(db, fixed)
         if fixed.owner != "domain" or fixed.type != "task_instance" or fixed.version is None:
             # 引用不合法或未锁定版本。
             return None
@@ -211,65 +297,20 @@ class TaskSupply:
                     )
                 ],
             )
-        instances = await db.execute(
-            text(
-                "SELECT i.object_id,v.version,v.content FROM domain.object_identity i "
-                "JOIN domain.object_version v "
-                "ON (v.object_id,v.version)=(i.object_id,i.head_version) "
-                "WHERE i.domain_id=:domain AND i.kind='task_instance' AND NOT v.is_deleted "
-                "AND v.content #>> '{task_ref,object_id}' = :task "
-                "AND v.content #>> '{task_ref,version}' = :version ORDER BY i.object_id"
-            ),
-            {
-                "domain": requested.domain_id,
-                "task": str(task.object_id),
-                "version": str(task.version),
-            },
-        )
-        available = [
-            InstanceView(
-                instance_ref=InstanceRef(object_id=row.object_id, version=row.version),
-                content=TaskInstance.model_validate_json(canonical_json(row.content)),
-                is_deleted=False,
-            )
-            for row in instances
-        ]
-        chosen, unfilled = select_instances(requested, available)
         when, event_id = datetime.now(UTC), uuid4()
-        records: list[FactRecord] = []
-        supplied: list[SuppliedTask] = []
-        for candidate in chosen:
-            # 每道入选库存题落一条使用检查产物与供题条目。
-            instance = candidate.instance.instance_ref
-            identity = instance.reference()
-            check_id = uuid5(trigger, f"{identity.id}:{identity.version}")
-            check = _ref("use_check", check_id)
-            method_refs = list(
-                dict.fromkeys(
-                    _ref("solution", method.solution_ref.object_id, method.solution_ref.version)
-                    for method in candidate.references
-                )
+        if requested.course_id:
+            if self.sources is None:
+                raise RuntimeError("课程供题未接入课程版本查询。")
+            await require_course_member(db, self.sources, requested.course_id, task)
+            supplied, checks, unfilled, seen = await course_stock(
+                db, requested, task, trigger, _ref("supply_input", input_id), when
             )
-            check_body: dict[str, JsonValue] = {
-                "instance_ref": identity.model_dump(mode="json"),
-                "purpose": requested.purpose,
-                "matched_method_refs": [method.model_dump(mode="json") for method in method_refs],
-                "passed": True,
-            }
-            evidence = _artifact(requested, check_id, "use_check", check_body, when)
-            records.append(_record(analysis_facts.ARTIFACT, check_id, evidence))
-            supplied.append(
-                SuppliedTask(
-                    task_instance_ref=identity,
-                    content_ref=identity.model_copy(update={"path": "/statement"}),
-                    reference_solution_refs=[
-                        _ref("reference_solution", method.reference_id, instance.version)
-                        for method in candidate.references
-                    ],
-                    matched_method_refs=method_refs,
-                    use_check_ref=check,
-                    source="existing",
-                )
+            records = [
+                _record(analysis_facts.ARTIFACT, check.artifact_id, check) for check in checks
+            ]
+        else:
+            supplied, records, unfilled, seen = await _method_stock(
+                db, requested, task, trigger, when
             )
         saved_input = requested.model_dump(mode="json", exclude={"records"})
         basis = None
@@ -297,10 +338,7 @@ class TaskSupply:
                 remaining=unfilled.count,
                 task_text=definition.model_dump(mode="json"),
                 method_text=[item.model_dump(mode="json") for item in solutions],
-                seen_statements=[
-                    canonical_json(item.content.statement.model_dump(mode="json"))
-                    for item in available
-                ],
+                seen_statements=seen,
             )
             saved_input["generation"] = basis.model_dump(mode="json")
         required = _artifact(requested, input_id, "input", saved_input, when)

@@ -1,4 +1,4 @@
-// 在教材版本的测试副本上手工编辑知识任务和方法依赖，核对发布前的图结构。
+// 在历史教材模型的草稿副本上编辑知识配对和任务级先修，核对原版本仍然可读。
 const assert = require('node:assert/strict');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
@@ -77,8 +77,6 @@ async function run(browser) {
     await dialog.getByText(knowledge.meaning, { exact: true }).waitFor();
     await button(dialog, baseTask.name).click();
     await button(dialog, '返回上一项').click();
-    await button(dialog, '删除').click();
-    await dialog.getByRole('alert').filter({ hasText: '请先调整引用' }).waitFor();
     await page.keyboard.press('Escape');
     await button(list, '新增知识').click();
     await dialog.getByLabel('知识名称', { exact: true }).fill('浏览器配对测试');
@@ -114,25 +112,24 @@ async function run(browser) {
     await list.getByRole('tab', { name: '任务', exact: true }).click();
     await button(list, composite.name).click();
     await button(dialog, '编辑').click();
-    await button(dialog, '添加方法').click();
-    const method = dialog.locator('.methods article').last();
-    await method.getByLabel('方法名称', { exact: true }).fill('另一种方法');
-    await button(method, '添加前置任务').click();
-    await method.getByRole('combobox').click();
+    await button(dialog, '添加先修').click();
+    await dialog.getByLabel('前置任务', { exact: true }).click();
     await page.getByRole('option', { name: baseTask.name, exact: true }).click();
-    await method.getByLabel('依赖原因', { exact: true }).fill('先辨认单位量');
+    await dialog.getByLabel('先修原因', { exact: true }).fill('先辨认单位量');
     await button(dialog, '保存草稿').click();
     await dialog.waitFor({ state: 'hidden' });
     const updated = (await read(draft.edition_id)).teaching.tasks.find(
       (t) => t.key === composite.key,
     );
-    assert.deepEqual(updated.methods.at(-1).dependencies, [
-      { task_key: baseTask.key, reason: '先辨认单位量' },
-    ]);
+    assert.deepEqual(updated.prerequisites, [{ task_key: baseTask.key, reason: '先辨认单位量' }]);
+    assert.deepEqual(updated.methods, []);
     await button(list, composite.name).click();
-    await dialog.getByText('先辨认单位量', { exact: true }).scrollIntoViewIfNeeded();
+    await dialog.getByText('先辨认单位量').scrollIntoViewIfNeeded();
+    await button(dialog, baseTask.name).click();
+    await button(dialog, '删除').click();
+    await dialog.getByRole('alert').filter({ hasText: '请先调整引用' }).waitFor();
     await page.screenshot({
-      path: path.join(evidence, 'method-dependencies.png'),
+      path: path.join(evidence, 'task-prerequisites.png'),
       animations: 'disabled',
     });
     await page.keyboard.press('Escape');
@@ -146,10 +143,12 @@ async function run(browser) {
     const course = courses.find((c) => c.textbook_id === fixed.textbook);
     await button(page, course.name).click();
     await button(page.getByRole('navigation', { name: '教材详情视图' }), '领域模型').click();
-    const row = page
-      .getByRole('row')
-      .filter({ has: page.getByText('v' + fixed.version, { exact: true }) });
-    await button(row, '查看').click();
+    await page
+      .locator('.edition-versions')
+      .getByRole('button', {
+        name: new RegExp(' · v' + fixed.version + '$'),
+      })
+      .click();
     await button(list, knowledge.name).click();
     assert.equal(await button(dialog, '编辑').count(), 0);
     await button(dialog, baseTask.name).click();
@@ -188,7 +187,7 @@ async function run(browser) {
   try {
     await run(browser);
     console.log(
-      'PASS paired creation, swap, guarded deletion, method dependencies, read-only published views',
+      'PASS paired creation, swap, guarded deletion, task prerequisites, read-only published views',
     );
   } finally {
     await browser.close();

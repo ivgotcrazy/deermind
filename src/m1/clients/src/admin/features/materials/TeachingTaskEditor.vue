@@ -13,30 +13,52 @@ import {
   ElEmpty,
   ElTag,
 } from 'element-plus';
-import { outline, type Edition } from '../../../shared/book/editions';
+import {
+  outline,
+  type Edition,
+  type BookTypes,
+  type BookSession,
+} from '../../../shared/book/editions';
 import {
   dependents,
   newTask,
-  newMethod,
-  prerequisites,
+  forEditing,
+  commandModel,
+  withoutTask,
   type Model,
   type Selection,
   type Task,
 } from './modelEditing';
-import TaskMethods from './TaskMethods.vue';
+import TaskQuestions from './TaskQuestions.vue';
 import LegacyTeachingView from './LegacyTeachingView.vue';
 import KnowledgeList from './KnowledgeList.vue';
 
 const props = defineProps<{
   edition: Edition;
   tree: Edition;
+  courseId: string;
+  session: BookSession;
   chapter?: string;
-  save?: (value: Model) => Promise<void>;
+  listHidden?: boolean;
+  showReviews?: boolean;
+  save?: (value: BookTypes['CapabilityModel']) => Promise<void>;
 }>();
-const emit = defineEmits<{ source: [string] }>();
-const model = computed(() =>
-  !Array.isArray(props.edition.teaching) ? props.edition.teaching : undefined,
-);
+const emit = defineEmits<{ source: [string]; review: [string] }>();
+function reviewFor(taskKey?: string) {
+  return props.edition.reviews?.find(
+    (r) => !r.resolution && r.kind !== 'note' && taskKey && r.task_keys?.includes(taskKey),
+  );
+}
+function knowledgeReview(key: string) {
+  return reviewFor(model.value?.tasks.find((t) => t.knowledge_key === key)?.key);
+}
+function openReview(review: ReturnType<typeof reviewFor>) {
+  if (review) emit('review', review.key);
+}
+const model = computed(() => {
+  const value = props.edition.teaching;
+  return value && !Array.isArray(value) ? forEditing(toRaw(value)) : undefined;
+});
 const editable = computed(() => props.edition.status === 'draft' && Boolean(props.save));
 const tab = ref<Selection['kind']>('knowledge'),
   filter = ref(''),
@@ -83,7 +105,9 @@ const filteredTasks = computed(
   () =>
     model.value?.tasks.filter(
       (t) =>
-        (!filter.value || within(t.chapter_id, filter.value)) &&
+        (!filter.value ||
+          within(t.chapter_id, filter.value) ||
+          t.reuse_nodes.some((id) => within(id, filter.value))) &&
         (!taskType.value || t.task_type === taskType.value) &&
         t.name.includes(text.value.trim()),
     ) ?? [],
@@ -95,12 +119,15 @@ const filteredKnowledge = computed(
         k.name.includes(text.value.trim()) &&
         (!filter.value ||
           model.value?.tasks.some(
-            (t) => t.knowledge_key === k.key && within(t.chapter_id, filter.value),
+            (t) =>
+              t.knowledge_key === k.key &&
+              (within(t.chapter_id, filter.value) ||
+                t.reuse_nodes.some((id) => within(id, filter.value))),
           )),
     ) ?? [],
 );
 const lookup = (key: string) => data.value?.tasks.find((t) => t.key === key);
-const label = (t: Task) => (t.task_type === 'knowledge' ? '知识任务' : '综合任务');
+const label = (t: Task) => (t.task_type === 'knowledge' ? '知识任务' : '应用任务');
 watch(
   () => props.chapter,
   (v) => {
@@ -170,18 +197,14 @@ async function persist() {
     error.value = '请填写名称并选择章节。';
     return;
   }
-  if (
-    task.value.methods.some(
-      (m) => !m.name.trim() || m.dependencies.some((d) => !d.task_key || !d.reason.trim()),
-    )
-  ) {
-    error.value = '请填写方法名称，并为每项前置任务选择任务、说明原因。';
+  if (task.value.prerequisites.some((d) => !d.task_key || !d.reason.trim())) {
+    error.value = '请为每项必备先修选择任务并说明原因。';
     return;
   }
   busy.value = true;
   error.value = '';
   try {
-    await props.save(draft.value);
+    await props.save(commandModel(draft.value));
     editing.value = false;
     open.value = false;
   } catch (e) {
@@ -190,20 +213,18 @@ async function persist() {
     busy.value = false;
   }
 }
-// 先查找引用此任务的方法；仍被依赖时保留任务，并列出需要修改的引用方。
+// 仍有后续任务依赖本项时，显示需要先调整的引用。
 async function removeSelected() {
   if (!model.value || !task.value || !props.save) return;
   const current = task.value;
   const refs = dependents(model.value, current);
   if (refs.length) {
-    error.value =
-      '请先调整引用本任务的方法：' +
-      refs.map((r) => r.owner.name + ' / ' + r.method.name).join('、');
+    error.value = '请先调整引用本任务的先修关系：' + refs.map((r) => r.name).join('、');
     return;
   }
   try {
     await ElMessageBox.confirm(
-      current.knowledge_key ? '将同时删除知识及其唯一知识任务。' : '将删除任务及其全部方法。',
+      current.knowledge_key ? '将同时删除知识及其唯一知识任务。' : '将删除任务及其配题关系。',
       '确认删除',
       { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
     );
@@ -213,10 +234,7 @@ async function removeSelected() {
   busy.value = true;
   error.value = '';
   try {
-    await props.save({
-      knowledge: model.value.knowledge.filter((k) => k.key !== current.knowledge_key),
-      tasks: model.value.tasks.filter((t) => t.key !== current.key),
-    });
+    await props.save(withoutTask(model.value, current));
     open.value = false;
   } catch (e) {
     error.value = (e as Error).message;
@@ -229,69 +247,90 @@ function cancel() {
   editing.value = false;
   error.value = '';
 }
+defineExpose({ show });
 </script>
 <template>
   <LegacyTeachingView v-if="!model" :edition="edition" />
   <div v-else class="teaching-model">
-    <ElTabs v-model="tab" aria-label="模型内容"
-      ><ElTabPane label="知识" name="knowledge" /><ElTabPane label="任务" name="tasks"
-    /></ElTabs>
-    <div class="filters">
-      <ElInput
-        v-model="text"
-        clearable
-        :placeholder="tab === 'knowledge' ? '搜索知识' : '搜索任务'"
-        aria-label="搜索模型内容"
-      />
-      <ElSelect v-model="filter" clearable filterable placeholder="全部章节" aria-label="筛选章节"
-        ><ElOption
-          v-for="c in chapters"
-          :key="c.node.node_id"
-          :value="c.node.node_id"
-          :label="c.title"
-      /></ElSelect>
-      <ElSelect
-        v-if="tab === 'tasks'"
-        v-model="taskType"
-        clearable
-        placeholder="全部任务类型"
-        aria-label="筛选任务类型"
-        ><ElOption label="知识任务" value="knowledge" /><ElOption
-          label="综合任务"
-          value="composite"
-      /></ElSelect>
+    <div v-if="!listHidden">
+      <ElTabs v-model="tab" aria-label="模型内容"
+        ><ElTabPane label="知识" name="knowledge" /><ElTabPane label="任务" name="tasks"
+      /></ElTabs>
+      <div class="filters">
+        <ElInput
+          v-model="text"
+          clearable
+          :placeholder="tab === 'knowledge' ? '搜索知识' : '搜索任务'"
+          aria-label="搜索模型内容"
+        />
+        <ElSelect v-model="filter" clearable filterable placeholder="全部章节" aria-label="筛选章节"
+          ><ElOption
+            v-for="c in chapters"
+            :key="c.node.node_id"
+            :value="c.node.node_id"
+            :label="c.title"
+        /></ElSelect>
+        <ElSelect
+          v-if="tab === 'tasks'"
+          v-model="taskType"
+          clearable
+          placeholder="全部任务类型"
+          aria-label="筛选任务类型"
+          ><ElOption label="知识任务" value="knowledge" /><ElOption
+            label="应用任务"
+            value="composite"
+        /></ElSelect>
+      </div>
+      <div v-if="editable" class="actions">
+        <ElButton v-if="tab === 'knowledge'" type="primary" plain @click="create('knowledge')"
+          >新增知识</ElButton
+        >
+        <template v-else
+          ><ElButton @click="create('knowledge')">新增知识任务</ElButton
+          ><ElButton type="primary" plain @click="create('composite')"
+            >新增应用任务</ElButton
+          ></template
+        >
+      </div>
+      <template v-if="tab === 'knowledge'">
+        <KnowledgeList
+          v-if="filteredKnowledge.length"
+          :items="filteredKnowledge"
+          @select="(key) => show({ kind: 'knowledge', key })"
+        >
+          <template v-if="showReviews" #action="{ item }">
+            <ElButton
+              v-if="knowledgeReview(item.key)"
+              link
+              type="warning"
+              @click="openReview(knowledgeReview(item.key))"
+              >待核对</ElButton
+            >
+          </template>
+        </KnowledgeList>
+        <ElEmpty v-else description="当前范围暂无知识" :image-size="48" /> </template
+      ><template v-else>
+        <ul v-if="filteredTasks.length">
+          <li v-for="t in filteredTasks" :key="t.key">
+            <ElButton link type="primary" @click="show({ kind: 'tasks', key: t.key })">{{
+              t.name
+            }}</ElButton>
+            <small
+              >{{ label(t) }} · {{ chapterOf(t.chapter_id) }} ·
+              {{ t.prerequisites.length }} 项必备先修</small
+            >
+            <ElButton
+              v-if="showReviews && reviewFor(t.key)"
+              link
+              type="warning"
+              @click="openReview(reviewFor(t.key))"
+              >待核对</ElButton
+            >
+          </li>
+        </ul>
+        <ElEmpty v-else description="当前范围暂无任务" :image-size="48"
+      /></template>
     </div>
-    <div v-if="editable" class="actions">
-      <ElButton v-if="tab === 'knowledge'" type="primary" plain @click="create('knowledge')"
-        >新增知识</ElButton
-      >
-      <template v-else
-        ><ElButton @click="create('knowledge')">新增知识任务</ElButton
-        ><ElButton type="primary" plain @click="create('composite')"
-          >新增综合任务</ElButton
-        ></template
-      >
-    </div>
-    <template v-if="tab === 'knowledge'">
-      <KnowledgeList
-        v-if="filteredKnowledge.length"
-        :items="filteredKnowledge"
-        @select="(key) => show({ kind: 'knowledge', key })"
-      />
-      <ElEmpty v-else description="当前范围暂无知识" :image-size="48" /> </template
-    ><template v-else>
-      <ul v-if="filteredTasks.length">
-        <li v-for="t in filteredTasks" :key="t.key">
-          <ElButton link type="primary" @click="show({ kind: 'tasks', key: t.key })">{{
-            t.name
-          }}</ElButton>
-          <small
-            >{{ label(t) }} · {{ chapterOf(t.chapter_id) }} · {{ t.methods.length }} 种方法</small
-          >
-        </li>
-      </ul>
-      <ElEmpty v-else description="当前范围暂无任务" :image-size="48"
-    /></template>
     <ElDrawer
       v-model="open"
       :close-on-click-modal="!editing"
@@ -329,7 +368,7 @@ function cancel() {
                     :value="t.key" /></ElSelect
               ></label>
               <p>
-                选择另一知识任务时，两项知识交换对应任务。方法和前置任务仍属于各自的任务。
+                选择另一知识任务时，两项知识交换对应任务。请核对各自的能力要求和配题。
               </p></template
             >
           </template>
@@ -371,9 +410,24 @@ function cancel() {
                   :value="n.node.node_id"
                   :label="n.title" /></ElSelect
             ></label>
-            <label>任务说明<ElInput v-model="task.description" type="textarea" /></label>
-            <label>预期产出<ElInput v-model="task.expected_output" type="textarea" /></label>
-            <label>完成条件<ElInput v-model="task.completion_conditions" type="textarea" /></label>
+            <label
+              >复用出处<ElSelect v-model="task.reuse_nodes" multiple filterable collapse-tags>
+                <ElOption
+                  v-for="n in nodes.filter(
+                    (n) =>
+                      !task!.source_nodes.includes(n.node.node_id) &&
+                      !['book', 'unit', 'chapter', 'section', 'heading', 'group'].includes(
+                        n.node.node_kind,
+                      ),
+                  )"
+                  :key="n.node.node_id"
+                  :value="n.node.node_id"
+                  :label="n.title"
+                /> </ElSelect
+            ></label>
+            <label>能力目标<ElInput v-model="task.description" type="textarea" /></label>
+            <label>预期作品<ElInput v-model="task.expected_output" type="textarea" /></label>
+            <label>合格要求<ElInput v-model="task.completion_conditions" type="textarea" /></label>
             <label v-if="task.knowledge_key"
               >证据不足示例<ElInput v-model="task.insufficient_example" /></label
           ></template>
@@ -390,18 +444,19 @@ function cancel() {
               </dd>
               <dt>所属章节</dt>
               <dd>{{ chapterOf(task.chapter_id) }}</dd>
-              <dt>任务说明</dt>
+              <dt>能力目标</dt>
               <dd>{{ task.description }}</dd>
-              <dt>预期产出</dt>
+              <dt>预期作品</dt>
               <dd>{{ task.expected_output }}</dd>
-              <dt>完成条件</dt>
+              <dt>合格要求</dt>
               <dd>{{ task.completion_conditions }}</dd>
               <template v-if="task.knowledge_key"
                 ><dt>证据不足示例</dt>
                 <dd>{{ task.insufficient_example }}</dd></template
               >
-              <dt>原文来源</dt>
-              <dd v-for="id in task.source_nodes" :key="id">
+              <dt>主教学来源与复用出处</dt>
+              <dd v-for="id in [...task.source_nodes, ...task.reuse_nodes]" :key="id">
+                <span v-if="task.reuse_nodes.includes(id)">复用 · </span>
                 <ElButton
                   v-if="save"
                   link
@@ -418,41 +473,80 @@ function cancel() {
               </dd>
             </dl></template
           >
-          <TaskMethods
+          <section v-if="!editing && task.methods.length">
+            <h3>原版任务方法</h3>
+            <article v-for="method in task.methods" :key="method.key">
+              <strong>{{ method.name }}</strong>
+              <p>{{ method.steps }}</p>
+              <p>{{ method.rationale }}</p>
+              <p>{{ method.applicability }}</p>
+              <p v-for="dep in method.dependencies" :key="dep.task_key">
+                前置任务 · {{ lookup(dep.task_key)?.name }} · {{ dep.reason }}
+              </p>
+            </article>
+          </section>
+          <TaskQuestions
+            v-if="!task.methods.length"
+            :course-id="courseId"
+            :session="session"
             :task="task"
-            :tasks="data.tasks"
+            :links="data.item_links"
+            :published="edition.status === 'published'"
+            :task-ref="edition.entries.find((entry) => entry.task_key === task?.key)?.task_ref"
             :editing="editing"
-            @add="task.methods.push(newMethod())"
-            @remove="(index) => task!.methods.splice(index, 1)"
-            @open="(key) => show({ kind: 'tasks', key }, true)"
+            @update="
+              (links) => {
+                if (draft) draft.item_links = links;
+              }
+            "
           />
         </template>
-        <template v-if="!editing"
-          ><h3>{{ knowledge ? '前置知识' : '全部方法涉及的前置任务' }}</h3>
-          <ElButton
-            v-for="key in prerequisites(task)"
-            :key="key"
-            link
-            type="primary"
-            @click="
-              knowledge && lookup(key)?.knowledge_key
-                ? show({ kind: 'knowledge', key: lookup(key)!.knowledge_key! }, true)
-                : show({ kind: 'tasks', key }, true)
-            "
-            >{{
-              knowledge
-                ? data.knowledge.find((k) => k.key === lookup(key)?.knowledge_key)?.name
-                : lookup(key)?.name
-            }}</ElButton
-          >
-          <p v-if="!prerequisites(task).length">无</p>
-          <h3>哪些方法依赖它</h3>
-          <p v-if="!dependents(data, task).length">无</p>
-          <div v-for="r in dependents(data, task)" :key="r.owner.key + r.method.key">
-            <ElButton link type="primary" @click="show({ kind: 'tasks', key: r.owner.key }, true)"
-              >{{ r.owner.name }} / {{ r.method.name }}</ElButton
+        <h3>必备先修</h3>
+        <template v-for="(dep, i) in task.prerequisites" :key="i">
+          <template v-if="editing && !knowledge">
+            <label
+              >前置任务<ElSelect v-model="dep.task_key" filterable>
+                <ElOption
+                  v-for="other in data.tasks.filter(
+                    (t) =>
+                      t.key !== task!.key &&
+                      (task!.task_type === 'composite' || t.task_type === 'knowledge') &&
+                      (t.key === dep.task_key ||
+                        !task!.prerequisites.some((p) => p.task_key === t.key)),
+                  )"
+                  :key="other.key"
+                  :value="other.key"
+                  :label="other.name"
+                /> </ElSelect
+            ></label>
+            <label>先修原因<ElInput v-model="dep.reason" /></label>
+            <ElButton link type="danger" @click="task.prerequisites.splice(i, 1)"
+              >移除先修</ElButton
             >
-          </div>
+          </template>
+          <p v-else>
+            <ElButton link @click="show({ kind: 'tasks', key: dep.task_key }, true)">
+              {{ lookup(dep.task_key)?.name }}</ElButton
+            >
+            · {{ dep.reason }}
+          </p>
+        </template>
+        <ElButton
+          v-if="editing && !knowledge"
+          @click="task.prerequisites.push({ task_key: '', reason: '' })"
+          >添加先修</ElButton
+        >
+        <p v-if="!task.prerequisites.length">无必备先修</p>
+        <template v-if="!editing">
+          <h3>后续依赖任务</h3>
+          <p v-if="!dependents(data, task).length">无</p>
+          <ElButton
+            v-for="owner in dependents(data, task)"
+            :key="owner.key"
+            link
+            @click="show({ kind: 'tasks', key: owner.key }, true)"
+            >{{ owner.name }}</ElButton
+          >
         </template>
       </section>
       <template v-if="editable" #footer

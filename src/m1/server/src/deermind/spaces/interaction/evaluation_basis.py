@@ -16,6 +16,7 @@ from deermind.spaces.interaction import (
     task_facts,
 )
 from deermind.spaces.interaction.public import (
+    AssessmentTarget,
     EvaluationMaterial,
     EvaluationMaterialRole,
     EvaluationSource,
@@ -38,6 +39,7 @@ class HelpBasis(FactModel):
     task_use_event_id: UUID | None = None
     help_event_ids: list[UUID] | None = None
     prior_task_use_event_ids: list[UUID] | None = None
+    practice_reply_ref: Ref | None = None
     external_help: str | None = None
 
 
@@ -109,7 +111,7 @@ class EvaluationFacts:
         return await self._teaching(scope, trigger, location)
 
     async def prior_questions(
-        self, scope: UUID, cutoff: int, task: TaskRef, method: SolutionRef
+        self, scope: UUID, cutoff: int, task: TaskRef, method: SolutionRef | None
     ) -> list[EvaluationMaterial] | None:
         """查询此前已有正式方法归属的题目，供本次评价核对历史接触。"""
         async with self.reader.engine.connect() as db:
@@ -131,12 +133,14 @@ class EvaluationFacts:
                         "plan": canonical_json(
                             {
                                 "task_ref": task.model_dump(mode="json"),
-                                "methods": [method.model_dump(mode="json")],
+                                **({"methods": [method.model_dump(mode="json")]} if method else {}),
                             }
                         ),
                         "practice": canonical_json(
                             {"method_refs": [method.model_dump(mode="json")]}
-                        ),
+                        )
+                        if method
+                        else None,
                     },
                 )
             ).all()
@@ -195,6 +199,16 @@ class EvaluationFacts:
             ):
                 raise ValueError("Submission does not match the original question")
             materials.append(question)
+            if use.purpose == "practice" and basis.practice_reply_ref is not None:
+                materials.append(
+                    await self._message(
+                        scope,
+                        None,
+                        basis.practice_reply_ref,
+                        location.scope_event_seq,
+                        "provided_help",
+                    )
+                )
         if basis.help_event_ids is None:
             # 求助历史不可考，记缺口。
             missing.append("help_history_unknown")
@@ -207,7 +221,14 @@ class EvaluationFacts:
             previous, question = await self._question(
                 scope, event, location.scope_event_seq, "prior_question"
             )
-            if use is None or previous.instance_ref != use.instance_ref:
+            same = use is not None and previous.instance_ref == use.instance_ref
+            if (
+                use
+                and (fixed := use.instance_ref)
+                and fixed.type in {"bank_item", "generated_item"}
+            ):
+                same = bool(previous.instance_ref and previous.instance_ref.id == fixed.id)
+            if not same:
                 raise ValueError("Exposure does not match this question instance")
             materials.append(question)
         if submission.round_id:
@@ -228,6 +249,9 @@ class EvaluationFacts:
             round_ref=envelope.round_ref,
             plan_ref=envelope.plan_ref,
             task_instance_ref=use.instance_ref if use else None,
+            assessment_targets=[AssessmentTarget.model_validate(value) for value in targets]
+            if use and isinstance(targets := use.method_conditions.get("assessment_targets"), list)
+            else None,
             occurred_at=submission.accepted_at,
             materials=materials,
             missing_reasons=missing,

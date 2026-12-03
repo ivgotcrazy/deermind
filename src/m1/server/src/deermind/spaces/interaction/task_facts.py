@@ -14,7 +14,11 @@ from deermind.abstractions.events import (
     Ref,
     StoredEvent,
 )
+from deermind.abstractions.task_supply import SuppliedTask
 from deermind.foundation.system.projections.receipts import application
+from deermind.spaces.domain.public import TaskRef
+from deermind.spaces.evaluation.public import ClaimRef
+from deermind.spaces.interaction.public import AssessmentTarget
 from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -41,6 +45,30 @@ class TaskUseFact(FactModel):
     method_conditions: dict[str, JsonValue]
     prepared_at: datetime
     provided_message_ref: UUID
+
+
+def assessment_conditions(
+    task: TaskRef, supplied: SuppliedTask, answer_basis: JsonValue
+) -> dict[str, JsonValue]:
+    """固定本次真正能评价的方面与判据，练习相关题只保存空评价范围。"""
+    if supplied.can_assess is None:
+        return {}
+    claims: dict[ClaimRef, set[str]] = {}
+    for ref in supplied.claim_aspects:
+        if supplied.can_assess and ref.revision and ref.path:
+            claim = ClaimRef(claim_id=UUID(ref.id), revision=ref.revision)
+            claims.setdefault(claim, set()).add(ref.path)
+    return {
+        "task_ref": task.model_dump(mode="json"),
+        "assessment_targets": [
+            AssessmentTarget(task_ref=task, claim_ref=claim, aspect_codes=sorted(codes)).model_dump(
+                mode="json"
+            )
+            for claim, codes in claims.items()
+        ],
+        "answer_basis": answer_basis,
+        "use_check_ref": supplied.use_check_ref.model_dump(mode="json"),
+    }
 
 
 class SubmissionFact(FactModel):

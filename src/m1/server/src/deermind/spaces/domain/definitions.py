@@ -26,6 +26,7 @@ from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.authentication import SessionView
+from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain.facts import (
     EVENT_TYPE,
     RECORD_ID,
@@ -35,9 +36,11 @@ from deermind.spaces.domain.facts import (
     version_content,
     version_ref,
 )
+from deermind.spaces.domain.item_bank.service import CourseItemBank
 from deermind.spaces.domain.kc_paths import KCTestPaths, read_task_paths
 from deermind.spaces.domain.public import (
     SAVE_ACTION,
+    BankTaskAssignment,
     ConfirmKCPathRequest,
     ConfirmKCPathResponse,
     ConfirmKCPathResult,
@@ -272,6 +275,7 @@ class DomainDefinitions:
         reader: EventReader,
         attachments: FactAttachments,
         require_empty_domain: Callable[[AsyncConnection, UUID], Awaitable[None]],
+        bank_sources: CourseBankSources[AsyncConnection],
     ) -> None:
         self.require_empty_domain = require_empty_domain
         self.engine = engine
@@ -279,6 +283,28 @@ class DomainDefinitions:
         self.reader = reader
         self.attachments = attachments
         self.kc_paths = KCTestPaths(engine, events, attachments)
+        self.bank = CourseItemBank(engine, events, attachments, bank_sources)
+
+    async def check_draft_item_links(
+        self,
+        db: AsyncConnection,
+        course_id: UUID,
+        assignments: list[BankTaskAssignment],
+    ) -> None:
+        """编辑草稿时先检查课程边界，不写入供题关联。"""
+        await self.bank.check_draft_item_links(db, course_id, assignments)
+
+    async def publish_item_links(
+        self,
+        db: AsyncConnection,
+        course_id: UUID,
+        actor: Ref,
+        request: UUID,
+        tasks: dict[str, TaskRef],
+        assignments: list[BankTaskAssignment],
+    ) -> None:
+        """课程模型发布调用此端口，在同一事务内确认固定题目能覆盖每个任务。"""
+        await self.bank.publish_item_links(db, course_id, actor, request, tasks, assignments)
 
     async def lock_active_domain(self, connection: AsyncConnection, domain_id: UUID) -> None:
         """锁住所属领域并确认仍有效，调用方在同一事务中继续写入。"""
@@ -651,6 +677,9 @@ class DomainDefinitions:
         key = receipt_key(actor_id, body.request_id)
         request = body.model_dump(mode="json", exclude={"request_id"})
         if isinstance(body, CreateTaskRequest | UpdateTaskRequest):
+            if body.definition.assessment_basis == "methods":
+                # 发布新合同前登记的通用任务收据没有此字段。
+                request["definition"].pop("assessment_basis", None)
             for field in ("method_refs", "prerequisites"):
                 if request["definition"][field] == []:
                     # 空关系字段剔除后参与指纹计算，保证新旧请求等价可重放。

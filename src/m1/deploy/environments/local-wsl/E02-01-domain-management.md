@@ -28,7 +28,7 @@
 | 数据库 | `0011_ai_calls` → `0012_domain_roots`，原 PostgreSQL 和文件 PVC 继续使用 |
 | Helm | `deermind-app` revision 22，API、Worker 和客户端各一份就绪 |
 
-管理端入口为 [127.0.0.1:5184/admin](http://127.0.0.1:5184/admin/)。端口转发只监听本机，连接集群中的客户端 Service。原临时预览已关闭。
+管理端通过[本机浏览器入口](README.md#本机浏览器入口)访问集群中的客户端 Service。
 
 ### 集群验收
 
@@ -71,7 +71,7 @@ export PYTHONPATH=server/src:tests/migrations
 server/.venv/bin/python -m unittest -v test_domain test_receipts
 ```
 
-使用[应用交付§3](E01-03-application.md#3-本机部署与访问)中的端口转发访问已部署应用。浏览器复验使用合成账号，设置 `M1_TEST_DOMAIN_LOGIN/PASSWORD` 和 `M1_TEST_DOMAIN_STUDENT_LOGIN/PASSWORD`，证据不记录密码。每轮使用独立标签，可以在已有领域的集群中重跑。
+使用[本机浏览器入口](README.md#本机浏览器入口)访问已部署应用。浏览器复验使用合成账号，设置 `M1_TEST_DOMAIN_LOGIN/PASSWORD` 和 `M1_TEST_DOMAIN_STUDENT_LOGIN/PASSWORD`，证据不记录密码。每轮使用独立标签，可以在已有领域的集群中重跑。
 
 ```bash
 M1_TEST_DOMAIN_ORIGIN=http://127.0.0.1:5184 \

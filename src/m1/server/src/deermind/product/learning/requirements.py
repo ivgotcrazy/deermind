@@ -56,17 +56,29 @@ def _method(
     if not definition.criterion_ids:
         # 方法缺执行判据，记缺口但不阻断保存。
         gaps.append(Issue(code="missing_criteria", path=position, message="尚无执行判据。"))
+    revised, missing = _aspects(method.aspects, definition.aspect_rules, claim, position, resolve)
+    return method.model_copy(update={"aspects": revised}), [*gaps, *missing]
+
+
+def _aspects(
+    requirements: list[TargetAspect],
+    rules: list[AspectRule],
+    claim: ClaimView,
+    position: str,
+    resolve: ConditionResolver,
+) -> tuple[list[TargetAspect], list[Issue]]:
+    gaps: list[Issue] = []
     aspects = {item.code for item in claim.definition.aspects}
     selected = set[str]()
     revised: list[TargetAspect] = []
-    for index, aspect in enumerate(method.aspects):
+    for index, aspect in enumerate(requirements):
         identity = aspect.aspect_ref
         code = identity.aspect_code
         if identity.claim_ref != claim.claim_ref or code not in aspects or code in selected:
             # 方面须属于本 Claim 且不得重复。
             raise RequestError(409, "invalid_reference", "评价方面重复或不属于该 Claim 修订。")
         selected.add(code)
-        rule = next((item for item in definition.aspect_rules if item.aspect_code == code), None)
+        rule = next((item for item in rules if item.aspect_code == code), None)
         conditions = aspect.condition_values
         if rule is None:
             if conditions:
@@ -95,7 +107,7 @@ def _method(
                 # 条件值未通过规则解析，转成 400 业务错误。
                 raise RequestError(400, "invalid_condition", str(error)) from error
         revised.append(aspect.model_copy(update={"condition_values": conditions}))
-    return method.model_copy(update={"aspects": revised}), gaps
+    return revised, gaps
 
 
 def prepare_item(
@@ -112,6 +124,28 @@ def prepare_item(
     ):
         # Claim 修订不符，或已有项不在本次保存范围内。
         raise RequestError(409, "invalid_reference", "目标项或 Claim 修订不属于本次保存范围。")
+    allowed = allowed_methods(item, claim, chapters)
+    if claim.definition.aspect_rules:
+        if (
+            item.methods
+            or item.method_mode
+            or item.task_ref not in (None, claim.definition.task_ref)
+        ):
+            raise RequestError(409, "invalid_reference", "请选择该任务的章节和评价方面。")
+        aspects, gaps = _aspects(item.aspects, claim.definition.aspect_rules, claim, path, resolve)
+        if not aspects:
+            gaps.append(
+                Issue(code="missing_aspect", path=f"{path}/aspects", message="尚未选择评价方面。")
+            )
+        saved = GoalItem(
+            **item.model_dump(exclude={"item_id", "aspects", "task_ref"}),
+            item_id=item.item_id or uuid4(),
+            aspects=aspects,
+            task_ref=claim.definition.task_ref,
+        )
+        return saved, gaps, [chapters[chapter].association_ref for chapter in item.chapter_refs]
+    if item.aspects or item.task_ref is not None or item.method_mode is None:
+        raise RequestError(409, "invalid_reference", "此版 Claim 采用方法判据。")
     identities = {
         (method.method_ref.object_id, method.method_ref.version) for method in item.methods
     }
@@ -120,7 +154,6 @@ def prepare_item(
     ):
         # 方法不得重复；指定模式只允许一种方法。
         raise RequestError(400, "invalid_reference", "指定方式需恰好一种方法，方法不能重复。")
-    allowed = allowed_methods(item, claim, chapters)
     methods: list[MethodRequirement] = []
     gaps: list[Issue] = []
     for index, method in enumerate(item.methods):

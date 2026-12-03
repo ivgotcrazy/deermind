@@ -13,7 +13,7 @@ def _validate(draft: EventDraft, payload: EventPayload) -> None:
         or payload.task_ref.owner != "domain"
         or payload.task_ref.type != "task"
         or payload.task_ref.version is None
-        or not payload.allowed_method_refs
+        or (payload.course_id is None and not payload.allowed_method_refs)
         or not payload.method_source_refs
     ):
         raise ValueError("Supply request needs a fixed task and permitted chapter methods")

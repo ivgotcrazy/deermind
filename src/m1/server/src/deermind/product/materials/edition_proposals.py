@@ -4,16 +4,25 @@ import json
 from uuid import UUID, uuid5
 
 from deermind.abstractions.events import FactModel
+from deermind.abstractions.material_intake import JsonUUID
 from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.teaching_model import belongs_to_chapter, invalid, validate_model
+from deermind.product.materials.teaching_reviews import legacy_finding, pending_review
 from deermind.product.public.material_editions import (
     BookPage,
+    CapabilityTask,
     ContentNode,
-    ModelMethod,
+    ModelKnowledge,
+    ModelTask,
     NodeKind,
+    ReviewFinding,
+    TeachingDependency,
     TeachingModel,
+    TeachingReview,
 )
 from pydantic import Field, JsonValue
+
+TEACHING_BATCH_SIZE = 4
 
 
 # 模型用局部键及输入中的页序号指代内容，正式节点身份由程序生成。
@@ -34,48 +43,99 @@ class OutlineBatch(FactModel):
     printed_pages: dict[str, str] = Field(default_factory=dict)
 
 
-class TeachingModelBatch(TeachingModel):
-    gaps: list[str]
+class TeachingReuse(FactModel):
+    task_key: str
+    source_nodes: list[JsonUUID] = Field(min_length=1)
 
 
-def draft_methods(
-    task_key: str, task_name: str, methods: list[ModelMethod], known: set[str], issues: list[str]
-) -> list[ModelMethod]:
-    """整本汇总后再核对跨批依赖。无效边保留原因供编辑核对，不代猜目标。"""
-    result = []
-    for method in methods:
-        seen: set[str] = set()
-        valid = []
-        for dep in method.dependencies:
-            key = dep.task_key
-            if key not in known or key == task_key or key in seen:
-                issues.append(
-                    f"《{task_name}》的「{method.name}」需要核对前置任务 {key}。"
-                    f"模型给出的依据：{dep.reason}。请确认或重新选择前置任务。"
-                )
-                continue
-            valid.append(dep)
-            seen.add(key)
-        result.append(method.model_copy(update={"dependencies": valid}))
-    return result
+class TeachingModelBatch(FactModel):
+    knowledge: list[ModelKnowledge]
+    tasks: list[CapabilityTask]
+    reuse: list[TeachingReuse] = Field(default_factory=list[TeachingReuse])
+    gaps: list[ReviewFinding]
+
+    @classmethod
+    def from_saved(cls, value: dict[str, JsonValue]) -> "TeachingModelBatch":
+        """恢复生成中已保存的候选，兼容旧用途产生的纯文本缺口。"""
+        gaps = value.get("gaps")
+        if isinstance(gaps, list):
+            value = {
+                **value,
+                "gaps": [
+                    legacy_finding(gap).model_dump(mode="json") if isinstance(gap, str) else gap
+                    for gap in gaps
+                ],
+            }
+        return cls.model_validate(value)
 
 
 def assemble_teaching_draft(
-    batches: list[TeachingModelBatch], nodes: list[ContentNode]
-) -> tuple[TeachingModel, list[str]]:
+    edition: UUID, batches: list[TeachingModelBatch], nodes: list[ContentNode]
+) -> tuple[TeachingModel, list[TeachingReview]]:
     """按已发布原文校对生成稿。隔离错误引用，保留任务并留下必须核对的说明。"""
     index = {node.node_id: node for node in nodes}
     sections = {node.node_id for node in nodes if node.node_kind in {"unit", "chapter", "section"}}
-    issues = [gap for batch in batches for gap in batch.gaps]
+    reviews: dict[str, TeachingReview] = {}
     keys = {t.key for batch in batches for t in batch.tasks}
     parents = {n.node_id: n.parent_id for n in nodes}
-    tasks = []
-    for batch in batches:
+    tasks: list[ModelTask] = []
+    reused: dict[str, list[UUID]] = {}
+
+    def add(finding: ReviewFinding) -> None:
+        review = pending_review(edition, finding)
+        reviews[review.key] = review
+
+    def problem(title: str, detail: str, sources: list[UUID], related: list[str]) -> None:
+        add(
+            ReviewFinding(
+                title=title,
+                detail=detail,
+                kind="model",
+                node_ids=list(dict.fromkeys(s for s in sources if s in index)),
+                task_keys=list(dict.fromkeys(k for k in related if k in keys)),
+            )
+        )
+
+    # 模型候选的出处只能来自送入本批的原文，任务键可指本批或已见批次。
+    chapters = list(teaching_chapters(nodes).values())
+    available_keys: set[str] = set()
+    for i, batch in enumerate(batches):
+        available_keys.update(t.key for t in batch.tasks)
+        start = i * TEACHING_BATCH_SIZE
+        supplied = {
+            n.node_id for group in chapters[start : start + TEACHING_BATCH_SIZE] for n in group
+        }
+        for gap in batch.gaps:
+            verified_nodes = list(dict.fromkeys(n for n in gap.node_ids if n in supplied))
+            verified_keys = list(dict.fromkeys(k for k in gap.task_keys if k in available_keys))
+            if (
+                set(verified_nodes) != set(gap.node_ids)
+                or set(verified_keys) != set(gap.task_keys)
+                or (gap.kind != "model" and not verified_nodes)
+            ):
+                problem(
+                    gap.title,
+                    gap.detail + " 本项原文或任务引用不完整，请核对。",
+                    verified_nodes,
+                    verified_keys,
+                )
+            else:
+                add(gap.model_copy(update={"node_ids": verified_nodes, "task_keys": verified_keys}))
+        for occurrence in batch.reuse:
+            if occurrence.task_key not in keys:
+                problem(
+                    "复用出处缺少对应任务",
+                    f"复用出处未找到任务 {occurrence.task_key}，请核对原文。",
+                    occurrence.source_nodes,
+                    [],
+                )
+                continue
+            reused.setdefault(occurrence.task_key, []).extend(occurrence.source_nodes)
         for task in batch.tasks:
             if task.chapter_id not in sections:
                 raise invalid(f"《{task.name}》选择的章节不在当前教材内容版本内。")
-            verified = []
-            excluded = []
+            verified: list[UUID] = []
+            excluded: list[str] = []
             for source_id in dict.fromkeys(task.source_nodes):
                 if belongs_to_chapter(source_id, task.chapter_id, parents):
                     verified.append(source_id)
@@ -89,17 +149,82 @@ def assemble_teaching_draft(
                     excluded.append(label[:100])
             if excluded or not verified:
                 details = "、".join(excluded) or "未提供原文"
-                issues.append(
+                problem(
+                    "核对任务的教材依据",
                     f"《{task.name}》保留了 {len(verified)} 条本章原文。待核对：{details}。"
-                    "请核对任务说明和例题，必要时修改任务或重新选择来源。"
+                    "请核对任务说明和例题，必要时修改任务或重新选择来源。",
+                    [*task.source_nodes, task.chapter_id],
+                    [task.key],
                 )
-            methods = draft_methods(task.key, task.name, task.methods, keys, issues)
-            tasks.append(task.model_copy(update={"source_nodes": verified, "methods": methods}))
+            valid: list[TeachingDependency] = []
+            seen: set[str] = set()
+            for dep in task.prerequisites:
+                if dep.task_key not in keys or dep.task_key == task.key or dep.task_key in seen:
+                    problem(
+                        "核对任务先修",
+                        f"《{task.name}》需核对前置任务 {dep.task_key}：{dep.reason}",
+                        verified or [task.chapter_id],
+                        [task.key, dep.task_key],
+                    )
+                else:
+                    seen.add(dep.task_key)
+                    valid.append(dep)
+            draft = ModelTask.model_validate(task.model_dump())
+            tasks.append(
+                draft.model_copy(update={"source_nodes": verified, "prerequisites": valid})
+            )
     if not tasks:
         raise invalid("本次未提炼出教学任务，请核对所选教材内容。")
-    model = TeachingModel(knowledge=[k for batch in batches for k in batch.knowledge], tasks=tasks)
+    for task in tasks:
+        sources = dict.fromkeys([*task.reuse_nodes, *reused.get(task.key, [])])
+        task.reuse_nodes[:] = [s for s in sources if s in index and s not in task.source_nodes]
+        if any(s not in index for s in sources):
+            problem(
+                "复用出处缺失",
+                f"《{task.name}》的复用出处未在教材中找到，请核对。",
+                task.source_nodes or [task.chapter_id],
+                [task.key],
+            )
+    concepts = [k for batch in batches for k in batch.knowledge]
+    knowledge_names = {k.key: k.name for k in concepts}
+    for label in ("知识", "任务"):
+        by_name: dict[str, list[ModelTask]] = {}
+        for task in tasks:
+            name = knowledge_names.get(task.knowledge_key or "") if label == "知识" else task.name
+            if name:
+                by_name.setdefault(name, []).append(task)
+        for name, matches in by_name.items():
+            if len(matches) > 1:
+                problem(
+                    f"核对同名{label}《{name}》",
+                    f"全书有同名{label}《{name}》，请核对含义、要求及复用出处。",
+                    [s for t in matches for s in (t.source_nodes or [t.chapter_id])],
+                    [t.key for t in matches],
+                )
+    model = TeachingModel(knowledge=concepts, tasks=tasks)
     validate_model(model, nodes)
-    return model, list(dict.fromkeys(issues))
+    return model, list(reviews.values())
+
+
+def teaching_chapters(nodes: list[ContentNode]) -> dict[UUID, list[ContentNode]]:
+    """按阅读顺序归入最近章节，用于生成取材及回查该批真实可见的节点。"""
+    children: dict[UUID | None, list[ContentNode]] = {}
+    for node in nodes:
+        children.setdefault(node.parent_id, []).append(node)
+    grouped: dict[UUID, list[ContentNode]] = {}
+    pending: list[tuple[ContentNode, UUID | None]] = [
+        (n, None) for n in reversed(children.get(None, []))
+    ]
+    while pending:
+        node, owner = pending.pop()
+        if node.node_kind in {"chapter", "section", "unit"}:
+            owner = node.node_id
+            grouped[owner] = []
+        if owner is not None:
+            grouped[owner].append(node)
+        ordered = sorted(children.get(node.node_id, []), key=lambda n: n.sibling_order)
+        pending.extend((child, owner) for child in reversed(ordered))
+    return grouped
 
 
 def assemble(

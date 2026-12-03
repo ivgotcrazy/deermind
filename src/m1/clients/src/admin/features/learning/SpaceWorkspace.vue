@@ -28,19 +28,25 @@ type Chosen =
   | {
       result_id: string;
       item_id: string;
-      method_id: string;
-      method_version: number;
+      method_id?: string;
+      method_version?: number;
       aspect_code: 'independent' | 'understanding' | 'transfer' | 'retention';
     }
   | { event_id: string };
 const drawer = ref<InstanceType<typeof EvidenceDrawer>>();
 const traceTitle = ref('');
+function aspectGroups(item: Schema['ItemDecision']) {
+  const groups: { ref?: Schema['SolutionRef']; aspects: Schema['AspectDecision'][] }[] =
+    item.methods.map((m) => ({ ref: m.method_ref, aspects: m.aspects }));
+  if (item.aspects?.length) groups.push({ aspects: item.aspects });
+  return groups;
+}
 const evidenceSubjects = computed(() => {
   const result: Record<string, string> = {};
   for (const item of goal.value?.current?.result.items ?? []) {
-    for (const method of item.methods) {
+    for (const method of aspectGroups(item)) {
       for (const aspect of method.aspects) {
-        const name = methodLabels.value[methodKey(method.method_ref)];
+        const name = method.ref && methodLabels.value[methodKey(method.ref)];
         for (const evidence of aspect.evidence_refs) {
           result[evidence.id] = [
             adoption.value?.snapshot.items.find((i) => i.item_id === item.item_id)?.title,
@@ -192,7 +198,7 @@ async function enter(space: Schema['SpaceRow'], push = true) {
     const labels = await methodNames(
       props.session,
       data.domain_id,
-      fixed.snapshot.items.flatMap((i) => i.methods.map((m) => m.method_ref)),
+      fixed.snapshot.items.flatMap((i) => (i.methods ?? []).map((m) => m.method_ref)),
     );
     if (selected.value?.space_id === space.space_id) {
       domainId.value = data.domain_id;
@@ -366,11 +372,13 @@ async function show(selection: typeof tab.value, push = true) {
               </h2>
             </header>
             <section
-              v-for="(method, index) in item.methods"
-              :key="methodKey(method.method_ref)"
+              v-for="(method, index) in aspectGroups(item)"
+              :key="method.ref ? methodKey(method.ref) : item.item_id"
               class="goal-method"
             >
-              <p>{{ methodLabels[methodKey(method.method_ref)] ?? '方法 ' + (index + 1) }}</p>
+              <p v-if="method.ref">
+                {{ methodLabels[methodKey(method.ref)] ?? '方法 ' + (index + 1) }}
+              </p>
               <div v-for="aspect in method.aspects" :key="aspect.aspect_code" class="aspect-row">
                 <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong><span
                   v-if="aspect.p_obs != null && aspect.evidence_refs.length"
@@ -386,14 +394,14 @@ async function show(selection: typeof tab.value, push = true) {
                       {
                         result_id: goal.current.goal_evaluation_id,
                         item_id: item.item_id,
-                        method_id: method.method_ref.object_id,
-                        method_version: method.method_ref.version,
+                        method_id: method.ref?.object_id,
+                        method_version: method.ref?.version,
                         aspect_code: aspect.aspect_code as
                           'independent' | 'understanding' | 'transfer' | 'retention',
                       },
                       [
                         adoption?.snapshot.items.find((i) => i.item_id === item.item_id)?.title,
-                        methodLabels[methodKey(method.method_ref)],
+                        method.ref && methodLabels[methodKey(method.ref)],
                         aspects[aspect.aspect_code],
                       ]
                         .filter(Boolean)
@@ -404,7 +412,7 @@ async function show(selection: typeof tab.value, push = true) {
                 ><span v-else>暂无有效证据</span>
               </div>
             </section>
-            <p v-if="!item.methods.length">{{ state(item) }}</p>
+            <p v-if="!item.methods.length && !item.aspects?.length">{{ state(item) }}</p>
           </article>
         </template>
       </template>

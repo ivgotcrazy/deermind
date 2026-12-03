@@ -43,7 +43,7 @@ const method = computed(
 );
 const definition = computed(() =>
   method.value?.version === 1
-    ? model.value?.methods.find((m) => m.key === props.book.model_keys?.[method.value!.object_id])
+    ? model.value?.methods?.find((m) => m.key === props.book.model_keys?.[method.value!.object_id])
     : undefined,
 );
 const dependencies = computed(() =>
@@ -60,14 +60,17 @@ const progress = computed(() =>
 );
 const requirements = computed(() =>
   progress.value.required.flatMap((item) => {
-    const need = item.methods.find((m) => method.value && sameVersion(method.value, m.method_ref));
-    if (!need) return [];
-    const decision = resultFor(item, props.current)?.methods.find((m) =>
-      sameVersion(m.method_ref, need.method_ref),
+    const need = (item.methods ?? []).find(
+      (m) => method.value && sameVersion(method.value, m.method_ref),
     );
-    const aspects = need.aspects.map((a) => ({
+    if (!item.task_ref && !need) return [];
+    const result = resultFor(item, props.current);
+    const decision = item.task_ref
+      ? result
+      : result?.methods.find((m) => need && sameVersion(m.method_ref, need.method_ref));
+    const aspects = (item.task_ref ? (item.aspects ?? []) : need!.aspects).map((a) => ({
       requirement: a,
-      outcome: decision?.aspects.find(
+      outcome: decision?.aspects?.find(
         (v) =>
           v.aspect_code === a.aspect_ref.aspect_code &&
           a.aspect_ref.claim_ref.claim_id === item.claim_ref.claim_id &&
@@ -97,8 +100,11 @@ const modes = {
     </header>
     <p v-if="model?.description">{{ model.description }}</p>
     <p v-if="model?.expected_output"><strong>任务目标</strong> {{ model.expected_output }}</p>
-    <section>
-      <h4>完成方法</h4>
+    <p v-if="model?.completion_conditions">
+      <strong>必备要求</strong> {{ model.completion_conditions }}
+    </p>
+    <section v-if="task.method_refs.length || dependencies.length">
+      <h4 v-if="task.method_refs.length">完成方法</h4>
       <div v-if="task.method_refs.length > 1" class="method-picks">
         <Button
           v-for="(r, i) in task.method_refs"
@@ -110,7 +116,7 @@ const modes = {
           >{{ task.method_names[i] }}</Button
         >
       </div>
-      <h5 v-if="task.method_refs.length <= 1">
+      <h5 v-if="task.method_refs.length === 1">
         {{
           task.method_names[task.method_refs.findIndex((r) => method && sameVersion(method, r))] ||
           '暂无方法'
@@ -137,14 +143,21 @@ const modes = {
       </div>
     </section>
     <section>
-      <h4>本方法的达标要求</h4>
+      <h4>
+        {{
+          task.assessment_basis === 'task_requirements' ? '本任务的达标要求' : '本方法的达标要求'
+        }}
+      </h4>
       <p v-if="!requirements.length">
-        {{ adoption.snapshot.target_title }} · 当前学习目标未要求掌握这个方法。
+        {{ adoption.snapshot.target_title }} · 当前学习目标未选取这一项。
       </p>
       <div v-for="{ item, aspects, decision } in requirements" :key="item.item_id">
         <p v-if="item.title !== task.name">{{ item.title }}</p>
-        <small>{{ adoption.snapshot.target_title }} · {{ modes[item.method_mode] }}</small>
-        <span v-if="decision" class="method-status">本方法 · {{ attainment(decision) }}</span>
+        <small
+          >{{ adoption.snapshot.target_title
+          }}{{ item.method_mode ? ' · ' + modes[item.method_mode] : '' }}</small
+        >
+        <span v-if="decision" class="method-status"> {{ attainment(decision) }}</span>
         <p v-if="item.task_conditions.description">{{ item.task_conditions.description }}</p>
         <ul class="aspect-list" aria-label="要掌握的方面与我的达标情况">
           <li

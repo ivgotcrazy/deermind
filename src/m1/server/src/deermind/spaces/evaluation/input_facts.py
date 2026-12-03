@@ -19,6 +19,7 @@ from deermind.foundation.system.projections.receipts import application
 from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.evaluation.public import ClaimRef
 from deermind.spaces.interaction.public import EvaluationMaterialRole
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -49,6 +50,7 @@ class CandidateTask(FactModel):
     task_ref: TaskRef
     claim_ref: ClaimRef
     methods: list[CandidateMethod]
+    aspect_codes: list[str] = Field(default_factory=list[str])
     gaps: list[str]
 
 

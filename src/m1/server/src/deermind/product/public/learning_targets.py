@@ -8,7 +8,7 @@ from deermind.foundation.system.files.uploads import JsonUUID
 from deermind.foundation.system.public.errors import Issue
 from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.materials import RequestId, Revision
-from deermind.spaces.domain.public import SolutionRef
+from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.evaluation.public import AspectCode, ClaimRef
 from pydantic import Field, JsonValue, StringConstraints
 
@@ -48,8 +48,10 @@ class GoalItemFields(FactModel):
     claim_ref: ClaimRef
     chapter_refs: list[JsonUUID]
     task_conditions: TaskConditions
-    method_mode: Literal["specified", "any_one", "each"]
-    methods: list[MethodRequirement]
+    task_ref: TaskRef | None = None
+    aspects: list[TargetAspect] = Field(default_factory=list[TargetAspect])
+    method_mode: Literal["specified", "any_one", "each"] | None = None
+    methods: list[MethodRequirement] = Field(default_factory=list[MethodRequirement])
 
 
 # 提交草稿时可省略新条目的编号，固定后的目标项必须有编号。

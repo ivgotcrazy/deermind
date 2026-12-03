@@ -20,6 +20,7 @@ import {
 } from 'element-plus';
 import BookOriginal from './BookOriginal.vue';
 import EditionWorkspace from './EditionWorkspace.vue';
+import CourseItemBank from './CourseItemBank.vue';
 
 import type { components } from '../../../../../contracts/generated/http/schema';
 const { session, course = undefined } = defineProps<{
@@ -46,9 +47,16 @@ const bookViews = [
   { id: 'files', label: '教材原件' },
   { id: 'tree', label: '教材内容' },
   { id: 'extraction', label: '领域模型' },
+  { id: 'bank', label: '课程题库' },
   { id: 'work', label: '工作台' },
 ] as const;
-const bookView = ref<(typeof bookViews)[number]['id']>('files');
+const bookView = ref<(typeof bookViews)[number]['id']>(
+  new URLSearchParams(window.location.search).has('bank_tree')
+    ? 'bank'
+    : new URLSearchParams(window.location.search).has('extraction')
+      ? 'work'
+      : 'files',
+);
 
 const deleting = ref(false);
 const deletingBook = ref<MaterialDetail>();
@@ -123,9 +131,6 @@ async function read(id: string, cursor?: string) {
       sources: [...selected.value.sources, ...response.import.sources],
     };
   } else {
-    if (selected.value?.textbook.textbook_id !== id) {
-      bookView.value = 'files';
-    }
     selected.value = response.import;
   }
 }
@@ -184,6 +189,7 @@ async function removeImport() {
 }
 
 async function show(id: string, cursor?: string) {
+  if (selected.value && selected.value.textbook.textbook_id !== id) bookView.value = 'files';
   busy.value = true;
   error.value = '';
   try {
@@ -374,7 +380,6 @@ onMounted(async () => {
       : new URLSearchParams(window.location.search).get('textbook');
     if (book) {
       await show(book);
-      if (new URLSearchParams(window.location.search).has('extraction')) bookView.value = 'work';
     }
   } catch (cause) {
     error.value = message(cause, '无法加载教材管理。');
@@ -416,15 +421,22 @@ onBeforeUnmount(() => {
           v-for="view in bookViews"
           :key="view.id"
           :aria-pressed="bookView === view.id"
-          :disabled="!hasBook && view.id !== 'files'"
+          :disabled="!hasBook && view.id !== 'files' && view.id !== 'bank'"
           @click="bookView = view.id"
         >
           {{ view.label }}
         </ElButton>
       </nav>
     </template>
+    <CourseItemBank
+      v-if="bookView === 'bank' && (course || selected)"
+      :key="course?.course_id ?? selected!.textbook.course_id"
+      :course-id="course?.course_id ?? selected!.textbook.course_id"
+      :book-id="selected?.textbook.textbook_id"
+      :session="session"
+    />
     <ElEmpty
-      v-if="course && !hasBook"
+      v-else-if="course && !hasBook"
       :description="course.textbook_id ? '正在读取教材…' : '这门课程尚未绑定教材'"
       :image-size="76"
       ><ElButton v-if="!course.textbook_id" type="primary" @click="open(false)"
@@ -548,8 +560,9 @@ onBeforeUnmount(() => {
         >
       </section>
       <EditionWorkspace
-        v-else
+        v-else-if="bookView !== 'bank'"
         :key="selected.textbook.textbook_id"
+        :course-id="selected.textbook.course_id"
         :view="bookView"
         :book-title="selected.textbook.metadata.title"
         :book="selected.textbook.textbook_id"

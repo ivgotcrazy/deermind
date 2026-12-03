@@ -53,6 +53,19 @@ def normalized_basis(snapshot: CourseSnapshot) -> dict[str, JsonValue]:
                 "claim_ref": item.claim_ref.model_dump(mode="json"),
                 "chapter_refs": sorted(map(str, item.chapter_refs)),
                 "task_conditions": item.task_conditions.model_dump(mode="json"),
+                **(
+                    {
+                        "task_ref": item.task_ref.model_dump(mode="json"),
+                        "aspects": [
+                            aspect.model_dump(mode="json")
+                            for aspect in sorted(
+                                item.aspects, key=lambda a: a.aspect_ref.aspect_code
+                            )
+                        ],
+                    }
+                    if item.task_ref
+                    else {}
+                ),
                 "method_mode": item.method_mode,
                 "methods": methods,
             }

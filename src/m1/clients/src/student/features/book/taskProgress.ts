@@ -41,7 +41,11 @@ export function taskProgress(
   current?: BookTypes['GoalEvaluation'],
 ) {
   const required = items.filter((item) =>
-    item.methods.some((m) => task.method_refs.some((ref) => sameVersion(ref, m.method_ref))),
+    item.task_ref
+      ? sameVersion(task.task_ref, item.task_ref)
+      : (item.methods ?? []).some((m) =>
+          task.method_refs.some((ref) => sameVersion(ref, m.method_ref)),
+        ),
   );
   const results = required.map((item) => resultFor(item, current));
   let state: State = 'unknown';
@@ -50,7 +54,11 @@ export function taskProgress(
   else if (results.some((v) => v?.readiness === 'unprepared')) state = 'unprepared';
   else if (results.some((v) => v?.attainment === 'needs_strengthening')) state = 'strengthen';
   else if (
-    results.some((v) => v?.methods.some((m) => m.aspects.some((a) => a.evidence_refs.length)))
+    results.some(
+      (v) =>
+        v?.aspects?.some((a) => a.evidence_refs.length) ||
+        v?.methods.some((m) => m.aspects.some((a) => a.evidence_refs.length)),
+    )
   )
     state = 'observed';
   return { required, state };

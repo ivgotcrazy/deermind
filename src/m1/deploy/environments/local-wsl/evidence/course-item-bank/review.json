@@ -1,0 +1,29 @@
+{
+  "course": "6ec382a1-8f67-464c-951b-8a3dc511d497",
+  "book": "70c6271d-8415-4048-b349-5da24141d83e",
+  "extraction": "c269494e-c9d4-5205-a6bf-fa040f9365c9",
+  "assessment": "5f805d1e-a193-5dde-ae18-2dbe548f85a5",
+  "target": {
+    "target_id": "73a3f070-b820-4c56-a8e1-eba062258be1",
+    "revision": 1
+  },
+  "task": {
+    "kind": "task",
+    "object_id": "28182498-549c-59a3-aa1b-2069ece08f4a",
+    "version": 1
+  },
+  "claim": {
+    "claim_id": "193050dd-6c9e-5298-ba63-04a27b34827d",
+    "revision": 1
+  },
+  "application": {
+    "owner": "product",
+    "type": "course_application",
+    "id": "473e6072-017f-4ca6-a2bc-f7cc040d71ed",
+    "revision": null,
+    "version": null,
+    "path": null
+  },
+  "space": "58fac5bc-82ae-4881-acb5-5f1072b5f6b0",
+  "title": "已知部分量及其分率求整体量"
+}

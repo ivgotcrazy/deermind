@@ -23,8 +23,8 @@ from pydantic import JsonValue
 
 THRESHOLD = Decimal("0.90")
 
-type GoalKey = tuple[UUID, SolutionRef, str]
-type BeliefKey = tuple[ClaimRef, SolutionRef, str]
+type GoalKey = tuple[UUID, SolutionRef | None, str]
+type BeliefKey = tuple[ClaimRef, SolutionRef | None, str]
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def _covers(required: Mapping[str, JsonValue], actual: Mapping[str, JsonValue]) 
 
 def _aspect(
     item: GoalItem,
-    method: SolutionRef,
+    method: SolutionRef | None,
     aspect: TargetAspect,
     gaps: Mapping[GoalKey, Sequence[str]],
     snapshot: Mapping[BeliefKey, Observation],
@@ -171,13 +171,17 @@ def derive_target(
                     aspects=aspects,
                 )
             )
+        task_aspects = [_aspect(item, None, aspect, gaps, snapshot) for aspect in item.aspects]
         result.append(
             ItemDecision(
-                **_combine(methods, any_one=item.method_mode == "any_one").model_dump(),
+                **_combine(
+                    task_aspects or methods, any_one=item.method_mode == "any_one"
+                ).model_dump(),
                 item_id=item.item_id,
                 claim_ref=item.claim_ref,
                 method_mode=item.method_mode,
                 methods=methods,
+                aspects=task_aspects,
             )
         )
     return GoalDecision(**_combine(result).model_dump(), items=result)

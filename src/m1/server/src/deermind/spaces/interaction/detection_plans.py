@@ -26,7 +26,7 @@ from deermind.product.public.courses import CourseSnapshot
 from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.evaluation.public import ClaimRef
 from deermind.spaces.interaction.supply_wait import PROBE
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -49,6 +49,8 @@ class PlanRequirement(FactModel):
     sources: list[Ref]
     assessment_constraints: str | None
     aspects: list[str]
+    course_id: UUID | None = None
+    claim_aspects: list[Ref] = Field(default_factory=list[Ref])
 
 
 class PlanItem(FactModel):
@@ -229,7 +231,7 @@ class PlanRequirements:
 def requirements(
     course: CourseSnapshot, claim_tasks: Mapping[ClaimRef, TaskRef]
 ) -> PlanRequirements:
-    """每个目标要求按采用的方法拆分，记录哪些部分缺少合法来源。"""
+    """按固定 Task 及 Claim 方面组题。方法型历史目标沿用原拆分规则。"""
     items: list[PlanRequirement] = []
     gaps: list[str] = []
     for goal in course.items:
@@ -237,6 +239,40 @@ def requirements(
         if task is None:
             # 目标缺少对应任务定义，记入缺口。
             gaps.append(goal.title + "缺少可用的任务定义。")
+            continue
+        if goal.task_ref is not None and goal.aspects:
+            sources = [
+                adopted.association_ref
+                for chapter in course.chapters
+                if chapter.chapter_id in goal.chapter_refs
+                for adopted in chapter.associations
+                if adopted.active and adopted.task_ref == task
+            ]
+            if not sources or not course.course_id or goal.task_ref != task:
+                gaps.append(goal.title + "缺少本课程的任务采用依据。")
+                continue
+            codes = sorted({aspect.aspect_ref.aspect_code for aspect in goal.aspects})
+            items.append(
+                PlanRequirement(
+                    key=str(goal.item_id),
+                    task_ref=task,
+                    methods=[],
+                    sources=sources,
+                    assessment_constraints=goal.task_conditions.description or None,
+                    aspects=codes,
+                    course_id=course.course_id,
+                    claim_aspects=[
+                        Ref(
+                            owner="evaluation",
+                            type="claim",
+                            id=str(goal.claim_ref.claim_id),
+                            revision=goal.claim_ref.revision,
+                            path=code,
+                        )
+                        for code in codes
+                    ],
+                )
+            )
             continue
         eligible: list[tuple[SolutionRef, list[Ref], list[str]]] = []
         for condition in goal.methods:
@@ -301,6 +337,8 @@ def supply_request(
         request_ref=owner,
         supply_input_ref=work.input_ref,
         domain_id=domain,
+        course_id=item.course_id,
+        claim_aspects=item.claim_aspects,
         activity_ref=activity_ref,
         purpose="assessment",
         task_ref=Ref(

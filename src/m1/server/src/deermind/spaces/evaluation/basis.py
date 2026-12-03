@@ -128,6 +128,13 @@ class EvaluationBasis:
                 if aspect_code is None or aspect.aspect_code == aspect_code
                 for ref in aspect.evidence_refs
             ]
+            if method_id is None:
+                references.extend(
+                    UUID(ref.id)
+                    for aspect in chosen.aspects
+                    if aspect_code is None or aspect.aspect_code == aspect_code
+                    for ref in aspect.evidence_refs
+                )
             items, cursor = await self._page(db, scope, references, after, limit)
         return BasisView(
             view="target",
@@ -143,6 +150,8 @@ class EvaluationBasis:
                 await db.execute(
                     text("""
                 SELECT to_jsonb(e)-'source_event_id' AS body, i.input->'activity_ref' AS activity,
+                       i.input->'task_instance_ref' AS instance,
+                       i.input->'task_use_ref' AS task_use,
                        CAST(i.input->>'occurred_at' AS timestamptz) AS occurred_at
                 FROM evaluation.evidence e LEFT JOIN evaluation.evaluation_input i
                   ON i.scope_id=e.scope_id AND i.input_id=e.input_ref
@@ -179,13 +188,22 @@ class EvaluationBasis:
                 raise ValueError("Incomplete evidence source")
             excerpt = SourceExcerpt(
                 event_id=origin,
-                content=[item["content"] for item in parts if isinstance(item, dict)],
+                content=[
+                    {key: value for key, value in content.items() if key != "method_conditions"}
+                    if isinstance(content, dict)
+                    else content
+                    for item in parts
+                    if isinstance(item, dict)
+                    for content in [item["content"]]
+                ],
             )
         return BasisView(
             view="evidence",
             basis_ref=facts.ref("evidence", identity),
             evidence=EvidenceView(
                 evidence_id=entry.evidence_id,
+                task_instance_ref=Ref.model_validate(record.instance) if record.instance else None,
+                task_use_ref=Ref.model_validate(record.task_use) if record.task_use else None,
                 activity_ref=Ref.model_validate(record.activity) if record.activity else None,
                 occurred_at=record.occurred_at,
                 aspect_code=entry.aspect_code,
@@ -293,8 +311,8 @@ class EvaluationBasis:
         snapshot: UUID,
         claim: UUID,
         revision: int,
-        method: UUID,
-        version: int,
+        method: UUID | None,
+        version: int | None,
         aspect: str,
         after: UUID | None,
         limit: int,

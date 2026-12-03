@@ -20,7 +20,7 @@ from deermind.spaces.evaluation.publication import POLICY, result_key
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-type Key = tuple[UUID, int, UUID, int, str]
+type Key = tuple[UUID, int, UUID | None, int | None, str]
 
 
 def _key(value: facts.Subitem) -> Key:
@@ -41,10 +41,11 @@ def evidence_record(
 ) -> facts.EvidenceRecord:
     """将核验后的原文、方法归属与资格绑定到本次源事件和证据批次。"""
     claim, method = checked.claim_ref, checked.method_ref
+    method_key = f"{method.object_id}:{method.version}:" if method else ""
     identity = uuid5(
         source.source_id,
         f"{source.scope_id}:{source.source_kind}:{claim.claim_id}:{claim.revision}:"
-        f"{method.object_id}:{method.version}:{checked.aspect_code}",
+        f"{method_key}{checked.aspect_code}",
     )
     references = [span.ref for span in checked.source_spans]
     for condition in checked.condition_facts:
@@ -56,8 +57,8 @@ def evidence_record(
         scope_id=source.scope_id,
         claim_id=claim.claim_id,
         claim_revision=claim.revision,
-        method_id=method.object_id,
-        method_version=method.version,
+        method_id=method.object_id if method else None,
+        method_version=method.version if method else None,
         aspect_code=cast(facts.Aspect, checked.aspect_code),
         source_kind=source.source_kind,
         source_id=source.source_id,

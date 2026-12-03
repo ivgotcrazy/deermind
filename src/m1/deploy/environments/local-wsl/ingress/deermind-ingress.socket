@@ -1,0 +1,8 @@
+[Unit]
+Description=DeerMind browser entry on WSL loopback
+
+[Socket]
+ListenStream=127.0.0.1:5184
+
+[Install]
+WantedBy=sockets.target
