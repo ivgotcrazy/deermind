@@ -272,6 +272,19 @@ defineExpose({
       <span class="trace-tag" :data-verdict="evidence.verdict">{{ evidenceState(evidence) }}</span>
       <h3>{{ evidence.qualification === 'eligible' ? '评价依据' : '资格判定依据' }}</h3>
       <p>{{ evidence.reason }}</p>
+      <AdminDisclosure v-if="evidence.use_review" title="这次为什么用这道题">
+        <h4>
+          {{ evidence.use_review.title }} ·
+          {{ evidence.use_review.generated ? '本次生成' : '课程题库' }}
+        </h4>
+        <p>{{ evidence.use_review.reason }}</p>
+        <blockquote>{{ evidence.use_review.prompt }}</blockquote>
+        <ul v-if="Object.keys(evidence.use_review.coverage).length">
+          <li v-for="(quote, requirement) in evidence.use_review.coverage" :key="requirement">
+            <strong>{{ requirement }}</strong> · {{ quote }}
+          </li>
+        </ul>
+      </AdminDisclosure>
       <div class="trace-change">
         {{ aspects[evidence.aspect_code] ?? evidence.aspect_code }} ·
         <template v-if="evidence.belief_change?.update_kind === 'observation'"
@@ -307,6 +320,7 @@ defineExpose({
         :excerpt="source"
         :paths="evidence.source_refs.filter((ref) => ref.event_id === source?.event_id)"
         :question="linkedQuestion"
+        :issued-prompt="evidence.use_review?.prompt"
         :occurred-at="originalTime"
       />
       <AdminDisclosure v-if="source && evidence.source_spans.length" title="评价引用的原文">

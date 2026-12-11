@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventFilter, EventPartRef
@@ -28,6 +28,7 @@ from deermind.product.public.courses import (
     CourseOption,
     CourseOptions,
     CreateSpace,
+    RetestSuggestion,
     SpaceCommand,
     SpaceGoalView,
     SpaceList,
@@ -98,6 +99,38 @@ class CourseSpaces:
         if not isinstance(domain, UUID):
             # 已采用教材缺少领域引用，数据不一致。
             raise RuntimeError("Applied textbook has no domain reference")
+        # 同一方面自上次有效作答以来只创建一轮复测。重连和并行打开会使用同一请求号。
+        names = {item.item_id: item.title for item in adopted.snapshot.items}
+        due = (
+            sorted(
+                (
+                    (aspect, item)
+                    for item in result.result.items
+                    for aspect in item.aspects
+                    if aspect.retest_due and aspect.last_observed_at and item.item_id in names
+                ),
+                key=lambda pair: (
+                    pair[0].last_observed_at.isoformat() if pair[0].last_observed_at else "",
+                    str(pair[1].item_id),
+                    pair[0].aspect_code,
+                ),
+            )
+            if result and not processing
+            else []
+        )
+        retest = None
+        if due:
+            aspect, item = due[0]
+            retest = RetestSuggestion(
+                request_id=uuid5(
+                    space_id,
+                    f"retest:{adoption.target_basis_ref}:{item.item_id}:"
+                    f"{aspect.aspect_code}:{aspect.last_observed_at}",
+                ),
+                goal_item_id=item.item_id,
+                aspect_code=aspect.aspect_code,
+                title=names[item.item_id],
+            )
         return SpaceGoalView(
             target_basis_ref=adopted.target_basis_ref,
             target_title=adopted.snapshot.target_title,
@@ -105,6 +138,7 @@ class CourseSpaces:
             pending=result is None,
             current=result,
             evaluation_processing=processing,
+            retest=retest,
         )
 
     async def domain_for(self, db: AsyncConnection, scope: UUID) -> UUID:

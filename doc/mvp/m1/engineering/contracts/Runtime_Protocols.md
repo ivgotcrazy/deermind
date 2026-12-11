@@ -1,11 +1,11 @@
 # M1 运行接口与 WebSocket 协议
 
-> **版本**：v0.9<br>
+> **版本**：v0.10<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-22<br>
-> **修订说明**：v0.8 → v0.9，落实教材范围的文件上传、状态查询和原件回读<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐课程题库、目标、作答和复测的请求收据范围，区分 WebSocket 声明与已接线动作。<br>
 
 公共运行只提供通用认证、收据、派发、等待与回传；所有者仍决定业务处理和可展示内容。HTTP路径相对/api/m1，WebSocket /ws使用deermind.v1。底层订阅与发布格式见[事件分册](Event_Messages.md)。
 
@@ -117,12 +117,15 @@ E02-07仅接线`material_source`。重查同一登记返回当前UploadView，�
 <a id="r04"></a>
 ## R04 按原请求查回执
 
-已接入的动作使用 `resource_kind=account`、`resource_id=原请求人账号UUID`、原 `request_id` 和当前 `X-Expected-Session`。
+补读时提交原动作、原资源的 `resource_kind` 与 `resource_id`、原 `request_id`，并使用当前 `X-Expected-Session`。资源随业务入口变化。下表列出相关动作，完整注册见 `entrypoints/api/app.py`。
 
 | 动作 | 结果及权限 |
 | :--- | :--- |
-| `product.record_usage_confirmation` | 学生本人原确认的 `ConfirmationResult`，其中 allowed/gaps 保留当时结果 |
-| `domain.save_definition` | 原管理员新建领域的 D02 结果，仍须具备管理员权限 |
+| `product.record_usage_confirmation` | account 与原请求人账号 ID。学生本人原确认的 `ConfirmationResult`，其中 allowed/gaps 保留当时结果 |
+| `domain.save_definition` | 同样以原请求人的 account 为范围，补读新建领域的 D02 结果，仍须具备管理员权限 |
+| `domain.manage_course_item` | course 与原 course_id。管理员补读录题、修订、核验或停用时的[题库结果](Domain_API.md#course-bank)，不能据此断定当前仍可供题 |
+| `product.save_learning_target` | textbook 与原 textbook_id。管理员补读[保存目标结果](Product_API.md#p17) |
+| `interaction.handle_input`、`interaction.prepare_detection`、`interaction.submit_answer` | learning_space 与原空间 ID。本人补读输入、准备检测或提交作答的回执。若后台执行失败，再按 [I07](Interaction_API.md#i07) 的 retryable_work 和 [I03](Interaction_API.md#i03) 恢复原执行 |
 
 无收据返回 200/not_found，越权返回 404，未知动作返回 400，失效登录返回 401，读取故障返回 503 或 500。网页仅可补读已登记的原请求。
 
@@ -316,16 +319,18 @@ EventSummaryView包含event_id、event_type、schema_version、scope_kind、scop
 
 ### 动作与授权视图
 
+下表区分协议名称和可调用动作。当前 `entrypoints/api/realtime_protocol.py` 声明六个名称，`entrypoints/api/conversation.py` 只为 `learning.input` 注册了业务处理。其他操作按分册已接线的 HTTP 入口调用，不凭 WS 名称推断能力。
+
 | action | 所有者与HTTP合同 | 权限与路径参数 |
 | --- | --- | --- |
 | learning.input | [I03](Interaction_API.md#i03) | 本人；resource.kind=learning_space |
 | learning.answer | [I05](Interaction_API.md#i05) | 本人；source_input_ref只能由程序内部设置 |
 | learning.activity_action | [I04](Interaction_API.md#i04) | 本人；停止仍按target_input_id校验 |
-| learning.proactive_response | [I08](Interaction_API.md#i08) | 本人；payload另带task_id定位待响应任务 |
+| learning.proactive_response | 早期协议保留名 | 到期复测走 [I08](Interaction_API.md#i08) 所述流程，无独立响应命令 |
 | learning.presentation | [I06](Interaction_API.md#i06) | 本人；request_id与presentation_id保持同一重试身份 |
 | material.input | [P09](Product_API.md#p09) | 管理员；resource.kind=material_import |
 
-上述六个动作在HTTP和WS使用同一业务大小校验：将输入投影为本册command，计量时frame_id固定取request_id，其余action、resource和payload完整保留；采用无多余空白、不转义非ASCII字符的UTF-8 JSON计量。投影总字节不得超过[基础设施§4.5 S03](../Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)。HTTP仍须符合H02，实际WS消息还须符合S03的传输限制；额外空白或过长frame_id不能绕过传输检查。
+同一动作同时支持 HTTP 和 WS 时使用相同业务大小校验：将输入投影为本册command，计量时frame_id固定取request_id，其余action、resource和payload完整保留；采用无多余空白、不转义非ASCII字符的UTF-8 JSON计量。投影总字节不得超过[基础设施§4.5 S03](../Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)。HTTP仍须符合H02，实际WS消息还须符合S03的传输限制；额外空白或过长frame_id不能绕过传输检查。
 
 超限在受理前拒绝：HTTP返回413，WS返回error.code=payload_too_large、acceptance=not_accepted；无法安全解析超大消息时可关闭连接。客户端保留草稿，文件沿上传接口；不截断正文、不自动改走HTTP。H02 的 2 MiB 和 S03 的 64 KiB 已确认。
 
@@ -412,3 +417,4 @@ HTTP请求收据中的action采用登记的所有者入口名；WS动作名先�
 | v0.7 | 2026-11-22 | 登记已确认的消息上限与连接恢复顺序 |
 | v0.8 | 2026-11-22 | 登记 E02-01 新建领域收据的原请求、账号范围和结果 |
 | v0.9 | 2026-11-22 | 落实教材范围的文件上传、状态查询和原件回读 |
+| v0.10 | 2026-12-11 | 对齐课程题库、目标、作答和复测的请求收据范围，区分 WebSocket 声明与已接线动作。 |

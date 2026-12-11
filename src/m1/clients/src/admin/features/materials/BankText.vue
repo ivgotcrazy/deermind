@@ -1,0 +1,36 @@
+<script lang="ts">
+// 只解析显式数学定界符，保留题目的空格、下划线和换行，禁用链接及原始 HTML。
+import MarkdownIt from 'markdown-it';
+import { katex } from '@mdit/plugin-katex';
+const renderer = new MarkdownIt('zero', { html: false }).use(katex, {
+  delimiters: 'all',
+  output: 'mathml',
+  trust: false,
+  maxExpand: 150,
+  maxSize: 8,
+});
+</script>
+<script setup lang="ts">
+defineProps<{ text: string }>();
+</script>
+<template>
+  <!-- 仅允许上方禁用 HTML 和可信指令的 MathML 渲染器生成标记。 -->
+  <!-- eslint-disable vue/no-v-html -->
+  <span
+    v-if="text.includes('\\(') || text.includes('\\[')"
+    class="formula"
+    v-html="renderer.renderInline(text.replaceAll('\\[', '\\(').replaceAll('\\]', '\\)'))"
+  ></span
+  ><span v-else>{{ text }}</span>
+  <!-- eslint-enable vue/no-v-html -->
+</template>
+<style scoped>
+.formula {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.formula :deep(math) {
+  max-width: 100%;
+  overflow: auto;
+}
+</style>

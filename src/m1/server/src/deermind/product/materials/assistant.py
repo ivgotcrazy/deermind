@@ -23,8 +23,10 @@ from deermind.product.materials import assistant_facts as facts
 from deermind.product.materials.editions import MaterialEditions, new_draft, pages_of, read_edition
 from deermind.product.materials.facts import IMPORT, MaterialImportFact, record
 from deermind.product.materials.focused_revision import revise_item
+from deermind.product.materials.knowledge_admission import BOUNDARY_SAMPLES
 from deermind.product.materials.proposals import MaterialProposal
 from deermind.product.materials.receiving import MaterialReceiving, import_ref
+from deermind.product.materials.unit_teaching import unit_plans
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.material_assistant import (
     CONVERSE,
@@ -361,31 +363,51 @@ class MaterialAssistant:
                             "invalid_reference",
                             "请选有任务的已发布领域模型并填写评估标准名称（最多160字）。",
                         )
+                    if job.action == "assess" and any(
+                        e.assessment_basis != "task_requirements"
+                        or e.assessment_requirements is None
+                        for e in source.entries
+                    ):
+                        raise RequestError(
+                            409,
+                            "incomplete",
+                            "请先复制领域模型，为各任务明确理解和迁移的评估要求，再发布新模型。",
+                        )
                     edition_context["source"] = source.model_dump(mode="json")
             pages, gaps = await self._manifest(connection, identity, command, earlier_pages)
             if job and job.action == "tree" and not pages:
                 raise RequestError(409, "source_unavailable", "请先导入教材原件。")
             seconds = 1200
+            # 整本建树逐页取材，避免密集书页共享同一个输出上限。轮次固定批宽供恢复。
+            page_batch_size = 1 if job and job.action == "tree" else 4
             if job:
                 units = len(pages)
-                if job.action == "extract":
-                    assert source is not None
-                    units = sum(n.node_kind in {"unit", "chapter", "section"} for n in source.nodes)
                 if job.action == "assess" and source is not None:
                     units = len(source.entries) * 4
-                batches = max(1, (units + 3) // 4)
+                batches = max(1, (units + page_batch_size - 1) // page_batch_size)
+                input_limit = config.budget.max_input_tokens
+                if job.action == "extract":
+                    assert source is not None
+                    plans = unit_plans(source.nodes, with_outline=True)
+                    batches = plans[-1].review + 1 if plans else 1
+                    # 预算按原文规模预留；双轮判断只对实际候选分批调用。
+                    batches += len(plans) + max(2, len(source.nodes))
+                    # 整单元复核同时携带单元初稿，格式修复还会附上一份模型输出。
+                    # 底座按 UTF-8 字节预留，两份输出均须有空间。
+                    input_limit += 2 * 4 * config.budget.max_output_tokens
+                if job.action == "tree":
+                    batches *= 5  # 原页清单、初识、整理、校样修正及最终逐项核对。
                 # 每批预留一次修复机会，整轮预算在受理时固定。
-                if batches > 1:
+                if batches > 1 or job.action == "extract":
                     budget = config.budget.model_copy(
                         update={
+                            "max_input_tokens": input_limit,
                             "max_model_requests": max(
                                 config.budget.max_model_requests, batches * 2
                             ),
                             "max_total_tokens": max(
                                 config.budget.max_total_tokens,
-                                batches
-                                * (config.budget.max_input_tokens + config.budget.max_output_tokens)
-                                * 2,
+                                batches * (input_limit + config.budget.max_output_tokens) * 2,
                             ),
                         }
                     )
@@ -416,6 +438,18 @@ class MaterialAssistant:
                     if command.focus_candidate
                     else None,
                     "neighbor_pages": job is None,
+                    "page_batch_size": page_batch_size,
+                    "review_outline": bool(job and job.action == "tree"),
+                    "proof_outline": bool(job and job.action == "tree"),
+                    "source_inventory": bool(job and job.action == "tree"),
+                    "unit_teaching": bool(job and job.action == "extract"),
+                    "unit_outline": bool(job and job.action == "extract"),
+                    "knowledge_admission": bool(job and job.action == "extract"),
+                    "task_admission": bool(job and job.action == "extract"),
+                    "compact_unit_review": bool(job and job.action == "extract"),
+                    "boundary_sample_limit": BOUNDARY_SAMPLES
+                    if job and job.action == "extract"
+                    else None,
                     "edition_job": job.model_dump(mode="json") if job else None,
                     "edition_context": edition_context,
                     "textbook_id": str(imported["textbook_id"]),

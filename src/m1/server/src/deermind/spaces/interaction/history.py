@@ -21,7 +21,10 @@ from deermind.spaces.interaction.public import (
     DetectionRoundView,
     MessagePage,
     MessageView,
+    RetryableWork,
     RunState,
+    StudentQuestionPart,
+    SubmittedAnswerView,
 )
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
@@ -107,6 +110,37 @@ async def lineage(db: AsyncConnection, scope: UUID, leaf: UUID) -> list[Activity
         {"scope": scope, "leaf": leaf},
     )
     return [_state(row) for row in found.mappings()]
+
+
+async def retryable_work(
+    db: AsyncConnection, scope: UUID, principal: str, adoption: str
+) -> RetryableWork | None:
+    """只读定位仍有重试资格的失败输入，供页面回读和命令持锁复核共用。"""
+    row = (
+        (
+            await db.execute(
+                text("""
+                SELECT i.request_id, e.execution_id AS execution_ref,
+                    CASE WHEN i.kind='answer' THEN 'interaction.submit_answer'
+                         ELSE e.entry_ref END AS action
+                FROM interaction.space_runtime p
+                JOIN interaction.inputs i ON i.scope_id=p.scope_id AND i.turn_epoch=p.turn_epoch
+                JOIN runtime.executions e ON e.scope_id=i.scope_id
+                    AND e.input_ref->>'id'=i.input_id::text
+                JOIN runtime.execution_authorizations a USING (execution_id)
+                WHERE p.scope_id=:scope AND p.active_input_id IS NULL AND e.state='failed'
+                    AND e.scope_kind='learning_space' AND e.owner='interaction'
+                    AND e.entry_ref IN ('interaction.handle_input','interaction.prepare_detection')
+                    AND a.initiator_ref->>'id'=:principal AND a.basis_refs->0->>'id'=:adoption
+                    AND a.allowed_actions @> '["retry"]'::jsonb
+            """),
+                {"scope": scope, "principal": principal, "adoption": adoption},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return RetryableWork.model_validate(dict(row)) if row is not None else None
 
 
 async def current(db: AsyncConnection, scope: UUID) -> CurrentConversation:
@@ -361,6 +395,37 @@ async def directory(
     items = [_state(row).view() for row in rows[:limit]]
     next_cursor = f"{token}.{items[-1].activity_ref.activity_id}" if len(rows) > limit else None
     return ActivityPage(items=await _with_topics(db, scope, items), next_cursor=next_cursor)
+
+
+async def attach_submitted_answers(
+    db: AsyncConnection, scope: UUID, items: list[MessageView]
+) -> None:
+    """按已出示的消息与用题身份批量补读本页作答，跳过没有题卡的消息页。"""
+    cards = {
+        (item.message_id, part.task_use_ref.id): part
+        for item in items
+        for part in item.parts
+        if isinstance(part, StudentQuestionPart) and part.purpose in {"practice", "detection"}
+    }
+    if not cards:
+        return
+    answers = await db.execute(
+        text("""
+            SELECT u.provided_message_ref, u.task_use_id, s.answer->>'text', s.accepted_at
+            FROM interaction.task_uses u
+            JOIN interaction.submissions s ON s.scope_id=u.scope_id
+                AND s.task_use_ref=u.task_use_id AND s.activity_id=u.activity_id
+            WHERE u.scope_id=:scope AND u.provided_message_ref=ANY(CAST(:messages AS uuid[]))
+            ORDER BY s.accepted_at, s.submission_id
+        """),
+        {"scope": scope, "messages": list({message for message, _ in cards})},
+    )
+    for message_id, use_id, answer, submitted_at in answers:
+        card = cards.get((message_id, str(use_id)))
+        if card is not None and isinstance(answer, str):
+            card.submitted_answers.append(
+                SubmittedAnswerView(text=answer, submitted_at=submitted_at)
+            )
 
 
 async def messages(

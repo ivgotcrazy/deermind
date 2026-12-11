@@ -19,7 +19,7 @@ async function run() {
     await page.getByLabel('账号').fill(process.env.M1_TEST_DOMAIN_STUDENT_LOGIN);
     await page.getByLabel('密码').fill(process.env.M1_TEST_DOMAIN_STUDENT_PASSWORD);
     await page.getByRole('button', { name: '登录' }).click();
-    await page.getByRole('button', { name: '退出登录' }).waitFor();
+    await page.getByRole('button', { name: /^(选择|切换)学习空间$/ }).waitFor();
     const scope = await enterCourse(page, new RegExp(course));
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const headers = {
@@ -58,27 +58,22 @@ async function run() {
       assert.equal(await message.getByLabel('你的作答').count(), 0);
       if (partial) {
         assert.match(await card.innerText(), /1\s*题/);
-        assert.match(await card.innerText(), /暂时没有满足该方法和范围的题目/);
+        assert.ok(await card.getByRole('listitem').count(), '题单应说明未供题的原因');
         const confirm = card.getByRole('button', { name: '确认并开始', exact: true });
         await confirm.and(page.locator(':enabled')).waitFor();
       }
       return { receipt: status, summary: await message.innerText() };
     }
 
-    const initialView = await page.request.get(api + '/conversation?view=current', { headers });
-    const initial = (await initialView.json()).current.current_activity;
-    if (initial) {
-      const restored = page.waitForResponse(
-        (item) => item.url() === api + '/activity-actions' && item.request().method() === 'POST',
-      );
-      await page.getByRole('button', { name: '结束活动', exact: true }).click();
-      assert.equal((await restored).status(), 200);
-    }
-    const directRequest = page.waitForResponse(
-      (item) => item.url() === api + '/detection-plans' && item.request().method() === 'POST',
+    assert.equal(await chatPanel.getByRole('button', { name: '准备检测', exact: true }).count(), 0);
+    await page
+      .getByLabel('输入消息')
+      .fill('按当前学习目标开始检测，请先准备正式检测题单给我确认。');
+    const request = page.waitForResponse(
+      (item) => item.url() === api + '/inputs' && item.request().method() === 'POST',
     );
-    await chatPanel.getByRole('button', { name: '准备检测', exact: true }).click();
-    const direct = await verify('interaction.prepare_detection', await directRequest);
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const chat = await verify('interaction.handle_input', await request);
     if (partial) {
       await page.screenshot({
         path: path.join(directory, 'partial-detection-plan.png'),
@@ -86,33 +81,16 @@ async function run() {
       });
       await writeFile(
         path.join(directory, 'partial-detection-plan.json'),
-        JSON.stringify({ scope, direct }, null, 2),
+        JSON.stringify({ scope, chat }, null, 2),
       );
-      console.log('Verified that a partial plan lists the gap and waits for student confirmation.');
       return;
     }
-
-    const ended = page.waitForResponse(
-      (item) => item.url() === api + '/activity-actions' && item.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: '结束活动', exact: true }).click();
-    assert.equal((await ended).status(), 200);
-    await page
-      .getByLabel('输入消息')
-      .fill('我想做独立检测，请按当前学习目标先准备题单，给我确认。');
-    const chatRequest = page.waitForResponse(
-      (item) => item.url() === api + '/inputs' && item.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: '发送', exact: true }).click();
-    const chat = await verify('interaction.handle_input', await chatRequest);
     await page.screenshot({ path: path.join(directory, 'detection-plans.png'), fullPage: true });
     await writeFile(
       path.join(directory, 'detection-plans.json'),
-      JSON.stringify({ scope, direct, chat }, null, 2),
+      JSON.stringify({ scope, chat }, null, 2),
     );
-    console.log(
-      'Verified separate and chat detection preparation. Both require confirmation and preserve their original receipts.',
-    );
+    console.log('聊天发起正式检测，题单经确认后开始，原请求可追溯。');
   } finally {
     await browser.close();
   }

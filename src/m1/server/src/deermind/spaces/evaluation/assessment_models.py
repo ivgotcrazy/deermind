@@ -19,7 +19,7 @@ from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.public.errors import RequestError
-from deermind.spaces.domain.public import SolutionRef, TaskRef
+from deermind.spaces.domain.public import SolutionRef, TaskAssessmentRequirements, TaskRef
 from deermind.spaces.evaluation import definition_facts as facts
 from deermind.spaces.evaluation.public import (
     STANDARD_ASPECTS,
@@ -31,6 +31,7 @@ from deermind.spaces.evaluation.public import (
     ExecutionCriterion,
     MethodDefinition,
     PerformanceStandard,
+    TaskStandard,
 )
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -147,17 +148,40 @@ async def store_model(
     return event.draft.event_id
 
 
-def definitions(
-    model: AssessmentModel, domain: UUID, expected: Mapping[TaskRef, list[SolutionRef] | None]
-) -> list[tuple[ClaimRef, ClaimDefinition]]:
-    """按所选提炼版核对任务、方法和评价方面的覆盖，再生成固定版本的 Claim。"""
-    by_task = {entry.task_id: entry for entry in model.claims}
+type TaskAssessmentBasis = list[SolutionRef] | TaskAssessmentRequirements | None
+
+
+def task_standards(
+    claims: list[TaskStandard], expected: Mapping[TaskRef, TaskAssessmentBasis]
+) -> dict[UUID, TaskStandard]:
+    """生成草稿与发布共享检查，防止模型擅自增删 Task 的评估方面。"""
+    by_task = {entry.task_id: entry for entry in claims}
     if (
-        len(by_task) != len(model.claims)
+        len(by_task) != len(claims)
         or set(by_task) != {task.object_id for task in expected}
         or not expected
     ):
         raise RequestError(422, "incomplete", "每个教学任务都需要且只能有一项 Claim。")
+    for task, basis in expected.items():
+        if isinstance(basis, TaskAssessmentRequirements):
+            standard = by_task[task.object_id]
+            codes = [a.aspect for a in standard.performance.aspects] if standard.performance else []
+            if (
+                standard.methods
+                or len(codes) != len(set(codes))
+                or set(codes) != basis.assessed_aspects()
+            ):
+                raise RequestError(
+                    422, "incomplete", f"《{standard.title}》的评价方面必须与任务定义一致。"
+                )
+    return by_task
+
+
+def definitions(
+    model: AssessmentModel, domain: UUID, expected: Mapping[TaskRef, TaskAssessmentBasis]
+) -> list[tuple[ClaimRef, ClaimDefinition]]:
+    """按所选提炼版核对任务、方法和评价方面的覆盖，再生成固定版本的 Claim。"""
+    by_task = task_standards(model.claims, expected)
     result: list[tuple[ClaimRef, ClaimDefinition]] = []
     for task, methods in expected.items():
         standard = by_task[task.object_id]
@@ -166,7 +190,7 @@ def definitions(
         method_defs: list[MethodDefinition] = []
         task_rules: list[AspectRule] = []
         # 新版任务整体评价，旧版仍按发布模型中的方法解释。
-        if methods is None:
+        if not isinstance(methods, list):
             if standard.performance is None or standard.methods:
                 raise RequestError(422, "incomplete", f"《{standard.title}》需要整体表现判据。")
             entries: list[tuple[SolutionRef | None, PerformanceStandard]] = [
@@ -202,16 +226,34 @@ def definitions(
                     unknown_description=rule.unknown_description,
                 )
             )
-            aspect_rules = [
-                AspectRule(
-                    aspect_code=a.aspect,
-                    judgement_basis=a.evidence,
-                    evidence_requirements=[a.evidence],
-                    condition_schema={"type": "object", "additionalProperties": False},
-                    default_values={},
+            aspect_rules: list[AspectRule] = []
+            for a in rule.aspects:
+                criterion_ids = [cid] if isinstance(methods, TaskAssessmentRequirements) else []
+                if isinstance(methods, TaskAssessmentRequirements) and a.aspect == "understanding":
+                    assert methods.understanding
+                    understanding_id = uuid5(claim_id, "task:understanding")
+                    criteria.append(
+                        ExecutionCriterion(
+                            criterion_id=understanding_id,
+                            title="理解专问",
+                            required_inputs=["理解专问的完整题面和学生正式提交的说明"],
+                            judgement_basis=methods.understanding,
+                            pass_description=a.evidence,
+                            fail_description="学生已经提交，但解释与原理矛盾或未能说明题目所问的原因。",
+                            unknown_description="缺少可读的说明，或题面已提供所问的解释。",
+                        )
+                    )
+                    criterion_ids = [understanding_id]
+                aspect_rules.append(
+                    AspectRule(
+                        aspect_code=a.aspect,
+                        criterion_ids=criterion_ids,
+                        judgement_basis=a.evidence,
+                        evidence_requirements=[a.evidence],
+                        condition_schema={"type": "object", "additionalProperties": False},
+                        default_values={},
+                    )
                 )
-                for a in rule.aspects
-            ]
             if method:
                 method_defs.append(
                     MethodDefinition(
@@ -250,7 +292,7 @@ async def publish_claims(
     actor: Ref,
     request: UUID,
     domain: UUID,
-    expected: Mapping[TaskRef, list[SolutionRef] | None],
+    expected: Mapping[TaskRef, TaskAssessmentBasis],
 ) -> None:
     """在调用方事务中追加每个 Claim 的事实并更新投影，任一失败均由调用方回滚。"""
     for ref, definition in definitions(model, domain, expected):

@@ -22,6 +22,20 @@ wsl -d DeerMind-M1 -u root --exec kubectl -n kube-system get deploy traefik
 curl.exe --noproxy "*" -I http://127.0.0.1:5184/admin/
 ```
 
+## 切换模型供应商
+
+教材解析与核对、领域模型和评估标准生成、学生对话、供题与学习评价共用 `modelProvider`。本机当前选用 `deepseek` 的 `deepseek-flash`。切回 OpenAI 时将 `modelProvider` 设为 `openai`，使用已配置的 `gpt-6.2-sol`。具体模型分别由 `deepseek.model` 和 `openai.model` 指定。[部署配置](application.values.yaml)
+
+修改后，在 WSL 的 `src/m1` 目录重新部署。API 和 Worker 会对新受理的任务使用该型号，历史调用记录保留原模型名。
+
+```bash
+bash scripts/deploy.sh --kubeconfig /root/.kube/deermind-m1.yaml --context deermind-m1 \
+  --namespace deermind-m1 --release deermind-app --chart deploy/helm/application \
+  --values deploy/environments/local-wsl/application.values.yaml
+```
+
+Worker 只挂载当前供应商的 `existingSecret`，从其 `api-key` 读取凭据。DeepSeek 采用 Chat Completions；OpenAI 采用 Responses API 并使用 `openai.proxyUrl`。切换前应确认此前受理的模型任务已结束，因为这些任务固定了原供应商的凭据引用。
+
 ## 一键重新初始化开发数据库
 
 在 PowerShell 运行：

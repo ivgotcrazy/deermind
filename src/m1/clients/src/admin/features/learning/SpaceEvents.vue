@@ -14,6 +14,7 @@ import {
   ElCollapseItem,
   ElDescriptions,
   ElDescriptionsItem,
+  vLoading,
 } from 'element-plus';
 import { get } from '../../../shared/api/http';
 import type { DomainSession } from '../domain/api';
@@ -180,8 +181,8 @@ const fieldNames: Record<string, string> = {
   help_basis_ref: '帮助记录',
 };
 const aspectNames: Record<string, string> = {
-  independent: '独立完成',
-  understanding: '理解与解释',
+  independent: '独立',
+  understanding: '理解',
   transfer: '迁移',
   retention: '保持',
 };
@@ -234,7 +235,7 @@ function percent(value: unknown) {
     :data="events"
     class="admin-list-table"
     row-key="event_id"
-    empty-text="没有符合条件的空间事件。"
+    :empty-text="busy ? '正在读取空间事件…' : '没有符合条件的空间事件。'"
   >
     <ElTableColumn prop="scope_event_seq" label="序号" width="76" />
     <ElTableColumn label="事件" min-width="140"
@@ -312,8 +313,10 @@ function percent(value: unknown) {
           评估标准 {{ change.standard_name }} · v{{ change.standard_number }}
         </p>
         <p v-if="change.claim_id">
-          Claim {{ change.claim_id }} · v{{ change.claim_revision }} · 方法 {{ change.method_id }} ·
-          v{{ change.method_version }}
+          评价判据 {{ change.claim_id }} · v{{ change.claim_revision }}
+          <template v-if="change.method_id">
+            · 方法 {{ change.method_id }} · v{{ change.method_version }}</template
+          >
         </p>
         <p v-if="change.algorithm_ref">
           算法 {{ change.algorithm_ref }} · 参数 {{ change.parameter_ref }}

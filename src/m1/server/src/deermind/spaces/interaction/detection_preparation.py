@@ -3,14 +3,16 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.abstractions.task_supply import REQUESTED, SuppliedTask
+from deermind.abstractions.waits import WaitCall
 from deermind.foundation.system.executions import store
 from deermind.foundation.system.executions.contracts import Registry
 from deermind.foundation.system.waits.service import Waits
+from deermind.product.public.courses import CourseSnapshot
 from deermind.spaces.domain.public import TaskInstance, TaskRef
 from deermind.spaces.evaluation.public import ClaimRef
 from deermind.spaces.interaction import detection_plans, history
@@ -54,6 +56,71 @@ class DetectionPreparation:
         self.waits, self.domain_for = waits, domain_for
         self.read_task, self.supplied = read_task, supplied
 
+    async def _requirements(
+        self, course: CourseSnapshot, basis: list[Ref]
+    ) -> detection_plans.PlanRequirements:
+        tasks = {goal.claim_ref: await self.read_task(goal.claim_ref) for goal in course.items}
+        required = detection_plans.requirements(course, tasks)
+        target = next((ref for ref in basis if ref.type == "retest_goal_item"), None)
+        if target:
+            return detection_plans.PlanRequirements(
+                [item for item in required.items if item.key == f"{target.id}:{target.path}"], []
+            )
+        return required
+
+    async def restore(self, run: RunInput) -> PlanWork | None:
+        """从原执行已登记的供题等待恢复，只接续由本输入开启的当前检测。"""
+        async with self.conversation.engine.connect() as db:
+            rows = (
+                await db.execute(
+                    text("""
+                SELECT p.scope_id, a.activity_id, h.revision, w.step_key, w.wait_id,
+                       w.owner_ref->>'id' AS trigger
+                FROM runtime.waits w
+                JOIN interaction.space_runtime p ON p.active_input_id=:input
+                JOIN interaction.activities a ON a.activity_id=p.current_leaf_ref
+                    AND a.scope_id=p.scope_id AND a.type='detection'
+                JOIN interaction.activity_heads h USING(activity_id)
+                JOIN interaction.activity_revisions r USING(activity_id,revision)
+                WHERE w.execution_id=:work AND starts_with(w.step_key,'detection_supply:')
+                    AND r.source_input_ref=p.active_input_id
+            """),
+                    {"work": run.execution_id, "input": UUID(run.input_ref.id)},
+                )
+            ).all()
+            if not rows:
+                return None
+            work = await store.active(db, self.registry, run, "step")
+            grant = await store.authorization(db, work.execution_id)
+        first = rows[0]
+        if first.scope_id != work.scope_id:
+            raise ValueError("Detection recovery belongs to a different learning space")
+        adoption = UUID(grant.basis_refs[0].id)
+        _, course = await self.activity_config(work.scope_id, adoption, "detection", None)
+        required = await self._requirements(course, grant.basis_refs)
+        waits = {row.step_key.removeprefix("detection_supply:"): row for row in rows}
+        if set(waits) != {item.key for item in required.items}:
+            raise ValueError("Saved detection groups differ from the adopted requirements")
+        groups: list[detection_plans.PlanWait] = []
+        for item in required.items:
+            saved = waits[item.key]
+            trigger = UUID(saved.trigger)
+            if trigger != uuid5(work.execution_id, "detection-supply:" + item.key):
+                raise ValueError("Saved detection supply belongs to a different request")
+            groups.append(
+                detection_plans.PlanWait(
+                    requirement=item,
+                    trigger=trigger,
+                    waiting=WaitCall(run=run, wait_id=saved.wait_id),
+                )
+            )
+        return PlanWork(
+            activity_ref=ref("activity", first.activity_id, first.revision),
+            adoption=adoption,
+            groups=groups,
+            gaps=required.gaps,
+        )
+
     async def prepare(self, run: RunInput) -> PlanWork:
         """核对父活动蓝图及目标方法要求后准备检测活动并登记所需供题。"""
         service = self.conversation
@@ -96,8 +163,7 @@ class DetectionPreparation:
         if first is None:
             # 检测蓝图缺少入口节点，无法开活动。
             return failed
-        tasks = {goal.claim_ref: await self.read_task(goal.claim_ref) for goal in course.items}
-        required = detection_plans.requirements(course, tasks)
+        required = await self._requirements(course, auth.basis_refs)
         # 拆分后无任何可用要求，带缺口返回失败。
         if not required.items:
             return failed.model_copy(update={"gaps": required.gaps})
@@ -203,6 +269,15 @@ class DetectionPreparation:
             items: list[detection_plans.PlanItem] = []
             gaps = list(prepared.gaps)
             selected: set[str] = set()
+            show_task = (
+                len(
+                    {
+                        (entry.requirement.task_ref.object_id, entry.requirement.task_ref.version)
+                        for entry in prepared.groups
+                    }
+                )
+                > 1
+            )
             for entry in prepared.groups:
                 # 仅等待已就绪的触发才读取供题结果。
                 result = (
@@ -211,13 +286,17 @@ class DetectionPreparation:
                     else None
                 )
                 if result is None or result[1].task_instance_ref.id in selected:
-                    # 无结果或题目实例已被选中，记入缺口并跳过。
-                    gaps.append("暂时没有满足本项达标要求和范围的新题。")
+                    reason = (
+                        "暂未找到符合要求的新题。" if result is None else "可用题目已用于本题单。"
+                    )
+                    gaps.append(entry.requirement.gap(reason, show_task=show_task))
                     continue
                 instance, supplied, _event = result
                 if instance.task_ref != entry.requirement.task_ref:
                     # 供题任务与原要求任务不符，记入缺口并跳过。
-                    gaps.append("供题结果与原 Task 不一致。")
+                    gaps.append(
+                        entry.requirement.gap("候选题不符合本任务要求。", show_task=show_task)
+                    )
                     continue
                 selected.add(supplied.task_instance_ref.id)
                 items.append(
@@ -252,6 +331,8 @@ class DetectionPreparation:
                 )
             # 有题单部件时提示确认开始，否则告知暂无可用题目。
             wording = "题单已准备好，确认后开始。" if part else "暂时没有可用的检测题。"
+            if not part and gaps:
+                wording += "\n" + "\n".join(dict.fromkeys(gaps))
             await complete_turn(
                 service,
                 db,

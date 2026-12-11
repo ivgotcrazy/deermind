@@ -75,15 +75,12 @@ async function run() {
     await task.click();
     await page.locator('.rules h3').waitFor();
     await task.click();
-    await page.getByText('勾选一个任务后，在这里选择方法和评价方面。').waitFor();
+    await page.getByText('勾选一个任务后，可查看它采用的评估要求。').waitFor();
     await task.click();
     const rules = page.locator('.rules');
     await rules.getByRole('heading', { level: 3 }).waitFor();
-    const method = rules.locator('.method-card').first();
-    await method.locator('label.el-checkbox').first().click();
-    assert.ok(await method.getByRole('checkbox').first().isChecked());
-    await method.locator('.aspects label.el-checkbox').first().click();
-    assert.ok(await method.locator('.aspects').getByRole('checkbox').first().isChecked());
+    await rules.getByText('保持', { exact: true }).waitFor();
+    assert.equal(await rules.getByRole('checkbox').count(), 0);
     await page.screenshot({ path: path.join(output, 'goal-requirements.png') });
     await next.click();
     await page.getByRole('heading', { name: '检查与发布' }).waitFor();

@@ -51,6 +51,7 @@ class SuppliedTask(FactModel):
     use_check_ref: Ref
     source: Literal["existing", "generated"]
     can_assess: bool | None = None
+    verified_aspect: str | None = None
     claim_aspects: list[Ref] = Field(default_factory=list[Ref])
 
 

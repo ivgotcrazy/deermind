@@ -1,11 +1,11 @@
 # M1 源码与工程资产组织
 
-> **版本**：v0.18<br>
-> **状态**：代码按已批准目录逐增量接线；进度见实施计划<br>
+> **版本**：v0.19<br>
+> **状态**：课程评价设计已同步，实际覆盖见实施计划，本批待评审<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-24<br>
-> **修订说明**：v0.17 → v0.18，登记 Prompt 目录与装配位置<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐教材处理、独立题库、任务先修及评估定义的源码职责。<br>
 
 ## 1. 范围与维护位置
 
@@ -81,10 +81,11 @@ product/
 spaces/
 ├── domain/
 │   ├── public/                 # 固定引用、统一内容及事件合同
-│   ├── definitions/            # Domain、Task、Solution、KC、TaskInstance
-│   ├── dependencies/           # Task先导与KC直接检验路径
-│   ├── intake/                 # 待入库、复用、新建及提交校验
-│   ├── supply/                 # 实例筛选、生成结果检查及保存
+│   ├── definitions/            # 课程的 Task、KC 与版本定义
+│   ├── dependencies/           # 任务前置依赖及知识任务配对
+│   ├── intake/                 # 旧来源接收与保存
+│   ├── item_bank/              # 课程题库，题目、判据与题内解法
+│   ├── supply/                 # 动态选题、生成、核验与本次采用
 │   ├── operations/
 │   │   ├── extract_template/
 │   │   ├── classify_instance/
@@ -110,7 +111,7 @@ spaces/
 │   └── ports/
 └── evaluation/
     ├── public/
-    ├── definitions/            # Claim、方法判据与评价方面
+    ├── definitions/            # Task 级 Claim 与启用方面判据
     ├── evidence/               # 来源、范围、资格与证据接受
     ├── belief/                 # 参数校验及确定性概率更新
     ├── goals/                  # 目标对照、结果与发布
@@ -129,7 +130,7 @@ spaces/
 
 ### 3.2 Operation与普通处理
 
-[九项AI Operation](README.md#5-m1-operation总目录)分别对应上树中的九个目录；技术标识`extract_template`保留，使用现行Task/Solution模型。普通查询、保存、活动控制和目标派生留在功能目录，不包装成Operation。
+上图表达模块责任，实际文件名由源码目录确定。[Operation 目录](README.md#5-m1-operation总目录)中的 extract_template 和 classify_instance 保留既有名称。课程版教材工作台由 product/materials 组织，领域空间维护题库并处理运行时供题。目标派生、状态读取及保存由普通业务处理。
 
 ```text
 spaces/interaction/operations/handle_input/
@@ -437,3 +438,4 @@ E01-13实际新增`foundation/system/executions/`（工作、尝试、授权、S
 | v0.16 | 2026-11-22 | 更新单批重建入口与记录职责 |
 | v0.17 | 2026-11-22 | 更新事件读取合同路径及业务授权归属 |
 | v0.18 | 2026-11-24 | 登记 Prompt 资源、装配与共用读取位置 |
+| v0.19 | 2026-12-11 | 对齐教材处理、独立题库、任务先修及评估定义的源码职责。 |

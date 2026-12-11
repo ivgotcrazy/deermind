@@ -1,4 +1,4 @@
-image: deermind/server:model-review-r2
+image: deermind/server:item-coverage-final
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 database:

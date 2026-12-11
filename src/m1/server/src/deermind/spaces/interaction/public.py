@@ -172,13 +172,31 @@ type MessagePart = Annotated[
 ]
 
 
+class SubmittedAnswerView(FactModel):
+    """仅公开学生实际提交的文本和受理时间。"""
+
+    text: str
+    submitted_at: datetime
+
+
+class StudentQuestionPart(QuestionPart):
+    """读取消息时附上这次出示的作答，原始题卡事实仍只包含题面。"""
+
+    submitted_answers: list[SubmittedAnswerView] = Field(default_factory=list[SubmittedAnswerView])
+
+
 class MessageView(FactModel):
     """正式提供的聊天消息。"""
 
     message_id: UUID
     message_seq: int
     role: Literal["student", "assistant", "system"]
-    parts: list[MessagePart]
+    parts: list[
+        Annotated[
+            TextPart | ActivityNotice | StudentQuestionPart | DetectionPlanPart,
+            Field(discriminator="type"),
+        ]
+    ]
     activity_ref: ActivityRef | None
     committed_at: datetime
 
@@ -207,8 +225,19 @@ class CurrentConversation(FactModel):
     current_round: DetectionRoundView | None = None
 
 
+class RetryableWork(FactModel):
+    """原发起人在当前交流位置仍可重试的请求。"""
+
+    action: Literal[
+        "interaction.handle_input", "interaction.prepare_detection", "interaction.submit_answer"
+    ]
+    request_id: RequestId
+    execution_ref: UUID
+
+
 class CurrentView(FactModel):
     current: CurrentConversation
+    retryable_work: RetryableWork | None = None
 
 
 class ActivityPage(FactModel):
@@ -310,6 +339,14 @@ class AnswerCommand(FactModel):
 
 class PrepareDetectionCommand(FactModel):
     request_id: RequestId
+    goal_item_id: JsonUUID | None = None
+    aspect_code: Literal["independent", "understanding", "transfer"] | None = None
+
+    @model_validator(mode="after")
+    def complete_target(self) -> "PrepareDetectionCommand":
+        if (self.goal_item_id is None) != (self.aspect_code is None):
+            raise ValueError("复测须同时指定目标任务和评价方面。")
+        return self
 
 
 # 提交事实、结果等待键和反馈执行分别定位，提交成功后反馈可能仍在处理中。

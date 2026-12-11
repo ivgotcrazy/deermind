@@ -5,9 +5,10 @@ import RichContent from '../../../shared/content/RichContent.vue';
 import ReadingDisclosure from '../../components/ui/ReadingDisclosure.vue';
 import Textarea from '../../components/ui/Textarea.vue';
 import { Button } from '../../components/ui/button';
+import { activityClock } from './activityLabels';
 
 defineProps<{
-  question: components['schemas']['QuestionPart'];
+  question: components['schemas']['StudentQuestionPart'];
   canAnswer: boolean;
   busy: boolean;
 }>();
@@ -20,6 +21,20 @@ const emit = defineEmits<{ submit: [] }>();
   <section class="question-card" :aria-label="question.title">
     <h4>{{ question.title }}</h4>
     <RichContent :content="question.statement" />
+    <section
+      v-if="question.submitted_answers?.length"
+      class="submitted-answers"
+      aria-label="我的作答"
+    >
+      <h5>我的作答</h5>
+      <div v-for="(entry, index) in question.submitted_answers" :key="index">
+        <time :datetime="entry.submitted_at">
+          <template v-if="question.submitted_answers.length > 1">第 {{ index + 1 }} 次 · </template>
+          {{ activityClock.format(new Date(entry.submitted_at)) }}
+        </time>
+        <p>{{ entry.text }}</p>
+      </div>
+    </section>
     <ReadingDisclosure v-if="question.worked_solution" title="查看解法">
       <RichContent :content="question.worked_solution" />
     </ReadingDisclosure>
@@ -37,6 +52,29 @@ const emit = defineEmits<{ submit: [] }>();
 </template>
 
 <style scoped>
+.submitted-answers {
+  display: grid;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+  border-inline-start: 2px solid var(--primary);
+  padding-inline-start: 0.875rem;
+}
+.submitted-answers h5,
+.submitted-answers p {
+  margin: 0;
+}
+.submitted-answers h5 {
+  font: var(--study-font-ui);
+  font-weight: 600;
+}
+.submitted-answers time {
+  color: var(--muted-foreground);
+  font: var(--study-font-meta);
+}
+.submitted-answers p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;

@@ -1,8 +1,11 @@
 """将模型的局部节点编号绑定到教材和原页，组装可校验的内容树。"""
 
 import json
+import re
+from typing import Literal
 from uuid import UUID, uuid5
 
+from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel
 from deermind.abstractions.material_intake import JsonUUID
 from deermind.product.materials.content_tree import validate_tree
@@ -20,9 +23,10 @@ from deermind.product.public.material_editions import (
     TeachingModel,
     TeachingReview,
 )
-from pydantic import Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 TEACHING_BATCH_SIZE = 4
+TEACHING_SOURCE_BYTES = 16 * 1024
 
 
 # 模型用局部键及输入中的页序号指代内容，正式节点身份由程序生成。
@@ -31,7 +35,10 @@ class OutlineItem(FactModel):
     parent: str
     kind: NodeKind
     text: str
+    short_title: str | None = Field(default=None, max_length=40)
+    teaching_role: Literal["principle", "open_question"] | None = None
     structured_json: str | None = None
+    source_box: list[int] | None = Field(default=None, min_length=4, max_length=4)
     pages: list[int]
     order: int = Field(ge=1)
 
@@ -41,6 +48,120 @@ class OutlineBatch(FactModel):
     nodes: list[OutlineItem]
     remove: list[str] = Field(default_factory=list)
     printed_pages: dict[str, str] = Field(default_factory=dict)
+
+
+class PageOutline(OutlineBatch):
+    """单页内部只接受本页引用，显式的跨页续题、续栏目由整书组装时绑定。"""
+
+    @model_validator(mode="after")
+    def local_parents(self) -> "PageOutline":
+        keys = {item.key for item in self.nodes}
+        anchors = {"book", "previous_question", "previous_group"}
+        if not self.nodes or len(keys) != len(self.nodes) or keys & anchors:
+            raise ValueError("每页须有正文且各节点局部键唯一，不能占用保留键。")
+        for item in self.nodes:
+            if item.parent not in keys | anchors or item.parent == item.key:
+                raise ValueError(f"{item.key} 需要本页已有父键或约定的续页键。")
+        return self
+
+
+class InitialPageOutline(PageOutline):
+    """单页内部只接受本页引用，显式的跨页续题、续栏目由整书组装时绑定。"""
+
+    model_config = ConfigDict(title="PageOutline")
+
+    @field_validator("nodes")
+    @classmethod
+    def continuation_heading(cls, nodes: list[OutlineItem]) -> list[OutlineItem]:
+        pages = {page for node in nodes for page in node.pages}
+        if (
+            len(pages) != 1
+            or min(pages) <= 1
+            or any(n.kind in {"unit", "chapter", "section"} for n in nodes)
+        ):
+            return nodes
+        keys = {node.key for node in nodes}
+        # 只有无新章节的续页栏目可继承节。具体父节点由二读及整书的真实目录决定。
+        return [
+            node.model_copy(update={"parent": "book"})
+            if node.kind == "group"
+            and node.parent not in keys
+            and re.fullmatch(r"section(?::[^:\r\n]{1,80})?", node.parent)
+            else node
+            for node in nodes
+        ]
+
+
+def notebook_heading(text: str) -> bool:
+    """只识别通用记录栏的裸标题。带有具体问题或作答指令的正文必须保留。"""
+    return text.strip(" \n\t【】：:") in {"问题银行", "问题记录栏", "我的问题记录", "自由记录区"}
+
+
+def join_outline_pages(batches: list[PageOutline]) -> list[OutlineBatch]:
+    """为各页局部键隔离命名，按原书阅读顺序延续单元、章节及明确指定的跨页对象。"""
+    active: dict[str, str] = {}
+    heading_names: dict[str, str] = {}
+    result: list[OutlineBatch] = []
+    for page, batch in enumerate(batches, 1):
+        previous = active.copy()
+        keys = {n.key: f"page{page}:{n.key}" for n in batch.nodes}
+        rows: list[OutlineItem] = []
+        for item in batch.nodes:
+            kind = item.kind
+            if (
+                kind == "unit"
+                and active.get("unit")
+                and heading_names.get(kind) == "".join(item.text.split())
+            ):
+                # 重复的单元页眉仍指向已建立的单元。子节点可继续使用本页局部键。
+                keys[item.key] = active[kind]
+                continue
+            if item.parent in {"previous_question", "previous_group"}:
+                parent = previous.get(item.parent)
+                if parent is None:
+                    raise ValueError("续题或续栏目缺少前页对象。")
+            elif item.parent != "book":
+                parent = keys[item.parent]
+            else:
+                parent = "book"
+                for level in ("unit", "chapter", "section"):
+                    if level == kind:
+                        break
+                    parent = active.get(level, parent)
+            key = keys[item.key]
+            rows.append(item.model_copy(update={"key": key, "parent": parent, "pages": [page]}))
+            if kind in {"unit", "chapter", "section"}:
+                for level in ("section", "chapter", "unit"):
+                    active.pop(level, None)
+                    if level == kind:
+                        break
+                active.pop("previous_group", None)
+                active.pop("previous_question", None)
+                active[kind] = key
+                heading_names[kind] = "".join(item.text.split())
+            elif kind == "group":
+                active["previous_group"] = key
+            elif kind in {"example", "exercise"}:
+                active["previous_question"] = key
+        result.append(OutlineBatch(nodes=rows, printed_pages=batch.printed_pages))
+    # 跨页续题也能占用这个栏目，等全书父子关系确定后再省略空栏。
+    parents = {row.parent for batch in result for row in batch.nodes}
+    return [
+        batch.model_copy(
+            update={
+                "nodes": [
+                    row
+                    for row in batch.nodes
+                    if row.key in parents
+                    or row.kind not in {"group", "heading", "paragraph"}
+                    or row.structured_json
+                    or row.teaching_role
+                    or not notebook_heading(row.text)
+                ]
+            }
+        )
+        for batch in result
+    ]
 
 
 class TeachingReuse(FactModel):
@@ -69,8 +190,29 @@ class TeachingModelBatch(FactModel):
         return cls.model_validate(value)
 
 
+class PairedTeachingBatch(TeachingModelBatch):
+    """生成阶段直接返回缺失的配对键，由本次模型调用的修正额度处理。"""
+
+    @model_validator(mode="after")
+    def check_pairs(self) -> "PairedTeachingBatch":
+        concepts = {k.key for k in self.knowledge}
+        paired = [t.knowledge_key for t in self.tasks if t.task_type == "knowledge"]
+        missing = sorted(concepts.difference(paired))
+        if missing or set(paired) != concepts or len(paired) != len(concepts):
+            raise ValueError(
+                f"本批知识与直接知识任务须一一对应。缺少任务的知识键：{missing}。"
+                "若已有任务直接检验该知识，请校正其类型和知识键；逐项核对重复或多余的配对。"
+            )
+        if any(t.assessment_requirements is None for t in self.tasks):
+            raise ValueError("每项任务须明确理解和迁移的评估要求；不启用的方面填 null。")
+        return self
+
+
 def assemble_teaching_draft(
-    edition: UUID, batches: list[TeachingModelBatch], nodes: list[ContentNode]
+    edition: UUID,
+    batches: list[TeachingModelBatch],
+    nodes: list[ContentNode],
+    source_groups: list[dict[UUID, list[ContentNode]]] | None = None,
 ) -> tuple[TeachingModel, list[TeachingReview]]:
     """按已发布原文校对生成稿。隔离错误引用，保留任务并留下必须核对的说明。"""
     index = {node.node_id: node for node in nodes}
@@ -97,13 +239,12 @@ def assemble_teaching_draft(
         )
 
     # 模型候选的出处只能来自送入本批的原文，任务键可指本批或已见批次。
-    chapters = list(teaching_chapters(nodes).values())
+    groups = teaching_batches(nodes) if source_groups is None else source_groups
     available_keys: set[str] = set()
     for i, batch in enumerate(batches):
         available_keys.update(t.key for t in batch.tasks)
-        start = i * TEACHING_BATCH_SIZE
         supplied = {
-            n.node_id for group in chapters[start : start + TEACHING_BATCH_SIZE] for n in group
+            n.node_id for chunk in groups[i : i + 1] for group in chunk.values() for n in group
         }
         for gap in batch.gaps:
             verified_nodes = list(dict.fromkeys(n for n in gap.node_ids if n in supplied))
@@ -227,6 +368,48 @@ def teaching_chapters(nodes: list[ContentNode]) -> dict[UUID, list[ContentNode]]
     return grouped
 
 
+def teaching_source(node: ContentNode) -> dict[str, JsonValue]:
+    """章节生成请求与分批计量使用同一份正文，不传原页坐标。"""
+    return {
+        "node_id": str(node.node_id),
+        "parent_id": str(node.parent_id) if node.parent_id else None,
+        "node_kind": node.node_kind,
+        **{
+            key: value
+            for key, value in (node.content or {}).items()
+            if key in {"text", "short_title", "teaching_role", "structure"}
+        },
+    }
+
+
+def teaching_batches(nodes: list[ContentNode]) -> list[dict[UUID, list[ContentNode]]]:
+    """同一单元的纯目录不占正文配额，让单元复习与新授尽可能共同提炼。"""
+    batches: list[dict[UUID, list[ContentNode]]] = []
+    batch: dict[UUID, list[ContentNode]] = {}
+    count = 0
+    source_bytes = 0
+    for key, group in teaching_chapters(nodes).items():
+        size = len(canonical_json([teaching_source(n) for n in group]).encode("utf-8"))
+        substantive = len(group) > 1
+        # 在完整章节边界拆分；纯目录跟随正文，单节再长也保留同题和原解的归属。
+        if batch and (
+            group[0].node_kind == "unit"
+            or substantive
+            and count
+            and (count == TEACHING_BATCH_SIZE or source_bytes + size > TEACHING_SOURCE_BYTES)
+        ):
+            batches.append(batch)
+            batch = {}
+            count = 0
+            source_bytes = 0
+        source_bytes += size
+        batch[key] = group
+        count += int(substantive)
+    if batch:
+        batches.append(batch)
+    return batches
+
+
 def assemble(
     identity: UUID,
     pages: list[BookPage],
@@ -268,14 +451,36 @@ def assemble(
             if item.kind == "book" or not item.parent or not item.key or item.key == "book":
                 raise ValueError("原文节点的类型或父节点无效。")
             content: dict[str, JsonValue] = {"text": item.text} if item.text else {}
+            if item.short_title and item.short_title.strip():
+                content["short_title"] = item.short_title.strip()
+            if item.teaching_role:
+                content["teaching_role"] = item.teaching_role
             if item.structured_json:
                 structured = json.loads(item.structured_json)
                 if not isinstance(structured, dict):
                     raise ValueError("图表或公式正文必须是对象。")
                 content["structure"] = structured
             identifier = identify(item.key)
+            # 人工框选的原图只属于当时的文字和来源；模型改写正文后须重新核对。
+            prior = nodes.get(identifier)
+            if prior and prior.content and prior.content.get("text") == item.text:
+                if not item.short_title and "short_title" in prior.content:
+                    content["short_title"] = prior.content["short_title"]
+                clip = prior.content.get("source_clip")
+                if isinstance(clip, dict) and any(
+                    1 <= p <= len(pages) and str(pages[p - 1].page_id) == clip.get("page_id")
+                    for p in item.pages
+                ):
+                    content["source_clip"] = clip
             if any(p < 1 or p > len(pages) for p in item.pages):
                 raise ValueError("原页序号不属于本版教材。")
+            if item.source_box is not None:
+                if len(item.pages) != 1:
+                    raise ValueError("局部原图需要明确的一张来源页。")
+                content["source_clip"] = {
+                    "page_id": str(pages[item.pages[0] - 1].page_id),
+                    "box": list(item.source_box),
+                }
             node = ContentNode(
                 node_id=identifier,
                 parent_id=identify(item.parent),

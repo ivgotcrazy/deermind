@@ -95,6 +95,7 @@ function backToList() {
   courseOpen.value = '';
   detailRead?.abort();
   selected.value = '';
+  if (location.hash.startsWith('#domain?')) history.replaceState(null, '', '#domain');
 }
 
 function domainCreated(id: string) {
@@ -102,7 +103,11 @@ function domainCreated(id: string) {
   void selectDomain(id);
 }
 
-onMounted(loadList);
+onMounted(() => {
+  void loadList();
+  const domain = new URLSearchParams(location.hash.split('?')[1]).get('domain');
+  if (domain) void selectDomain(domain);
+});
 
 onBeforeUnmount(() => {
   lifecycle.abort();

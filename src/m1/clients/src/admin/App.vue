@@ -97,7 +97,11 @@ function resetWorkspace() {
                     v-for="page in definitionPages"
                     :key="page.id"
                     text
-                    :aria-current="selection === page.id ? 'page' : undefined"
+                    :aria-current="
+                      (selection === 'textbooks' ? 'domain' : selection) === page.id
+                        ? 'page'
+                        : undefined
+                    "
                     @click="navigate(page.id)"
                   >
                     {{ page.label }}

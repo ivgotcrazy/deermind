@@ -21,6 +21,7 @@ from deermind.spaces.evaluation.goal_calculation import (
     CoveredAnswer,
     GoalKey,
     Observation,
+    current_mastery,
     derive_target,
 )
 from deermind.spaces.evaluation.inputs import find_prepared
@@ -143,7 +144,12 @@ class GoalResults:
                     ):
                         by_aspect[item.item_id, method.method_ref, gap.aspect_code] = gap.reasons
         observations = await self._observations(db, snapshot) if snapshot is not None else {}
-        decision = derive_target(applied.snapshot.items, by_aspect, observations)
+        decision = derive_target(
+            applied.snapshot.items,
+            by_aspect,
+            observations,
+            as_of=snapshot.published_at if snapshot else None,
+        )
         basis = await self.protect(db, scope)
         previous = await self._recorded(db, scope, trigger)
         # 计算完成后二次查重，防止并发重复落目标结果。
@@ -153,9 +159,11 @@ class GoalResults:
             await db.execute(
                 text(
                     "SELECT c.current_result_ref,c.target_basis_ref,"
-                    "c.mastery_publication_seq,g.result "
+                    "c.mastery_publication_seq,g.result, i.calculation_rule_ref "
                     "FROM evaluation.goal_current c LEFT JOIN evaluation.goal_evaluation g "
-                    "ON g.goal_evaluation_id=c.current_result_ref WHERE c.scope_id=:scope"
+                    "ON g.goal_evaluation_id=c.current_result_ref "
+                    "LEFT JOIN evaluation.goal_calculation_input i "
+                    "ON i.input_id=g.input_ref WHERE c.scope_id=:scope"
                 ),
                 {"scope": scope},
             )
@@ -173,6 +181,7 @@ class GoalResults:
             current
             and current.target_basis_ref == basis
             and current.mastery_publication_seq == sequence
+            and current.calculation_rule_ref == "M1-GOAL-MEAN-02"
         ):
             if canonical_json(current.result) != canonical_json(decision.model_dump(mode="json")):
                 raise ValueError("Goal calculation conflicts with a result on the same basis")
@@ -191,7 +200,7 @@ class GoalResults:
                 for observation in observations.values()
                 for answer in observation.covered_answers
             ],
-            calculation_rule_ref="M1-GOAL-THRESHOLD-01",
+            calculation_rule_ref="M1-GOAL-MEAN-02",
             planned_result_id=uuid4(),
             created_at=now,
         )
@@ -349,6 +358,7 @@ class GoalResults:
             result[key] = Observation(
                 Decimal(str(item.p_obs)) if item.p_obs is not None else None,
                 by_item.get(key, ()),
+                item.last_observed_at,
             )
         return result
 
@@ -365,7 +375,12 @@ class GoalResults:
             ),
             {"scope": scope, "basis": target_basis},
         )
-        return None if raw is None else GoalEvaluation.model_validate_json(canonical_json(raw))
+        if raw is None:
+            return None
+        stored = GoalEvaluation.model_validate_json(canonical_json(raw))
+        return stored.model_copy(
+            update={"result": current_mastery(stored.result, datetime.now(UTC))}
+        )
 
     @staticmethod
     async def current_reference(

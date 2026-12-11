@@ -1,11 +1,13 @@
 # M1 Product API
 
-> **版本**：v0.18<br>
+> **版本**：v0.19<br>
 > **状态**：设计合同；已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-30<br>
-> **修订说明**：活动目录返回系统默认版本标记。<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐教材审核、目标整选 Task、当前掌握度、复测建议及空间教材读取。<br>
+
+本册沿用 P 编号定位合同。现行课程在 `/api/m1/course-catalog` 管理，按领域创建课程，在课下导入一本教材。[教材版本](#material-editions)处理内容树、领域模型及核对。P14—P16 的独立待入库和章节方法关联适用于早期数据，当前目标采用 P17 的整项任务。
 
 共同类型、认证头、回执和错误见[总册](../API_and_Message_Design.md)。本分册定义前后端载荷；内容提取、采用和应用规则仍由Product负责。
 
@@ -23,7 +25,7 @@
 | ChapterRow | chapter_id:ID、parent_id:ID\|null、title:string、order:int、page_refs:Ref[]、revision:Revision | order只定显示顺序，不作身份 |
 | MaterialMessage | message_id:ID、seq:int、role:user/assistant、body:RichContent、explicit_refs:Ref[]、turn_ref:ID、created_at:Timestamp | 正式正文；进度不反复改写正文 |
 | CandidateBatchView | Product§3.4.3的完整CandidateBatch，另含decision_state:pending/adopted/declined/superseded、decision_revision:Revision | read_set/write_set及coverage沿原结构；不返回私有Prompt |
-| TargetView | target_ref:{target_id,revision}、textbook_id:ID、title:string、items:GoalItem[]、chapter_basis_refs:Ref[]、gaps:Issue[] | GoalItem沿Product§4.2.1；保存不等于应用 |
+| TargetView | target_ref、domain_id、textbook_id、extraction_id、assessment_id、activity_guides、title、items、chapter_basis_refs、gaps、published | 草稿允许缺项。发布后固定领域模型与评估标准、整项任务和四类指引 |
 | SpaceRow | space_id:ID、student_id:ID、student_name:string、student_login:string或null、last_studied_at:Timestamp或null、textbook_id:ID、textbook_title:string、target_id:ID、target_title:string、target_revision:int、application_ref:Ref、application_version:int、created_at:Timestamp | 仅本人或获授权管理员；列表不推算掌握率 |
 | AdoptionView | adoption_ref:Ref、application_ref:Ref、application_version:int、target_basis_ref:Ref、snapshot:CourseSnapshot | 固定采用内容及目标修订 |
 
@@ -593,7 +595,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 ```
 
 <a id="p16"></a>
-## P16 章节关联
+## P16 章节关联（早期方法模型）
 
 `POST /textbooks/{id}/chapters/{chapter_id}/associations` → `product.save_chapter_association`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#41-productsave_chapter_association添加编辑或取消章节关联)。
 
@@ -662,9 +664,24 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | `target_id` | ID | 更新、删除 | 固定目标身份 |
 | `expected_revision` | Revision | 更新、删除 | 要修改的资源修订；冲突后重读，不自动覆盖 |
 | `title` | string | 是 | 目标名 |
-| `items` | GoalItem[] | 是 | Product§4.2.1完整条目；Task/方法范围来自教材关联，`task_conditions` 只含文字 `description` |
+| `items` | GoalItemDraft[] | 创建、更新 | 每个目标项选择标准内一个任务级 Claim。草稿可为空 |
 
-成功：200 `MutationReceipt`，其中`result`为下表；需要后台检查的分支另按说明返回202。
+**整项选择。** 客户端提交 title、claim_ref、chapter_refs 和 task_conditions。创建目标项可省略 item_id，再次编辑沿用其身份。服务端按该 Claim 的 task_ref 校验所属模型，同一目标不重复选 Task。chapter_refs 传空数组时补入模型全部关联章节，显式传入时必须完整相同。显示名称由模型任务决定。
+
+task_conditions.description 传空串，methods 为空、method_mode 为空。省略 aspects 或传空数组时，服务端带入标准中该 Task 启用的全部方面。显式列举时须覆盖相同集合，condition_values 为空。旧方法 Claim、单列 retention、裁剪章节或评价方面均不能用于新的目标项。检查和发布只核对任务与标准等定义，库存题的数量不构成发布条件。
+
+例如下列目标项由服务端补齐章节与评价方面。
+
+```json
+{
+  "title": "已知部分量和对应分率求整体量",
+  "claim_ref": {"claim_id": "00000000-0000-4000-8000-000000000031", "revision": 1},
+  "chapter_refs": [],
+  "task_conditions": {"description": ""}
+}
+```
+
+成功返回 200 `TargetReceipt`，其中 `result` 字段见下表。
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -692,7 +709,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p18"></a>
 ## P18 目标列表与详情
 
-`GET /learning-targets；GET /learning-targets/{id}` → `product.query_product_view`。权限：管理员；列表为既有查询补齐。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+`GET /learning-targets`、`GET /learning-targets/{target_id}` → `product.query_product_view`。权限：管理员；列表为既有查询补齐。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -727,6 +744,8 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p19"></a>
 ## P19 检查应用
 
+学习目标的“检查与发布”先检查当前修订，检查成功后才可执行 P20。
+
 `POST /course-applications/checks` → `product.apply_course/check`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
 
 请求字段（路径字段不重复放入正文）：
@@ -737,10 +756,10 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | `textbook_id` | ID | 是 | 教材 |
 | `target_ref` | TargetRef | 是 | 精确目标修订 |
 | `expected_application_ref` | Ref或null | 是 | 首次应用明确null |
-| `chapters` | ChapterSelection[] | 是 | 每项固定 `chapter_id`、`revision` 及 `content_refs`。只替换本次选中的章节 |
-| `activity_config_refs` | Ref[] | 是 | 按配置包精确修订，每类最多一条。空缺按用途报告 |
+| `chapters` | ChapterSelection[] | 是 | 由目标采用的章节生成，固定 chapter_id、revision 和 content_refs。此处不重新裁剪任务范围 |
+| `activity_config_refs` | Ref[] | 是 | 蓝图配置版本引用。采用已发布活动指引的流程以目标中的四类指引为依据，蓝图引用可为空数组 |
 
-成功：200 `MutationReceipt`，其中`result`为下表；需要后台检查的分支另按说明返回202。
+成功返回 200 `CourseCheckReceipt`，其中 `result` 字段见下表。
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -781,6 +800,8 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p20"></a>
 ## P20 确认应用
 
+对应管理员的“发布学习目标”。发布成功后该目标只读，已有空间继续采用创建时固定的快照。
+
 `POST /course-applications/confirmations` → `product.apply_course/confirm`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
 
 请求字段（路径字段不重复放入正文）：
@@ -791,7 +812,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | `check_ref` | Ref | 是 | P19固定检查 |
 | `expected_application_ref` | Ref或null | 是 | 与检查基准一致 |
 
-成功：200 `MutationReceipt`，其中`result`为下表；需要后台检查的分支另按说明返回202。
+成功返回 200 `CourseApplyReceipt`，其中 `result` 字段见下表。
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -866,7 +887,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | `expected_application_ref` | Ref | create是 | 界面看到的已应用版本 |
 | `space_id` | ID | enter是 | 已有本人空间；其他选择字段省略 |
 
-成功：200 `MutationReceipt`，其中`result`为下表；需要后台检查的分支另按说明返回202。
+成功返回 200 `SpaceReceipt`，其中 `result` 字段见下表。
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -945,9 +966,13 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | --- | --- | --- |
 | `target_basis_ref` | Ref | 当前采用的评价依据 |
 | `target_title` | string | 当前应用的目标名称 |
-| `domain_id` | UUID | 教材所属领域，用于读取方法名称 |
+| `domain_id` | UUID | 课程所属领域 |
 | `pending` | boolean | 当前依据的计算尚未保存 |
-| `current` | GoalEvaluation 或 null | Evaluation 保存的完整目标判断，含分项状态、理由及 Evidence 引用 |
+| `current` | GoalEvaluation 或 null | 已有结果从 result.items 逐项读取任务及其启用方面的 current_probability、状态和依据。全部未测时保留未知 |
+| `evaluation_processing` | pending、failed 或 null | 后台处理状态，与学生是否达标分开 |
+| `retest` | RetestSuggestion 或 null | 已到期时返回 request_id、goal_item_id、aspect_code、title。评价处理中或失败时不推送建议 |
+
+**当前值和到期提醒。** 系统按读取时刻从每个启用方面的最近有效观测计算衰减。Task 各方面等权，目标再聚合各项达标判断。已启用且准备就绪但尚未观测的方面以初始概率参与均值。全部未测时仍为未知。当一项从上次达标衰减到阈值以下，按上次观测时间、目标项身份和方面排序，只返回首条复测建议。同一空间、目标依据、目标项、方面和观测时点共用请求号。学生选择开始后再调用[复测入口](Interaction_API.md#i08)。
 
 E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标依据的结果。教材与目标要求沿 P24 读取。Evidence 的深入取材见 [Evaluation E06](Evaluation_API.md#e06)。
 <a id="p26"></a>
@@ -982,43 +1007,15 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 <a id="p27"></a>
 ## P27 空间教材阅读
 
-E03 的已采用章节正文使用 P24。下列原页及教材阅读合同由学生端增量接线。
+从用户已获授权的空间读取固定采用的教材。教材浏览和教学对话各自定位，翻页不发起评价。
 
-`GET /learning-spaces/{id}/textbook` → `product.query_product_view/space_material`。权限：本人/管理员；补齐既有教材查询投影。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+| 请求 | 返回内容 | 使用限制 |
+| --- | --- | --- |
+| GET `/learning-spaces/{space_id}/book` | StudentBook 的 tree、extraction、model_keys 与 related_tasks | 章节、任务和原页来源按采用版本读取。model_keys 用于把发布身份映射回教材模型局部键 |
+| GET `/learning-spaces/{space_id}/book/pages/{page_id}` | 指定原页文件 | 先校验空间及原页归属，不能仅凭文件编号跨空间读取 |
+| GET `/learning-spaces/{space_id}/goal` | [P25](#p25) 当前结果 | 按 Task 和方面定位证据，回看按活动身份进入消息子树 |
 
-请求字段（路径字段不重复放入正文）：
-
-| 字段 | 类型 | 必填／缺省 | 含义与约束 |
-| --- | --- | --- | --- |
-| `adoption_ref` | Ref | 否；当前采用 | 历史阅读明确采用引用 |
-| `chapter_id` | ID | 否；省略只读目录 | 允许阅读采用教材内任意章，不限制当前聊天 |
-| `content_ref` | Ref | 否 | 精确内容读取，必须属于指定采用 |
-| `cursor` | string | 否；首次省略 | 不透明续页游标，绑定筛选、身份及读取范围 |
-| `limit` | int | 否；沿总册分页配置 | 正整数，不超过部署已接收上限 |
-
-响应：200，直接返回下列对象。
-
-| 字段 | 类型 | 必填／缺省 | 含义与约束 |
-| --- | --- | --- | --- |
-| `adoption_ref` | Ref | 是 | 固定本次读取依据 |
-| `textbook` | TextbookRow | 是 | 采用时教材信息 |
-| `chapters` | ChapterRow[] | 目录读取是 | 已采用目录 |
-| `items` | MaterialElement[] | 章节/内容读取是 | kind、candidate_ref、content:RichContent、source_refs；结构沿Product§3.4.3 |
-| `next_cursor` | string或null | 是 | 绑定采用及筛选 |
-| `source_file_refs` | Ref[] | 是 | 可授权读取原页的业务引用 |
-
-处理边界：阅读不改变当前活动，不隐式给学生输入附加当前章节。原件经R07授权读取；题面和教学辅助分开。
-
-错误：共同错误见[总册§2](../API_and_Message_Design.md#2-认证回执与错误)；invalid_reference；source_unavailable。
-
-请求／查询参数（示意数据）：
-
-```json
-{
-  "chapter_id": "00000000-0000-4000-8000-000000000011",
-  "limit": 20
-}
-```
+原有章节正文读取见 P24。学生作答通过[消息视图](Interaction_API.md#i07)按本次出示身份回看，题库私有答案和供题检查不随教材接口公开。
 
 <a id="p28"></a>
 ## P28 必要使用确认
@@ -1135,11 +1132,21 @@ E03 的已采用章节正文使用 P24。下列原页及教材阅读合同由学
 }
 ```
 
-## 教材内容树与教学提炼
+<a id="material-editions"></a>
+## 教材内容与领域模型
 
-管理员在 `/api/m1/textbooks/{book}/editions` 列出版本。按版本读取详情，可带 `page_id` 反查原页覆盖节点；`/pages` 提供页清单，`/pages/{page_id}` 返回原图。草稿命令须提交请求编号及预期修订；不可写发布版。提炼引用课程目标的查询位于版本的 `/usage`。
+管理员在 `/api/m1/textbooks/{book}/editions` 列出版本。按版本读取详情，可带 `page_id` 反查原页覆盖节点；`/pages` 提供页清单，`/pages/{page_id}` 返回原图。草稿命令须提交请求编号及预期修订；不可写发布版。领域模型引用学习目标的查询位于版本的 `/usage`。
 
-教材助手按 `edition_job.action` 生成内容树（tree）、教学提炼（extract）或评估套（assess）。内容树与提炼草稿分别用 `edit_tree`、`edit_teaching` 提交手工修改。教材目录查询以教材为界，可指定已发布提炼版本，省略时读取该教材最新发布版。edit_teaching 一次提交 teaching.knowledge 与 teaching.tasks。任务的 knowledge_key、方法的 dependencies[].task_key 指向同版稳定 key。非法配对、缺失引用、类型冲突和循环返回 422，过期修订或修改已发布版返回 409。提炼发布时在同一事务写入本版领域定义。目标同时固定 `extraction_id`、`assessment_id` 及套内 Claim 引用。学生从自己空间的 `/api/m1/learning-spaces/{space_id}/book` 读取固定版。该视图的 `model_keys` 把本版发布的 Task 和方法 ID 对应到教学模型原有的 key，供学生读取定义。
+教材助手以 edition_job.action 启动教材内容生成（tree）、领域模型提炼（extract）或评估标准生成（assess）。前两者受理时登记 processing 版本。列表按行返回 source_count、pending_review_count 和 failure_reason，生成失败为 failed，成功成为 draft。详情可读 source_checks、reviews、knowledge_admission、task_admission，分别保留原页核对、模型问题和两轮入选依据。
+
+| 操作 | 请求与约束 |
+| --- | --- |
+| edit_tree、review_tree | 编辑节点或处理具体核对项，保留原页与选区。核对需同时指向对应版本和问题 |
+| edit_teaching、review_teaching | 一次提交 teaching.knowledge 与 teaching.tasks，或按 review_key 保存对模型问题的决定。知识任务用 knowledge_key 指向同版 KC，prerequisites 指向同版前置 Task |
+| publish | 教材内容发布自动收录原题。领域模型发布时写入正式定义和章节映射，按 Task 的 requirements 和 assessment_requirements 提供评估标准的输入 |
+| copy、discard | 复制产生新版本，删除先检查下游引用和历史学习目标 |
+
+任务的 name、description、requirements 和 assessment_requirements 分别承载名称、描述、编号完成要求及评估要求。理解和迁移分别填入具体描述，未启用时显式为 null。兼容字段 completion_conditions 和 expected_output 不单列为新评估方面。版本内局部键与发布身份分开，旧返回类型中的 methods、item_links 不构成新模型的配题条件。具体判据见[评估标准](Evaluation_API.md#assessment-models)。
 
 运行字段及错误见[生成的 OpenAPI](../../../../../src/m1/contracts/generated/http/openapi.json)。原页、修正和发布实例见[专题设计](../../design/Material_Content_and_Learning_Map.md)。
 
@@ -1169,3 +1176,4 @@ E03 的已采用章节正文使用 P24。下列原页及教材阅读合同由学
 | v0.16 | 2026-11-29 | 补充空间检索、事件详情及证据引用数。 |
 | v0.17 | 2026-11-29 | 学生教材公开发布对象与模型定义的标识对应关系 |
 | v0.18 | 2026-11-30 | 增加活动目录的系统默认版本标记 |
+| v0.19 | 2026-12-11 | 对齐教材审核、目标整选 Task、当前掌握度、复测建议及空间教材读取。 |

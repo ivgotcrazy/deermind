@@ -10,7 +10,8 @@ from deermind.product.materials import edition_facts
 from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.facts import record
 from deermind.product.materials.receiving import MaterialReceiving
-from deermind.product.materials.teaching_copy import editable_copy, legacy_review
+from deermind.product.materials.source_checks import after_node_edit, decide_check
+from deermind.product.materials.teaching_copy import editable_copy, edited_model, legacy_review
 from deermind.product.materials.teaching_model import (
     build_teaching,
     published_method_id,
@@ -108,6 +109,9 @@ async def read_edition(
                 "pending": row["pending"]["correction"],
                 "issues": row["pending"]["issues"],
                 "reviews": row["pending"].get("reviews", []),
+                "source_checks": row["pending"].get("source_checks"),
+                "knowledge_admission": row["pending"].get("knowledge_admission"),
+                "task_admission": row["pending"].get("task_admission"),
                 "related_tasks": row["pending"]["related"],
             },
         )
@@ -120,6 +124,16 @@ async def read_edition(
             reviews = [*reviews, *legacy_reviews(edition, messages)]
             result = result.model_copy(update={"teaching": editable_copy(result.teaching)})
         result = result.model_copy(update={"reviews": reviews})
+    if isinstance(result.teaching, TeachingModel):
+        from deermind.product.materials.item_matching import prepare_tasks
+
+        result = result.model_copy(
+            update={
+                "teaching": result.teaching.model_copy(
+                    update={"tasks": prepare_tasks(result.teaching.tasks)}
+                )
+            }
+        )
     return result
 
 
@@ -160,8 +174,15 @@ class MaterialEditions:
                     for method in task.methods:
                         keys[str(published_method_id(task_id, method.key))] = method.key
             return StudentBook(
-                tree=tree.model_copy(update={"issues": [], "reviews": []}),
-                extraction=extraction.model_copy(update={"issues": [], "reviews": []}),
+                tree=tree.model_copy(update={"issues": [], "reviews": [], "source_checks": None}),
+                extraction=extraction.model_copy(
+                    update={
+                        "issues": [],
+                        "reviews": [],
+                        "knowledge_admission": None,
+                        "task_admission": None,
+                    }
+                ),
                 related_tasks=extraction.related_tasks,
                 model_keys=keys,
             )
@@ -182,6 +203,10 @@ class MaterialEditions:
                         + (CASE WHEN status='draft' AND (jsonb_typeof(teaching)='array'
                             OR jsonb_path_exists(teaching, '$.tasks[*].methods[0]'))
                             THEN 1 ELSE 0 END)
+                    WHEN kind='tree' AND jsonb_typeof(pending->'source_checks')='array' THEN
+                        (SELECT count(*) FROM jsonb_array_elements(pending->'source_checks') c
+                         WHERE c->>'state' NOT IN ('text','figure','not_required')
+                           AND c->>'resolution' IS NULL)
                     ELSE 0 END AS pending_review_count,
                     """
                     "CASE WHEN status='failed' THEN pending->'issues'->>0 END AS failure_reason "
@@ -279,6 +304,9 @@ class MaterialEditions:
         """按管理员提交的基线修订编辑教材，在同一事务中落版本事实、投影和收据。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
+        ignored: set[str] = set() if cmd.review_node_id else {"review_node_id"}
+        if not (cmd.action == "review_tree" or cmd.review_key or cmd.decision or cmd.reason):
+            ignored.update({"review_key", "decision", "reason"})
         async with self.engine.begin() as db:
             receipt = await claim_request(
                 db,
@@ -290,10 +318,7 @@ class MaterialEditions:
                     "edition": str(identity),
                     **cmd.model_dump(
                         mode="json",
-                        exclude=set()
-                        if cmd.action == "review_teaching"
-                        and (cmd.review_key or cmd.decision or cmd.reason)
-                        else {"review_key", "decision", "reason"},
+                        exclude=ignored,
                     ),
                 },
             )
@@ -380,6 +405,13 @@ class MaterialEditions:
                     if value.kind == "tree":
                         validate_tree(value.nodes, value.pages)
                     elif isinstance(value.teaching, TeachingModel) and value.tree_id is not None:
+                        for task in value.teaching.tasks:
+                            if task.assessment_requirements is None:
+                                raise RequestError(
+                                    409,
+                                    "incomplete",
+                                    f"请在《{task.name}》的评估要求中明确是否单独评价理解和迁移。",
+                                )
                         tree = await read_edition(db, book, value.tree_id)
                         if tree.kind != "tree" or tree.status != "published":
                             raise RequestError(
@@ -388,15 +420,6 @@ class MaterialEditions:
                         entries, members, paths = build_teaching(
                             value.edition_id, value.teaching, tree.nodes
                         )
-                        assessable = {a.task_key for a in value.teaching.item_links if a.can_assess}
-                        missing = [t.name for t in value.teaching.tasks if t.key not in assessable]
-                        if missing:
-                            raise RequestError(
-                                422,
-                                "item_coverage_missing",
-                                "以下任务缺少可评价全部要求的配题：" + "、".join(missing),
-                            )
-                        # 成员、课程有效题版校验和正式映射共用教材发布事务。
                         await self.materials.domain.publish_members(
                             db,
                             imported.domain_id,
@@ -405,15 +428,6 @@ class MaterialEditions:
                             value.edition_id,
                             members,
                             paths,
-                        )
-                        tasks = {e.task_key: e.task_ref for e in entries if e.task_key}
-                        await self.materials.domain.publish_item_links(
-                            db,
-                            imported.course_id,
-                            actor,
-                            receipt.request_ref,
-                            tasks,
-                            value.teaching.item_links,
                         )
                         value = value.model_copy(update={"entries": entries, "related_tasks": []})
                     else:
@@ -428,7 +442,35 @@ class MaterialEditions:
                         validate_tree(cmd.nodes, value.pages)
                     except ValueError as exc:
                         raise RequestError(422, "invalid_tree", str(exc)) from exc
-                    value = value.model_copy(update={"nodes": cmd.nodes, "pending": None})
+                    checks = after_node_edit(value.source_checks, value.nodes, cmd.nodes)
+                    if cmd.review_key:
+                        if cmd.decision != "resolved" or not cmd.review_node_id:
+                            raise RequestError(422, "invalid_review", "请选择本次校正的内容节点。")
+                        checks = decide_check(
+                            checks,
+                            cmd.review_key,
+                            cmd.decision,
+                            cmd.review_node_id,
+                            cmd.nodes,
+                            actor.id,
+                            datetime.now(UTC),
+                        )
+                    value = value.model_copy(
+                        update={"nodes": cmd.nodes, "pending": None, "source_checks": checks}
+                    )
+                elif cmd.action == "review_tree":
+                    if value.kind != "tree":
+                        raise RequestError(422, "invalid_review", "请选择教材内容草稿。")
+                    checks = decide_check(
+                        value.source_checks,
+                        cmd.review_key,
+                        cmd.decision,
+                        cmd.review_node_id,
+                        value.nodes,
+                        actor.id,
+                        datetime.now(UTC),
+                    )
+                    value = value.model_copy(update={"source_checks": checks})
                 elif cmd.action in {"review_teaching", "edit_teaching"}:
                     tree_id = value.tree_id
                     if value.kind != "extraction" or tree_id is None:
@@ -451,13 +493,27 @@ class MaterialEditions:
                         raise RequestError(422, "invalid_teaching", "请提交要保存的领域模型。")
                     if cmd.teaching is not None:
                         tree = await read_edition(db, book, tree_id)
-                        model = TeachingModel.model_validate(cmd.teaching.model_dump())
-                        validate_model(model, tree.nodes)
-                        await self.materials.domain.check_draft_item_links(
-                            db, imported.course_id, model.item_links
+                        model = edited_model(value.teaching, cmd.teaching)
+                        validate_model(
+                            model,
+                            tree.nodes,
+                            previous=value.teaching
+                            if isinstance(value.teaching, TeachingModel)
+                            else None,
                         )
+                        if model.item_links and (
+                            not isinstance(value.teaching, TeachingModel)
+                            or model.item_links != value.teaching.item_links
+                        ):
+                            raise RequestError(
+                                422, "runtime_task_selection", "题目适用性在实际供题时核对。"
+                            )
                         value = value.model_copy(update={"teaching": model, "entries": []})
             await self.persist(db, actor, value, receipt.request_ref)
+            if cmd.action == "publish" and value.kind == "tree":
+                await self.materials.domain.collect_textbook_items(
+                    db, imported.course_id, actor, receipt.request_ref, value.edition_id
+                )
             await complete_request(
                 db,
                 receipt,
@@ -491,7 +547,12 @@ async def new_draft(
             "issues": template.issues if template.kind == "tree" else [],
             "reviews": [
                 *(
-                    pending_review(identity, review, i)
+                    pending_review(identity, review, i).model_copy(
+                        update={
+                            "candidate_key": review.candidate_key,
+                            "task_criteria": review.task_criteria,
+                        }
+                    )
                     for i, review in enumerate(template.reviews)
                     if review.resolution is None
                 ),

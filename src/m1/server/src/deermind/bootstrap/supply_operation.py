@@ -13,15 +13,23 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import PURPOSE as MATERIAL_PURPOSE
-from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config, model_credential
+from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config
+from deermind.bootstrap.model_config import model_credential
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.executions import store
 from deermind.infrastructure.ai.agent import Purpose, build_agent
 from deermind.infrastructure.ai.execution import execute_ai_task
 from deermind.spaces.domain.generated_tasks import GeneratedQuestions, QualityChecks
-from deermind.spaces.domain.supply_generation import WORKFLOW, Basis, GenerateSupply
-from pydantic import BaseModel
+from deermind.spaces.domain.supply_generation import (
+    WORKFLOW,
+    Basis,
+    GenerateSupply,
+    bind_review_lines,
+    question_lines,
+    reviewed_bank,
+)
+from pydantic import BaseModel, JsonValue
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
 from temporalio import activity, workflow
@@ -30,15 +38,15 @@ from temporalio.exceptions import ActivityError, ApplicationError
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=3),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=5),
     Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=3),
     GeneratedQuestions,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=2),
-    Ref(owner="domain", type="ai_schema", id="QualityChecks", version=1),
+    Ref(owner="domain", type="prompt", id="check_supply", version=4),
+    Ref(owner="domain", type="ai_schema", id="QualityChecks", version=3),
     QualityChecks,
 )
 
@@ -51,7 +59,7 @@ def supply_config() -> ExecutionConfig | None:
         return None
     profile = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
     return ExecutionConfig(
-        revision="domain-supply-3",
+        revision="domain-supply-7",
         purpose_bindings={
             item.name: PurposeBinding(
                 contract_ref=item.contract_ref,
@@ -88,6 +96,49 @@ class SupplyWorkflow(PydanticAIWorkflow):
                 source.requested.task_ref,
                 *source.requested.allowed_method_refs,
             ]
+            bank_review = None
+            if source.bank_units:
+                bank_review = await execute_ai_task(
+                    self.check,
+                    PromptCallInput(
+                        run=run,
+                        step_key="check_bank",
+                        call_key="bank",
+                        purpose=CHECK.name,
+                        prompt_parts=["instructions"],
+                        prompt=canonical_json(
+                            {
+                                "basis": source.question_context(),
+                                "questions": [
+                                    {
+                                        "statement": unit.question_text(),
+                                        "source_lines": question_lines(
+                                            unit.question_text(), display=True
+                                        ),
+                                        "answer_basis": unit.answer_basis,
+                                        "reference_solution": unit.solution,
+                                    }
+                                    for unit in source.bank_units
+                                ],
+                            }
+                        ),
+                        material_refs=material_refs,
+                        tool_grants=[],
+                    ),
+                )
+                packed = await workflow.execute_activity(
+                    "domain.supply_after_bank",
+                    args=[raw, str(bank_review)],
+                    result_type=str,
+                    **STEP_OPTIONS,
+                )
+                if Basis.model_validate_json(packed).remaining == 0:
+                    await workflow.execute_activity(
+                        "domain.supply_commit",
+                        args=[raw, None, None, str(bank_review)],
+                        **STEP_OPTIONS,
+                    )
+                    return str(bank_review)
             candidate = await execute_ai_task(
                 self.generate,
                 PromptCallInput(
@@ -96,7 +147,7 @@ class SupplyWorkflow(PydanticAIWorkflow):
                     call_key="generate",
                     purpose=GENERATE.name,
                     prompt_parts=["instructions"],
-                    prompt=packed,
+                    prompt=canonical_json(Basis.model_validate_json(packed).question_context()),
                     material_refs=material_refs,
                     tool_grants=[],
                 ),
@@ -122,7 +173,12 @@ class SupplyWorkflow(PydanticAIWorkflow):
             )
             await workflow.execute_activity(
                 "domain.supply_commit",
-                args=[raw, str(candidate), str(decision)],
+                args=[
+                    raw,
+                    str(candidate),
+                    str(decision),
+                    str(bank_review) if bank_review else None,
+                ],
                 **STEP_OPTIONS,
             )
             return str(decision)
@@ -152,16 +208,52 @@ class SupplyActivities:
         """返回本次供题工作的固定依据。"""
         return (await self.service.basis(RunInput.model_validate_json(raw))).model_dump_json()
 
+    @activity.defn(name="domain.supply_after_bank")
+    async def after_bank(self, raw: str, decision: str) -> str:
+        run = RunInput.model_validate_json(raw)
+        basis = await self.service.basis(run)
+        checks = QualityChecks.model_validate(
+            await self.calls.candidate_content(run, UUID(decision))
+        )
+        approved = reviewed_bank(
+            basis, bind_review_lines(checks, [u.question_text() for u in basis.bank_units])
+        )
+        # 只为题库未补足的名额生成，避免重复使用已入选的题目。
+        return basis.model_copy(
+            update={
+                "remaining": basis.remaining - len(approved),
+                "bank_units": [],
+                "seen_statements": [
+                    *basis.seen_statements,
+                    *(u.question_text() for u, _ in approved),
+                ],
+            }
+        ).model_dump_json()
+
     @activity.defn(name="domain.supply_review_context")
     async def review(self, raw: str, candidate: str) -> str:
         """以已保存的新题候选及供题依据准备独立核验材料。"""
         run = RunInput.model_validate_json(raw)
         basis = await self.service.basis(run)
         content = await self.calls.candidate_content(run, UUID(candidate))
-        return canonical_json({"basis": basis.model_dump(mode="json"), "candidate": content})
+        questions = GeneratedQuestions.model_validate(content).questions
+        return canonical_json(
+            {
+                "basis": basis.question_context(),
+                "questions": [
+                    {
+                        **q.model_dump(mode="json"),
+                        "source_lines": question_lines(q.statement, display=True),
+                    }
+                    for q in questions
+                ],
+            }
+        )
 
     @activity.defn(name="domain.supply_commit")
-    async def commit(self, raw: str, candidate: str, selected: str) -> None:
+    async def commit(
+        self, raw: str, candidate: str | None, selected: str | None, bank_review: str | None = None
+    ) -> None:
         """在未完成的工作上读取生成和检查候选，提交供题结论。"""
         run = RunInput.model_validate_json(raw)
         async with self.service.engine.connect() as db:
@@ -169,11 +261,35 @@ class SupplyActivities:
         if execution.state == "completed":
             # 执行已完成，重复提交不覆盖选定结果。
             return
-        body = await self.calls.candidate_content(run, UUID(candidate))
-        checked = await self.calls.candidate_content(run, UUID(selected))
+        assert selected or bank_review
+        body: dict[str, JsonValue] = (
+            await self.calls.candidate_content(run, UUID(candidate))
+            if candidate
+            else {"questions": []}
+        )
+        checked: dict[str, JsonValue] = (
+            await self.calls.candidate_content(run, UUID(selected)) if selected else {"checks": []}
+        )
+        bank_checks = (
+            QualityChecks.model_validate(await self.calls.candidate_content(run, UUID(bank_review)))
+            if bank_review
+            else None
+        )
+        if bank_checks:
+            basis = await self.service.basis(run)
+            bank_checks = bind_review_lines(
+                bank_checks, [u.question_text() for u in basis.bank_units]
+            )
+        generated = GeneratedQuestions.model_validate(body)
+        checks = bind_review_lines(
+            QualityChecks.model_validate(checked), [q.statement for q in generated.questions]
+        )
         await self.service.save(
             run,
-            GeneratedQuestions.model_validate(body),
-            QualityChecks.model_validate(checked),
-            UUID(selected),
+            generated,
+            checks,
+            UUID(selected or str(bank_review)),
+            bank_checks,
+            UUID(bank_review) if bank_review else None,
+            UUID(candidate) if candidate else None,
         )

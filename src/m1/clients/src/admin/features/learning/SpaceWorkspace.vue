@@ -76,7 +76,7 @@ function openTrace(selection: Chosen, title: string, push = true) {
   );
 }
 const aspects: Record<string, string> = {
-  independent: '独立完成',
+  independent: '独立',
   understanding: '理解',
   transfer: '迁移',
   retention: '保持',
@@ -370,6 +370,12 @@ async function show(selection: typeof tab.value, push = true) {
                   goal.target_title
                 }}
               </h2>
+              <span v-if="item.current_probability != null">
+                当前综合掌握度 {{ (Number(item.current_probability) * 100).toFixed(1) }}%
+                <small v-if="item.aspects?.length && item.aspects.every((a) => a.p_obs == null)">
+                  初始估计，尚无作答证据
+                </small>
+              </span>
             </header>
             <section
               v-for="(method, index) in aspectGroups(item)"
@@ -381,10 +387,14 @@ async function show(selection: typeof tab.value, push = true) {
               </p>
               <div v-for="aspect in method.aspects" :key="aspect.aspect_code" class="aspect-row">
                 <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong><span
-                  v-if="aspect.p_obs != null && aspect.evidence_refs.length"
+                  v-if="aspect.current_probability != null && aspect.attainment !== 'unknown'"
+                  >当前掌握度 {{ (Number(aspect.current_probability) * 100).toFixed(1) }}%</span
+                ><span v-else-if="aspect.p_obs != null && aspect.evidence_refs.length"
                   >观测概率 {{ (Number(aspect.p_obs) * 100).toFixed(1) }}%</span
                 >
-                <span class="status-badge" :data-kind="aspect.attainment">{{ state(aspect) }}</span>
+                <span class="status-badge" :data-kind="aspect.attainment">{{
+                  aspect.retest_due ? '待复测' : state(aspect)
+                }}</span>
                 <ElButton
                   v-if="aspect.evidence_refs.length"
                   link

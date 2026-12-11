@@ -11,6 +11,7 @@ const props = defineProps<{
   excerpt: Schema['SourceExcerpt'];
   paths: Schema['EventPartRef'][];
   question?: Schema['SourceExcerpt'];
+  issuedPrompt?: string;
   occurredAt?: string | null;
 }>();
 const clockTime = new Intl.DateTimeFormat('zh-CN', {
@@ -83,10 +84,17 @@ const recordFields = computed(() =>
         · </template
       >{{ isAnswer ? '学生提交作答' : question ? '原始题面' : '来源事实' }}</strong
     >
-    <RichContentView v-if="question" :content="question" :show-source-pages="false" />
+    <template v-if="question || (isAnswer && issuedPrompt)">
+      <h5 v-if="isAnswer">当次题面</h5>
+      <RichContentView v-if="question" :content="question" :show-source-pages="false" />
+      <p v-else class="issued-prompt">{{ issuedPrompt }}</p>
+    </template>
     <p v-else-if="isAnswer" class="origin-note">这条证据未提供可核对的原始题面。</p>
-    <div v-if="text.length" class="origin-text">
-      <p v-for="(line, i) in text" :key="i">{{ line }}</p>
+    <div v-if="text.length" class="excerpt-text">
+      <h5 v-if="isAnswer">学生作答</h5>
+      <div class="origin-text">
+        <p v-for="(line, i) in text" :key="i">{{ line }}</p>
+      </div>
     </div>
     <p v-if="help" class="origin-note">
       <template v-if="Array.isArray(help.help_event_ids)">{{
@@ -130,10 +138,21 @@ dd {
 .origin-card :deep(.rich-content) {
   margin: 12px 0 0;
 }
-.origin-text {
-  margin-top: 32px;
+.origin-card h5 {
+  margin: 12px 0 4px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.issued-prompt {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.excerpt-text {
+  margin-top: 16px;
   border-top: 1px solid var(--el-border-color);
-  padding-top: 16px;
+  padding-top: 8px;
+}
+.origin-text {
   font-size: 16px;
   font-weight: 600;
   white-space: pre-wrap;

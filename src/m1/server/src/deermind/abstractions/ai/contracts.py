@@ -41,12 +41,12 @@ class ModelProfile(FactModel):
 
     connection_ref: Ref
     profile_ref: Ref
-    adapter: Literal["openai_chat"]
+    adapter: Literal["openai_chat", "openai_responses"]
     base_url: NonEmpty
     credential_ref: NonEmpty
     model: NonEmpty
-    thinking: Literal["disabled"]
-    temperature: Literal[0]
+    thinking: Literal["disabled", "provider_default"]
+    temperature: Literal[0] | None
 
     @model_validator(mode="after")
     def controlled_address(self) -> "ModelProfile":

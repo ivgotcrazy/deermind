@@ -1,11 +1,11 @@
 # M1 事件正文与业务投影合同
 
-> **版本**：v0.23<br>
+> **版本**：v0.24<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-29<br>
-> **修订说明**：登记聊天暂停与恢复检测轮、结束未完成题单的事件<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：补齐课程题库、教材发布、整套 Claim 与按次出示的事实及投影边界。<br>
 
 本册定义事件如何保存完整事实、生成业务查询数据，以及怎样安全重建。事件信封和通知载荷见[事件消息](Event_Messages.md)；表字段仍只在[数据库分册](../Database_Design.md)维护。新增的正文DTO和投影接线是本轮详细设计，待审阅；不增加页面或AI Operation。
 
@@ -84,7 +84,7 @@ record_id=null的payload读取仍按事件类型和字段授权：业务消费�
 
 ## 3. 事实正文与投影登记
 
-下表维护73类业务正文及主键。A为不可变记录首次追加；S为同一主键的完整状态快照，首次创建、后续按来源顺序更新。已存在A记录再次引用时不重发其正文；同一提交只由一个事实事件创建。事件到正文的唯一映射见§3.2，不能只从表名猜测事件内容。生产方只构造自己拥有的正文；跨模块消费者产生自己的事实。
+下表列出正文、身份与投影方式。A 为首次追加的记录，S 为按来源顺序维护的完整快照。业务事件始终保留原文。课程题库以一次决定作为追加记录，再派生不同的目录与版本行，详见[课程题库投影](#course-bank-projection)。
 
 | record_type（v1） | 字段定义 / 查询投影 | 主键 | 写入 |
 | --- | --- | --- | --- |
@@ -100,6 +100,8 @@ record_id=null的payload读取仍按事件类型和字段授权：业务消费�
 | `domain.artifact` | [domain.artifact](../database/Business_Domain.md#6-domainartifact) | `(artifact_id)` | A |
 | `domain.kc_test_path` | [domain.kc_test_path](../database/Business_Domain.md#7-domainkc_test_path) | `(confirmation_id)` | A |
 | `domain.supply_batch` | [domain.supply_batch](../database/Business_Domain.md#8-domainsupply_batch) | `(batch_id)` | A |
+| `domain.bank_change` | [BankChange](Event_Messages.md#course-bank-event) | `(event_id,item_id)`，同一事件只含一条 | A |
+| `evaluation.assessment_model` | [整套标准](../database/Business_Evaluation.md#assessment_model) | `(model_id)` | S |
 | `evaluation.claim_version` | [evaluation.claim_version](../database/Business_Evaluation.md#2-evaluationclaim_version) | `(claim_id,revision)` | A |
 | `evaluation.evaluation_input` | [evaluation.evaluation_input](../database/Business_Evaluation.md#3-evaluationevaluation_input) | `(input_id)` | A |
 | `evaluation.interpretation` | [evaluation.interpretation](../database/Business_Evaluation.md#4-evaluationinterpretation) | `(interpretation_id)` | A |
@@ -137,6 +139,8 @@ record_id=null的payload读取仍按事件类型和字段授权：业务消费�
 | `interaction.proactive_revisions` | [interaction.proactive_revisions](../database/Business_Interaction.md#33-interactionproactive_revisions) | `(task_id,revision)` | A |
 | `interaction.proactive_prompts` | [interaction.proactive_prompts](../database/Business_Interaction.md#34-interactionproactive_prompts) | `(prompt_id)` | A |
 | `product.accounts` | [product.accounts](../database/Business_Product.md#1-productaccounts) | `(account_id)` | S |
+| `product.course` | [课程](../database/Business_Product.md#32-productcourse) | `(course_id)` | S |
+| `product.activity_guide` | [指引版本](../database/Business_Product.md#33-productactivity_guide) | `(id)` | S |
 | `product.guardian_records` | [product.guardian_records](../database/Business_Product.md#4-productguardian_records) | `(guardian_id)` | A |
 | `product.student_guardian_relations` | [product.student_guardian_relations](../database/Business_Product.md#5-productstudent_guardian_relations) | `(relation_id)` | A |
 | `product.usage_confirmations` | [product.usage_confirmations](../database/Business_Product.md#6-productusage_confirmations) | `(confirmation_id)` | A |
@@ -171,6 +175,8 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | --- | --- | --- |
 | 当前版本索引 | Domain对象身份/头、Claim身份/头、活动/配置/记忆头、目标/掌握当前索引 | 从对应已记录版本的正式选用顺序生成；不能简单取最大ID |
 | 关系与覆盖索引 | object_reference、material_content_current、application_head | 从版本正文、采用/同意/完成事实确定性计算；保存索引与投影收据同事务 |
+| 题库目录与兼容关系 | domain.bank_entry、domain.item_task_link | 由 domain.bank_change 的决定顺序恢复。供题检查、学生出示与作答沿原引用读取 |
+| 历史配题工作 | product.item_match_job | 控制数据。复原题库不重发匹配工作 |
 | 业务中包含的当前引用 | learning_space.current_adoption_ref等 | 由实际采用事件的完整快照恢复。课程版本从前一发布派生；空间application_ref取实际采用，last_entered_at取最后真实进入；重建不评价 |
 | 控制与秘密 | 命令收据、登录会话/凭据、space_runtime、resume_actions、evaluation_progress、AI预算预约、执行/等待/交接表 | 不在业务投影重建中重启或替换。按运行恢复/整套备份恢复；其重要状态变化另有事件，不能用控制行替代历史事实 |
 | 文件及执行产物 | file_objects及文件、step_results、published_results | 原件和已保存步骤保留；正式输出的内容来源是事件或事件附件。文件位置、执行接续仍由原子系统维护 |
@@ -193,14 +199,14 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | `ActivityChanged` | `interaction.activities`[0..1]；`interaction.activity_revisions`[1]；`interaction.round_revisions`[0..1] | 首次活动携带身份。暂停或恢复同一检测轮时携带该轮新修订。 |
 | `DetectionPlanCancelled` | `interaction.plan_progress`[1] | 在开轮前或两轮之间明确结束检测，保存本版题单剩余项的取消原因。开放轮结束由 DetectionRoundClosed 保存进度。 |
 | `TaskSupplyRequested` | 无 | 供题要求及精确材料引用在类型化payload；不创建实例 |
-| `DomainTaskSupplyCompleted` | `domain.supply_batch`[1] | 批结果含合格实例及未满足项；新实例另由DomainInstanceSaved登记 |
-| `DomainTaskSupplyPrepared` | `domain.artifact`[1..n] | 固定一个输入，另含各已选库存题的用途检查 |
-| `DomainTaskSupplyChecked` | `domain.artifact`[1..n] | 通过复核的新题检查；供题完成由批次事件登记 |
+| `DomainTaskSupplyCompleted` | `domain.supply_batch`[1] | 批次保存可用项及缺口，课程题经 use_check 指向实际版本与设问。旧实例分支沿用 DomainInstanceSaved |
+| `DomainTaskSupplyPrepared` | `domain.artifact`[1..n] | 固定供题输入及已准备的检查依据 |
+| `DomainTaskSupplyChecked` | `domain.artifact`[1..n] | 固定单元、实际题面、Task 和用途检查，包含课程库存及临时题 |
 | `AnswerSubmitted` | `interaction.submissions`[1] | 身份等于submission_ref；answer保存完整提交，不用EventPartRef替代必填正文 |
 | `TeachingOpportunityClosed` | `interaction.opportunity_closures`[1] | 机会身份等于opportunity_id；不重复创建teaching_opportunities |
 | `BeliefEvaluationCompleted` | `evaluation.evidence`[0..n]；`evaluation.belief_revision`[0..n]；`evaluation.mastery_snapshot`[1] | Evidence/修订集合分别等于payload引用集合；合法完成总有新快照；跳过数值更新时修订为0 |
 | `GoalEvaluationCompleted` | `evaluation.goal_evaluation`[1]；`evaluation.goal_calculation_input`[0..1] | E03 首次计算或修订目标时，固定输入与结果共同保存。已有 `GoalCalculationPrepared` 的处理沿用固定输入。是否推进当前索引由 `current_state_applied` 决定 |
-| `LearningTargetSaved` | `product.learning_target`[1]；`product.learning_target_version`[1] | 身份/当前头快照及本次新版本；目标条目按Product§4.2.1保存文字范围 |
+| `LearningTargetSaved` | `product.learning_target`[1]、`product.learning_target_version`[1] | 目标头和修订。任务项固定模型、评估标准成员和完整评估方面 |
 | `CourseApplied` | `product.course_application`[1]；`product.target_basis`[0..1] | 新应用携带本次建立的评价依据。已存在同一依据时沿用固定引用。检查结果由 `ApplicationChecked` 保存 |
 | `LearningSpaceCreated` | `product.learning_space`[1]；`product.space_adoption`[1] | 首次空间和初始采用；身份分别匹配scope与adoption_ref |
 | `LearningSpaceAdoptionChanged` | `product.learning_space`[1]；`product.space_adoption`[1] | 历史采用事实；回放保留实际采用及current_adoption_ref |
@@ -214,7 +220,7 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | `DomainKCTestPathNotReady` | `domain.artifact`[1] | `kind=readiness_check`，保留固定版本和问题；无确认行 |
 | `ActivityConfigSaved` | `interaction.blueprint_revisions`[0..1]；`interaction.rule_revisions`[0..1]；`interaction.strategy_revisions`[0..1]；`interaction.binding_revisions`[0..1]；`interaction.resolved_configs`[1] | 按 `config_kind` 携带对应定义。首次蓝图另带空绑定。移除有绑定的节点时另带新版绑定。`config_ref` 指本次解析包 |
 | `DetectionPlanPrepared` | `interaction.detection_plans`[0..1]；`interaction.plan_revisions`[1]；`interaction.plan_progress`[1..n] | 首次含plan；每次含新内容修订及prepared进度；替代旧修订时同时含其superseded进度 |
-| `TaskUseCreated` | `interaction.task_uses`[1] | 本次task_use_ref；同批轮事件仅引用，不再复制正文 |
+| `TaskUseCreated` | `interaction.task_uses`[1] | 实际出示的题面、活动、采用和内部评价范围。同批轮事件只引用用题身份 |
 | `PresentationRecorded` | `interaction.presentations`[1] | 原回执及未知项；不补写教学或评价结论 |
 | `HelpHandled` | `interaction.help_facts`[1]；`interaction.plan_progress`[0..1] | 主键=(help_id,stage)。如已有轮因提交关闭，handled可携带其题单取消进度；保留原关闭原因和作答 |
 | `ChatMessageRecorded` | `interaction.messages`[1] | message_ref对应完整parts；活动归属另由MessageAssigned保存 |
@@ -224,7 +230,7 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | `ProactiveTaskChanged` | `interaction.proactive_tasks`[0..1]；`interaction.proactive_revisions`[1] | 首次建议含task；后续只追加修订，分别记录运行、等待、失败或完成 |
 | `ProactiveTaskResponded` | `interaction.proactive_revisions`[1] | 按accept/defer/reject形成对应状态；不重复写task身份 |
 | `ProactiveTaskPrompted` | `interaction.proactive_prompts`[1] | 一次实际提示；message_ref指同批或先前消息，不重复保存消息正文 |
-| `ClaimDefinitionChanged` | `evaluation.claim_version`[1] | claim_ref新修订；不自动重评历史 |
+| `ClaimDefinitionChanged` | `evaluation.claim_version`[1] | 整套发布的 Claim 修订携带 model_id，按 Task 及启用方面固定判据 |
 | `TrialAccountSaved` | `product.accounts`[1]；`product.usage_conditions`[0..1]；`product.guardian_records`[0..n]；`product.student_guardian_relations`[0..n] | 学生条件本次改变才带usage_conditions；仅携带relation_refs所需的新监护登记/关系，已有记录只引用；管理员条件数为0 |
 | `UsageConfirmationRecorded` | `product.usage_confirmations`[1]；`product.usage_conditions`[1]；`product.guardian_records`[0..n]；`product.student_guardian_relations`[0..n] | 确认及接受后的条件必须保存；仅携带本次新增监护登记/关系 |
 | `AccountSignedIn` | 无 | 登录事实在payload；会话和凭据属控制数据，不重建登录 |
@@ -236,6 +242,10 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | `MaterialCandidateDeclined` | `product.material_adoption`[1]；`product.material_candidate_batch`[1]；`product.material_import`[1] | decision=decline、batch=declined；不改当前内容指针 |
 | `ChapterAssociationSaved` | `product.chapter_association`[1] | 新增关系修订；取消仍保存方法为空的修订，不删除历史 |
 | `MaterialEditionSaved` | `product.material_edition`[1] | 树快照含全部节点，提炼快照含固定树和章节任务。Product 在同一事务登记投影收据、保存版本，树节点按本版快照替换。重放保留原版本及节点 ID。 |
+| `CourseDefinitionSaved` | `product.course`[1] | 课程身份和领域 |
+| `ActivityGuideSaved` | `product.activity_guide`[1] | 指引版本及状态 |
+| `CourseItemBankChanged` | `domain.bank_change`[1] | 一次目录决定，按动作派生正文或选择指针 |
+| `AssessmentModelSaved` | `evaluation.assessment_model`[1] | 以来源领域模型为作用域，整套标准为快照 |
 | `MaterialCandidatePrepared` | `product.material_candidate_batch`[1..2]；`product.material_candidate`[0..n]；`product.material_import`[1] | 恰一个新pending批，附明确被替代旧pending批的superseded快照。仅撤下内容或调整目录时可无新候选，已采用批不改 |
 | `MaterialIntakeStatusUpdated` | `product.material_intake_submission`[1] | status=received/rejected，与domain_event_id的Domain决定一致 |
 | `ApplicationChecked` | `product.application_check`[1] | ready/blocked和完整检查项一致 |
@@ -323,9 +333,16 @@ M1只提供受控维护重建，不新增管理页面。业务生成器先按§3
 
 当前账号接线已补修为`product.account_views.v2`：一份生成器处理账号与使用确认事实，生成账号、监护人、关系、确认和当前条件五表。底座不执行这些表的生成或重建，业务校验与替换范围见[Product§2.8](../Product_Application_Design.md#28-账号业务投影与维护重建)。旧单表结果不被重新解释为五表完成。既有事件Schema、正文和引用不因生成器调整而改写。
 
+<a id="course-bank-projection"></a>
+## 课程题库投影
+
+[题库事件](Event_Messages.md#course-bank-event)按 event_id 和投影器收据去重，create 建立 bank_item 身份及目录，create、revise 追加正文版本，approve 更新可供题指针，retire 清空指针。新题与目录采用身份由生产者固定。历史关联事件按原版本恢复，运行时选择只依赖核验版本和当次检查。实际投影器见 [item_bank/facts.py](../../../../../src/m1/server/src/deermind/spaces/domain/item_bank/facts.py)。
+
+已核验题可在新用途下被否决。临时题也可在本次获准且目录等待人工核验。查询学生历史时，先以 task_use_ref 定位实际出示，再读取该次提交。题库最新正文、判据修订和后来的核验决定均不能改写该次观测。
+
 ## 教材与评估模型投影
 
-`AssessmentModelSaved` 携带一个 `evaluation.assessment_model` 完整记录，记录标识为模型 ID，范围为来源提炼。每个已发布任务的 Claim 单独携带模型 ID。教材提炼快照保存人工编辑的教学定义；发布同时产生该版领域成员定义事实。原件移除事件仅更新可见来源和教材修订，保存既有事实。
+教材内容发布后自动收录本课程原题。领域模型发布另行产生本版领域成员定义。评估标准以 extraction_id 限定来源模型，标准发布时每个任务产生一个 Claim。触发供题、保存题目或显示复测建议本身都不更新掌握度。发生实际作答后，按空间、来源、Claim 修订及方面去重，见[评价证据](../database/Business_Evaluation.md#5-evaluationevidence)。
 
 ## 修订记录
 
@@ -354,3 +371,4 @@ M1只提供受控维护重建，不新增管理页面。业务生成器先按§3
 | v0.21 | 2026-11-27 | 登记教材版本的完整快照、节点投影与防重收据 |
 | v0.22 | 2026-11-28 | 登记原件移除、独立评估套与发布事实。 |
 | v0.23 | 2026-11-29 | 登记聊天暂停与恢复检测轮、结束未完成题单的事件 |
+| v0.24 | 2026-12-11 | 补齐课程题库、教材发布、整套 Claim 与按次出示的事实及投影边界。 |

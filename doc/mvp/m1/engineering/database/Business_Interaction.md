@@ -1,12 +1,12 @@
 # deermind 数据库：交互空间数据字典
 
-> **版本**：v0.9<br>
+> **版本**：v0.10<br>
 > **状态**：字段设计；已实施表和集群验证见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-11-23<br>
-> **修订说明**：活动及教学上下文分别固定蓝图配置或已发布 Prompt。<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：明确题单、出示快照和作答的评价范围及历史兼容字段。<br>
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **35 张表、306 个列定义**。处理流程、接口和业务载荷由[Interaction_Space_Design.md](../Interaction_Space_Design.md) §1.3、§2.4、§3.7—3.9、§4.3、§5.3、§6.3、§7.1维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **35 张表、308 个列定义**。处理流程、接口和业务载荷由[Interaction_Space_Design.md](../Interaction_Space_Design.md) §1.3、§2.4、§3.7—3.9、§4.3、§5.3、§6.3、§7.1维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 ## 表目录与关系
 
@@ -455,8 +455,8 @@ erDiagram
 | `revision` | `bigint` | 否 | 无 | 从1递增；写入时比较预期修订，不以时间代替；主键组成字段 |
 | `adoption_ref` | `uuid` | 否 | 无 | 采用依据；逻辑引用product.space_adoption |
 | `purpose` | `text` | 否 | 无 | 本次检测目的 |
-| `items` | `jsonb` | 否 | 无 | Interaction§4.3：item_id、固定题目引用、方法条件、方面及供题检查；item_id在本版唯一 |
-| `coverage` | `jsonb` | 否 | 无 | 覆盖的Task/方法/方面以及依据 |
+| `items` | `jsonb` | 否 | 无 | 按题单修订保存各题的用题引用和用途检查。每项对应一次供给的 Task 与评估方面 |
+| `coverage` | `jsonb` | 否 | 无 | 题单覆盖的任务、方面及依据，缺项随题单提示 |
 | `gaps` | `jsonb` | 否 | '[]'::jsonb | Issue[]；准备不完整的原因 |
 | `feedback_policy` | `jsonb` | 否 | 无 | 轮后反馈与帮助规则的固定依据 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -553,16 +553,16 @@ erDiagram
 | `activity_id` | `uuid` | 否 | 无 | 活动；FK → `interaction.activities.activity_id` |
 | `round_id` | `uuid` | 是 | 无 | 正式检测轮；讲解例题为空；FK → `interaction.detection_rounds.round_id` |
 | `plan_item_ref` | `jsonb` | 是 | 无 | plan_id、revision、item_id；非题单为空；Ref，见总册§3 |
-| `instance_ref` | `jsonb` | 是 | 无 | Domain题目精确版本；未映射学生题可空；Ref，见总册§3 |
+| `instance_ref` | `jsonb` | 是 | 无 | 本次题目精确引用，课程供题可为 bank_item 或 generated_item，保留版本及供题路径。学生自带题可空 |
 | `statement` | `jsonb` | 否 | 无 | 实际给学生的RichContent；不含提前泄露的参考解法 |
 | `adoption_ref` | `uuid` | 否 | 无 | 当时课程采用；逻辑引用product.space_adoption |
 | `purpose` | `text` | 否 | 无 | example、practice、detection、student_question |
-| `method_conditions` | `jsonb` | 否 | 无 | 本次要求的方法与题目条件；沿Domain及Claim公开定义 |
+| `method_conditions` | `jsonb` | 否 | 无 | 沿用列名。课程供题记录 task_ref、assessment_targets、answer_basis、use_check_ref、verified_aspect。各目标固定 Claim 修订和方面。仅作练习时评价目标为空，内部判定依据不得随题面下发 |
 | `prepared_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `provided_message_ref` | `uuid` | 否 | 无 | 已正式提供的消息；FK → `interaction.messages.message_id` |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
 
-约束与关系：一题多次使用分别留痕；题内图表归题面；非检测不强建检测轮。
+一次出示对应一次独立的 task_use_id。学生提交按该次出示回查，题库换版或停用不改变已提交内容。练习没有检测轮。示例可显示讲解，练习和检测题卡不得预先泄露答案。
 
 查询索引：source_event_id；主键及上述唯一键；其他索引遵循总册§3。
 
@@ -583,7 +583,7 @@ erDiagram
 | `task_use_ref` | `uuid` | 否 | 无 | 本次题目；FK → `interaction.task_uses.task_use_id` |
 | `activity_id` | `uuid` | 否 | 无 | 活动；FK → `interaction.activities.activity_id` |
 | `round_id` | `uuid` | 是 | 无 | 检测轮；非检测写SQL NULL，接口round_ref为null；空字符串非法；FK → `interaction.detection_rounds.round_id` |
-| `answer` | `jsonb` | 否 | 无 | 本次完整提交parts；取自聊天片段时也复制实际内容并保留来源依据；图片为固定文件引用，不被AI转写覆盖 |
+| `answer` | `jsonb` | 否 | 无 | 当前提交保存 AnswerInput 的完整 JSON，公开输入仅 text。聊天中的图片附件不自动构成本次提交内容 |
 | `help_basis` | `jsonb` | 否 | 无 | 提交前已正式提供的帮助/题面事实、查询截止序号及完整性 |
 | `adoption_ref` | `uuid` | 否 | 无 | 当时采用；逻辑引用product.space_adoption |
 | `accepted_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -608,7 +608,7 @@ erDiagram
 | `feedback_id` | `uuid` | 否 | 无 | 判题反馈身份；主键组成字段 |
 | `submission_id` | `uuid` | 否 | 无 | 作答；FK → `interaction.submissions.submission_id` |
 | `verdict` | `text` | 否 | 无 | correct、incorrect、partial、uncertain；含理由 |
-| `basis_refs` | `jsonb` | 否 | '[]'::jsonb | 题面、学生原文及方法依据；Ref[]，固定版本；空数组表示没有，不表示未知 |
+| `basis_refs` | `jsonb` | 否 | '[]'::jsonb | 题面、学生原文及判定依据引用，按提交时版本读取 |
 | `feedback` | `jsonb` | 否 | 无 | 反馈RichContent，不含直接写入Belief的字段 |
 | `limitations` | `jsonb` | 否 | 无 | 尚不能判断事项的字符串列表 |
 | `run_ref` | `uuid` | 否 | 无 | 执行身份；逻辑引用runtime.executions |
@@ -1003,7 +1003,7 @@ LLM提议与程序采用结果。
 | `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id |
 | `purpose` | `text` | 否 | 无 | 建议目的 |
 | `activity_type` | `text` | 否 | 无 | 拟开展活动类型 |
-| `subject_refs` | `jsonb` | 否 | '[]'::jsonb | 目标Task、方法或目标项；Ref[]，固定版本；空数组表示没有，不表示未知 |
+| `subject_refs` | `jsonb` | 否 | '[]'::jsonb | 计划中的主动任务主体引用。当前复测建议由目标视图派生 |
 | `basis_key` | `text` | 否 | 无 | 规范化原因身份；同一依据不重复建待办 |
 | `reason_kind` | `text` | 否 | 无 | 表现、目标变化或到期保持条件 |
 | `reason_refs` | `jsonb` | 否 | '[]'::jsonb | 支撑原因的事实；Ref[]，固定版本；空数组表示没有，不表示未知 |
@@ -1081,7 +1081,7 @@ LLM提议与程序采用结果。
 | `source_input_ref` | `uuid` | 否 | 无 | 持有入口的输入；FK → `interaction.inputs.input_id` |
 | `turn_epoch` | `bigint` | 否 | 无 | 原入口令牌 |
 | `required_results` | `jsonb` | 否 | '[]'::jsonb | 底座ResultKey列表；生产方不读取等待条件；Ref[]，固定版本；空数组表示没有，不表示未知 |
-| `required_subjects` | `jsonb` | 否 | '[]'::jsonb | 必须覆盖的Task/方法/方面；Ref[]，固定版本；空数组表示没有，不表示未知 |
+| `required_subjects` | `jsonb` | 否 | '[]'::jsonb | 需要覆盖的 Task 与方面引用，历史记录可带方法 |
 | `consumed_result_refs` | `jsonb` | 否 | '[]'::jsonb | 已采用结果及发布快照；Ref[]，固定版本；空数组表示没有，不表示未知 |
 | `state` | `text` | 否 | 无 | 枚举：pending、resumed、timed_out、cancelled、stale |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -1104,3 +1104,4 @@ LLM提议与程序采用结果。
 | v0.7 | 2026-11-23 | 明确首次讲解决策如何保存活动依据 |
 | v0.8 | 2026-11-23 | 明确失败恢复分次保存结果并沿用原输入、原收据 |
 | v0.9 | 2026-11-29 | 活动及教学上下文分别固定蓝图配置或已发布 Prompt |
+| v0.10 | 2026-12-11 | 明确题单、出示快照和作答的评价范围及历史兼容字段。 |

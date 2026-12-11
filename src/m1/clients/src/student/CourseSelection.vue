@@ -86,6 +86,7 @@ async function readCourses(cursor?: string) {
 
 async function load(page?: 'courses' | 'spaces') {
   loading.value = true;
+  error.value = '';
   try {
     if (page === 'courses') await readCourses(nextCourse.value);
     else if (page === 'spaces') await readSpaces(nextSpace.value);
@@ -310,23 +311,56 @@ void initialize();
     </div>
 
     <div v-if="!current" class="first-entry">
-      <h1>选择教材和目标</h1>
-      <p v-if="busy || loading" role="status">正在打开学习空间…</p>
+      <h1>选择学习目标</h1>
+      <p v-if="busy" role="status">正在打开学习空间…</p>
+      <p v-else-if="loading" role="status">正在读取学习目标…</p>
       <p v-if="error" role="alert">{{ error }}</p>
+      <Button
+        v-if="error && !pending"
+        variant="outline"
+        size="sm"
+        :disabled="loading || busy"
+        @click="load()"
+      >
+        重新读取学习目标
+      </Button>
       <div v-if="pending" class="recovery">
         <Button variant="outline" :disabled="busy" @click="checkRequest">查询本次结果</Button>
         <Button :disabled="busy" @click="send(pending)">用原请求重试</Button>
       </div>
-      <p v-if="!busy && courses?.length === 0 && !spaces.length">还没有可选用的课程。</p>
+      <div v-if="!error && !busy && courses?.length === 0 && !spaces.length" class="empty-goals">
+        <BookOpen aria-hidden="true" :size="26" />
+        <div>
+          <strong>暂时没有可选的学习目标</strong>
+          <p>学习目标发布后，你可以在这里创建自己的学习空间。</p>
+          <Button variant="outline" size="sm" :disabled="loading" @click="load()"
+            >刷新学习目标</Button
+          >
+        </div>
+      </div>
       <ul v-if="!busy && !pending" class="options">
-        <li v-for="course in available" :key="course.application_ref.id">
-          <Button variant="outline" @click="selectCourse(course)">
-            {{ course.textbook_title }} · {{ course.target_title }} · 课程 v{{
-              course.application_version
-            }}
-          </Button>
+        <li v-for="course in available" :key="course.application_ref.id" class="choice">
+          <div>
+            <strong>{{ course.target_title }}</strong>
+            <small>{{ course.textbook_title }} · 课程 v{{ course.application_version }}</small>
+          </div>
+          <Button
+            size="sm"
+            :aria-label="`创建空间 ${course.target_title} 课程 v${course.application_version}`"
+            @click="selectCourse(course)"
+            >创建空间</Button
+          >
         </li>
       </ul>
+      <Button
+        v-if="nextCourse && !pending"
+        variant="ghost"
+        size="sm"
+        :disabled="loading || busy"
+        @click="load('courses')"
+      >
+        更多学习目标
+      </Button>
     </div>
     <LearningWorkspace
       v-if="opened"
@@ -411,10 +445,10 @@ void initialize();
         <section
           v-if="available?.length || nextCourse || (!loading && !spaces.length && !current)"
           class="space-group"
-          aria-label="可选的新课程版本"
+          aria-label="可选的学习目标"
         >
-          <h3>可选的新课程版本</h3>
-          <p v-if="!available?.length && !nextCourse">当前没有其他可选用的课程版本。</p>
+          <h3>可选的学习目标</h3>
+          <p v-if="!available?.length && !nextCourse">暂时没有可创建空间的学习目标。</p>
           <ul class="options">
             <li v-for="course in available" :key="course.application_ref.id" class="choice">
               <div>
@@ -432,7 +466,7 @@ void initialize();
             </li>
           </ul>
           <Button v-if="nextCourse" variant="ghost" :disabled="loading" @click="load('courses')">
-            更多课程
+            更多学习目标
           </Button>
         </section>
       </DialogContent>
@@ -535,11 +569,34 @@ void initialize();
   background: var(--study-raised);
 }
 .first-entry {
+  width: min(100%, 44rem);
   margin: clamp(1rem, 6vw, 5rem) auto;
   padding-inline: 1rem;
 }
 .first-entry h1 {
   font: var(--study-font-title);
+  margin-bottom: 1rem;
+}
+.first-entry .choice {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.empty-goals {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--study-raised);
+}
+.empty-goals > svg {
+  flex: none;
+  color: var(--primary);
+}
+.empty-goals p {
+  margin: 0.375rem 0 1rem;
+  color: var(--muted-foreground);
 }
 .connection {
   padding-inline: 1.75rem;

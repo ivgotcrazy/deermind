@@ -227,6 +227,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/m1/courses/{course_id}/items/textbook-intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Collect Textbook Items
+         * @description 补收本课程已发布教材版中的原题，重复执行保留已有题的版本及审核决定。
+         */
+        post: operations["domain_collect_textbook_items"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/m1/courses/{course_id}/items/{item_id}": {
         parameters: {
             query?: never;
@@ -1628,6 +1648,30 @@ export interface components {
             topic?: string | null;
             type: components["schemas"]["ActivityType"];
         };
+        /** AdmissionAnswer */
+        AdmissionAnswer: {
+            /** Code */
+            code: string;
+            /** Node Ids */
+            node_ids: components["schemas"]["JsonUUID"][];
+            /** Reason */
+            reason: string;
+            verdict: components["schemas"]["CriterionVerdict"];
+        };
+        /** AdmissionCriterion */
+        AdmissionCriterion: {
+            /** Code */
+            code: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "定义" | "范围" | "规则";
+            /** Question */
+            question: string;
+            /** Title */
+            title: string;
+        };
         /** AdoptedMaterialResult */
         AdoptedMaterialResult: {
             /** Adopted Content Refs */
@@ -1751,13 +1795,22 @@ export interface components {
             /** Aspect Code */
             aspect_code: string;
             attainment: components["schemas"]["Attainment"] | null;
+            /** Current Probability */
+            current_probability?: string | null;
             /** Evidence Refs */
             evidence_refs: components["schemas"]["Ref"][];
+            /** Last Observed At */
+            last_observed_at?: string | null;
             /** P Obs */
             p_obs: string | null;
             readiness: components["schemas"]["Readiness"];
             /** Reasons */
             reasons: string[];
+            /**
+             * Retest Due
+             * @default false
+             */
+            retest_due: boolean;
         };
         /** AspectDefinition */
         AspectDefinition: {
@@ -1773,6 +1826,8 @@ export interface components {
             condition_schema: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** Criterion Ids */
+            criterion_ids?: components["schemas"]["JsonUUID"][];
             /** Default Values */
             default_values: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -1850,23 +1905,24 @@ export interface components {
         /** BankCommand */
         BankCommand: {
             action: components["schemas"]["BankAction"];
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             content?: components["schemas"]["BankItemContent"] | null;
             expected_revision?: components["schemas"]["Version"] | null;
             item_id?: components["schemas"]["JsonUuid"] | null;
             link?: components["schemas"]["BankLink"] | null;
+            model_id?: components["schemas"]["JsonUuid"] | null;
             request_id: components["schemas"]["RequestId"];
         };
         /** BankItemContent */
         BankItemContent: {
             /** Missing Materials */
-            missing_materials?: components["schemas"]["NonBlank"][];
+            missing_materials?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
             /** Solutions */
             solutions?: components["schemas"]["WorkedSolution"][];
             /** Source */
             source: components["schemas"]["ManualOrigin"] | components["schemas"]["TextbookOrigin"] | components["schemas"]["GeneratedOrigin"];
-            statement: components["schemas"]["NonBlank"];
-            title: components["schemas"]["NonBlank"];
+            statement: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            title: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Units */
             units?: components["schemas"]["BankUnit"][];
         };
@@ -1904,8 +1960,21 @@ export interface components {
             /** Can Assess */
             can_assess: boolean;
             item_version: components["schemas"]["Version"];
+            /**
+             * Origin
+             * @default manual
+             * @enum {string}
+             */
+            origin: "automatic" | "manual";
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Requirement Ids */
+            requirement_ids?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
             task_ref: components["schemas"]["TaskRef"];
-            unit_key: components["schemas"]["NonBlank"];
+            unit_key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** BankReceipt */
         BankReceipt: {
@@ -1927,19 +1996,34 @@ export interface components {
             can_assess: boolean;
             item_id: components["schemas"]["JsonUuid"];
             item_version: components["schemas"]["Version"];
-            task_key: components["schemas"]["NonBlank"];
-            unit_key: components["schemas"]["NonBlank"];
+            /**
+             * Origin
+             * @default manual
+             * @enum {string}
+             */
+            origin: "automatic" | "manual";
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /** Requirement Ids */
+            requirement_ids?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
+            task_key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            unit_key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** BankUnit */
         BankUnit: {
-            answer_basis?: components["schemas"]["NonBlank"] | null;
+            answer_basis?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
             /** @default whole */
-            key: components["schemas"]["NonBlank"];
+            key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /**
              * Prompt
              * @default
              */
             prompt: string;
+            /** Requires Source Image */
+            requires_source_image?: boolean | null;
         };
         /** BasisView */
         BasisView: {
@@ -2093,12 +2177,19 @@ export interface components {
         };
         /** CapabilityTask */
         CapabilityTask: {
+            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
             chapter_id: components["schemas"]["JsonUUID"];
-            /** Completion Conditions */
+            /**
+             * Completion Conditions
+             * @default
+             */
             completion_conditions: string;
             /** Description */
             description: string;
-            /** Expected Output */
+            /**
+             * Expected Output
+             * @default
+             */
             expected_output: string;
             /**
              * Insufficient Example
@@ -2110,6 +2201,8 @@ export interface components {
             name: components["schemas"]["Name"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["TeachingDependency"][];
+            /** Requirements */
+            requirements?: components["schemas"]["CompletionRequirement"][];
             /** Reuse Nodes */
             reuse_nodes?: components["schemas"]["JsonUUID"][];
             /** Source Nodes */
@@ -2275,6 +2368,8 @@ export interface components {
             object_ref?: components["schemas"]["InstanceRef"] | null;
             request_id: components["schemas"]["RequestId"];
         };
+        /** @enum {string} */
+        CheckState: "text" | "figure" | "not_required" | "image_only" | "missing" | "conflict" | "unclear" | "unchecked";
         /** ClaimDefinition */
         ClaimDefinition: {
             /** Aspect Rules */
@@ -2342,6 +2437,11 @@ export interface components {
             gaps: components["schemas"]["Issue"][];
         };
         Color: string;
+        /** CompletionRequirement */
+        CompletionRequirement: {
+            id: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            text: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+        };
         /** ConfigReceipt */
         ConfigReceipt: {
             /**
@@ -2372,10 +2472,10 @@ export interface components {
         /** ConfirmKCPathRequest */
         ConfirmKCPathRequest: {
             /** Insufficient Examples */
-            insufficient_examples: components["schemas"]["NonBlank"][];
+            insufficient_examples: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
             kc_ref: components["schemas"]["KnowledgeRef"];
-            not_direct_reason?: components["schemas"]["NonBlank"] | null;
-            observable_behavior: components["schemas"]["NonBlank"];
+            not_direct_reason?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
+            observable_behavior: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             request_id: components["schemas"]["RequestId"];
             solution_ref: components["schemas"]["SolutionRef"];
             task_ref: components["schemas"]["TaskRef"];
@@ -2601,7 +2701,7 @@ export interface components {
              * @constant
              */
             action: "create";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["DomainDefinition-Input"];
             /**
              * Object Kind
@@ -2633,7 +2733,7 @@ export interface components {
              * @constant
              */
             action: "create";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["KnowledgeComponent-Input"];
             domain_id: components["schemas"]["JsonUuid"];
             /**
@@ -2651,7 +2751,7 @@ export interface components {
              */
             action: "create";
             candidate_ref?: components["schemas"]["Ref"] | null;
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["SolutionDefinition-Input"];
             domain_id: components["schemas"]["JsonUuid"];
             /**
@@ -2700,7 +2800,7 @@ export interface components {
              */
             action: "create";
             candidate_ref?: components["schemas"]["Ref"] | null;
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["TaskDefinition-Input"];
             domain_id: components["schemas"]["JsonUuid"];
             /**
@@ -2721,6 +2821,8 @@ export interface components {
             title: components["schemas"]["Title"];
             unknown_description: components["schemas"]["Explanation"];
         };
+        /** @enum {string} */
+        CriterionVerdict: "pass" | "fail" | "uncertain" | "na";
         /**
          * CurrentConversation
          * @description 当前活动与正在处理的输入。
@@ -2740,6 +2842,7 @@ export interface components {
         /** CurrentView */
         CurrentView: {
             current: components["schemas"]["CurrentConversation"];
+            retryable_work?: components["schemas"]["RetryableWork"] | null;
         };
         DataCell: components["schemas"]["ProvidedCell"] | components["schemas"]["MissingCell"];
         /** DataColumn */
@@ -2794,7 +2897,7 @@ export interface components {
              * @constant
              */
             action: "soft_delete";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             expected_version: components["schemas"]["Version"];
             /**
              * Object Kind
@@ -2811,7 +2914,7 @@ export interface components {
              * @constant
              */
             action: "soft_delete";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             expected_version: components["schemas"]["Version"];
             /**
              * Object Kind
@@ -2834,7 +2937,7 @@ export interface components {
              * @constant
              */
             action: "soft_delete";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             expected_version: components["schemas"]["Version"];
             /**
              * Object Kind
@@ -2862,7 +2965,7 @@ export interface components {
              * @constant
              */
             action: "soft_delete";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             expected_version: components["schemas"]["Version"];
             /**
              * Object Kind
@@ -3000,7 +3103,7 @@ export interface components {
         "DomainDefinition-Input": {
             coverage?: components["schemas"]["RichContent-Input"] | null;
             description?: components["schemas"]["RichContent-Input"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /**
          * DomainDefinition
@@ -3009,7 +3112,7 @@ export interface components {
         "DomainDefinition-Output": {
             coverage?: components["schemas"]["RichContent-Output"] | null;
             description?: components["schemas"]["RichContent-Output"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** DomainDetail */
         DomainDetail: {
@@ -3097,6 +3200,7 @@ export interface components {
             /** Issues */
             issues?: string[];
             kind: components["schemas"]["EditionKind"];
+            knowledge_admission?: components["schemas"]["KnowledgeAdmission"] | null;
             /** Nodes */
             nodes: components["schemas"]["ContentNode"][];
             /** Number */
@@ -3111,11 +3215,14 @@ export interface components {
             reviews?: components["schemas"]["TeachingReview"][];
             /** Revision */
             revision: number;
+            /** Source Checks */
+            source_checks?: components["schemas"]["SourceCheck"][] | null;
             /**
              * Status
              * @enum {string}
              */
             status: "processing" | "failed" | "draft" | "published" | "discarded";
+            task_admission?: components["schemas"]["TaskAdmission"] | null;
             /** Teaching */
             teaching?: components["schemas"]["TeachingModel"] | components["schemas"]["TeachingTask"][] | null;
             /**
@@ -3132,7 +3239,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "copy" | "publish" | "discard" | "edit_tree" | "edit_teaching" | "review_teaching";
+            action: "copy" | "publish" | "discard" | "edit_tree" | "edit_teaching" | "review_teaching" | "review_tree";
             decision?: components["schemas"]["ReviewDecision"] | null;
             /** Nodes */
             nodes?: components["schemas"]["ContentNode"][] | null;
@@ -3143,6 +3250,7 @@ export interface components {
             reason: string;
             request_id: components["schemas"]["RequestId"];
             review_key?: components["schemas"]["Name"] | null;
+            review_node_id?: components["schemas"]["JsonUUID"] | null;
             /** Revision */
             revision: number;
             teaching?: components["schemas"]["CapabilityModel"] | null;
@@ -3384,6 +3492,7 @@ export interface components {
             source_spans: components["schemas"]["EvidenceQuote"][];
             task_instance_ref?: components["schemas"]["Ref"] | null;
             task_use_ref?: components["schemas"]["Ref"] | null;
+            use_review?: components["schemas"]["ItemUseReview"] | null;
             /** Verdict */
             verdict?: string | null;
         };
@@ -3573,7 +3682,7 @@ export interface components {
              * @enum {string}
              */
             action: "create" | "update" | "soft_delete";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             classification_check_ref?: components["schemas"]["Ref"] | null;
             expected_version?: components["schemas"]["Version"] | null;
             instance?: components["schemas"]["TaskInstance-Input"] | null;
@@ -3759,6 +3868,8 @@ export interface components {
             aspects?: components["schemas"]["AspectDecision"][];
             attainment: components["schemas"]["Attainment"] | null;
             claim_ref: components["schemas"]["ClaimRef"];
+            /** Current Probability */
+            current_probability?: string | null;
             /**
              * Item Id
              * Format: uuid
@@ -3771,6 +3882,21 @@ export interface components {
             readiness: components["schemas"]["Readiness"];
             /** Reasons */
             reasons: string[];
+        };
+        /** ItemUseReview */
+        ItemUseReview: {
+            /** Coverage */
+            coverage: {
+                [key: string]: string;
+            };
+            /** Generated */
+            generated: boolean;
+            /** Prompt */
+            prompt: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
         };
         /** Format: uuid */
         JsonUUID: string;
@@ -3800,6 +3926,15 @@ export interface components {
             source_event_id: string;
             task_ref: components["schemas"]["TaskRef"];
         };
+        /** KnowledgeAdmission */
+        KnowledgeAdmission: {
+            /** Criteria */
+            criteria: components["schemas"]["AdmissionCriterion"][];
+            /** Decisions */
+            decisions: components["schemas"]["KnowledgeDecision"][];
+            /** Version */
+            version: number;
+        };
         /**
          * KnowledgeComponent
          * @description 含义与适用条件为必填，例子可单独补充。
@@ -3808,7 +3943,7 @@ export interface components {
             applicability: components["schemas"]["RichContent-Input"];
             definition: components["schemas"]["RichContent-Input"];
             examples?: components["schemas"]["RichContent-Input"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             non_examples?: components["schemas"]["RichContent-Input"] | null;
         };
         /**
@@ -3819,7 +3954,7 @@ export interface components {
             applicability: components["schemas"]["RichContent-Output"];
             definition: components["schemas"]["RichContent-Output"];
             examples?: components["schemas"]["RichContent-Output"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             non_examples?: components["schemas"]["RichContent-Output"] | null;
         };
         /** KnowledgeContentRef */
@@ -3837,6 +3972,33 @@ export interface components {
              * @constant
              */
             path: "";
+        };
+        /** KnowledgeDecision */
+        KnowledgeDecision: {
+            /** Extraction */
+            extraction: components["schemas"]["AdmissionAnswer"][];
+            /**
+             * First Summary
+             * @default
+             */
+            first_summary: string;
+            knowledge: components["schemas"]["ModelKnowledge"];
+            /** Merge Key */
+            merge_key: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "include" | "exclude" | "merge" | "pending";
+            /** Reason */
+            reason: string;
+            /** Review */
+            review: components["schemas"]["AdmissionAnswer"][];
+            /**
+             * Review Summary
+             * @default
+             */
+            review_summary: string;
         };
         /** KnowledgeDetail */
         KnowledgeDetail: {
@@ -3956,6 +4118,7 @@ export interface components {
              * @enum {string}
              */
             assessment_basis: "methods" | "task_requirements";
+            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
             chapter_id: components["schemas"]["JsonUUID"];
             /** Knowledge */
             knowledge: components["schemas"]["KnowledgeRef"][];
@@ -4387,7 +4550,6 @@ export interface components {
             /** Upper Seq */
             upper_seq: number;
         };
-        MessagePart: components["schemas"]["TextPart"] | components["schemas"]["ActivityNotice"] | components["schemas"]["QuestionPart"] | components["schemas"]["DetectionPlanPart"];
         /**
          * MessageView
          * @description 正式提供的聊天消息。
@@ -4407,7 +4569,7 @@ export interface components {
             /** Message Seq */
             message_seq: number;
             /** Parts */
-            parts: components["schemas"]["MessagePart"][];
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["ActivityNotice"] | components["schemas"]["StudentQuestionPart"] | components["schemas"]["DetectionPlanPart"])[];
             /**
              * Role
              * @enum {string}
@@ -4434,7 +4596,7 @@ export interface components {
         };
         /** MethodDependency */
         MethodDependency: {
-            reason: components["schemas"]["NonBlank"];
+            reason: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             task_ref: components["schemas"]["TaskRef"];
         };
         /** MethodRequirement */
@@ -4486,12 +4648,19 @@ export interface components {
         };
         /** ModelTask */
         ModelTask: {
+            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
             chapter_id: components["schemas"]["JsonUUID"];
-            /** Completion Conditions */
+            /**
+             * Completion Conditions
+             * @default
+             */
             completion_conditions: string;
             /** Description */
             description: string;
-            /** Expected Output */
+            /**
+             * Expected Output
+             * @default
+             */
             expected_output: string;
             /**
              * Insufficient Example
@@ -4505,6 +4674,8 @@ export interface components {
             name: components["schemas"]["Name"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["TeachingDependency"][];
+            /** Requirements */
+            requirements?: components["schemas"]["CompletionRequirement"][];
             /** Reuse Nodes */
             reuse_nodes?: components["schemas"]["JsonUUID"][];
             /** Source Nodes */
@@ -4530,7 +4701,6 @@ export interface components {
         NodeId: string;
         /** @enum {string} */
         NodeKind: "book" | "unit" | "chapter" | "section" | "group" | "example" | "exercise" | "subquestion" | "solution" | "heading" | "paragraph" | "caption" | "formula" | "table" | "chart" | "diagram" | "image";
-        NonBlank: string;
         ObjectDetail: components["schemas"]["DomainDetail"] | components["schemas"]["KnowledgeDetail"] | components["schemas"]["TaskDetail"] | components["schemas"]["SolutionDetail"];
         /** OpenDetectionRound */
         OpenDetectionRound: {
@@ -4609,6 +4779,9 @@ export interface components {
         Position: number[];
         /** PrepareDetectionCommand */
         PrepareDetectionCommand: {
+            /** Aspect Code */
+            aspect_code?: ("independent" | "understanding" | "transfer") | null;
+            goal_item_id?: components["schemas"]["JsonUUID"] | null;
             request_id: components["schemas"]["RequestId"];
         };
         /** Prerequisite */
@@ -4620,7 +4793,7 @@ export interface components {
             applies_to: "all" | "specified";
             /** Method Refs */
             method_refs?: components["schemas"]["SolutionRef"][];
-            reason: components["schemas"]["NonBlank"];
+            reason: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             task_ref: components["schemas"]["TaskRef"];
         };
         /** PresentationCommand */
@@ -4691,29 +4864,6 @@ export interface components {
              */
             status: "ready" | "limited" | "blocked";
             subject_ref: components["schemas"]["Ref"];
-        };
-        /**
-         * QuestionPart
-         * @description 题目卡片固定本次使用身份，练习和正式检测只带题面。
-         */
-        QuestionPart: {
-            /** Part Id */
-            part_id: string;
-            /**
-             * Purpose
-             * @enum {string}
-             */
-            purpose: "example" | "practice" | "detection";
-            statement: components["schemas"]["RichContent-Output"];
-            task_use_ref: components["schemas"]["Ref"];
-            /** Title */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "question";
-            worked_solution?: components["schemas"]["RichContent-Output"] | null;
         };
         /** @enum {string} */
         Readiness: "ready" | "unprepared";
@@ -4837,9 +4987,43 @@ export interface components {
             /** Strategies */
             strategies: components["schemas"]["BoundStrategy"][];
         };
+        /** RetestSuggestion */
+        RetestSuggestion: {
+            /** Aspect Code */
+            aspect_code: string;
+            /**
+             * Goal Item Id
+             * Format: uuid
+             */
+            goal_item_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Title */
+            title: string;
+        };
         /** RetryLearningWork */
         RetryLearningWork: {
             execution_ref: components["schemas"]["JsonUUID"];
+            request_id: components["schemas"]["RequestId"];
+        };
+        /**
+         * RetryableWork
+         * @description 原发起人在当前交流位置仍可重试的请求。
+         */
+        RetryableWork: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "interaction.handle_input" | "interaction.prepare_detection" | "interaction.submit_answer";
+            /**
+             * Execution Ref
+             * Format: uuid
+             */
+            execution_ref: string;
             request_id: components["schemas"]["RequestId"];
         };
         /** @enum {string} */
@@ -5171,7 +5355,7 @@ export interface components {
             /** Kc Refs */
             kc_refs?: components["schemas"]["KnowledgeRef"][];
             key_process?: components["schemas"]["RichContent-Input"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             rationale?: components["schemas"]["RichContent-Input"] | null;
         };
         /**
@@ -5186,7 +5370,7 @@ export interface components {
             /** Kc Refs */
             kc_refs?: components["schemas"]["KnowledgeRef"][];
             key_process?: components["schemas"]["RichContent-Output"] | null;
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             rationale?: components["schemas"]["RichContent-Output"] | null;
         };
         /** SolutionDetail */
@@ -5219,6 +5403,40 @@ export interface components {
             source_event_id: string;
             /** Source Refs */
             source_refs?: components["schemas"]["Ref"][];
+        };
+        /**
+         * SourceCheck
+         * @description 教材原页的一项独立观察，以及本版草稿中可复查的对应证据。
+         */
+        SourceCheck: {
+            /** Evidence */
+            evidence: string;
+            /** Fact */
+            fact: string;
+            /** Figure Box */
+            figure_box?: number[] | null;
+            /**
+             * Instruction
+             * @default
+             */
+            instruction: string;
+            /** Key */
+            key: string;
+            /** Location */
+            location: string;
+            node_id: components["schemas"]["JsonUUID"] | null;
+            page_id: components["schemas"]["JsonUUID"];
+            /** Resolution */
+            resolution?: ("resolved" | "kept") | null;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /** Reviewed By */
+            reviewed_by?: string | null;
+            state: components["schemas"]["CheckState"];
+            /** Subject */
+            subject: string;
+            /** Support Node Ids */
+            support_node_ids?: components["schemas"]["JsonUUID"][];
         };
         /** SourceExcerpt */
         SourceExcerpt: {
@@ -5266,6 +5484,7 @@ export interface components {
             evaluation_processing?: ("pending" | "failed") | null;
             /** Pending */
             pending: boolean;
+            retest?: components["schemas"]["RetestSuggestion"] | null;
             target_basis_ref: components["schemas"]["Ref"];
             /** Target Title */
             target_title: string;
@@ -5402,6 +5621,31 @@ export interface components {
             /** Text */
             text: string | null;
         };
+        /**
+         * StudentQuestionPart
+         * @description 读取消息时附上这次出示的作答，原始题卡事实仍只包含题面。
+         */
+        StudentQuestionPart: {
+            /** Part Id */
+            part_id: string;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "example" | "practice" | "detection";
+            statement: components["schemas"]["RichContent-Output"];
+            /** Submitted Answers */
+            submitted_answers?: components["schemas"]["SubmittedAnswerView"][];
+            task_use_ref: components["schemas"]["Ref"];
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "question";
+            worked_solution?: components["schemas"]["RichContent-Output"] | null;
+        };
         /** @enum {string} */
         SubjectKind: "task" | "solution";
         /** SubmitDomainIntake */
@@ -5414,6 +5658,19 @@ export interface components {
              */
             parent_bindings: components["schemas"]["ParentBinding"][];
             request_id: components["schemas"]["RequestId"];
+        };
+        /**
+         * SubmittedAnswerView
+         * @description 仅公开学生实际提交的文本和受理时间。
+         */
+        SubmittedAnswerView: {
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Text */
+            text: string;
         };
         /** Table */
         Table: {
@@ -5495,6 +5752,23 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** TaskAdmission */
+        TaskAdmission: {
+            /** Criteria */
+            criteria: components["schemas"]["TaskCriterion"][];
+            /** Decisions */
+            decisions: components["schemas"]["TaskDecision"][];
+            /** Version */
+            version: number;
+        };
+        /**
+         * TaskAssessmentRequirements
+         * @description 独立适用于所有任务，保持驱动复测；只有两项专项要求随任务而变化。
+         */
+        TaskAssessmentRequirements: {
+            transfer: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"] | null;
+            understanding: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"] | null;
+        };
         /** TaskConditions */
         TaskConditions: {
             /** Description */
@@ -5516,6 +5790,30 @@ export interface components {
              */
             path: "";
         };
+        /** TaskCriterion */
+        TaskCriterion: {
+            /** Code */
+            code: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "能力定义" | "教学范围" | "达标要求" | "任务粒度";
+            /** Question */
+            question: string;
+            /** Title */
+            title: string;
+        };
+        /** TaskDecision */
+        TaskDecision: {
+            /** Disputed Codes */
+            disputed_codes: string[];
+            /** Extraction */
+            extraction: components["schemas"]["AdmissionAnswer"][];
+            /** Review */
+            review: components["schemas"]["AdmissionAnswer"][];
+            task: components["schemas"]["CapabilityTask"];
+        };
         /**
          * TaskDefinition
          * @description 可保存未填齐的定义；就绪要求与个人评价独立。
@@ -5528,15 +5826,18 @@ export interface components {
              * @enum {string}
              */
             assessment_basis: "methods" | "task_requirements";
+            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
             boundaries?: components["schemas"]["RichContent-Input"] | null;
             completion_conditions?: components["schemas"]["RichContent-Input"] | null;
             expected_output?: components["schemas"]["RichContent-Input"] | null;
             knowledge_ref?: components["schemas"]["KnowledgeRef"] | null;
             /** Method Refs */
             method_refs?: components["schemas"]["SolutionRef"][];
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["Prerequisite"][];
+            /** Requirements */
+            requirements?: components["schemas"]["CompletionRequirement"][];
             responsibility?: components["schemas"]["RichContent-Input"] | null;
             /** Task Type */
             task_type?: ("knowledge" | "composite") | null;
@@ -5553,15 +5854,18 @@ export interface components {
              * @enum {string}
              */
             assessment_basis: "methods" | "task_requirements";
+            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
             boundaries?: components["schemas"]["RichContent-Output"] | null;
             completion_conditions?: components["schemas"]["RichContent-Output"] | null;
             expected_output?: components["schemas"]["RichContent-Output"] | null;
             knowledge_ref?: components["schemas"]["KnowledgeRef"] | null;
             /** Method Refs */
             method_refs?: components["schemas"]["SolutionRef"][];
-            name: components["schemas"]["NonBlank"];
+            name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["Prerequisite"][];
+            /** Requirements */
+            requirements?: components["schemas"]["CompletionRequirement"][];
             responsibility?: components["schemas"]["RichContent-Output"] | null;
             /** Task Type */
             task_type?: ("knowledge" | "composite") | null;
@@ -5595,7 +5899,7 @@ export interface components {
             source_refs: components["schemas"]["SourceRef"][];
             statement: components["schemas"]["RichContent-Input"];
             task_ref: components["schemas"]["TaskRef"];
-            title: components["schemas"]["NonBlank"];
+            title: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** TaskInstance */
         "TaskInstance-Output": {
@@ -5606,7 +5910,7 @@ export interface components {
             source_refs: components["schemas"]["SourceRef"][];
             statement: components["schemas"]["RichContent-Output"];
             task_ref: components["schemas"]["TaskRef"];
-            title: components["schemas"]["NonBlank"];
+            title: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** TaskRef */
         TaskRef: {
@@ -5698,6 +6002,8 @@ export interface components {
          * @description 同一版内身份不变，最近一次决定随教材事件留存。
          */
         TeachingReview: {
+            /** Candidate Key */
+            candidate_key?: string | null;
             /** Detail */
             detail: string;
             /** Key */
@@ -5720,6 +6026,8 @@ export interface components {
             reviewed_at?: string | null;
             /** Reviewed By */
             reviewed_by?: string | null;
+            /** Task Criteria */
+            task_criteria?: string[];
             /** Task Keys */
             task_keys: string[];
             /** Title */
@@ -5775,6 +6083,37 @@ export interface components {
              */
             type: "text";
         };
+        /**
+         * TextbookClip
+         * @description 原页上的千分比矩形，保留题干、小问与私有题解之间的归属。
+         */
+        TextbookClip: {
+            /** Box */
+            box: number[];
+            node_id: components["schemas"]["JsonUuid"];
+            page_id: components["schemas"]["JsonUuid"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "statement" | "unit" | "solution";
+            solution_node_id?: components["schemas"]["JsonUuid"] | null;
+            unit_key?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
+        };
+        /** TextbookIntakeResult */
+        TextbookIntakeResult: {
+            /** Created */
+            created: number;
+            /** Existing */
+            existing: number;
+            /** Item Ids */
+            item_ids: string[];
+            /**
+             * Upgraded
+             * @default 0
+             */
+            upgraded: number;
+        };
         /** TextbookList */
         TextbookList: {
             /** Items */
@@ -5822,6 +6161,8 @@ export interface components {
         };
         /** TextbookOrigin */
         TextbookOrigin: {
+            /** Clips */
+            clips?: components["schemas"]["TextbookClip"][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -5831,6 +6172,7 @@ export interface components {
             node_ids: components["schemas"]["JsonUuid"][];
             /** Page Ids */
             page_ids: components["schemas"]["JsonUuid"][];
+            question_node_id?: components["schemas"]["JsonUuid"] | null;
             tree_id: components["schemas"]["JsonUuid"];
         };
         /** TextbookRow */
@@ -5887,7 +6229,7 @@ export interface components {
              * @constant
              */
             action: "update";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["KnowledgeComponent-Input"];
             expected_version: components["schemas"]["Version"];
             /**
@@ -5905,7 +6247,7 @@ export interface components {
              * @constant
              */
             action: "update";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["SolutionDefinition-Input"];
             expected_version: components["schemas"]["Version"];
             /**
@@ -5923,7 +6265,7 @@ export interface components {
              * @constant
              */
             action: "update";
-            change_note: components["schemas"]["NonBlank"];
+            change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             definition: components["schemas"]["TaskDefinition-Input"];
             expected_version: components["schemas"]["Version"];
             /**
@@ -5988,7 +6330,7 @@ export interface components {
         Wording: string;
         /** WorkedSolution */
         WorkedSolution: {
-            content: components["schemas"]["NonBlank"];
+            content: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Kc Refs */
             kc_refs?: components["schemas"]["KnowledgeRef"][];
             /**
@@ -5996,9 +6338,12 @@ export interface components {
              * @enum {string}
              */
             origin: "textbook" | "teacher" | "system";
+            source_node_id?: components["schemas"]["JsonUuid"] | null;
             /** Unit Keys */
-            unit_keys?: components["schemas"]["NonBlank"][];
+            unit_keys?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
         };
+        deermind__spaces__domain__public__NonBlank__1: string;
+        deermind__spaces__domain__public__NonBlank__2: string;
     };
     responses: never;
     parameters: never;
@@ -7758,6 +8103,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankCandidates"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    domain_collect_textbook_items: {
+        parameters: {
+            query: {
+                tree_id: string;
+            };
+            header?: {
+                "X-Expected-Session"?: string | null;
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                course_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextbookIntakeResult"];
                 };
             };
             /** @description Bad Request */

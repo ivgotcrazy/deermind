@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 管理教材树和提取版本的草稿、生成、发布与舍弃。
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   ElButton,
   ElDialog,
@@ -24,12 +24,11 @@ import {
 } from '../../../shared/book/editions';
 import OriginalPage from '../../../shared/book/OriginalPage.vue';
 import BookTreeEditor from './BookTreeEditor.vue';
+import { sourceClip, checkAnchor, pendingCheck } from './bookOutline';
 import TeachingTaskEditor from './TeachingTaskEditor.vue';
-import TeachingReviewPanel from './TeachingReviewPanel.vue';
 import { generateBookDraft } from './generation';
 const props = defineProps<{
   book: string;
-  courseId: string;
   bookTitle: string;
   session: BookSession;
   importId: string;
@@ -49,29 +48,50 @@ const page = ref(''),
   createOpen = ref(false),
   sourceTree = ref('');
 const viewingModel = ref(false);
-const reviewOpen = ref(false),
-  reviewKey = ref('');
 const taskEditor = ref<InstanceType<typeof TeachingTaskEditor>>();
-const pendingReviews = computed(() =>
-  (extraction.value?.reviews ?? []).filter((r) => !r.resolution && r.kind !== 'note'),
+const treeEditor = ref<InstanceType<typeof BookTreeEditor>>();
+type SourceCheck = BookTypes['SourceCheck'];
+const activeCheckKey = ref('');
+const locatedCheck = computed(() =>
+  tree.value?.source_checks?.find((c) => c.key === activeCheckKey.value),
 );
-function reviewForObject(key: string) {
-  const review = pendingReviews.value.find((r) => r.key === key);
-  if (review) {
-    reviewKey.value = review.key;
-    reviewOpen.value = true;
-    if (review.node_ids?.[0]) selectNode(review.node_ids[0]);
+const pendingChecks = computed(() => (tree.value?.source_checks ?? []).filter(pendingCheck));
+function nextCheck() {
+  const list = pendingChecks.value;
+  const next = list[(list.findIndex((c) => c.key === activeCheckKey.value) + 1) % list.length];
+  if (next) locateCheck(next);
+}
+function locateCheck(check: SourceCheck) {
+  const target = checkAnchor(tree.value?.nodes ?? [], check);
+  if (target) node.value = target.node_id;
+  page.value = check.page_id;
+  activeCheckKey.value = check.key;
+  return target;
+}
+function correctCheck(check: SourceCheck) {
+  const target = locateCheck(check);
+  if (target)
+    treeEditor.value?.start(
+      check.node_id === target.node_id ? 'edit' : 'add',
+      target.node_id,
+      check.page_id,
+      check.key,
+    );
+}
+function decideCheck(check: SourceCheck, decision: 'kept' | 'reopen') {
+  const edition = tree.value;
+  if (edition) void act(() => command(edition, 'review_tree', { review_key: check.key, decision }));
+}
+const pageHighlight = computed(() => {
+  const check = locatedCheck.value;
+  if (check && check.page_id === page.value && check.figure_box?.length === 4) {
+    const [left, top, right, bottom] = check.figure_box;
+    return [left, top, right, bottom] as [number, number, number, number];
   }
-}
-function toggleReview(open: boolean) {
-  reviewKey.value = '';
-  reviewOpen.value = open;
-}
-watch(
-  () => extraction.value?.edition_id,
-  () => toggleReview(false),
-  { flush: 'sync' },
-);
+  const selected = tree.value?.nodes.find((n) => n.node_id === node.value);
+  const clip = selected && sourceClip(selected);
+  return clip?.page_id === page.value ? clip.box : undefined;
+});
 watch(
   () => props.view,
   () => {
@@ -118,6 +138,7 @@ const treeName = (id?: string | null) => {
   return row ? '教材内容 v' + row.number : '—';
 };
 function selectNode(id: string) {
+  activeCheckKey.value = '';
   node.value = id;
   const n = tree.value?.nodes.find((r) => r.node_id === id);
   if (n && !n.covered_page_ids.includes(page.value)) page.value = n.covered_page_ids[0] ?? '';
@@ -134,11 +155,14 @@ async function pickTree(id?: string, selected?: string) {
   const target = selected ? choices.find((v) => v.edition_id === selected) : choices[0];
   if (selected && !target) throw Error('所选领域模型与教材内容版本不匹配。');
   const nextExtraction = target ? await read(target.edition_id) : undefined;
+  const previousCheck = tree.value?.edition_id === id ? activeCheckKey.value : undefined;
   tree.value = next;
   extraction.value = nextExtraction;
   if (!next?.nodes.some((n) => n.node_id === node.value))
     node.value = next?.nodes.find((n) => !n.parent_id)?.node_id ?? '';
-  selectNode(node.value);
+  const kept = previousCheck && next?.source_checks?.find((c) => c.key === previousCheck);
+  if (kept) locateCheck(kept);
+  else selectNode(node.value);
 }
 let poll: ReturnType<typeof setTimeout> | undefined;
 async function loadList() {
@@ -207,6 +231,8 @@ onMounted(() =>
     await refresh(url.get('tree') ?? undefined, url.get('extraction') ?? undefined);
     const source = url.get('node');
     if (source && tree.value?.nodes.some((n) => n.node_id === source)) selectNode(source);
+    else if (url.has('tree') && !url.has('extraction') && tree.value?.status === 'draft')
+      nextCheck();
   }),
 );
 onBeforeUnmount(() => {
@@ -236,7 +262,8 @@ async function command(
     action === 'publish' ? '版本已发布。' : action === 'discard' ? '版本已删除。' : '草稿已保存。';
 }
 async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
-  if (action === 'publish' && v.pending_review_count) return openVersion(v, true);
+  if (action === 'publish' && v.kind === 'extraction' && v.pending_review_count)
+    return openVersion(v, true);
   const label = action === 'publish' ? '发布' : action === 'discard' ? '删除' : '复制';
   try {
     await ElMessageBox.confirm(
@@ -263,7 +290,10 @@ async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
   }
   await act(() => command(v, action), v.edition_id);
 }
-async function openVersion(v: Info, review = false) {
+async function openVersion(
+  v: Info,
+  review = v.kind === 'tree' && v.status === 'draft' && !!v.pending_review_count,
+) {
   await act(async () => {
     await pickTree(
       v.kind === 'tree' ? v.edition_id : v.tree_id!,
@@ -271,8 +301,13 @@ async function openVersion(v: Info, review = false) {
     );
     if (v.kind === 'extraction' && v.status === 'published') viewingModel.value = true;
     else {
-      toggleReview(review);
+      if (v.kind === 'tree' && review && pendingChecks.value[0])
+        locateCheck(pendingChecks.value[0]);
       emit('work');
+      if (v.kind === 'extraction' && review) {
+        await nextTick();
+        taskEditor.value?.firstReview();
+      }
     }
   }, v.edition_id);
 }
@@ -312,8 +347,14 @@ function create() {
   sourceTree.value = trees.value.find((v) => v.status === 'published')?.edition_id ?? '';
   createOpen.value = true;
 }
-async function saveTree(nodes: Node[]) {
-  if (tree.value) await command(tree.value, 'edit_tree', { nodes });
+async function saveTree(nodes: Node[], reviewKey?: string, target?: string) {
+  if (tree.value)
+    await command(tree.value, 'edit_tree', {
+      nodes,
+      ...(reviewKey
+        ? { review_key: reviewKey, review_node_id: target, decision: 'resolved' as const }
+        : {}),
+    });
 }
 async function saveTasks(teaching: BookTypes['CapabilityModel']) {
   if (extraction.value) await command(extraction.value, 'edit_teaching', { teaching });
@@ -342,7 +383,6 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
       <p>已发布 · 来源：教材内容 v{{ tree.number }}</p>
       <TeachingTaskEditor
         :key="extraction.edition_id"
-        :course-id="courseId"
         :session="session"
         :edition="extraction"
         :tree="tree"
@@ -421,7 +461,13 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
               }}</ElTag>
               <div v-if="row.failure_reason" class="version-issue">{{ row.failure_reason }}</div>
               <div v-if="row.status === 'draft' && row.pending_review_count" class="version-issue">
-                发布前还有 {{ row.pending_review_count }} 项需要核对
+                <ElButton
+                  link
+                  type="primary"
+                  :disabled="busy"
+                  @click="openVersion(row as Info, true)"
+                  >待核对 {{ row.pending_review_count }} 项</ElButton
+                >
               </div>
               <div v-if="actionIssue.id === row.edition_id" role="alert" class="version-issue">
                 {{ actionIssue.message }}
@@ -452,7 +498,7 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
               : '—'
           }}</template>
         </ElTableColumn>
-        <ElTableColumn label="操作" width="128">
+        <ElTableColumn label="操作" width="128" class-name="edition-actions">
           <template #default="{ row }">
             <ElButton
               v-if="!row.edition_id && row.message"
@@ -467,12 +513,22 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
             >
             <template v-if="row.edition_id && row.status !== 'processing'">
               <ElButton
+                v-if="row.kind === 'tree' && row.status === 'draft' && row.pending_review_count"
+                link
+                type="primary"
+                :disabled="busy"
+                @click="openVersion(row as Info, true)"
+                >去核对</ElButton
+              >
+              <ElButton
                 v-if="row.status === 'draft'"
                 link
                 type="primary"
                 :disabled="busy"
                 @click="confirmAction(row as Info, 'publish')"
-                >{{ row.pending_review_count ? '去核对' : '发布' }}</ElButton
+                >{{
+                  row.kind === 'extraction' && row.pending_review_count ? '去核对' : '发布'
+                }}</ElButton
               >
               <ElButton
                 v-if="row.status === 'published'"
@@ -498,13 +554,25 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
         <h3>教材原页</h3>
         <OriginalPage
           v-model="page"
+          :highlight="pageHighlight"
           :pages="tree?.pages ?? pages"
           :session="session"
           :url="'/api/m1/textbooks/' + book + '/editions/pages'"
         />
       </section>
       <section>
-        <h3>教材内容</h3>
+        <div class="model-heading">
+          <h3>教材内容</h3>
+          <ElButton
+            v-if="pendingChecks.length"
+            size="small"
+            plain
+            type="warning"
+            @click="nextCheck"
+          >
+            {{ activeCheckKey ? '下一项待核对' : '定位待核对' }} · {{ pendingChecks.length }}
+          </ElButton>
+        </div>
         <ElSelect
           v-if="trees.length"
           aria-label="教材内容版本"
@@ -515,31 +583,23 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
         /></ElSelect>
         <BookTreeEditor
           v-if="tree"
+          ref="treeEditor"
+          :active-check="activeCheckKey"
           :edition="tree"
+          :session="session"
           :selected="node"
           :save="saveTree"
           :busy="busy"
+          @locate="locateCheck"
+          @correct="correctCheck"
+          @decide="decideCheck"
           @select="selectNode"
+          @page="(id) => (page = id)"
         /><ElEmpty v-else description="尚无教材内容" :image-size="60" />
       </section>
       <section>
         <div class="model-heading">
           <h3>领域模型</h3>
-          <ElButton
-            v-if="extraction?.reviews?.length"
-            size="small"
-            :type="pendingReviews.length ? 'warning' : undefined"
-            plain
-            @click="toggleReview(!reviewOpen)"
-          >
-            {{
-              reviewOpen
-                ? '返回模型'
-                : pendingReviews.length
-                  ? '待核对 ' + pendingReviews.length + ' 项'
-                  : '核对记录'
-            }}
-          </ElButton>
         </div>
         <ElSelect
           v-if="extracts.length"
@@ -559,30 +619,16 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
             :value="v.edition_id"
         /></ElSelect>
         <template v-if="tree && extraction">
-          <TeachingReviewPanel
-            v-if="reviewOpen"
-            :edition="extraction"
-            :tree="tree"
-            :selected="reviewKey"
-            :busy="busy"
-            :save="saveReview"
-            @close="toggleReview(false)"
-            @select="reviewKey = $event"
-            @source="selectNode"
-            @edit="taskEditor?.show($event)"
-          />
           <TeachingTaskEditor
             ref="taskEditor"
             :key="extraction.edition_id"
-            :course-id="courseId"
             :session="session"
             :edition="extraction"
             :tree="tree"
             :save="saveTasks"
-            :list-hidden="reviewOpen"
-            show-reviews
+            :save-review="saveReview"
+            :busy-review="busy"
             :chapter="sectionOf(tree.nodes, node)"
-            @review="reviewForObject"
             @source="selectNode"
           />
         </template>
@@ -650,6 +696,17 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
   align-items: center;
   gap: 16px;
   margin-bottom: 15px;
+}
+.edition-versions :deep(td.edition-actions .cell) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+}
+.edition-versions :deep(td.edition-actions .cell .el-button.is-link) {
+  margin: 0;
+  padding-inline: 0;
+  white-space: nowrap;
 }
 .version-list h2,
 .book-columns h3 {

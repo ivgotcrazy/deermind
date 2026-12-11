@@ -114,6 +114,43 @@ class TaskRef(FactModel):
     version: Version
 
 
+class CompletionRequirement(FactModel):
+    id: NonBlank
+    text: NonBlank
+
+
+class TaskAssessmentRequirements(FactModel):
+    """独立适用于所有任务，保持驱动复测；只有两项专项要求随任务而变化。"""
+
+    understanding: Annotated[NonBlank, Field(max_length=4096)] | None
+    transfer: Annotated[NonBlank, Field(max_length=4096)] | None
+
+    def assessed_aspects(self) -> set[str]:
+        codes = {"independent"}
+        if self.understanding is not None:
+            codes.add("understanding")
+        if self.transfer is not None:
+            codes.add("transfer")
+        return codes
+
+
+def check_requirement_coverage(
+    requirements: list[CompletionRequirement], covered: list[str], rationale: str, can_assess: bool
+) -> None:
+    """允许查阅旧版本；有明细要求的任务必须能从每条新关联回查覆盖。"""
+    if not requirements and not covered:
+        return
+    expected = {r.id for r in requirements}
+    if (
+        not covered
+        or len(set(covered)) != len(covered)
+        or not set(covered) <= expected
+        or not rationale.strip()
+        or (can_assess and set(covered) != expected)
+    ):
+        raise ValueError("请标明本题实际覆盖的完成要求和依据。评价整个任务需覆盖全部要求。")
+
+
 class BankTaskAssignment(FactModel):
     """模型草稿用局部 Task 键固定一道题的修订及可单独判定的设问。"""
 
@@ -122,6 +159,9 @@ class BankTaskAssignment(FactModel):
     item_version: Version
     unit_key: NonBlank
     can_assess: bool
+    requirement_ids: list[NonBlank] = Field(default_factory=list[str])
+    rationale: str = ""
+    origin: Literal["automatic", "manual"] = "manual"
 
 
 class SolutionRef(FactModel):
@@ -201,6 +241,8 @@ class TaskDefinition(FactModel):
     responsibility: RichContent | None = None
     expected_output: RichContent | None = None
     completion_conditions: RichContent | None = None
+    requirements: list[CompletionRequirement] = Field(default_factory=list[CompletionRequirement])
+    assessment_requirements: TaskAssessmentRequirements | None = None
     applicability: RichContent | None = None
     boundaries: RichContent | None = None
     method_refs: list[SolutionRef] = Field(default_factory=list[SolutionRef])
@@ -249,6 +291,14 @@ def task_gaps(content: TaskDefinition) -> list[Issue]:
         for field, value, label in fields
         if value is None
     ]
+    if content.assessment_basis == "task_requirements" and content.assessment_requirements is None:
+        gaps.append(
+            Issue(
+                code="missing_content",
+                path="/assessment_requirements",
+                message="请分别注明理解与迁移的专项要求或明确不单独评价。",
+            )
+        )
     if content.assessment_basis == "methods" and not content.method_refs:
         # 任务未关联任何方法，记缺口。
         gaps.append(Issue(code="missing_methods", path="/method_refs", message="尚未关联方法。"))
@@ -897,6 +947,12 @@ class DomainIntakeActions(Protocol):
 
 class BookDomainService[Tx](DomainService, Protocol):
     """教材发布与领域成员共用调用方提供的事务。"""
+
+    async def collect_textbook_items(
+        self, db: Tx, course: UUID, actor: Ref, request: UUID, tree: UUID
+    ) -> None:
+        """已发布树的投影可见后，在原事务中将原题收入本课程待核对区。"""
+        ...
 
     async def check_draft_item_links(
         self,

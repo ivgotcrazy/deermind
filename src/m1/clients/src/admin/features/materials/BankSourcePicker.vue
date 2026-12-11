@@ -6,6 +6,7 @@ import { get } from '../../../shared/api/http';
 import {
   editionPath,
   nodeText,
+  nodeKinds,
   outline,
   type BookSession,
   type BookTypes,
@@ -36,8 +37,20 @@ async function toggle() {
       params: { book: props.book, edition: props.tree },
     });
     options.value = outline(edition.nodes)
-      .filter((o) => o.node.content)
-      .map((o) => ({ node: o.node, label: (nodeText(o.node) || o.title).slice(0, 160) }));
+      .filter(
+        (o) =>
+          o.node.content &&
+          !['book', 'unit', 'section', 'chapter', 'group', 'heading'].includes(o.node.node_kind) &&
+          typeof o.node.content.text === 'string',
+      )
+      .map((o) => ({
+        node: o.node,
+        label:
+          '　'.repeat(Math.min(o.depth, 4)) +
+          nodeKinds[o.node.node_kind] +
+          ' · ' +
+          String(o.node.content?.short_title || o.title).slice(0, 36),
+      }));
   } catch (cause) {
     if (!request.signal.aborted)
       error.value = cause instanceof Error ? cause.message : String(cause);
@@ -75,7 +88,7 @@ function compose() {
   <ElButton link @click="toggle">{{ open ? '收起原文选择' : '手选原文与教材解法' }}</ElButton>
   <section v-if="open">
     <ElFormItem label="题干和素材（依次选择）"
-      ><ElSelect v-model="promptIds" multiple filterable
+      ><ElSelect v-model="promptIds" multiple filterable popper-class="bank-source-options"
         ><ElOption
           v-for="o in options.filter((o) => !solutionIds.includes(o.node.node_id))"
           :key="o.node.node_id"
@@ -83,7 +96,7 @@ function compose() {
           :label="o.label" /></ElSelect
     ></ElFormItem>
     <ElFormItem label="教材原解（每条单独选择）"
-      ><ElSelect v-model="solutionIds" multiple filterable
+      ><ElSelect v-model="solutionIds" multiple filterable popper-class="bank-source-options"
         ><ElOption
           v-for="o in options.filter((o) => !promptIds.includes(o.node.node_id))"
           :key="o.node.node_id"
@@ -94,3 +107,21 @@ function compose() {
     <ElButton :disabled="!face.length" @click="compose">以所选原文创建候选</ElButton>
   </section>
 </template>
+<style scoped>
+:global(.bank-source-options) {
+  max-width: min(700px, 86vw);
+}
+:global(.bank-source-options .el-select-dropdown__item) {
+  max-width: min(690px, 84vw);
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  padding-block: 7px;
+}
+section {
+  margin: 16px 0;
+  background: var(--el-fill-color-lighter);
+  padding: 14px;
+}
+</style>

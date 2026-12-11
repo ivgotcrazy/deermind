@@ -2,8 +2,8 @@
 import type { components, paths } from '../../../../contracts/generated/http/schema';
 
 type Method = 'get' | 'post' | 'put';
-type Route<M extends Method> = {
-  [P in keyof paths]: paths[P][M] extends { responses: object } ? P : never;
+type Route<M extends Method, Status extends 200 | 202 = 200> = {
+  [P in keyof paths]: paths[P][M] extends { responses: Record<Status, unknown> } ? P : never;
 }[keyof paths];
 type Success<O> = O extends { responses: { 200: { content: { 'application/json': infer R } } } }
   ? R
@@ -88,30 +88,33 @@ function resolvePath(path: string, values?: object): string {
   });
 }
 
-/** 读取合同中的 GET 路径；数组查询值编码为重复键，以保留多选条件。 */
-export function get<P extends Route<'get'>>(
-  path: P,
-  options: Options & { query?: Query<paths[P]['get']>; params?: Params<paths[P]['get']> } = {},
-): Promise<Success<paths[P]['get']>> {
-  const resolved = resolvePath(path, options.params);
+/** 数组查询值编码为重复键，保留多选条件。 */
+function withQuery(path: string, values?: object) {
   const query = new URLSearchParams();
-  if (options.query)
-    for (const [key, value] of Object.entries(options.query)) {
+  if (values)
+    for (const [key, value] of Object.entries(values)) {
       if (Array.isArray(value)) {
         for (const item of value) query.append(key, String(item));
       } else if (value !== undefined) {
         query.set(key, String(value));
       }
     }
-  return send(resolved + (query.size ? `?${query}` : ''), 'get', options);
+  return path + (query.size ? `?${query}` : '');
+}
+
+export function get<P extends Route<'get'>>(
+  path: P,
+  options: Options & { query?: Query<paths[P]['get']>; params?: Params<paths[P]['get']> } = {},
+): Promise<Success<paths[P]['get']>> {
+  return send(withQuery(resolvePath(path, options.params), options.query), 'get', options);
 }
 
 export function post<P extends Route<'post'>>(
   path: P,
   body: Body<paths[P]['post']>,
-  options: Options & { params?: Params<paths[P]['post']> } = {},
+  options: Options & { query?: Query<paths[P]['post']>; params?: Params<paths[P]['post']> } = {},
 ): Promise<Success<paths[P]['post']>> {
-  return send(resolvePath(path, options.params), 'post', options, body);
+  return send(withQuery(resolvePath(path, options.params), options.query), 'post', options, body);
 }
 
 export function put<P extends Route<'put'>>(
@@ -123,7 +126,7 @@ export function put<P extends Route<'put'>>(
 }
 
 /** 等待 HTTP 202 受理响应。后续执行状态由调用方用原请求编号查询。 */
-export function postAccepted<P extends Route<'post'>>(
+export function postAccepted<P extends Route<'post', 202>>(
   path: P,
   body: Body<paths[P]['post']>,
   options: Options & { params?: Params<paths[P]['post']> } = {},

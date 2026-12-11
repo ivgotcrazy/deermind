@@ -1,6 +1,6 @@
 """按固定评价结果或源事件追溯证据及其原文。"""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Literal
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from deermind.spaces.evaluation.public import (
     EvidenceSummary,
     EvidenceView,
     GoalDecision,
+    ItemUseReview,
     SourceExcerpt,
 )
 from pydantic import JsonValue
@@ -32,8 +33,14 @@ def _missing() -> RequestError:
 class EvaluationBasis:
     """按空间核对评价结果、原始证据与来源事件的关联。"""
 
-    def __init__(self, engine: AsyncEngine, reader: EventReader) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        reader: EventReader,
+        read_use_review: Callable[[AsyncConnection, Ref], Awaitable[dict[str, JsonValue] | None]],
+    ) -> None:
         self.engine, self.reader = engine, reader
+        self.read_use_review = read_use_review
 
     @staticmethod
     async def _page(
@@ -143,7 +150,9 @@ class EvaluationBasis:
             next_cursor=cursor,
         )
 
-    async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView:
+    async def evidence(
+        self, scope: UUID, identity: UUID, origin: UUID | None, *, include_use_review: bool = False
+    ) -> BasisView:
         """回读空间内单份证据，可将原文定位限制到所选来源事件。"""
         async with self.engine.connect() as db:
             record = (
@@ -170,6 +179,9 @@ class EvaluationBasis:
             """),
                 {"scope": scope, "id": identity},
             )
+            review = None
+            if include_use_review and record is not None and record.instance:
+                review = await self.read_use_review(db, Ref.model_validate(record.instance))
         # 佐证记录不存在，返回 404。
         if record is None:
             raise _missing()
@@ -201,6 +213,7 @@ class EvaluationBasis:
             view="evidence",
             basis_ref=facts.ref("evidence", identity),
             evidence=EvidenceView(
+                use_review=ItemUseReview.model_validate(review) if review else None,
                 evidence_id=entry.evidence_id,
                 task_instance_ref=Ref.model_validate(record.instance) if record.instance else None,
                 task_use_ref=Ref.model_validate(record.task_use) if record.task_use else None,

@@ -26,7 +26,6 @@ from deermind.bootstrap.evaluation_operation import PURPOSE as EVALUATION_PURPOS
 from deermind.bootstrap.evaluation_operation import (
     EvaluationActivities,
     configure_evaluation_operation,
-    evaluation_credential,
 )
 from deermind.bootstrap.executions import limits
 from deermind.bootstrap.material_operation import material_activities
@@ -39,6 +38,7 @@ from deermind.bootstrap.materials import (
     configure_materials,
 )
 from deermind.bootstrap.messaging import subscriptions
+from deermind.bootstrap.model_config import model_credential
 from deermind.bootstrap.prompts import configure_prompts
 from deermind.bootstrap.services import create_worker
 from deermind.bootstrap.settings import Settings
@@ -159,7 +159,7 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
             detection,
         )
         supply_activities = SupplyActivities(generation, calls)
-        evaluation_activities = EvaluationActivities(evaluation, calls, evaluation_credential)
+        evaluation_activities = EvaluationActivities(evaluation, calls, model_credential)
 
         lifecycle = runtime.lifecycle(engine, entries, execution_limits)
         wait_activities = runtime.wait_activities(
@@ -198,9 +198,11 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                 student_activities.review,
                 student_activities.prepare_question,
                 student_activities.prepare_detection,
+                student_activities.restore_detection,
                 student_activities.finish_detection_plan,
                 student_activities.finish,
                 supply_activities.prepare,
+                supply_activities.after_bank,
                 supply_activities.review,
                 supply_activities.commit,
                 evaluation_activities.prepare,

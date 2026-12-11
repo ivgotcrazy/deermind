@@ -33,6 +33,30 @@ def validate_tree(nodes: list[ContentNode], pages: list[BookPage]) -> None:
             children.setdefault(node.parent_id, []).append(node.node_id)
         if not covered:
             raise ValueError("每个节点都需要可定位的原页。")
+        content = node.content or {}
+        title = content.get("short_title")
+        if title is not None and (not isinstance(title, str) or not 0 < len(title.strip()) <= 40):
+            raise ValueError("节点短标题须为 1 至 40 个字符。")
+        clip = content.get("source_clip")
+        if clip is not None:
+            if not isinstance(clip, dict) or clip.get("page_id") not in [
+                str(page_id) for page_id in covered
+            ]:
+                raise ValueError("原图选区必须来自当前节点的来源页。")
+            box = clip.get("box")
+            coords = (
+                [v for v in box if type(v) is int and 0 <= v <= 1000]
+                if isinstance(box, list)
+                else []
+            )
+            if (
+                not isinstance(box, list)
+                or len(box) != 4
+                or len(coords) != 4
+                or coords[0] >= coords[2]
+                or coords[1] >= coords[3]
+            ):
+                raise ValueError("原图选区须在页内，且有正宽度和高度。")
     visited: set[UUID] = set()
     # 逐条验证父引用仍可能留下与书根隔离的环，因此再从根核对所有节点均可到达。
     queue = [roots[0].node_id]

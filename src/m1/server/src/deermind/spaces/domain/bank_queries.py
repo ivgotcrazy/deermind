@@ -1,5 +1,6 @@
 """按课程读取题库、正式关联与固定单元，供题不受后来修订追溯影响。"""
 
+from collections import Counter
 from uuid import UUID
 
 from sqlalchemy import text
@@ -57,7 +58,8 @@ async def read_item(
         raise RequestError(404, "item_not_found", "本课程找不到该题目版本。")
     links = await db.execute(
         text("""
-        SELECT unit_key,task_id,task_version,can_assess FROM domain.item_task_link
+        SELECT unit_key,task_id,task_version,can_assess,requirement_ids,rationale,origin
+        FROM domain.item_task_link
         WHERE course_id=:course AND item_id=:item AND item_version=:version AND active
         ORDER BY unit_key,task_id,task_version
     """),
@@ -90,6 +92,9 @@ async def read_item(
                 item_version=row.version,
                 unit_key=link.unit_key,
                 can_assess=link.can_assess,
+                requirement_ids=link.requirement_ids,
+                rationale=link.rationale,
+                origin=link.origin,
                 task_ref=TaskRef(kind="task", object_id=link.task_id, version=link.task_version),
             )
             for link in links
@@ -111,67 +116,106 @@ class BankSupplyUnit(FactModel):
     statement: str
     prompt: str
     answer_basis: str | None
-    can_assess: bool
-    task_ref: TaskRef
-    link_event_id: UUID
     generated_from: UUID | None
 
     def question_text(self) -> str:
         return "\n".join(part for part in (self.statement, self.prompt.strip()) if part)
 
 
+async def previously_banked_statements(
+    db: AsyncConnection, course: UUID, proposals: set[str]
+) -> set[str]:
+    """检查学生可见的完整题面，历史、待核验和停用题均不得借重新生成绕过核验。"""
+    if not proposals:
+        return set()
+    rows = await db.scalars(
+        text("""
+            SELECT DISTINCT question FROM (
+                SELECT btrim(regexp_replace(concat_ws(' ', v.content->>'statement',
+                    u->>'prompt'), '[[:space:]]+', ' ', 'g')) AS question
+                FROM domain.bank_entry e
+                JOIN domain.object_version v ON v.object_id=e.item_id
+                CROSS JOIN LATERAL jsonb_array_elements(v.content->'units') AS u
+                WHERE e.course_id=:course
+            ) versions WHERE question=ANY(CAST(:proposals AS text[]))
+        """),
+        {"course": course, "proposals": sorted(proposals)},
+    )
+    return set(rows.all())
+
+
+async def selected_bank_versions(
+    db: AsyncConnection, course: UUID, items: list[UUID]
+) -> dict[UUID, int]:
+    """复核期间管理员可能停用或切换核验版，供题提交时按课程锁下的版本决定。"""
+    rows = await db.execute(
+        text("""
+            SELECT item_id,selected_version FROM domain.bank_entry WHERE course_id=:course
+              AND status='approved' AND item_id=ANY(CAST(:items AS uuid[]))
+        """),
+        {"course": course, "items": items},
+    )
+    return {row.item_id: row.selected_version for row in rows}
+
+
 async def select_bank_units(
     db: AsyncConnection,
     course_id: UUID,
-    task: TaskRef,
     *,
     can_assess: bool,
     excluded_ids: set[UUID],
+    query: str,
+    limit: int = 8,
 ) -> list[BankSupplyUnit]:
-    """按课程、固定任务和审核版读取。已接触的老修订或临时题均排除整题。"""
+    """跨本课程所有章节检索已审核的作答单元，词面相似度只影响送审顺序。"""
     rows = await db.execute(
         text("""
-        SELECT l.item_id,l.item_version,l.unit_key,l.can_assess,l.source_event_id,
-               e.generated_from,v.content->>'title' AS title,v.content->>'statement' AS statement,
-               u->>'prompt' AS prompt,u->>'answer_basis' AS basis,(
-                   SELECT sol->>'content' FROM jsonb_array_elements(v.content->'solutions')
-                     WITH ORDINALITY AS s(sol,n)
-                   WHERE COALESCE(jsonb_array_length(sol->'unit_keys'),0)=0
-                      OR sol->'unit_keys' ? l.unit_key
-                   ORDER BY n LIMIT 1
-               ) AS solution
-        FROM domain.item_task_link l JOIN domain.bank_entry e
-            ON (e.course_id,e.item_id,e.selected_version)=(l.course_id,l.item_id,l.item_version)
-        JOIN domain.object_version v ON (v.object_id,v.version)=(l.item_id,l.item_version)
-        CROSS JOIN LATERAL jsonb_array_elements(v.content->'units') u
-        WHERE l.course_id=:course AND l.task_id=:task AND l.task_version=:version AND l.active
-          AND u->>'key'=l.unit_key AND (NOT :assess OR l.can_assess)
-          AND NOT (l.item_id=ANY(CAST(:excluded AS uuid[])))
+        SELECT e.item_id,e.selected_version AS item_version,e.generated_from,v.content
+        FROM domain.bank_entry e JOIN domain.object_version v
+          ON (v.object_id,v.version)=(e.item_id,e.selected_version)
+        WHERE e.course_id=:course AND NOT v.is_deleted
+          AND NOT (e.item_id=ANY(CAST(:excluded AS uuid[])))
           AND (e.generated_from IS NULL OR NOT (e.generated_from=ANY(CAST(:excluded AS uuid[]))))
-        ORDER BY l.can_assess DESC,l.item_id,l.unit_key
+        ORDER BY e.item_id
     """),
-        {
-            "course": course_id,
-            "task": task.object_id,
-            "version": task.version,
-            "assess": can_assess,
-            "excluded": list(excluded_ids),
-        },
+        {"course": course_id, "excluded": list(excluded_ids)},
     )
-    return [
-        BankSupplyUnit(
-            item_id=row.item_id,
-            item_version=row.item_version,
-            unit_key=row.unit_key,
-            title=row.title,
-            solution=row.solution,
-            statement=row.statement,
-            prompt=row.prompt,
-            answer_basis=row.basis,
-            can_assess=row.can_assess,
-            task_ref=task,
-            link_event_id=row.source_event_id,
-            generated_from=row.generated_from,
-        )
-        for row in rows
-    ]
+    units: list[BankSupplyUnit] = []
+    for row in rows:
+        content = BankItemContent.model_validate_json(canonical_json(row.content))
+        for unit in content.units:
+            if not content.text_presentable(unit.key) or (can_assess and not unit.answer_basis):
+                continue
+            solution = next(
+                (
+                    s.content
+                    for s in content.solutions
+                    if not s.unit_keys or unit.key in s.unit_keys
+                ),
+                None,
+            )
+            units.append(
+                BankSupplyUnit(
+                    item_id=row.item_id,
+                    item_version=row.item_version,
+                    unit_key=unit.key,
+                    title=content.title,
+                    solution=solution,
+                    statement=content.statement,
+                    prompt=unit.prompt,
+                    answer_basis=unit.answer_basis,
+                    generated_from=row.generated_from,
+                )
+            )
+
+    # 双字片段适用于未分词的中文。按候选题中片段的稀有度赋权，减少通用题型词的干扰。
+    def terms(value: str) -> set[str]:
+        return {value[i : i + 2] for i in range(len(value) - 1) if value[i : i + 2].isalnum()}
+
+    tokens = terms(query)
+    documents = [terms(unit.title + " " + unit.question_text()) for unit in units]
+    counts = Counter(term for document in documents for term in tokens & document)
+    ranked = sorted(
+        range(len(units)), key=lambda i: -sum(1 / counts[t] for t in sorted(tokens & documents[i]))
+    )
+    return [units[index] for index in ranked[:limit]]

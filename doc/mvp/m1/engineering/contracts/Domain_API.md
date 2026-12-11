@@ -1,13 +1,33 @@
 # M1 Domain API
 
-> **版本**：v0.14<br>
+> **版本**：v0.15<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-03<br>
-> **修订说明**：课程题库合同<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：记录课程题库的核验、待核验修订与运行时选题，标出旧配题命令的限制。<br>
 
-**课程题库合同。** 管理员从 GET `/api/m1/courses/{course_id}/items` 查询本课题目。子路径 `textbook-candidates`、`generated-candidates` 提供两个来源，`{item_id}` 查询具体版本，POST `commands` 提交带请求号的修订、审核与配题操作。路径中的课程限定每次查询和写入。 [能力、题库与评价专项](../../design/Capability_Model_and_Item_Bank.md)
+<a id="course-bank"></a>
+## 课程题库
+
+以 `/api/m1/courses/{course_id}/items` 为课程管理员的题库入口。课程限定题目、来源、读取与写入权限。新管理流程使用下表。D06—D11A 描述早期独立定义、待入库及实例操作，供维护历史流程时查阅。学习目标和领域模型发布均无需调用这些旧入口。
+
+| 操作 | 请求与结果 | 约束 |
+| --- | --- | --- |
+| 查看列表 | GET 根路径，支持 status、source、cursor、limit。返回 BankItemList | 展示本课教材原题、手工录题和系统生成题。旧 task_id 筛选不能代表本次可用性 |
+| 查看一题 | GET `/{item_id}`，可指定正整数 version，返回 BankItemView | 省略时看最新正文。revision 为目录修订，version 为所读正文版本，selected_version 为已核验的供选版本 |
+| 新建 | POST `/commands`，action=create，传完整 content | 不带 item_id 和 expected_revision。手工补录用 source.kind=manual |
+| 修订 | 同一命令，action=revise，传 item_id、expected_revision、完整 content | 追加版本。已有核验版继续供选，界面应同时标出待核验的新版本 |
+| 核验或停用 | 同一命令，action=approve 或 retire，传 item_id 和 expected_revision | 核验通过后 selected_version 切至最新正文，停用清空该指针。历史用题引用保持原版本 |
+| 教材收录 | 教材内容发布触发自动收录。POST `/textbook-intake?tree_id=…` 可按已发布树补收 | 教材原题首次登记为 draft。旧 GET `/textbook-candidates`、`/generated-candidates` 保留来源查询 |
+
+**题目内容。** BankItemContent 的 title 用于识别，statement 保存共用题干和必要文字材料。units 至少一项。单问可用默认键 whole 并沿用题干，多个小问须各有非空 prompt 和同版唯一 key。answer_basis 是该单元的判定依据。solutions 的 unit_keys 只能指向本版单元，可留空表示整题解法。教材出处含 tree_id、node_ids、page_ids，可附题干、单元、解法的分区截图。参考解法与内部判据不能替学生作答。
+
+**状态与资格。** draft 为待核验，approved 表示有可供选版本，retired 为停用。若 version 大于 selected_version，最新修订仍待核验。核验要求无 missing_materials，且至少一问能在当前文字题卡完整呈现。题目依赖图示或 requires_source_image 为真时跳过该问。教材原题允许先核验作讲解材料，其他来源还需至少一个可呈现单元具有判据。凡用于评价，实际选中的单元都须有判据并经本次用途检查。
+
+**当次使用与复用。** 课程供题跨章节检索已核验版本。首轮以题干和设问的文字相似度排序，逐问检查是否真正覆盖本次 Task 和方面。理解专问按任务的评估要求生成。核验合格的临时题在供题提交时自动登记，source.kind=generated，目录为 draft，selected_version 为空，学生可完成当次作答。后续复用受管理员核验和每次供题检查双重约束。用题事实见[供题与作答](Event_Messages.md#tasksupplyrequested)。
+
+**写入和恢复。** 每次命令须有 request_id、change_note。成功返回 BankReceipt 的 request_ref 和 result。重复请求沿[公共收据 R04](Runtime_Protocols.md#r04)按课程补读。请求号冲突或目录修订过期返回 409。缺少材料或判定依据返回 422。共享 DTO 保留 link、unlink、links、at_risk_tasks 以读取旧记录，提交静态关联命令返回 422 `runtime_task_selection`。
 
 共同类型与回执见[总册](../API_and_Message_Design.md)。接口只接受已授权领域及精确对象引用；所有定义/内容结构以[Domain§1](../Domain_Space_Design.md#1-领域对象身份与关系)为唯一来源。API不直接接收数据库行或模型任意生成的ID。
 
@@ -78,7 +98,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 | `content_ref` | ContentRef | 是 | 新内容 |
 | `gaps` | Issue[] | 是 | 合法但未准备完整的缺口 |
 
-处理边界：普通保存200；缺方法可存草稿，但Task直接关联KC等非法关系拒绝。soft_delete保留历史，无物理删除入口。
+课程知识任务可以直接引用 KC。前置任务写在任务级，发布时按固定版本校验。D02 保留独立定义命令和软删除，课程模型编辑见[教材版本](Product_API.md#material-editions)。
 
 当前接受领域新建及知识成分新建、修订、软删除。名称和变更说明须非空。领域说明和覆盖范围可选。知识成分的 `definition`、`applicability` 必填，`examples`、`non_examples` 可选。正文采用 [RichContent](../Domain_Space_Design.md#14-文字公式图表的统一内容结构) 的 `definition` 用途，直接维护入口的 `source_refs` 为空。非法正文返回 400，`issues[].path` 标出对应字段或内容块。
 
@@ -86,7 +106,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 
 `object_kind=task` 沿用成员新建、修订和软删除的请求及版本规则。Task 载荷见 [Domain §1.2 与 §3.1](../Domain_Space_Design.md#31-可检查的任务定义)。变量和限制写在内容正文，保存时校验正文结构。未填正文为 `null`，缺项在 `gaps` 返回。
 
-早期独立定义的 E02-05 合同新增 `object_kind=solution`。Task 定义接收 `method_refs`、`prerequisites`，Solution 接收 `kc_refs`。三者均随持有者版本保存，省略时为空。非法关系返回 `invalid_reference` 或 `dependency_cycle`，`issues[].path` 指明涉及的关系字段。旧 Task 请求仍可用原编号查询或重放。
+兼容入口 E02-05 接受独立定义的 `object_kind=solution`，原请求可沿收据补读。课程领域模型使用任务级评估要求，题目解法由课程题库管理。非法引用或依赖循环返回带字段位置的错误。
 
 服务端分配领域 ID，将 `DomainDefinitionSaved`、首版、领域头、投影收据和请求收据同事务提交。原请求编号与内容相同时返回原结果，原编号用于不同内容时返回 409。
 
@@ -188,7 +208,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 ```
 
 <a id="d05"></a>
-## D05 方法与先导依赖
+## D05 任务依赖与历史方法查询
 
 `GET /domains/{domain_id}/dependencies` → `domain.query_dependencies`。权限：管理员/有界内部取材。处理规则：[Domain处理规则](../Domain_Space_Design.md#42-domainquery_dependencies)。
 
@@ -205,16 +225,16 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
 | `task_ref` | ObjectRef(task) | 是 | 查询对象 |
-| `method_refs` | ObjectRef(solution)[] | 是 | Task直接方法 |
-| `kc_refs` | ObjectRef(kc)[] | 是 | 任务绑定知识及所选方法直接依赖的知识任务对应知识，按版本去重 |
+| `method_refs` | ObjectRef(solution)[] | 是 | 只列原任务版本的历史直接方法，当前课程任务为空 |
+| `kc_refs` | ObjectRef(kc)[] | 是 | 含知识任务直接引用的 KC，旧方法分支保留其知识来源 |
 | `kc_sources` | {kc_id, uses[{method_ref,kc_ref}]}[] | 是 | 按 KC 身份汇总并保留来源方法和各自采用的 KC 版本 |
-| `prerequisites` | 先导关系[] | 是 | Domain§1.2的task_ref、适用方法与依赖条件；不是可执行子调用树 |
+| `prerequisites` | 先导关系[] | 是 | 任务级前置版本，旧数据可带方法范围 |
 | `gaps` | Issue[] | 是 | Task 固定版本的定义缺项 |
 | `kc_test_paths` | KCPathView[] | 是 | 该 Task 精确版本和所选方法的已确认路径，含 KC、依据、原事件、确认人、时间及不足示例 |
 
 处理边界：只读；无数据不等于读取失败，不产生学习或评价事件。
 
-E02-05 接入管理员查询。给定方法时，只返回该任务版本选中的直接方法及适用的先导，指定范围只保留命中的方法版本。先导的知识成分不进入本任务汇总。旧版本的关系仍按原引用读取。
+课程任务按 task_ref 查询先修关系。历史方法筛选仅用于原先有方法的版本，不展开成可执行子任务树。
 
 错误：共同错误见[总册§2](../API_and_Message_Design.md#2-认证回执与错误)；invalid_reference。
 
@@ -600,3 +620,4 @@ ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象
 | v0.12 | 2026-11-23 | 同步 Task 正文保存合同 |
 | v0.13 | 2026-11-28 | 明确教材模型知识读取与独立维护边界 |
 | v0.14 | 2026-12-03 | 课程题库合同 |
+| v0.15 | 2026-12-11 | 记录课程题库的核验、待核验修订与运行时选题，标出旧配题命令的限制。 |

@@ -1,10 +1,13 @@
 """Evaluation 的确定性概率计算。证据资格和防重由调用方核对。"""
 
 from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-PARAMETER_REF = "M1-BELIEF-PARAM-01"
-ALGORITHM_REF = "M1-BELIEF-ALGORITHM-01"
+PARAMETER_REF = "M1-BELIEF-PARAM-02"
+ALGORITHM_REF = "M1-BELIEF-ALGORITHM-02"
+LEGACY_FORMULA = ("M1-BELIEF-PARAM-01", "M1-BELIEF-ALGORITHM-01")
 
 
 @dataclass(frozen=True)
@@ -18,6 +21,17 @@ class BeliefParameters:
 
 
 M1_PARAMETERS = BeliefParameters(p0=0.50, slip=0.15, guess=0.25, learn=0.05)
+SCORED_ASPECTS = frozenset({"independent", "understanding", "transfer"})
+# M1 试点固定每日保留比例。用同一作答时点重算，刷新不会累积扣减。
+DAILY_RETENTION = Decimal("0.99")
+
+
+def decayed_probability(value: Decimal, observed_at: datetime | None, now: datetime) -> Decimal:
+    """从最近一次有效观测推算到指定时刻；尚未观测或时钟早于观测时保留原值。"""
+    if observed_at is None or now <= observed_at:
+        return value
+    days = Decimal(str((now - observed_at).total_seconds())) / 86400
+    return value * DAILY_RETENTION**days
 
 
 @dataclass(frozen=True)

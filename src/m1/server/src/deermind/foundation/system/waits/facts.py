@@ -14,7 +14,7 @@ from deermind.abstractions.events import (
     Ref,
 )
 from deermind.abstractions.waits import Handling, Wait
-from deermind.foundation.system.events.store import EventStore
+from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -88,13 +88,8 @@ async def record(
         ],
     )
     scope = ("execution", wait.execution_id)
-    sequence = await connection.scalar(
-        text(
-            "SELECT last_seq FROM runtime.scope_event_heads "
-            "WHERE scope_kind='execution' AND scope_id=:id"
-        ),
-        {"id": wait.execution_id},
-    )
+    # 同一轮的各个供题请求各持自己的等待锁，但共用一个执行事件序号。
+    sequence = await lock_scope_sequence(connection, *scope)
     await EventStore([REGISTRATION]).append(
         connection,
         ProducerAccess("runtime", actor, frozenset({scope})),
@@ -112,7 +107,7 @@ async def record(
         ],
         commit_id=uuid4(),
         correlation_id=wait.execution_id,
-        expected_seq={scope: sequence or 0},
+        expected_seq={scope: sequence},
     )
 
 

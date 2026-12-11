@@ -81,10 +81,16 @@ async def collect(
     for candidate in bundle.record.input.candidate_scope:
         claim = candidate.claim_ref
         references: list[SolutionRef | None] = [m.method_ref for m in candidate.methods]
-        if candidate.aspect_codes:
-            if not {"transfer", "retention"}.intersection(candidate.aspect_codes):
-                continue
-            references.append(None)
+        if "transfer" in candidate.aspect_codes and question and isinstance(question.content, dict):
+            context = question.content.get("method_conditions")
+            if (
+                isinstance(context, dict)
+                and context.get("verified_aspect") == "transfer"
+                and context.get("use_check_ref")
+            ):
+                checks[(claim.claim_id, claim.revision, None, None, "transfer")] = _known(
+                    "task_transfer_requirement", context["use_check_ref"], question.ref
+                )
         for reference in references:
             if not any(
                 target.claim_ref == claim

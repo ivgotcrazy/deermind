@@ -32,7 +32,8 @@ class GeneratedQuestions(FactModel):
 class QuestionCheck(FactModel):
     question_number: Annotated[int, Field(gt=0)]
     judgment: Literal["pass", "fail", "unknown"]
-    reason: Title
+    reason: QuestionText
+    coverage: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
 
 
 class QualityChecks(FactModel):

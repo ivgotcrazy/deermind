@@ -1,6 +1,6 @@
 """将每次课程题库决定写入事件，投影保留元数据、只追加的正文和关联依据。"""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -11,6 +11,7 @@ from deermind.abstractions.events import (
     EventPayload,
     EventRegistration,
     FactModel,
+    FactRecord,
     InlineContent,
     Ref,
     StoredEvent,
@@ -41,6 +42,27 @@ class BankChange(FactModel):
     actor: Ref
     content: BankItemContent | None
     link: BankLink | None
+
+
+def change_event(request: UUID, change: BankChange) -> EventDraft:
+    """人工决定、教材收录和临时题入库沿用同一事实格式和投影。"""
+    record = FactRecord(
+        record_id=str(change.item_id),
+        record_type=RECORD,
+        schema_version=1,
+        content=InlineContent(storage="inline", value=change.model_dump(mode="json")),
+    )
+    owner = Ref(owner="domain", type="bank_item", id=str(change.item_id), revision=change.revision)
+    return EventDraft(
+        uuid4(),
+        EVENT,
+        1,
+        "course",
+        change.course_id,
+        owner,
+        EventPayload(records=[record]).model_dump(mode="json"),
+        str(request),
+    )
 
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
@@ -141,12 +163,14 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                 text("""
                 INSERT INTO domain.item_task_link
                     (course_id,item_id,item_version,unit_key,task_id,task_version,can_assess,
-                     active,source_event_id)
+                     active,source_event_id,requirement_ids,rationale,origin)
                 VALUES (:course_id,:item_id,:linked_version,:unit,:task,:task_version,
-                        :assess,:active,:event)
+                        :assess,:active,:event,CAST(:requirements AS jsonb),:rationale,:origin)
                 ON CONFLICT(item_id,item_version,unit_key,task_id,task_version)
                 DO UPDATE SET can_assess=EXCLUDED.can_assess,active=EXCLUDED.active,
-                              source_event_id=EXCLUDED.source_event_id
+                              source_event_id=EXCLUDED.source_event_id,
+                              requirement_ids=EXCLUDED.requirement_ids,
+                              rationale=EXCLUDED.rationale,origin=EXCLUDED.origin
             """),
                 {
                     **args,
@@ -155,6 +179,9 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                     "task": link.task_ref.object_id,
                     "task_version": link.task_ref.version,
                     "assess": link.can_assess,
+                    "requirements": canonical_json(link.requirement_ids),
+                    "rationale": link.rationale,
+                    "origin": link.origin,
                     "active": value.action == "link",
                 },
             )

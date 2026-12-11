@@ -24,6 +24,7 @@ const props = defineProps<{
   goalRefresh: number;
 }>();
 const emit = defineEmits<{
+  retest: [suggestion: BookTypes['SpaceGoalView']['retest']];
   review: [path: BookTypes['ActivityView'][]];
   ask: [task: string, method: string];
 }>();
@@ -87,6 +88,7 @@ watch(
       if (!c.signal.aborted) {
         goal.value = result;
         goalError.value = '';
+        emit('retest', result.retest);
       }
     } catch (e) {
       if (!c.signal.aborted) goalError.value = (e as Error).message;

@@ -77,42 +77,39 @@ spec:
             {{- with $root.Values.materialAssistant }}
             - name: M1_MATERIAL_MODEL_ENABLED
               value: {{ .enabled | quote }}
-            {{- if .enabled }}
-            - name: M1_MATERIAL_MODEL
-              value: {{ .model | quote }}
-            {{- if eq $component "worker" }}
-            - name: M1_MATERIAL_MODEL_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "materialAssistant.existingSecret is required when enabled" .existingSecret | quote }}
-                  key: api-key
-            {{- end }}
-            {{- end }}
             {{- end }}
             {{- with $root.Values.studentAssistant }}
             - name: M1_STUDENT_MODEL_ENABLED
               value: {{ .enabled | quote }}
-            {{- if .enabled }}
-            - name: M1_STUDENT_MODEL
-              value: {{ .model | quote }}
+            {{- end }}
+            - name: M1_MODEL_PROVIDER
+              value: {{ default "openai" $root.Values.modelProvider | quote }}
+            {{- if eq $root.Values.modelProvider "deepseek" }}
+            {{- $ds := required "deepseek settings are required" $root.Values.deepseek }}
+            - name: M1_DEEPSEEK_MODEL
+              value: {{ required "deepseek.model is required" $ds.model | quote }}
             {{- if eq $component "worker" }}
-            - name: M1_STUDENT_MODEL_KEY
+            - name: M1_DEEPSEEK_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "studentAssistant.existingSecret is required when enabled" .existingSecret | quote }}
+                  name: {{ required "deepseek.existingSecret is required" $ds.existingSecret | quote }}
                   key: api-key
             {{- end }}
-            {{- end }}
-            {{- end }}
+            {{- else }}
+            {{- with $root.Values.openai }}
+            - name: M1_OPENAI_MODEL
+              value: {{ required "openai.model is required" .model | quote }}
             {{- if eq $component "worker" }}
-            {{- with $root.Values.evaluationAssistant }}
-            - name: M1_EVALUATION_MODEL
-              value: {{ .model | quote }}
-            - name: M1_EVALUATION_API_KEY
+            {{- with .proxyUrl }}
+            - name: M1_OPENAI_PROXY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: M1_OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ required "evaluationAssistant.existingSecret is required" .existingSecret | quote }}
+                  name: {{ required "openai.existingSecret is required" .existingSecret | quote }}
                   key: api-key
+            {{- end }}
             {{- end }}
             {{- end }}
             - name: M1_TEMPORAL_ADDRESS

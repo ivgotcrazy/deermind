@@ -211,31 +211,42 @@ async function admin(browser) {
     const root = outline.locator('.node-label').first();
     const marker = '浏览器走查 ' + Date.now();
     await root.click();
-    async function addNode(label, sibling = false) {
-      await area.getByRole('button', { name: '添加', exact: true }).click();
+    async function partAction(text, action) {
+      const part = page
+        .getByRole('dialog')
+        .locator('.parts section')
+        .filter({ has: page.getByText(text, { exact: true }) });
+      await part.getByRole('button', { name: /节点操作/ }).click();
+      await page.getByRole('menuitem', { name: action, exact: true }).click();
+    }
+    async function addNode(label, owner, sibling = false) {
+      if (owner) await partAction(owner, '添加');
+      else await area.getByRole('button', { name: '添加', exact: true }).click();
       const editor = page.getByRole('dialog', { name: '添加内容节点' });
       if (sibling) await editor.getByText('同级节点', { exact: true }).click();
       await editor.getByRole('textbox', { name: '正文', exact: true }).fill(label);
       await editor.getByRole('button', { name: '保存节点' }).click();
       await editor.waitFor({ state: 'hidden' });
-      await outline.getByText(label, { exact: true }).click();
+      await outline.getByText(marker, { exact: true }).click();
     }
     await addNode(marker);
-    await addNode(marker + ' 子项');
-    await addNode(marker + ' 同级项', true);
-    await area.getByRole('button', { name: '编辑', exact: true }).click();
+    await addNode(marker + ' 子项', marker);
+    await addNode(marker + ' 同级项', marker + ' 子项', true);
+    await partAction(marker + ' 同级项', '编辑');
     const editor = page.getByRole('dialog', { name: '编辑内容节点' });
     await editor.getByRole('textbox', { name: '正文', exact: true }).fill(marker + ' 已改');
     await editor.getByRole('button', { name: '保存节点' }).click();
     await editor.waitFor({ state: 'hidden' });
     await outline.getByText(marker, { exact: true }).click();
-    const remove = area.getByRole('button', { name: '删除', exact: true });
-    await remove.click();
+    await partAction(marker, '删除');
     const confirmation = page.getByRole('dialog', { name: '删除内容节点' });
     await confirmation.getByText(/2 个子节点/).waitFor();
     await confirmation.getByRole('button', { name: '取消' }).click();
-    await outline.getByText(marker + ' 已改', { exact: true }).waitFor();
-    await remove.click();
+    await page
+      .getByRole('dialog')
+      .getByText(marker + ' 已改', { exact: true })
+      .waitFor();
+    await partAction(marker, '删除');
     await confirmation.getByRole('button', { name: '删除', exact: true }).click();
     await outline.getByText(marker, { exact: true }).waitFor({ state: 'detached' });
   }

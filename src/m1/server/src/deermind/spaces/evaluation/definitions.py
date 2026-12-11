@@ -39,6 +39,7 @@ from deermind.spaces.evaluation.public import (
     SaveCriterion,
     SetMethodCriteria,
 )
+from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -539,3 +540,28 @@ class ClaimDefinitions:
             or (row.claim_id, row.head_revision) != (previous.claim_id, previous.revision)
         ):
             raise _invalid("Claim 已有新的修订，请重新读取。", code="revision_conflict")
+
+
+async def supply_rule(db: AsyncConnection, aspect: Ref, task: TaskRef) -> dict[str, JsonValue]:
+    """按采用快照固定的 Claim 修订提供本次供题需要的方面判据。"""
+    body = await db.scalar(
+        text(
+            "SELECT definition FROM evaluation.claim_version WHERE claim_id=:id AND revision=:rev"
+        ),
+        {"id": UUID(aspect.id), "rev": aspect.revision},
+    )
+    if body is None:
+        raise ValueError("找不到本次供题固定的评估标准。")
+    definition = ClaimDefinition.model_validate_json(canonical_json(body))
+    rule = next((rule for rule in definition.aspect_rules if rule.aspect_code == aspect.path), None)
+    if definition.task_ref != task or rule is None:
+        raise ValueError("评估标准与本次任务或方面不一致。")
+    criterion_ids = set(rule.criterion_ids)
+    return {
+        "aspect_rule": rule.model_dump(mode="json"),
+        "criteria": [
+            c.model_dump(mode="json")
+            for c in definition.criteria
+            if not criterion_ids or c.criterion_id in criterion_ids
+        ],
+    }

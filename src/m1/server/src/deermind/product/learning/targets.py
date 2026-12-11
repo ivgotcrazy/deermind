@@ -89,7 +89,8 @@ class TargetDefinitions:
             return {
                 r.chapter_id: association(extraction, r)
                 for r in value.entries
-                if r.task_ref == task and r.chapter_id in item.chapter_refs
+                if r.task_ref == task
+                and (claim.definition.aspect_rules or r.chapter_id in item.chapter_refs)
             }
         rows = (
             await db.execute(
@@ -123,14 +124,45 @@ class TargetDefinitions:
         gaps: list[Issue] = []
         refs: dict[str, Ref] = {}
         seen: set[UUID] = set()
+        selected_tasks: set[UUID] = set()
+        source = (
+            await published(db, body.textbook_id, body.extraction_id)
+            if body.items and body.textbook_id and body.extraction_id
+            else None
+        )
         for index, draft in enumerate(body.items):
-            assert body.textbook_id is not None
+            assert source is not None
             if draft.item_id in seen:
                 # 同一批内目标项标识不得重复。
                 raise RequestError(400, "invalid_reference", "目标项不能重复。")
             claim = claims[draft.claim_ref]
-            chapters = await self.chapter_basis(
-                db, body.textbook_id, draft, claim, body.extraction_id
+            task_id = claim.definition.task_ref.object_id
+            rules = claim.definition.aspect_rules
+            if (
+                not rules
+                or claim.definition.methods
+                or any(not r.criterion_ids or r.aspect_code == "retention" for r in rules)
+            ):
+                raise RequestError(409, "invalid_reference", "请选择采用任务整体评价的评估标准。")
+            if task_id in selected_tasks:
+                raise RequestError(400, "invalid_reference", "同一任务只能选择一次。")
+            selected_tasks.add(task_id)
+            entries = [e for e in source.entries if e.task_ref == claim.definition.task_ref]
+            if not entries or entries[0].assessment_requirements is None:
+                raise RequestError(409, "invalid_reference", "所选领域模型缺少该任务的评估要求。")
+            chapters = {e.chapter_id: association(source.edition_id, e) for e in entries}
+            if not chapters or (
+                draft.chapter_refs
+                and (
+                    len(draft.chapter_refs) != len(chapters)
+                    or set(draft.chapter_refs) != chapters.keys()
+                )
+            ):
+                raise RequestError(
+                    409, "invalid_reference", "所选任务必须采用模型中定义的全部章节范围。"
+                )
+            draft = draft.model_copy(
+                update={"chapter_refs": list(chapters), "title": entries[0].name}
             )
             item, missing, sources = prepare_item(
                 draft, claim, chapters, prior, f"/items/{index}", self.resolve

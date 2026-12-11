@@ -1,6 +1,24 @@
 """把各 Operation 的固定提示词引用映射到所属包内的资源。"""
 
-from deermind.bootstrap.book_operation import ASSESS, OUTLINE
+from deermind.bootstrap.book_operation import (
+    ASSESS,
+    ITEM_MATCH,
+    ITEM_MATCH_CHECK,
+    KC_CATALOG,
+    KC_JUDGE,
+    OUTLINE,
+    PAGE_PROOF,
+    PAGE_REVIEW,
+    SOURCE_COMPARE,
+    SOURCE_CROPS,
+    SOURCE_INVENTORY,
+    TASK_JUDGE,
+    UNIT_AMEND,
+    UNIT_DRAFT,
+    UNIT_EVIDENCE,
+    UNIT_OUTLINE,
+    UNIT_REVIEW,
+)
 from deermind.bootstrap.book_operation import TEACHING as BOOK_TEACHING
 from deermind.bootstrap.domain_operation import PURPOSE as ANALYSIS
 from deermind.bootstrap.evaluation_operation import PURPOSE as SUBMISSION
@@ -17,7 +35,22 @@ def configure_prompts() -> PromptLibrary:
         [
             PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),
             PromptSource("deermind.product.materials", OUTLINE.prompt_ref),
+            PromptSource("deermind.product.materials", PAGE_REVIEW.prompt_ref),
+            PromptSource("deermind.product.materials", PAGE_PROOF.prompt_ref),
+            PromptSource("deermind.product.materials", SOURCE_INVENTORY.prompt_ref),
+            PromptSource("deermind.product.materials", SOURCE_COMPARE.prompt_ref),
+            PromptSource("deermind.product.materials", SOURCE_CROPS.prompt_ref),
             PromptSource("deermind.product.materials", BOOK_TEACHING.prompt_ref),
+            PromptSource("deermind.product.materials", UNIT_EVIDENCE.prompt_ref),
+            PromptSource("deermind.product.materials", UNIT_OUTLINE.prompt_ref),
+            PromptSource("deermind.product.materials", UNIT_DRAFT.prompt_ref),
+            PromptSource("deermind.product.materials", UNIT_AMEND.prompt_ref),
+            PromptSource("deermind.product.materials", UNIT_REVIEW.prompt_ref),
+            PromptSource("deermind.product.materials", KC_CATALOG.prompt_ref),
+            PromptSource("deermind.product.materials", KC_JUDGE.prompt_ref),
+            PromptSource("deermind.product.materials", TASK_JUDGE.prompt_ref),
+            PromptSource("deermind.product.materials", ITEM_MATCH.prompt_ref),
+            PromptSource("deermind.product.materials", ITEM_MATCH_CHECK.prompt_ref),
             PromptSource("deermind.spaces.evaluation", ASSESS.prompt_ref),
             PromptSource(
                 "deermind.spaces.domain",

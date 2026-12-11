@@ -229,7 +229,10 @@ class TaskAspectTests(TestCase):
         )
         independent, understanding = result.items[0].aspects
         self.assertEqual((independent.attainment, independent.evidence_refs), ("met", [ref]))
-        self.assertEqual((understanding.attainment, result.attainment), ("unknown", "unknown"))
+        self.assertEqual(
+            (understanding.attainment, result.attainment), ("unknown", "needs_strengthening")
+        )
+        self.assertEqual(result.items[0].current_probability, Decimal("0.725"))
 
     def test_reply_given_between_a_practice_card_and_submission_precludes_independent_credit(
         self,
@@ -250,6 +253,43 @@ class TaskAspectTests(TestCase):
         evidence = evidence_record(self.value.record, uuid4(), entry, self.value.record.created_at)
         self.assertIn(reply.ref, evidence.source_refs)
         self.assertIsNone(calculate_revision(evidence, None, self.value.record))
+
+    def test_understanding_probe_cannot_credit_an_explanation_supplied_after_the_question(
+        self,
+    ) -> None:
+        source = self.value.source.model_copy(
+            update={
+                "assessment_targets": [
+                    self.selected.model_copy(update={"aspect_codes": ["understanding"]})
+                ]
+            }
+        )
+        options = candidate_scope(self.snapshot, dict([(self.claim.claim_ref, self.claim)]), source)
+        record = self.value.record.model_copy(
+            update={
+                "input": self.value.record.input.model_copy(update={"candidate_scope": options})
+            }
+        )
+        value = replace(self.value, source=source, record=record)
+        (valid,) = assess(value, self.answer)
+        self.assertEqual(
+            (valid.aspect_code, valid.qualification, valid.verdict),
+            ("understanding", "eligible", "positive"),
+        )
+        help_fact = source.materials[0].model_copy(
+            update={
+                "role": "help",
+                "content": {
+                    "stage": "provided",
+                    "classification": "substantive",
+                    "text": "已经给出该题所问原理和原因。",
+                },
+            }
+        )
+        assisted = source.model_copy(update={"materials": [*source.materials, help_fact]})
+        (blocked,) = assess(replace(value, source=assisted), self.answer)
+        self.assertEqual((blocked.qualification, blocked.verdict), ("ineligible", None))
+        self.assertIn("substantive_help", blocked.reason_codes)
 
     def test_two_explicit_claims_can_independently_observe_the_same_submission(self) -> None:
         second = TaskAspectTests()
@@ -315,7 +355,22 @@ class TaskAspectTests(TestCase):
             self.assertIsNone(checked.verdict)
 
     def test_mixed_or_duplicate_goal_requirements_are_rejected(self) -> None:
-        for update in ({"method_mode": "each"}, {"aspects": [self.draft.aspects[0]] * 2}):
+        prepared, gaps, _ = prepare_item(
+            self.draft.model_copy(update={"aspects": []}),
+            self.claim,
+            self.chapters,
+            set(),
+            "/items/0",
+            lambda rule, values: values,
+        )
+        self.assertEqual(gaps, [])
+        self.assertEqual(prepared.aspects, self.draft.aspects)
+        for update in (
+            {"method_mode": "each"},
+            {"aspects": [self.draft.aspects[0]]},
+            {"aspects": [self.draft.aspects[0]] * 2},
+            {"task_conditions": TaskConditions(description="只需给答案")},
+        ):
             with self.assertRaises(RequestError):
                 prepare_item(
                     self.draft.model_copy(update=update),

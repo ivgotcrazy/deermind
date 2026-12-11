@@ -9,12 +9,66 @@ from typing import BinaryIO, cast
 
 # 该发布包含原生运行库，尚未提供类型标记。此文件是窄适配边界。
 import pypdfium2 as pdfium  # pyright: ignore[reportMissingTypeStubs]
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 # PDFium 的进程内调用不能并发。图像解码也共用一个槽位，限制峰值内存。
 _DECODER = Lock()
 MAX_PAGES = 600
 MAX_PIXELS = 40_000_000
+
+
+def with_page_rulers(data: bytes) -> bytes:
+    """在送模副本的页外标注原页千分坐标，题图选区可直接映回未加标记的原件。"""
+    with Image.open(BytesIO(data)) as original, BytesIO() as output:
+        width, height = original.size
+        margin = 48
+        canvas = Image.new("RGB", (width + 2 * margin, height + 2 * margin), "#eef3f7")
+        canvas.paste(original, (margin, margin))
+        draw = ImageDraw.Draw(canvas)
+        font = ImageFont.load_default(size=15)
+        # 稀疏的十字把页外刻度投到页内，四张无标记的放大图仍保留原始笔画。
+        for xx in range(50, 1000, 50):
+            for yy in range(50, 1000, 50):
+                x = margin + round(xx * width / 1000)
+                y = margin + round(yy * height / 1000)
+                draw.line((x - 3, y, x + 3, y), fill="#879fb6")
+                draw.line((x, y - 3, x, y + 3), fill="#879fb6")
+        for value in range(0, 1001, 25):
+            x = margin + round(value * width / 1000)
+            y = margin + round(value * height / 1000)
+            for edge, sign in ((margin, -1), (margin + height, 1)):
+                draw.line((x, edge, x, edge + sign * 6), fill="black")
+                if value % 50 == 0:
+                    draw.text(
+                        (x, edge + sign * 19), str(value), font=font, anchor="mm", fill="black"
+                    )
+            for edge, sign in ((margin, -1), (margin + width, 1)):
+                draw.line((edge, y, edge + sign * 6, y), fill="black")
+                if value % 50 == 0:
+                    draw.text(
+                        (edge + sign * 25, y), str(value), font=font, anchor="mm", fill="black"
+                    )
+        canvas.save(output, "JPEG", quality=94)
+        return output.getvalue()
+
+
+def page_detail_views(data: bytes) -> list[bytes]:
+    """四个相互重叠的局部视图供辨读小字和分数，坐标引用仍以完整原页为准。"""
+    views: list[bytes] = []
+    with Image.open(BytesIO(data)) as page:
+        width, height = page.size
+        for y in (0, 2):
+            for x in (0, 2):
+                box = (
+                    width * x // 5,
+                    height * y // 5,
+                    max(1, width * (x + 3) // 5),
+                    max(1, height * (y + 3) // 5),
+                )
+                with page.crop(box) as detail, BytesIO() as output:
+                    detail.save(output, "JPEG", quality=95)
+                    views.append(output.getvalue())
+    return views
 
 
 def inspect_original(source: BinaryIO, media_type: str) -> int:

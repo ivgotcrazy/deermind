@@ -1,27 +1,27 @@
 # deermind 数据库：评估空间数据字典
 
-> **版本**：v0.7<br>
+> **版本**：v0.8<br>
 > **状态**：E05 迁移已在现有 K3s 接线，验收进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-03<br>
-> **修订说明**：Task 方面的证据键<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐任务级 Claim、0053 分项唯一约束及证据去重，区分历史与实时概率。<br>
 
-**Task 方面的证据键。** 迁移 0053 允许 `evidence`、`belief_current` 及 `belief_revision` 中的方法 ID 和版本同时为空，以表示按整体任务评价。当前掌握区分空间、Claim 修订与方面；同一空间内同来源作答对同一 Claim 修订、同一方面只记一次证据。 [能力、题库与评价专项](../../design/Capability_Model_and_Item_Bank.md)
+[迁移 0053](../../../../../src/m1/server/migrations/versions/0053_task_aspect_evidence.py) 区分两类键。任务级 Claim 的方法 ID 和版本同时为空。历史方法记录同时有值，继续按保存时的精确版本查询。三个相关表均以 CHECK 约束两列同时有值或同时为空。
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **14 张表、137 个列定义**。处理流程、接口和业务载荷由[Evaluation_Space_Design.md](../Evaluation_Space_Design.md) §1.5、§2.3—2.4、§3—6维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **14 张表、136 个列定义**。处理流程、接口和业务载荷由[Evaluation_Space_Design.md](../Evaluation_Space_Design.md) §1.5、§2.3—2.4、§3—6维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 ## 表目录与关系
 
 | 表 | 用途 |
 | --- | --- |
-| [assessment_model](#assessment_model) | 基于教材提炼的整套评估标准 |
+| [assessment_model](#assessment_model) | 基于已发布领域模型的整套评估标准 |
 | [claim](#1-evaluationclaim) | Task评价定义身份 |
-| [claim_version](#2-evaluationclaim_version) | 判据及四方面的完整定义 |
+| [claim_version](#2-evaluationclaim_version) | 任务判据与已启用的方面规则 |
 | [evaluation_input](#3-evaluationevaluation_input) | 本次评价的固定取材与规则 |
 | [interpretation](#4-evaluationinterpretation) | AI对表现的解释候选 |
 | [evidence](#5-evaluationevidence) | 可追溯的逐分项证据 |
 | [belief_revision](#6-evaluationbelief_revision) | 一次正式数值处理的不可变记录 |
-| [belief_current](#7-evaluationbelief_current) | 每个方法×方面的当前值索引 |
+| [belief_current](#7-evaluationbelief_current) | 空间内每个 Claim 修订及方面的最近更新 |
 | [mastery_snapshot](#8-evaluationmastery_snapshot) | 授权发布的掌握状态快照 |
 | [mastery_head](#9-evaluationmastery_head) | 当前掌握快照 |
 | [goal_calculation_input](#10-evaluationgoal_calculation_input) | 目标结果的固定计算输入 |
@@ -53,12 +53,12 @@ erDiagram
         uuid belief_revision_id PK
     }
     evaluation__belief_current {
-        uuid scope_id PK
-        uuid claim_id PK
-        bigint claim_revision PK
-        uuid method_id PK
-        bigint method_version PK
-        text aspect_code PK
+        uuid scope_id
+        uuid claim_id
+        bigint claim_revision
+        uuid method_id "历史方法，可空"
+        bigint method_version "历史方法版本，可空"
+        text aspect_code
     }
     evaluation__mastery_snapshot {
         uuid snapshot_id PK
@@ -83,8 +83,8 @@ erDiagram
     evaluation__claim ||--o{ evaluation__belief_current : "claim_id"
     evaluation__claim ||--o{ evaluation__belief_revision : "claim_id"
     product__material_edition ||--o{ evaluation__assessment_model : extraction_id
-    evaluation__assessment_model ||--o{ evaluation__claim : model_id
-    evaluation__assessment_model ||--o{ product__learning_target_version : assessment_id
+    evaluation__assessment_model |o--o{ evaluation__claim : model_id
+    evaluation__assessment_model |o--o{ product__learning_target_version : assessment_id
     evaluation__claim ||--o{ evaluation__claim_version : "claim_id"
     evaluation__claim ||--o{ evaluation__evidence : "claim_id"
     evaluation__claim_version ||..o{ evaluation__evidence : "claim_id claim_revision"
@@ -119,14 +119,14 @@ Task评价定义身份。
 
 约束与关系：套内唯一 (model_id,task_id,task_version)，未绑定整套的定义另按 (task_id,task_version) 唯一；FK(claim_id,head_revision)→claim_version提交时检查；没有KC Claim。
 
-查询索引：主键、Task精确版本唯一键；(domain_id,task_id,task_version)。
+查询索引按标准内 Task 版本定位，单独的旧定义保留独立唯一性约束。同一 Task 可以出现在不同评估标准中。
 
 ## 2. `evaluation.claim_version`
 
 数据性质：事件生成的业务投影。正文类型及产生事件见[事件正文登记](../contracts/Event_Facts.md#3-事实正文与投影登记)；修改本行只能由已提交新事实的投影器执行，原始事件不可覆盖。
 
 
-判据及四方面的完整定义。
+整项任务的判据及启用的方面规则。
 
 主键：`(claim_id,revision)`。写入方式：只追加。
 
@@ -134,14 +134,14 @@ Task评价定义身份。
 | --- | --- | --- | --- | --- |
 | `claim_id` | `uuid` | 否 | 无 | Claim；主键组成字段；FK → `evaluation.claim.claim_id` |
 | `revision` | `bigint` | 否 | 无 | 从1递增；写入时比较预期修订，不以时间代替；主键组成字段 |
-| `definition` | `jsonb` | 否 | 无 | Evaluation§1.3 ClaimDefinition：Task、全部方法、独立的本层执行判据及四方面规则；引用判据在本快照内解析 |
+| `definition` | `jsonb` | 否 | 无 | ClaimDefinition 固定 Task 版本、criteria、aspects 和 aspect_rules。任务级 methods 为空数组。方法级历史规则按保存时的定义读取 |
 | `gaps` | `jsonb` | 否 | '[]'::jsonb | Issue[]，未齐全可草稿不可正式应用 |
 | `request_ref` | `text` | 否 | 无 | 创建本修订的幂等请求引用 |
 | `actor_ref` | `jsonb` | 否 | 无 | 实际管理员、学生或服务身份，不能用模型声称的身份；Ref，见总册§3 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
 
-约束与关系：同一Claim修订不改；目标选哪些方法，Claim不勾选方法。
+Claim 修订不可改写。选入学习目标后带入该修订的全部启用方面。
 
 查询索引：source_event_id；主键及上述唯一键；其他索引遵循总册§3。
 
@@ -185,7 +185,7 @@ AI对表现的解释候选。
 | `input_ref` | `uuid` | 否 | 无 | 固定输入；FK → `evaluation.evaluation_input.input_id` |
 | `ai_call_ref` | `jsonb` | 否 | 无 | AI调用与候选；Ref，见总册§3 |
 | `contract_ref` | `jsonb` | 否 | 无 | 解释输出Schema/提示合同版本；Ref，见总册§3 |
-| `candidate` | `jsonb` | 否 | 无 | Evaluation§2.4：candidates[]、unattributed[]、covered_scopes[]；含固定候选编号、方法原文、判据结果和范围出处 |
+| `candidate` | `jsonb` | 否 | 无 | 本次评价的解释候选、判据结论及出处。历史方法候选沿提交时的范围读取 |
 | `validation` | `jsonb` | 否 | 无 | 来源、Schema、候选边界及冲突检查的逐项结果 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
@@ -211,9 +211,9 @@ AI对表现的解释候选。
 | `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id |
 | `claim_id` | `uuid` | 否 | 无 | Claim身份；FK → `evaluation.claim.claim_id` |
 | `claim_revision` | `bigint` | 否 | 无 | 采用的Claim修订 |
-| `method_id` | `uuid` | 否 | 无 | Solution身份；逻辑引用domain.object_identity |
-| `method_version` | `bigint` | 否 | 无 | Solution精确版本 |
-| `aspect_code` | `text` | 否 | 无 | 标准code：independent、understanding、transfer、retention；引用Claim已定义code，新增方面不可自动套用算法 |
+| `method_id` | `uuid` | 是 | 无 | 任务级为空，历史记录指向 Solution 身份 |
+| `method_version` | `bigint` | 是 | 无 | 与 method_id 同时为空或同时取值 |
+| `aspect_code` | `text` | 否 | 无 | 当前写 independent、understanding、transfer 中的已启用方面。retention 只读旧记录 |
 | `source_kind` | `text` | 否 | 无 | answer 或 teaching |
 | `source_id` | `uuid` | 否 | 无 | 作答或稳定教学机会身份 |
 | `execution_checks` | `jsonb` | 否 | 无 | Evaluation§2.4：criterion_id、met/not_met/unknown、source_spans、reason |
@@ -229,7 +229,7 @@ AI对表现的解释候选。
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
 
-约束与关系：UQ(scope_id,claim_id,claim_revision,method_id,method_version,aspect_code,source_kind,source_id)；FK(claim_id,claim_revision)→claim_version；重复片段不重复更新。
+同一 Claim 修订与方面在同一空间对同一来源最多计证一次。任务级由 `evaluation_task_evidence_source` 对 `(scope_id,source_kind,source_id,claim_id,claim_revision,aspect_code) WHERE method_id IS NULL` 保证唯一。方法级保留含 method_id、method_version 的原唯一约束。外键 (claim_id,claim_revision) 引用 claim_version。
 
 查询索引：source_event_id；主键、来源分项唯一键；(scope_id,claim_id,claim_revision,method_id,method_version,aspect_code)；input_ref。
 
@@ -248,9 +248,9 @@ AI对表现的解释候选。
 | `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id |
 | `claim_id` | `uuid` | 否 | 无 | Claim身份；FK → `evaluation.claim.claim_id` |
 | `claim_revision` | `bigint` | 否 | 无 | 采用的Claim修订 |
-| `method_id` | `uuid` | 否 | 无 | Solution身份；逻辑引用domain.object_identity |
-| `method_version` | `bigint` | 否 | 无 | Solution精确版本 |
-| `aspect_code` | `text` | 否 | 无 | 标准code：independent、understanding、transfer、retention；引用Claim已定义code，新增方面不可自动套用算法 |
+| `method_id` | `uuid` | 是 | 无 | 任务级为空，历史记录指向 Solution 身份 |
+| `method_version` | `bigint` | 是 | 无 | 与 method_id 同时为空或同时取值 |
+| `aspect_code` | `text` | 否 | 无 | 当前写 independent、understanding、transfer 中的已启用方面。retention 只读旧记录 |
 | `previous_revision_id` | `uuid` | 是 | 无 | 此前本分项更新；首次为空；FK → `evaluation.belief_revision.belief_revision_id` |
 | `evidence_ref` | `uuid` | 否 | 无 | 本次证据；FK → `evaluation.evidence.evidence_id` |
 | `update_kind` | `text` | 否 | 无 | observation、learning_transition；仅真实数值更新形成修订 |
@@ -268,32 +268,32 @@ AI对表现的解释候选。
 
 约束与关系：UQ(evidence_ref)；未决、不适用、重复来源和有效L=0不创建数值修订，由Evidence/批结果保留原因；数值前后及使用参数固定，不按LLM置信度代入。
 
-查询索引：source_event_id；主键、evidence_ref唯一键；(scope_id,claim_id,claim_revision,method_id,method_version,aspect_code,created_at)；previous_revision_id。
+查询历史时，方法为空的记录可用 `evaluation_task_belief_history`，索引列为 scope_id、claim_id、claim_revision、aspect_code、created_at。历史方法分项沿用带方法版本的索引。每个 evidence_ref 唯一。
 
 ## 7. `evaluation.belief_current`
 
 数据性质：确定性派生索引；来源和重建规则见[事件正文§3.1](../contracts/Event_Facts.md#31-派生索引与控制数据)。不保存独立历史事实。
 
-每个方法×方面的当前值索引。
+空间内最近一次数值更新形成的索引。查询当前掌握度时，按同一时点计算各已启用方面的衰减值。读取和暂缓复测均不新增修订。
 
-主键：`(scope_id,claim_id,claim_revision,method_id,method_version,aspect_code)`。写入方式：可更新派生索引。
+0053 已撤销旧复合主键。`UNIQUE NULLS NOT DISTINCT (scope_id,claim_id,claim_revision,method_id,method_version,aspect_code)` 使两个方法字段均为空的同一任务分项也只能有一行。写入时更新该行的最新修订指针。
 
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
-| `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id；主键组成字段 |
-| `claim_id` | `uuid` | 否 | 无 | Claim身份；主键组成字段；FK → `evaluation.claim.claim_id` |
-| `claim_revision` | `bigint` | 否 | 无 | 采用的Claim修订；主键组成字段 |
-| `method_id` | `uuid` | 否 | 无 | Solution身份；逻辑引用domain.object_identity；主键组成字段 |
-| `method_version` | `bigint` | 否 | 无 | Solution精确版本；主键组成字段 |
-| `aspect_code` | `text` | 否 | 无 | 标准code：independent、understanding、transfer、retention；引用Claim已定义code，新增方面不可自动套用算法；主键组成字段 |
+| `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id；唯一键组成字段 |
+| `claim_id` | `uuid` | 否 | 无 | Claim身份；唯一键组成字段；FK → `evaluation.claim.claim_id` |
+| `claim_revision` | `bigint` | 否 | 无 | 采用的Claim修订；唯一键组成字段 |
+| `method_id` | `uuid` | 是 | 无 | 任务级为空，历史记录指向 Solution 身份 |
+| `method_version` | `bigint` | 是 | 无 | 与 method_id 同时为空或同时取值 |
+| `aspect_code` | `text` | 否 | 无 | 当前写 independent、understanding、transfer 中的已启用方面。retention 只读旧记录 |
 | `current_revision_ref` | `uuid` | 否 | 无 | 当前更新；FK → `evaluation.belief_revision.belief_revision_id` |
 | `p_obs` | `double precision` | 是 | 无 | 最新观测概率；从未合格观测为空；有限数且0≤p≤1 |
-| `p_current` | `double precision` | 否 | 无 | 含获准学习转移的当前预测；有限数且0≤p≤1 |
+| `p_current` | `double precision` | 否 | 无 | 写入时的预测值，保留历史学习转移的语义。任务级实时展示从 p_obs 与 last_observed_at 计算 |
 | `last_observed_at` | `timestamptz` | 是 | 无 | 最近观测时间 |
 
-约束与关系：FK(claim_id,claim_revision)→claim_version；不存一个覆盖全部方法的总概率；无行按固定先验读取，不伪造已观测。
+外键 (claim_id,claim_revision) 指向 claim_version。各方面概率分别保存。Task 均值在读取时计算，全部未测时仍显示未知，保持通过衰减和到期复测体现。
 
-查询索引：主键及上述唯一键；其他索引遵循总册§3。
+该表使用上述唯一索引定位当前行，查询历史沿 current_revision_ref 回溯。
 
 ## 8. `evaluation.mastery_snapshot`
 
@@ -355,7 +355,7 @@ AI对表现的解释候选。
 | `adoption_ref` | `uuid` | 否 | 无 | Product的采用依据 |
 | `mastery_snapshot_ref` | `uuid` | 是 | 无 | 采用掌握快照；无快照时为空；FK → `evaluation.mastery_snapshot.snapshot_id` |
 | `mastery_publication_seq` | `bigint` | 否 | 0 | 快照序号；无快照为0 |
-| `evidence_coverage` | `jsonb` | 否 | 无 | Evaluation§4：分项观测及目标条件所需依据；保持时间来自服务端 |
+| `evidence_coverage` | `jsonb` | 否 | 无 | 各方面观测及目标依据，发生时刻取服务端记录 |
 | `calculation_rule_ref` | `text` | 否 | 无 | 目标派生规则版本；M1全局阈值0.90 |
 | `planned_result_id` | `uuid` | 否 | 无 | 预分配本次goal_evaluation身份 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -381,7 +381,7 @@ AI对表现的解释候选。
 | `trigger_event_id` | `uuid` | 否 | 无 | 唯一触发事实；逻辑引用 runtime.events.event_id |
 | `input_ref` | `uuid` | 否 | 无 | 固定计算输入；FK → `evaluation.goal_calculation_input.input_id` |
 | `target_basis_ref` | `uuid` | 否 | 无 | 本次Product目标依据 |
-| `result` | `jsonb` | 否 | 无 | Evaluation§4.4的逐目标项、方法/方面状态、总状态及依据正文；响应中的current_state_applied取同名列，不在JSON重复存一份 |
+| `result` | `jsonb` | 否 | 无 | 计算时的逐 Task、逐方面状态、证据及整体结论。实时查询计算当前值，历史快照保留计算时语义 |
 | `previous_current_ref` | `uuid` | 是 | 无 | 保存前可比的当前结果；FK → `evaluation.goal_evaluation.goal_evaluation_id` |
 | `current_state_applied` | `boolean` | 否 | false | 此次提交是否实际推进当前结果；旧目标、旧快照或already_current均为false，随后变化不回改 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -427,7 +427,7 @@ AI对表现的解释候选。
 
 查询索引：主键及上述唯一键；其他索引遵循总册§3。
 
-## 14. E05 迁移
+## 评价相关迁移
 
 | 迁移 | 表或索引 |
 | :--- | :--- |
@@ -435,8 +435,11 @@ AI对表现的解释候选。
 | `0039_evaluation_interpretation` | 模型解释和程序核对结果，每份输入保存一次 |
 | `0040_evaluation_mastery` | Evidence、Belief 修订与当前索引、掌握快照与当前引用 |
 | `0041_evaluation_progress` | 空间顺序游标和当前来源。开发环境从迁移前最后一条事实开始接收后续评价 |
+| `0044_book_models` | 评估标准与 Claim、学习目标修订的归属 |
+| `0053_task_aspect_evidence` | 无方法的任务证据、掌握修订和当前分项的可空字段与唯一性 |
 
-## assessment_model
+<a id="assessment_model"></a>
+## 14. `evaluation.assessment_model`
 
 | 字段 | 类型 | 约束与含义 |
 | :--- | :--- | :--- |
@@ -446,7 +449,7 @@ AI对表现的解释候选。
 | number | integer | 正整数，同一提炼内唯一的版本序号 |
 | revision | integer | 正整数，每次草稿保存或发布递增 |
 | status | text | draft 或 published |
-| claims | jsonb | 数组，逐任务保存方法、正反例判据、证据不足及四方面要求 |
+| claims | jsonb | 每个 Task 一份 TaskStandard。performance 保存达标、不达标、无法判断的判据及各启用方面的证据要求。methods 仅供历史标准 |
 | created_at | timestamptz | 非空，首次创建时间 |
 | source_event_id | uuid | 非空，指向本次完整快照的来源事件 |
 
@@ -463,3 +466,4 @@ AI对表现的解释候选。
 | v0.5 | 2026-11-23 | 登记 E05 实际迁移及解释字段 |
 | v0.6 | 2026-11-28 | 登记评估套及套内 Claim 唯一键。 |
 | v0.7 | 2026-12-03 | Task 方面的证据键 |
+| v0.8 | 2026-12-11 | 对齐任务级 Claim、0053 分项唯一约束及证据去重，区分历史与实时概率。 |

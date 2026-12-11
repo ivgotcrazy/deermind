@@ -13,6 +13,7 @@ import {
   ElMessageBox,
   ElDialog,
   ElInput,
+  ElLink,
   ElOption,
   ElSelect,
   ElTable,
@@ -41,6 +42,7 @@ const loadingBooks = ref(true);
 let listRequest: AbortController | undefined;
 const bookCursor = ref<string>();
 const selected = ref<MaterialDetail>();
+const linkedCourse = ref<components['schemas']['CourseRow']>();
 const dialog = ref(false);
 const deleteDialog = ref(false);
 const bookViews = [
@@ -53,7 +55,7 @@ const bookViews = [
 const bookView = ref<(typeof bookViews)[number]['id']>(
   new URLSearchParams(window.location.search).has('bank_tree')
     ? 'bank'
-    : new URLSearchParams(window.location.search).has('extraction')
+    : ['tree', 'extraction'].some((key) => new URLSearchParams(window.location.search).has(key))
       ? 'work'
       : 'files',
 );
@@ -380,9 +382,18 @@ onMounted(async () => {
       : new URLSearchParams(window.location.search).get('textbook');
     if (book) {
       await show(book);
+      const record = selected.value?.textbook;
+      if (!course && record?.domain_id && record.course_id) {
+        const courses = await get('/api/m1/course-catalog', {
+          session,
+          signal: lifecycle.signal,
+          query: { domain: record.domain_id },
+        });
+        linkedCourse.value = courses.find((c) => c.course_id === record.course_id);
+      }
     }
   } catch (cause) {
-    error.value = message(cause, '无法加载教材管理。');
+    error.value = message(cause, '无法读取课程教材。');
   }
 });
 onBeforeUnmount(() => {
@@ -392,23 +403,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="admin-editor material-workspace" aria-label="教材管理">
+  <section class="admin-editor material-workspace" aria-label="课程教材">
     <nav v-if="!hasBook && !course" class="admin-crumb" aria-label="面包屑">
-      <span aria-current="page">教材管理</span>
+      <ElLink type="primary" href="/admin/#domain">领域管理</ElLink>
     </nav>
     <nav v-if="!course && selected" aria-label="面包屑" class="admin-crumb">
-      <ElButton
-        aria-label="返回教材列表"
-        :disabled="busy"
-        @click="
-          selected = undefined;
-          resultNotice = '';
-          loadBooks();
-        "
-      >
-        教材管理
-      </ElButton>
-      / <span aria-current="page">{{ selected.textbook.metadata.title }}</span>
+      <ElLink type="primary" href="/admin/#domain">领域管理</ElLink>
+      <template v-if="selected.textbook.domain_id">
+        /
+        <ElLink
+          type="primary"
+          :href="'/admin/#domain?domain=' + encodeURIComponent(selected.textbook.domain_id)"
+          >{{ domainNames.get(selected.textbook.domain_id) ?? '所属领域' }}</ElLink
+        >
+      </template>
+      /
+      <span aria-current="page">{{ linkedCourse?.name ?? selected.textbook.metadata.title }}</span>
     </nav>
     <p v-if="resultNotice && (!selected || bookView === 'files')" role="status">
       {{ resultNotice }}
@@ -562,7 +572,6 @@ onBeforeUnmount(() => {
       <EditionWorkspace
         v-else-if="bookView !== 'bank'"
         :key="selected.textbook.textbook_id"
-        :course-id="selected.textbook.course_id"
         :view="bookView"
         :book-title="selected.textbook.metadata.title"
         :book="selected.textbook.textbook_id"

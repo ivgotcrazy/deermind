@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { enterCourse } = require('./select-course.cjs');
+const { enterCourse, finishActivity } = require('./select-course.cjs');
 
 const origin = process.env.M1_TEST_DOMAIN_ORIGIN;
 const out = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
@@ -18,7 +18,7 @@ async function run() {
     await page.getByLabel('账号').fill(process.env.M1_TEST_DOMAIN_STUDENT_LOGIN);
     await page.getByLabel('密码').fill(process.env.M1_TEST_DOMAIN_STUDENT_PASSWORD);
     await page.getByRole('button', { name: '登录' }).click();
-    await page.getByRole('button', { name: '退出登录' }).waitFor();
+    await page.getByRole('button', { name: /^(选择|切换)学习空间$/ }).waitFor();
     const scope = await enterCourse(page, /E04 合成教材/);
     const session = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const headers = {
@@ -32,23 +32,16 @@ async function run() {
       assert.ok(response.ok(), await response.text());
       return (await response.json()).current;
     }
-    async function finish() {
-      const returned = page.waitForResponse(
-        (item) => item.url() === root + '/activity-actions' && item.request().method() === 'POST',
-      );
-      await page.getByRole('button', { name: '结束活动', exact: true }).click();
-      const response = await returned;
-      assert.equal(response.status(), 200, await response.text());
-      return (await response.json()).result.current;
-    }
     let before = await current();
-    while (before.current_activity && before.current_round?.state !== 'open')
-      before = await finish();
+    while (
+      before.current_activity &&
+      before.current_activity.type !== 'free_chat' &&
+      before.current_round?.state !== 'open'
+    )
+      before = await finishActivity(page, scope, headers);
     if (!before.current_round) {
-      await page
-        .getByRole('region', { name: '学习对话' })
-        .getByRole('button', { name: '准备检测', exact: true })
-        .click();
+      await page.getByLabel('输入消息').fill('按当前学习目标开始正式检测。');
+      await page.getByRole('button', { name: '发送', exact: true }).click();
       const confirm = page.getByRole('button', { name: '确认并开始' }).last();
       await confirm.waitFor({ timeout: 200_000 });
       await confirm.click();
@@ -97,7 +90,7 @@ async function run() {
       },
     });
     assert.equal(stale.status(), 409, await stale.text());
-    const after = await finish();
+    const after = await finishActivity(page, scope, headers);
     assert.equal(after.current_activity.activity_ref.activity_id, child.parent_id);
     assert.equal(after.current_round.state, 'closed');
     assert.equal(after.current_round.round_ref.id, before.current_round.round_ref.id);

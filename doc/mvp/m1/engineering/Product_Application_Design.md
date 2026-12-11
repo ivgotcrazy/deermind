@@ -1,28 +1,28 @@
 # M1 产品业务设计
 
-> **版本**：v0.47<br>
-> **状态**：登录与账号事实已按增量接线；其他能力及待确认项见实施计划<br>
+> **版本**：v0.48<br>
+> **状态**：设计已按课程能力模型修订，待评审。实施进度见[交付计划](Delivery_Plan.md)<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计写作规范](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-29<br>
-> **修订说明**：目标草稿自动保存，发布后只读，删除时检查学习空间。<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：修订课程工作台、整项任务选择、目标检查与发布、空间采用和复测交接<br>
 
-本文设计教材准备、学习目标、学习空间和账号关系等产品业务，说明这些业务如何调用核心Space。教材助手归本模块管理，个人能力与目标达成计算仍由Evaluation负责；共同输入见[工程入口§2](README.md#2-设计输入与历史参考)。学习用时统计与提醒后置，不作为M1模块或验收条件。
+Product 管理账号、课程与教材、教材内容版本、领域模型提炼过程、学习目标发布和学习空间采用。领域成员、课程题库由 Domain 管理，评估标准和个人掌握度由 Evaluation 管理，教学活动由 Interaction 管理。共同规则见[内容与模型规格](../design/Content_and_Model_Reference.md)。
 
-**事件事实源。** 教材输入、助手输出、候选、采用、章节关联、目标与空间变更先成为完整事件，再同事务生成Product查询数据。消费者处理Domain通知时保存自己的派生事实；不改生产方事件。字段及投影登记只在[事件正文合同](contracts/Event_Facts.md)维护；本稿中的“保存业务对象”均指共同短事务内由事件生成投影。
+**事件事实源。** 每项正式保存将业务事实与相应投影在同一短事务中提交，跨模块调用通过明确端口协调。原页、版本、采用及空间事件可沿固定引用追溯。消息消费保留生产方原文。参见[事件正文合同](contracts/Event_Facts.md)。
 
-**源码落点。** `server/src/deermind/product/`承载identity、materials、targets、courses和learning_spaces；教材AI能力位于operations/converse_material_assistant。公开合同、私有存储、投影及依赖规则见[源码组织§3—4](Source_Organization.md#3-后端源码)；HTTP按[OpenAPI合同](API_and_Message_Design.md#7-openapi与可执行合同)导出，本文继续维护业务行为。
+**源码落点。** `server/src/deermind/product/` 下的 `accounts`、`materials`、`learning` 分别承载账号、教材准备和学习业务，传输合同见[Product API](contracts/Product_API.md)。
 
 ## 1. 业务对象与模块组织
 
-本文件维护产品业务处理合同；只有教材助手持续对话属于AI Operation。账号、上传、候选采用、章节关联、目标及空间维护是普通API／消息处理。它们可以调用已有查询或安排AI能力，但不因多步骤而各建OperationRun。共用边界见[系统底座§1.3](System_Foundation_Design.md#13-operationstep与operationrun)。本批补最小认证及授权来源，目标、应用与选用合同保持；字段和提交方案为待审详细稿。
+教材解析、独立读图核对、领域模型起草和提炼依据复核属于需要 AI 的工作。账号、文件接收、草稿编辑、目标检查与发布、空间选用由程序执行。模型只提供候选和判断依据，录入、发布、授权及引用一致性由程序核对。见[AI 底座](AI_Foundation_Design.md)。
 
 | 对象／责任 | 本模块拥有的数据与边界 |
 | --- | --- |
 | 账号与使用条件 | 固定管理员／学生身份、必要监护确认；产品业务对接认证组件，底座执行授权检查，M1不建设完整账号权限平台或家长产品 |
-| 教材与导入 | 原文件引用、教材信息、章节目录、助手对话、内容候选及采用；原件不被候选覆盖 |
-| 领域交接 | 保存待入库提交及来源有效性；Domain订阅请求后维护其待办、模板、知识和实例，本模块不写Domain私有数据 |
-| 目标与采用 | 章节→Task／Solution关联、目标定义、应用结果与空间当前引用；Claim及个人判断归Evaluation |
+| 课程、教材与导入 | 每门课程绑定一本所属教材。管理原件、页码、语义内容树、裁图及核对记录 |
+| 领域交接 | 教材内容发布时调用 Domain 收录本课原题。领域模型单独提炼、核对和发布，按章节保存成员来源 |
+| 目标与采用 | 固定课程、教材内容、领域模型、评估标准、所选任务和四类活动指引。个人判断通过 Evaluation 查询 |
 | 学习空间 | 学生所有权、选用教材／目标、采用记录；持续对话与活动归Interaction，Evidence／Belief与目标达成归Evaluation |
 
 ### 1.1 共用入参与类型
@@ -35,10 +35,10 @@
 | `AccountInput` | `login_identifier:string, display_name:string`；学生另需`guardian:{existing_ref:Ref? , verified_identity_ref:Ref}, verification_ref:Ref` | guardian无existing_ref时按已核实身份建立必要监护记录，不开通家长应用。凭据使用`CredentialProof`／`CredentialReset`受保护对象，格式由认证设计确定，不入普通事件 |
 | `ConfirmationInput` | `student_id:ID, kind:enum, notice_ref:Ref, decision:enum, occurred_at:timestamp, source_ref:Ref` | kind为`guardian_consent`／`student_assent`；decision为`accepted`／`declined`／`pending`，分别表示同意／未同意／待确认，不把缺值当同意 |
 | `MaterialInput` | `domain_ref:Ref, title:string, source:string, files:MaterialFile[]`非空；`edition:string?` | MaterialFile含`receipt:FileReceipt, original_name:string, order:int`；收据固定文件引用、真实媒体类型、大小和hash，见基础设施§2.3；文件内分页保留顺序，版权页未知如实留空 |
-| `MaterialSelection` | `import_id:ID, scope:batch|chapter|content, basis_revision:Revision, source_refs:Ref[]` | chapter／content需对应对象引用；引用按本次明确请求确定，浏览位置不能自动替代选区 |
-| `CandidateRef` | `candidate_id:ID, candidate_revision:Revision, basis_revision:Revision` | 内容为KC／TaskInstance及题内参考解法候选；图表和公式随所属元素，参考解法必须归属于题目；结构语义见[内容规格§3.1](../design/Content_and_Model_Reference.md#31-提取什么以及怎样保存图表和来源) |
+| `MaterialSelection` | `import_id:ID, scope:batch\|chapter\|content, basis_revision:Revision, source_refs:Ref[]` | chapter／content需对应对象引用；引用按本次明确请求确定，浏览位置不能自动替代选区 |
+| `CandidateRef` | `candidate_id:ID, candidate_revision:Revision, basis_revision:Revision` | 早期教材助手兼容入口使用 KC、TaskInstance 及题内参考解法候选；图表和公式随所属元素，参考解法必须归属于题目；结构语义见[内容与模型规格](../design/Content_and_Model_Reference.md) |
 | `GoalItem` | §4.2.1定义 | 目标内条目，不是独立“学习要求”实体；Claim按精确Task版本核对 |
-| `ApplicationRef` | 不可变应用结果引用 | 固定教材、目标、Domain、章节方法、Claim、活动定义及逐行为可用条件；不是新增课程模型 |
+| `ApplicationRef` | 不可变应用结果引用 | 标识已发布目标所对应的课程快照，固定章节、Task、Claim 修订、活动指引及使用限制 |
 
 既有入参与动作族保留为待审合同；编号条目说明处理次序，不统一当作持久Step。只有AI Operation中需要恢复的步骤按执行合同保留身份；普通函数、查询和短事务按自身提交边界处理，不逐项进入Agent框架。
 
@@ -46,7 +46,7 @@
 
 调用授权按[总体§6.6.1](System_Design.md#661-最小调用授权矩阵)细化；内部Space身份不冒充管理员。账号模块不因为维护身份而获得修改评价结果或私有Agent记忆的权限。
 
-依据：[PRD R01](../PRD.md#31-初次启动与试用账号m1-r01)、[R17](../PRD.md#51-谁定义谁产生谁可以修改m1-r17)。真实学习输入前必须核对使用条件；登录成功不代表必要确认已经完成。
+依据：[PRD R01](../PRD.md)、[R17](../PRD.md)。真实学习输入前必须核对使用条件；登录成功不代表必要确认已经完成。
 
 本轮确认的最小范围：试用账号提前创建并统一发放、简单登录、固定学生／管理员角色、学生仅访问自己的学习空间，以及Agent／后台任务的受限身份。必要的监护与使用确认记录保留。
 
@@ -167,13 +167,22 @@ csrf_token是会话绑定的防伪值，不是登录凭据；作为受限字段�
 
 ## 3. 教材助手与内容准备
 
-整本教材有两次独立发布。管理员先发布内容树，再基于该树生成和发布教学提炼。创建或修订目标时，选择本教材已发布的提炼和其下已发布的评估套，并在套内指定 Claim。已有空间按原目标版本读取。教材可先登记再导入原件，发布提炼时一并保存该版本的领域定义。版本写入与查询见[Product API](contracts/Product_API.md)，两个版本的管理流程见[教材专题 §4](../design/Material_Content_and_Learning_Map.md#4-待确认事项与讨论记录)。
+### 3.0 课程教材工作台
 
-依据：[PRD R02–03](../PRD.md#32-批量导入教材m1-r02)。本节管理员操作记录归教材业务，不写成学生空间聊天或能力Evidence。
+管理端按领域进入课程。课程与教材一对一，初次可以先登记教材再上传原件。课程独享领域模型和题库，跨课程使用同名章节或知识不共享身份。版本和核对交互见[教材内容与领域模型](../design/Material_Content_and_Learning_Map.md)。
 
-教材助手Operation决定取用哪些原件、对话、候选及采用记录，组装上下文并保存需要保留的记忆。共同边界见[总体§3.4](System_Design.md#34-agent上下文和记忆)，本模块的材料、工具和恢复合同见§3.4。
+| 入口与状态 | 处理 | 失败与恢复 |
+| --- | --- | --- |
+| 教材原件 | 按批接收文件，稳定标识原页及页序。允许按权限查看原件。该操作不自动发布内容 | 逐批保留请求收据和原件来源，补页使用新引用 |
+| 教材内容 | 创建解析版本并显示进度。独立读原页清点必需内容，解析节点、关系与图表，再对照清单和裁图。管理员在树中核对、补充或修正 | 解析错误显示在对应版本行。处理中的版本拒绝编辑，失败版本可删除。重试请求先明确原请求结果 |
+| 发布教材内容 | 核对版本、节点结构、未完成修改和阻断性问题。同一事务调用 Domain 收录课程原题，保留完整小问和题图来源 | 独立图文核对提示随来源保存，与结构性阻断问题区分。入库缺判定依据时题目保持待核验 |
+| 领域模型 | 从已发布教材内容生成单元草稿。知识、任务分别展示入选依据、各条判断及教材出处。针对具体任务的待核对项在任务内处理 | 检查主章节来源、复用来源、知识配对、依赖环和评估要求。未处理的阻断性模型核对项须先完成 |
+| 发布领域模型 | 事务内核对所选来源并调用 Domain 写入 KC 和 Task，保存按章节展开的任务来源 | 无须静态配题。发布后只读，复制产生独立草稿，原评估标准继续引用原版 |
+| 删除版本 | 对教材导入加锁并复查预期修订、活动任务和下游使用 | 教材内容已有有效模型引用，或模型已有评估标准（含草稿）或目标版本引用时，返回 `edition_in_use` 并指出占用者 |
 
-教材解析与纠错按[总体§6.1.2](System_Design.md#612-教材agent解析与对话修正)由教材Agent通过多模态模型API完成，M1不单独接入OCR。管理员通过对话指出问题，Agent查看对应原页和当前内容后提出修正候选；不增加手工内容编辑器。候选采用、领域入库、章节关联和课程应用是四次不同的业务提交，任何一步成功都不代替后一步。
+**结构和提炼的责任。** 内容树用语义短名、类型、正文及原页定位保留教学结构。例题和练习的题干、小问、原解与必要图示分别归属。教学用途的原理讲解保留推导依据。独立原页核对只提示疑点，发布后的版本按当时记录回看。KC 以本单元实际教授的概念、关系、规律或原理为范围。Task 由跨题可观察表现确定。提炼保留知识与任务各自的判断记录，编辑不应把人工修订冒充初次自动提取。
+
+程序按 [教材版本处理](../../../../src/m1/server/src/deermind/product/materials/editions.py) 和 [领域模型组装](../../../../src/m1/server/src/deermind/product/materials/teaching_model.py) 保护版本。§3.1—3.3 描述接收、元数据和导入操作。§3.4—3.9 专述早期教材助手候选及手动入库的兼容合同，其对话式采用、方法、父题待办等步骤不作为新课程发布前置条件。
 
 ### 3.1 `product.receive_material`：接收整批或补充材料
 
@@ -195,7 +204,7 @@ E02-07接线教材列表、原件清单及下载。原件位置由文件内页�
 
 ### 3.2 `product.save_material_metadata`：补录教材基本信息
 
-**调用与合同。** 管理员提交`textbook_id, expected_revision, metadata_patch`；patch仅含书名、来源说明、已核实版次／版权页引用，不接收解析内容、Domain替换或章节方法配置。输出新基本信息修订。
+**调用与合同。** 管理员提交`textbook_id, expected_revision, metadata_patch`；patch仅含书名、来源说明、已核实版次／版权页引用，不接收解析内容、Domain替换或任务与评估要求。输出新基本信息修订。
 
 1. 核对对象及字段白名单，未知版次保持空值。
 2. 比较并发修订，保存指定字段及`MaterialMetadataSaved`事件。
@@ -216,6 +225,8 @@ E02-07接线教材列表、原件清单及下载。原件位置由文件内页�
 **恢复与验收。** 重复删除返回原收据；应用状态已变化则拒绝。验收旧助手候选不能在删除后采用，已入库定义、实例及其他教材不受影响。原文件物理保留／销毁不由此操作决定。
 
 ### 3.4 `product.converse_material_assistant`：持续对话解析与纠错
+
+**旧版助手接口。** 下述输入及 §3.5—3.9 的候选、转交和测试仅用于此接口。当前教材工作台通过内容树和领域模型草稿直接编辑与发布，见 §3.0。
 
 **调用与合同。** 管理员提交`request_id, import_id, message:string`；可选`selection:MaterialSelection, previous_batch_ref, supplementary_file_refs[]`。显式引用固定版本，文字可以明确指定“整本”“第49—50页”等范围。浏览位置不是引用；没有选区但请求已明确时可以执行，只有范围含糊时才询问。返回受理收据，完成后可取得助手答复、补充问题或候选批。
 
@@ -293,10 +304,10 @@ sequenceDiagram
 
 | 字段 | 类型／条件 | 程序检查 |
 | --- | --- | --- |
-| `outcome` | `proposal|needs_input|reply`／必需 | proposal至少含一项changes或catalog_changes；needs_input含可回答的问题；reply只用于说明已有内容，不宣称修改成功 |
+| `outcome` | `proposal\|needs_input\|reply`／必需 | proposal至少含一项changes或catalog_changes；needs_input含可回答的问题；reply只用于说明已有内容，不宣称修改成功 |
 | `reply` | string／必需 | 给管理员的简短说明；技术失败由执行层返回，不让模型伪造成功答复 |
 | `changes` | Change数组，可空 | 每项有局部编号、章节编号、标题、正文、理由及`replaces`。`replaces`只能取本轮引用批次中的同类型候选身份，程序据此追加修订 |
-| `content` | RichContent／每项必需 | `kind=kc|task_instance|reference`对应 definition、statement、reference；题内参考使用本批父题的`parent_key`。题目可另有`teaching_aids` |
+| `content` | RichContent／每项必需 | `kind=kc\|task_instance\|reference`对应 definition、statement、reference；题内参考使用本批父题的`parent_key`。题目可另有`teaching_aids` |
 | `retire` | 候选ID数组，缺省为空 | 仅在管理员明确希望撤下重复或错误内容时填写，目标限本次引用批次。未列出且未替换的候选保持原状 |
 | `catalog_changes` | 目录候选数组，可空 | 每项给出局部编号、名称、顺序和已提供页；修正沿用同名章节身份。章节题目和方法的采用由独立操作完成 |
 | `coverage` | 页／元素处理清单／proposal必需 | 记录已处理、缺失、读不清和明确不提取的内容及理由；跨页问题须闭合，不以进度100%证明无遗漏 |
@@ -421,96 +432,79 @@ Domain持有已入库内容的结构化副本，Product继续拥有原件、采�
 
 ## 4. 章节关联、目标定义与课程应用
 
-依据：[PRD R04–05](../PRD.md#34-维护领域处理入库并关联章节m1-r04)、[R08](../PRD.md#38-检查应用与更新m1-r08)及[内容规格§3.7](../design/Content_and_Model_Reference.md#37-课程应用结果与学生选用交接)。保存草稿、确认应用与学生采用是不同提交，不用一个成功标志代替。
+依据见[产品需求](../PRD.md)和[业务定义](../design/Content_and_Model_Reference.md)。管理端将学习目标作为独立入口。课程及教材确定内容范围，评估标准与活动指引共同定义目标的运行依据。
 
 ### 4.1 `product.save_chapter_association`：添加、编辑或取消章节关联
 
-**调用与合同。** 管理员提交`request_id, action=add|update|remove, textbook_id, chapter_id`。add带`task_ref, method_refs:Ref[]`及读取时的chapter_revision；update／remove带association_id及expected_revision（该关联修订），update另带非空method_refs。Task身份及版本从原关联读取；换用另一Task须明确新建关联，不能借编辑方法更换Task。输出已保存的关联修订及所选方法直接汇总去重的只读KC；不接收直接KC关联。
+当前课程的章节关联在发布领域模型时由程序从任务的主教学来源和复用出处派生。同一任务可能出现在多个章节，章节数量不增加 Task、Claim 或掌握度的数量。`save_chapter_association` 是旧教材的独立维护接口，按方法选择的历史关联只解释原记录。
 
-1. 页面从Domain公开读取所选Task及直接方法；这次读取只供选择，不是最终保存许可。add／update至少一法，每项引用必须是该Task固定版本实际包含的Solution。
-2. 最终短事务先鉴权与去重，锁定教材对应导入并核对章节／关联修订；add拒绝同章同Task身份重复，update不能修改已取消关系，remove只将本章关联标为无效并递增修订，不删领域对象。
-3. add／update在同事务中调用[Domain引用保护端口](Domain_Space_Design.md#67-模块端口与消息交接)，确认同领域、对象身份可用及精确方法关系；程序使用该结果汇总KC，不接受浏览器自报知识。remove不要求旧Domain引用仍可建立新关联，否则会无法取消已失效关系。
-4. 保存章节关联、`ChapterAssociationSaved`事件及请求结果，共同提交；本次失败全部回滚。原已应用采用记录不被草稿改写，目标缺口在重新检查时按新关联核对，不直接重算个人状态。
+1. 对每个 Task 固定当前模型版本、主章节和原文节点。复用出处须能沿内容树回到有效章节。
+2. 按章节输出任务来源，知识任务带同版知识引用，综合任务保留前置依赖，任务级方法列表为空。
+3. 保存目标时从已发布模型取回这个 Task 的全部章节。传入越界、遗漏或重复章节时拒绝保存。
 
-Task和方法均使用[Domain的ObjectRef](Domain_Space_Design.md#11-公共输入与引用)，引用确切版本。方法新版本不会自动改章节引用；需要采用时先确认Task与方法版本关系，再明确保存章节关联。已软删除身份不能建立新关联，已有采用和历史读取保留原引用，不能用新版本覆盖历史。新用途的就绪检查仍须核对当前引用是否可用。
-
-**恢复与验收。** 同请求复用结果；无效引用或并发冲突不生效。验收取消弹窗无写入、确认即保存；第一章A与第二章B保留各自来源，不能被计算成全章只允许交集或任意章均开放两法。
-
-图2：章节添加／修改的最终提交；取消关联不需要Domain新引用校验。
+图 2 展示教材内容发布后的两条独立路径。
 
 ```mermaid
-sequenceDiagram
-    participant A as 管理员
-    participant P as Product保存处理
-    participant D as Domain引用保护
-    participant R as 运行事件登记
-    A->>P: 确认本章Task与方法
-    P->>P: 开始短事务，锁导入并核对关联修订
-    P->>D: 同事务校验精确引用并持有领域共享锁
-    D-->>P: 可用的Task、方法及KC汇总
-    P->>P: 保存本章关联
-    P->>R: 同事务登记事件及结果
-    P->>P: 提交，释放锁
-    P-->>A: 已保存章节关联
-    Note over P,D: 不调用AI，不自动应用到学生
+flowchart TD
+    Tree["已发布教材内容"] -->|自动收录原题| Bank["课程题库"]
+    Tree -->|单元提炼及核对| Model["领域模型草稿"]
+    Model -->|校验并发布| Tasks["KC、Task 及章节来源"]
+    Tasks -->|起草并发布| Claims["评估标准"]
+    Claims -->|整项选 Task| Goal["学习目标"]
+    Goal -->|发布并创建空间| Use["本次用题请求"]
+    Bank -->|提供已核验候选| Use
 ```
-
-Domain软删除需要领域排他锁。若删除先完成，本次新关联拒绝；若关联先提交，随后删除保留旧引用可追溯，新用途检查报告已失效。M1不自动更换章节方法或批量升级引用。关系数据及锁顺序维护于§3.7；模型内容与有效性判断仍由Domain负责。
 
 ### 4.2 `product.save_learning_target`：维护目标定义
 
 管理员创建或更新草稿，修改按预期修订自动保存。草稿可只填写名称或选择领域，随后选择该领域的课程。每次修订固定当时的领域与教材；切换课程时重新选择领域模型、评估标准和任务。发布需有名称、课程、四类活动指引和完整任务要求，并通过课程检查。发布后只读。删除草稿或已发布目标时核对所有关联空间；一旦有空间使用，就拒绝删除。删除成功后退出目标列表与学生可选课程，历史事实保留。
 
-1. 按精确引用读取Claim及其Task，从本教材章节关联取得方法来源。引用不存在、越域、Task版本不一致或方法不在指定章节时拒绝。
-2. 校验§4.2.1条目。方法／方面已定义但判据尚不完整，可保存并列准备缺口；不虚构条件，不删要求。
-3. 短事务内按§5.3锁序复核教材、章节关联和目标修订；调用Domain的guard_references保护所选Task／方法，再追加目标版本、LearningTargetSaved及请求收据。新条目由程序编号；同请求返回原版本，冲突返回revision_conflict。
+1. 选择课程后固定教材，按讲解、答疑、检测、自由交谈各选一份已发布指引。只能选择本课已发布领域模型和该版下的一套已发布评估标准。
+2. 按 Task 勾选目标要求，服务端核对任务身份、评估标准成员、唯一性、完整章节来源及启用方面集合。缺省时由服务端补入精确标题、章节和全部启用方面。明示不一致时拒绝。
+3. 短事务内核对请求、引用及目标修订，保存目标版本和 `LearningTargetSaved`。处理冲突时让调用者重取当前状态，禁止在原已发布目标上覆盖或追加修改。详见[目标保存](../../../../src/m1/server/src/deermind/product/learning/targets.py)。
 
 #### 4.2.1 目标条目
 
 | 字段 | 类型／必填 | 校验 |
 | --- | --- | --- |
-| `item_id, title` | ID、string／是；新增item_id可省 | 同一条目更新沿用ID；同一目标内唯一 |
-| `claim_ref` | 精确修订引用／是 | Evaluation所有；其task_ref须与所选章节关联的Task版本一致，不自动兼容不同版本 |
-| `chapter_refs` | 章节ID数组／是，非空 | 本教材内的要求来源；不是学生长期选章，也不是聊天限制 |
-| `task_conditions` | `{description:string}`／是 | 用文字限定本目标考察的题目范围。空字符串表示无额外范围限制。供题使用这段说明，Evaluation 依据实际题面和作答证据核对覆盖 |
-| `method_mode` | `specified|any_one|each`／是 | specified恰一法；any_one须同一法满足全部要求；each逐法满足，不拼接不同方法的方面 |
-| `methods` | MethodRequirement数组／是，非空 | 每项`method_ref, chapter_refs[], aspects[]`；章节是本条目的子集，且确实采用该方法；方法不得重复 |
-| `aspects` | `{aspect_ref, condition_values:object}[]`／是，非空 | 来自Claim；值仅可填写该方面规则声明的可配置条件，缺省取该修订默认值并固定；无规则时仅可留空并列缺口 |
+| `item_id, title` | 稳定 ID、标题 | 新增时可分配 ID，同目标内唯一。标题取模型中的任务名称 |
+| `claim_ref, task_ref` | 精确修订及 Task 引用 | Claim 须属于所选标准，任务绑定与模型完全一致。每个目标仅可选择同一任务一次 |
+| `chapter_refs` | 完整章节来源 | 固定任务主教学及复用章节。来源用于追溯，不限自由提问范围 |
+| `aspects` | 启用方面引用列表 | 带入独立及任务明确启用的理解、迁移。不得裁剪、增加保持分数或传入自定义条件 |
+| `methods, method_mode` | 旧目标兼容字段 | 课程任务的列表为空、模式为空值。传入方法或指定方式时拒绝 |
+| `task_conditions.description` | 旧文字范围字段 | 新目标为空字符串。用户不能在目标中缩窄原任务要求 |
 
-本条目实际方法范围为相关章节方法的并集，同时保留“方法→章节”的来源；不能算成交集，也不能将某章方法对所有章开放。Claim重复出现在不同条目时分别对照要求，不因此新增Belief或重复更新概率。
-
-`condition_values`由Evaluation返回的条件Schema校验，Product不另建判据库。自填概率阈值、固定答对题数和永久反证否决字段一律拒绝；M1沿[内容§4.20](../design/Content_and_Model_Reference.md#420-从-belief-与证据基础派生目标达成)使用全局0.90和适用Evidence。条件不足是准备缺口或证据未知，不能靠浏览器补默认判断。
+整项选择的写入校验见[目标条目组装](../../../../src/m1/server/src/deermind/product/learning/requirements.py)。独立和迁移沿用原 Task 全部完成要求，理解按专项要求单独出题。掌握度和复测条件归 [Evaluation](Evaluation_Space_Design.md)。
 
 ### 4.3 `product.apply_course`：检查并应用教材与目标组合
 
-普通管理操作分check与confirm。check只读取已保存定义，不调用教材助手、不出题、不计算个人状态；confirm只采用管理员已核对的结果。没有新增课程实体或审批步骤。
+学生能选用的发布结果由「检查与发布」生成。管理端进入最后一步时读取已自动保存的准确修订并展示检查结果。管理员确认后创建发布记录。旧内部名称 `check` 和 `confirm` 只表示两次操作，界面使用同一发布入口。
 
-| 动作 | 必需输入（均含request_id） | 输出 |
+| 动作 | 必需输入 | 输出 |
 | --- | --- | --- |
-| `check` | textbook_id、target_ref、待应用章节／内容引用、activity_config_refs；base_application_ref首次可空 | check_ref、固定的拟应用内容、逐行为检查、阻塞项及变化摘要 |
-| `confirm` | check_ref、expected_application_ref（首次明确为null） | application_ref、受影响space_id及各自采用引用、是否实际改变 |
+| `check` | 请求身份、教材、目标修订、章节选择及当前应用基准 | 检查引用、按用途的准备情况和阻断原因 |
+| `confirm` | 请求身份、检查引用、预期应用引用 | 固定的发布引用或与原应用相同的无变化结果 |
 
 #### 4.3.1 检查与固定输入
 
-1. 从Product读取目录、已采用内容、章节关联和目标；从Domain读取对应定义、KC检验路径及供题依据；从Evaluation读取Claim合同；从Interaction读取四类活动配置。均使用授权查询，不读私表。
-2. 形成完整拟应用快照：首次只纳入明确选择的已准备内容，其余保留未准备说明；更新以当前应用为基准，只替换本次选中的部分，未选中的部分沿用原应用，不能顺带发布其他草稿。范围不足以承载所选目标引用时列为阻塞。
-3. 固定实际引用及修订、目标条件、方法章节来源、活动配置和检查结论。检查期间相关资料变化时重新取一致输入或返回`check_stale`；技术读取失败不伪装成业务缺口。
+1. 读取本课程、已发布教材内容、领域模型、目标和活动指引。核对目标名称、四类活动、所选任务、评估标准及章节依据完整。
+2. 构建 `CourseSnapshot`。每个目标项保存精确 Task、Claim、所需方面及章节引用。各活动采用本目标选定的指引版本。有指引时直接采用该指引，历史蓝图按兼容入口处理。
+3. 保存检查输入、修订、阻断原因和使用限制。检查期间资料变化时重取一致输入或返回 `check_stale`。读取失败单独报错。
 
 | 检查结果 | 影响 |
 | --- | --- |
-| 教材／目标不存在、领域不符、所引用Task／方法关系无效 | 阻止confirm，不形成学生选项 |
-| 原页或语义内容缺失 | 标明受影响阅读／取材；不把尚未解析内容当作完整题目 |
-| 方法、KC路径或讲解／答疑配置缺口 | 限制相应的正式讲解用途；可靠材料仍可用于回应问题，不封禁整章聊天 |
-| 检测活动、方法执行判据或方面规则缺口 | 限制对应检测／评价；课程准备不足不写成学生“待确认”或“需加强” |
-| 无备用实例，但Task／方法和检查依据可用于生成 | 不阻止应用；实际供题由Domain统一筛选、生成、检查并保存 |
-| 学生尚无证据、保持间隔未到 | 不属于课程检查，不在应用阶段判断 |
+| 缺课程或必需指引、缺任务、引用失效、任务所属章节不在课程 | 拒绝发布，定位缺口 |
+| 章节缺原页或缺教学内容 | 对应阅读或教学用途标明限制，提示具体章节 |
+| 评价判据缺口 | 给出目标项及方面限制，保留检查状态。结构不完整的标准由发布标准时拦截 |
+| 当前库存没有合格题 | 允许发布。实际使用时在课程内选题或临时生成，仍无题则返回缺口 |
+| 个人尚无证据、衰减或到期 | 留到学生使用后处理，不参与课程发布结论 |
 
-每条结果保存`subject_ref, purpose, status=ready|limited|blocked, reasons[], basis_refs[]`。subject可定位教材章节、Task、方法或方面；purpose为reading／explanation／qa／practice_feedback／detection／evaluation。没有覆盖到的用途不是ready。检查不是保证未来模型服务或每道生成题都可用，运行时仍核对。
+每条结论保留检查对象、用途、状态、原因与依据。见[课程准备检查](../../../../src/m1/server/src/deermind/product/learning/readiness.py)。
 
 #### 4.3.2 确认与提交
 
 1. 鉴权并查原请求收据；取得同教材的导入锁，比较base_application_ref、目标版本及本次选择的内容／关联基准。只要相关依据变化就返回`check_stale`；不自动采用最新内容。未选中的草稿变化不阻止确认。
-2. Domain在同一短事务内保护所引用Task／Solution，检查当前身份可用。Claim和活动按检查时的固定修订采用，不追最新头版本；其历史定义由各所有者保存，运行时仍执行已知不可靠内容的限制。
+2. 在同一事务内复核 Task 引用及课程选用内容。相同快照返回无变化结果。相同目标已经发布且提交不同快照时返回 `target_published`。
 3. 追加不可变应用结果及版本号，推进组合当前指针，登记CourseApplied。所有写入和公共事件登记在一个业务库短事务内完成；不等待AI或Evaluation，不调用NATS发送。
 4. 提交后返回结果，底座投递通知。失败回滚整次应用；回执丢失查询原请求。完全相同的采用内容返回现有应用。
 
@@ -518,46 +512,41 @@ Domain软删除需要领域排他锁。若删除先完成，本次新关联拒�
 
 #### 4.3.3 应用依据与目标依据
 
-`ApplicationRef`固定教材内容、章节方法、目标版本、Claim、检查时活动配置及使用限制。活动配置引用用于追溯检查；新活动仍按Interaction读取当前有效配置，已开始的活动保留自己的配置。`target_basis_ref`仅标识影响评价范围和目标对照的部分：
+`ApplicationRef` 固定课程、教材内容、领域模型、任务来源、目标、Claim、各方面及活动指引版本和使用限制。新活动沿用本空间发布快照，管理员更新默认指引不改写旧空间。
 
-| 变化 | 处理 |
-| --- | --- |
-| 书名、来源说明、教材正文或活动配置变化，评价要求未变 | 新application_ref，沿用target_basis_ref |
-| 目标条目、Task／Claim／方法／方面、任务条件、证据条件、适用章节方法或评价准备限制变化 | 新target_basis_ref；学生选用该版本并创建空间时计算初始目标 |
-| 同目标不同内容修订，但规范化的评价依据完全相同 | 沿用target_basis_ref；显示名称从应用中的目标版本读取，不制造学习进步 |
-
-比较由程序对固定字段做规范化摘要：集合排序、数值保持精度，自然语言范围与证据要求也参与比较，不用LLM判断语义等价。排除纯展示名称、来源说明、操作时间和目标文档修订号；所引用Claim等模型修订不可排除。目标要求的方法子集与教材允许取证的方法集合分别保存。
+`target_basis_ref` 标识评价使用的依据。程序按目标项 ID、Claim 修订、Task 版本、启用方面、关联章节及评价准备缺口等生成规范化内容。顺序、显示标题和读取时间不单独形成新能力。旧版本含方法字段时按原合同保留。详见[课程应用提交](../../../../src/m1/server/src/deermind/product/learning/course_applications.py)。
 
 新发布记录CourseApplied。首次创建空间记录LearningSpaceCreated与LearningTargetApplied，后者启动初始目标对照。已有LearningSpaceAdoptionChanged作为历史事实保留。事件目录见[工程入口§6](README.md#6-跨模块事件目录)。
 
-图3：确认应用到目标结果；Evaluation通过事件独立处理，应用成功不等待评价。
+图 3 区分管理员发布目标与学生首次创建空间的提交边界。
 
 ```mermaid
 sequenceDiagram
     participant A as 管理员
     participant P as Product
+    participant S as 学生
     participant R as 公共运行
     participant E as Evaluation
-    A->>P: 确认check_ref和应用基准
-    P->>P: 复核并保存应用、空间采用
-    P->>R: 同事务登记事件及结果
-    P-->>A: 提交成功及实际影响范围
-    opt 目标依据实际变化
-        R-->>E: LearningTargetApplied
-        E->>P: 授权读取固定目标依据
-        P-->>E: 目标、Claim及方法章节来源
-        E->>E: 对照已有Belief和Evidence
-        E->>E: 保存目标结果
-        E->>R: 同事务登记goal_result发布
+    A->>P: 确认已检查的目标修订
+    P->>R: 同事务保存发布快照和 CourseApplied
+    P-->>A: 发布成功
+    S->>P: 选择已发布目标创建空间
+    alt 首次创建
+        P->>R: 保存空间、首次采用及 LearningTargetApplied
+        R-->>E: 投递首次采用事件
+        E->>P: 读取固定依据
+        E->>E: 对照本空间的证据和掌握快照
+        E->>R: 保存初始目标结果并发布 goal_result
+    else 本人已有该发布版本的空间
+        P-->>S: 返回原空间并恢复学习
     end
-    Note over P,E: 不更新概率，不改旧活动，不重算旧作答
 ```
 
-Evaluation按自己的§2.2生成有限候选Task清单；Product提供采用事实，不让浏览器自报可评价Task。题单、题内其他参考、KC和先导不能扩大清单，参数变化不创建新的概率分项。
+Evaluation 按本次实际用题在空间采用范围内核对指定的 Task、Claim 修订及一个方面。Product 提供采用事实。浏览器自报、题内其他参考、KC 和先修任务均不能追加取证对象。
 
 ## 5. 学习空间生命周期与核心输入
 
-依据：[PRD R09–10](../PRD.md#41-选用课程与阅读教材m1-r10)。空间属于学生，课程采用只提供内容／目标依据；不把阅读位置、一次活动内容或长期章节范围混为一谈。
+依据：[PRD R09–10](../PRD.md)。空间属于学生，课程采用只提供内容／目标依据；不把阅读位置、一次活动内容或长期章节范围混为一谈。
 
 ### 5.1 `product.open_learning_space`：创建或进入个人空间
 
@@ -575,7 +564,7 @@ Evaluation按自己的§2.2生成有限候选Task清单；Product提供采用事
 
 首次新建和应用使用相同教材锁。发布先提交，过期的首次选用请求需刷新；学生先创建，则该空间保留当时版本。数据库唯一约束防止同版本重复建空间；请求重放返回原收据。
 
-每次实际进入追加`LearningSpaceEntered`并返回entry_ref，同请求重试不重复追加。公共底座按订阅交Interaction核对主动任务；该事件不触发能力评价，也不自动开测。服务端用实际进入事实提供最近空间。重连补取和只读页面查询不作为新进入。
+每次真实进入追加 `LearningSpaceEntered` 并返回入口引用，同请求重试不重复追加。重连与只读刷新不新增进入记录。进入和恢复前台时可读取当前目标及复测建议，学生接受后再准备检测。
 
 返回`space_id, created, adoption_ref, application_ref, target_basis_ref, entry_ref, usage_conditions`。Interaction提供持续聊天和活动恢复内容，客户端恢复阅读／草稿；Product不复制聊天或创建空Belief。Evaluation尚未完成首次目标对照时显示处理中；取得无证据结论后才显示待确认。
 
@@ -588,10 +577,10 @@ Evaluation按自己的§2.2生成有限候选Task清单；Product提供采用事
 | `accounts` | 管理员；可选学生ID／登录标识 | Product账号与关系，不返回凭据 |
 | `materials`／`material_import` | 后者需导入ID；可选Domain、教材名 | 管理员看草稿、对话和候选；学生教材内容走本人空间采用，不读后台候选 |
 | `adopted_material_content` | `CandidateRef`；Domain服务另绑定其Domain身份 | 返回固定内容、类别、父题及来源引用、当前是否仍可入库和原因；过时内容可追溯但不可继续入库 |
-| `application_basis`／`target_definition` | `ApplicationRef`／目标依据引用；服务另绑定使用空间 | 返回Product拥有的实际采用依据、目标Claim引用、教材Task／方法及章节适用来源；保留活动当时依据可读。不夹带Evaluation结果，防止目标读取反向递归调用评价 |
+| `application_basis`／`target_definition` | 应用或目标依据的固定引用 | 授权返回课程、Task 与章节来源、Claim 启用方面及适用限制 |
 | `selectable_combinations` | 学生使用身份；可选教材ID | 只列成功应用组合及主要限制，不列未经应用的草稿 |
 | `learning_spaces`／`space_material` | 后者需空间ID；管理员可按学生筛选 | 学生仅本人；教材读取固定当前采用与请求书页，不自动附入聊天上下文 |
-| `space_goal`／`space_evidence` | 空间ID；Evidence详情另需证据引用 | Product目标要求结合Evaluation公开结果；目标内先看Evidence，再看来源事件，不直读私表 |
+| `space_goal`／`space_evidence` | 空间 ID，查看依据另传证据引用 | 目标内查看任务实时均值、分项、是否待复测及证据。管理员可查当次题面、判据和学生提交，学生回看本人的相关活动 |
 | `space_events`／`activity_trace` | 空间ID；可选活动／事件类型／时间范围 | 经事件与Interaction公开读取取得原始事实、轮次、步骤及运行依据；学生只见允许本人查看内容 |
 
 1. 校验kind与必需定位，先做所有权及字段权限过滤，再查询，不能先读全部后在客户端隐藏。
@@ -607,16 +596,16 @@ Evaluation按自己的§2.2生成有限候选Task清单；Product提供采用事
 | 端口 | 输入 | 输出及使用方 |
 | --- | --- | --- |
 | `read_space_adoption` | access_context、space_id；adoption_ref可空 | 省略引用读当前；返回adoption_ref、adoption_seq、application_ref、target_basis_ref及实际采用时间。Interaction用于新活动，Evaluation核对事实依据 |
-| `read_application_basis` | access_context、space_id、application_ref | 固定教材目录／内容引用、Task／方法章节来源、目标版本、Claim、活动配置及用途限制；该应用须确被此空间采用过 |
-| `read_target_basis` | access_context、space_id、target_basis_ref | 固定目标条目、Task／Claim、允许方法来源、所需方法方面、证据条件及评价准备缺口；不包含掌握概率或目标结果 |
+| `read_application_basis` | 授权上下文、空间、应用引用 | 固定教材、任务来源、指引及限制，供 Interaction 等按实际采用读取 |
+| `read_target_basis` | 授权上下文、空间、目标依据引用 | 固定目标项、Task、Claim、启用方面、章节及评价准备缺口 |
 
 `guard_target_adoption(access_context, transaction_context, space_id, target_basis_ref)`供Evaluation保存目标结果时调用：Product对learning_space行取FOR SHARE，读取当前采用及其固定目标依据，返回adoption_ref、target_basis_ref和is_current。空间不存在／越权报错；依据已换返回is_current=false，不阻止对方保存历史结果。只读本模块、不自行提交；持有引用不授予Evaluation修改空间的权限。
 
-空间应用更新对同一行取FOR UPDATE后追加space_adoption并移动当前指向。正式应用、目标版本和旧采用记录保持不变；本保护只防止“检查当前指向”与“保存当前结果”之间交错。
+空间仅在首次选用时写入采用。已有历史切换记录可回读。新发布目标不推进既有空间的当前指向。
 
 管理员检查未应用草稿走管理查询，不借学生空间读取端口扩权。返回内容只供被授权用途；知道application_ref或target_basis_ref不构成访问其他学生资料的凭证。
 
-目标展示合并当前采用和Evaluation结果时，必须匹配target_basis_ref；不匹配的旧结果保留为历史，当前显示等待重新对照。评价服务故障显示处理失败，不显示待确认；课程缺口单列。原目标→Evidence→来源事件的查询路径保持。
+显示当前目标前须核对 `target_basis_ref`。区分结果待处理、技术失败、未测与未准备。有当前结果且无评价在处理时，在到期方面中按最后观测时间、目标项 ID 和方面选出一条建议。以空间、目标依据、目标项、方面和最近观测时间派生请求号，重连不新增复测。见[空间目标视图](../../../../src/m1/server/src/deermind/product/learning/course_spaces.py)。
 
 ### 5.3 目标与采用的存储和提交
 
@@ -638,13 +627,13 @@ Evaluation按[§6.4](Evaluation_Space_Design.md#64-目标结果存储与原子�
 
 | 输入／竞争 | 应有结果 |
 | --- | --- |
-| “四分之一”目标从A、B任选改为两法分别达标 | 新版目标依据；学生另建新版空间后初始化目标，原有掌握记录留在原空间 |
-| 只改教材来源说明 | 发布新版本，沿用目标依据；原空间保持，发布不发LearningTargetApplied |
+| 勾选 Task 后剔除理解、缩小章节或指定方法 | 拒绝不一致的请求，指出任务定义或范围不一致 |
+| 管理员修订默认指引 | 已发布目标和旧空间仍按原指引运行 |
 | 同课程版本、不同请求同时首次选用 | 仅一个空间和一次初始目标采用；两次真正进入各自留痕，主动任务仍按依据去重 |
 | 创建空间与应用更新竞争 | 先创建则固定旧版，先发布则过期的首次选用需重读 |
 | 检查后相关章节关联变化／无关草稿变化 | 前者要求重查；后者可确认，不附带发布无关修改 |
 | 应用事务失败／成功后响应丢失 | 前者全部回滚；后者同请求取原结果，不再发目标事件 |
-| 无备用题／保持规则缺失／学生尚无证据 | 分别为可按模板供题、对应用途未准备、个人待确认；不得混为一类 |
+| 无备用题、学生尚无证据、某项复测到期 | 按需生成并核验、显示未测、建议针对原方面复测，分别处理 |
 | 原空间目标计算晚于新版发布返回 | 结果只属于原空间；新版空间独立计算 |
 
 本表为设计走查和后续实现输入，未运行代码验证。
@@ -659,8 +648,8 @@ Evaluation按[§6.4](Evaluation_Space_Design.md#64-目标结果存储与原子�
 
 事件字段统一见[事件消息分册](contracts/Event_Messages.md)。本模块的交接规则：
 
-- DomainIntakeRequested提交固定已采用内容；Domain受理与后续入库分别查询。
-- MaterialCandidatesAdopted／MaterialImportDeleted只使尚未入库的过时来源不可继续，最终保存仍须来源保护。
+- 教材内容发布和领域模型发布分别调用 Domain 的收题、发布成员端口，统一在各自的业务事务内完成。
+- 旧 `DomainIntakeRequested`、`MaterialCandidatesAdopted` 和 `MaterialImportDeleted` 仍可追溯原候选、采用及来源有效性。
 - LearningTargetApplied在新空间首次采用时触发初始目标对照，不更新Belief。
 - LearningSpaceEntered只记录真实进入；查询、重连及同请求重试不触发新的主动任务。
 
@@ -672,9 +661,7 @@ Evaluation按[§6.4](Evaluation_Space_Design.md#64-目标结果存储与原子�
 
 `forbidden`拒绝越权，`invalid_request`说明字段／引用错误，`revision_conflict`要求重读，`identity_conflict`拒绝同请求换参数，`not_ready`说明使用／应用条件，`dependency_pending`表示本方尚未取得所需处理依据，不凭缺少通知推断对方未完成，`temporarily_unavailable`保留已提交结果等待技术恢复。空结果与合法未决不是技术失败；认证错误的外部披露由认证合同裁剪。
 
-15项业务入口分为1项AI Operation与14项普通处理；工具、读取端口和HTTP投影不新增AI业务。教材准备见§3，目标／应用／空间数据与接口见§4—5；目标提交保护见§5.2.1。后续补凭据／首次初始化、上传限额、列表分页及公共传输；公共预算、时间、保留与迁移政策由责任模块提出。
-
-端到端接收按以下顺序核对：账号与确认 → 批量接收 → 对话及候选采用 → 领域受理／入库 → 章节关联与目标 → 检查及确认应用 → 学生创建／进入空间 → 只读追溯。每项最小验收须配正常和本节失败分支；当前只定义验收输入，不声称已有实现或测试通过。
+验收顺序为账号及确认、课程与原件、教材内容及原题入库、领域模型、评估标准、学习目标检查与发布、学生创建空间、按需用题、作答与评价、复测和回看。既要核对正常路径，也要核对版本冲突、重复提交、未核验题禁止复用及历史空间隔离。场景和实施状态见[验证计划](../validation/Validation_Plan.md)与[交付计划](Delivery_Plan.md)。
 
 自动重试结束后的失败收尾按[总体§6.5.1](System_Design.md#651-自动重试结束后的收尾责任)处理；本模块保留已采用／已提交部分，不以恢复名义重复采用或生成新请求。教材、学生消息和取证原文的保留／删除业务范围由本模块牵头提出，各数据所有者配合；未完成导入从列表移除不等于获准物理销毁来源，责任和确认时点见[总体§7.2.3](System_Design.md#723-详细设计事项的责任与确认时点)。
 
@@ -726,3 +713,4 @@ Evaluation按[§6.4](Evaluation_Space_Design.md#64-目标结果存储与原子�
 | v0.45 | 2026-11-27 | 明确树与提炼的发布顺序及目标选版 |
 | v0.46 | 2026-11-28 | 固定课程目标的提炼、评估套及所选 Claim。 |
 | v0.47 | 2026-11-29 | 目标草稿自动保存，发布后只读，删除时检查学习空间。 |
+| v0.48 | 2026-12-11 | 修订课程工作台、整项任务选择、目标检查与发布、空间采用和复测交接 |

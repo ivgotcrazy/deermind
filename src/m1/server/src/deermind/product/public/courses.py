@@ -201,6 +201,13 @@ class ApplicationHead(FactModel):
     target_revision: int | None
 
 
+class RetestSuggestion(FactModel):
+    request_id: UUID
+    goal_item_id: UUID
+    aspect_code: str
+    title: str
+
+
 # pending 表示当前依据尚无结果，evaluation_processing 单独反映评价执行进度。
 class SpaceGoalView(FactModel):
     target_basis_ref: Ref
@@ -209,6 +216,7 @@ class SpaceGoalView(FactModel):
     pending: bool
     current: GoalEvaluation | None
     evaluation_processing: Literal["pending", "failed"] | None = None
+    retest: RetestSuggestion | None = None
 
 
 class SpaceChapterContent(FactModel):

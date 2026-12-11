@@ -113,17 +113,22 @@ def choices(bundle: EvaluationMaterials) -> list[Choice]:
         criteria = {criterion.criterion_id: criterion for criterion in definition.criteria}
         for rule in definition.aspect_rules:
             if rule.aspect_code in candidate.aspect_codes:
+                criterion_ids = tuple(rule.criterion_ids) or tuple(criteria)
+                if any(identity not in criteria for identity in criterion_ids):
+                    raise ValueError("Claim 方面引用了缺失的判据。")
                 options.append(
                     Choice(
                         candidate.claim_ref,
                         None,
                         rule.aspect_code,
-                        tuple(criteria),
+                        criterion_ids,
                         {
                             "task_title": definition.title,
                             "task_ref": definition.task_ref.model_dump(mode="json"),
                             "rule": rule.model_dump(mode="json"),
-                            "criteria": [c.model_dump(mode="json") for c in criteria.values()],
+                            "criteria": [
+                                criteria[cid].model_dump(mode="json") for cid in criterion_ids
+                            ],
                         },
                     )
                 )
@@ -520,7 +525,10 @@ def _qualification(
             return "unknown", "execution_checks_missing"
     elif bundle.source.task_instance_ref not in bundle.domain:
         return "unknown", "fixed_reference_missing"
-    if choice.aspect in {"independent", "transfer", "retention"}:
+    # 理解专问同样要求学生本人解释；已提供原理或实质提示时，复述不能作为正证。
+    if choice.aspect in {"independent", "transfer", "retention"} or (
+        choice.method is None and choice.aspect == "understanding"
+    ):
         issue = _independence(bundle, interpretation.declared_external_help is not None)
         # 信息缺失类问题记未知，待补证。
         if issue in {

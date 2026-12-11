@@ -7,10 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import (
-    EventDraft,
-    EventPayload,
-    FactRecord,
-    InlineContent,
     ProducerAccess,
     Ref,
 )
@@ -22,7 +18,7 @@ from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain.bank_queries import read_item, require_course_member
 from deermind.spaces.domain.item_bank.candidates import generated_items, textbook_items
-from deermind.spaces.domain.item_bank.facts import EVENT, RECORD, BankChange, project
+from deermind.spaces.domain.item_bank.facts import BankChange, change_event, project
 from deermind.spaces.domain.item_bank.public import (
     MANAGE_BANK,
     BankCandidates,
@@ -35,17 +31,30 @@ from deermind.spaces.domain.item_bank.public import (
     BankStatus,
     GeneratedOrigin,
     OriginKind,
+    TextbookIntakeResult,
     TextbookOrigin,
 )
-from deermind.spaces.domain.public import BankTaskAssignment, TaskRef
+from deermind.spaces.domain.public import (
+    BankTaskAssignment,
+    TaskRef,
+)
 
 
-def check_link(item: BankItemView, link: BankLink) -> None:
-    if item.selected_version != link.item_version or item.version != link.item_version:
+def check_link(item: BankItemView, link: BankLink | BankTaskAssignment) -> None:
+    if (
+        item.status == "retired"
+        or item.version != link.item_version
+        or (
+            link.can_assess
+            and (item.status != "approved" or item.selected_version != link.item_version)
+        )
+    ):
         raise RequestError(409, "item_version_unavailable", "配题所指版本已停用或尚未审核。")
     unit = next((unit for unit in item.content.units if unit.key == link.unit_key), None)
     if unit is None or (link.can_assess and not unit.answer_basis):
         raise RequestError(422, "item_unit_ineligible", "找不到该设问，或可评价设问缺少判定依据。")
+    if link.can_assess and not item.content.text_presentable(link.unit_key):
+        raise RequestError(422, "item_material_missing", "学生题卡目前无法完整呈现该设问。")
 
 
 def plan_change(
@@ -70,7 +79,14 @@ def plan_change(
         assert previous is not None
         if previous.content.missing_materials:
             raise RequestError(422, "item_material_missing", "请先补齐题目注明的缺失材料。")
-        if not any(unit.answer_basis for unit in previous.content.units):
+        visible = [u for u in previous.content.units if previous.content.text_presentable(u.key)]
+        if not visible:
+            raise RequestError(
+                422, "item_material_missing", "当前没有可完整展示给学生的设问，请先修订题面或材料。"
+            )
+        if not isinstance(previous.content.source, TextbookOrigin) and not any(
+            u.answer_basis for u in visible
+        ):
             raise RequestError(422, "item_basis_missing", "请至少为一个作答单元补充判定依据。")
         status, selected = "approved", version
     elif cmd.action == "retire":
@@ -152,12 +168,203 @@ class CourseItemBank:
                 next_cursor=str(ids[limit - 1]) if len(ids) > limit else None,
             )
 
+    async def matching_items(
+        self, db: AsyncConnection, course: UUID, item_id: UUID | None
+    ) -> list[BankItemView]:
+        if item_id:
+            item = await read_item(db, course, item_id)
+            return [] if item.status == "retired" else [item]
+        ids = await db.scalars(
+            text(
+                "SELECT item_id FROM domain.bank_entry WHERE course_id=:course "
+                "AND status<>'retired' ORDER BY item_id"
+            ),
+            {"course": course},
+        )
+        return [await read_item(db, course, k) for k in ids]
+
+    async def add_published_matches(
+        self,
+        db: AsyncConnection,
+        course: UUID,
+        actor: Ref,
+        request: UUID,
+        item: BankItemView,
+        tasks: dict[str, TaskRef],
+        assignments: list[BankTaskAssignment],
+    ) -> None:
+        domain = await self.sources.domain(db, course, lock=True)
+        current = await read_item(db, course, item.item_id)
+        if (
+            current.version != item.version
+            or current.status == "retired"
+            or any(a.item_id != item.item_id or a.item_version != item.version for a in assignments)
+        ):
+            raise RequestError(409, "item_changed", "题目版本已变化，请重新比对。")
+        task_refs = set(tasks.values())
+        retained = {(a.unit_key, tasks[a.task_key]) for a in assignments}
+        for old in current.links:
+            if (
+                old.origin == "automatic"
+                and old.item_version == item.version
+                and old.task_ref in task_refs
+                and (old.unit_key, old.task_ref) not in retained
+            ):
+                latest = await read_item(db, course, item.item_id)
+                await self.append_assignment(
+                    db,
+                    request,
+                    domain,
+                    actor,
+                    latest,
+                    old,
+                    "当前复核已排除此自动关联",
+                    active=False,
+                )
+        for assignment in assignments:
+            ref = tasks[assignment.task_key]
+            current = await read_item(db, course, assignment.item_id)
+            if current.version != assignment.item_version or current.status == "retired":
+                raise RequestError(409, "item_changed", "题目版本已变化，请重新比对。")
+            # 包含已取消的人工关联，后台补配不得复活管理员刚删除的一项。
+            decided = await db.scalar(
+                text("""
+                SELECT 1 FROM domain.item_task_link WHERE origin='manual'
+                    AND item_id=:i AND item_version=:v AND unit_key=:u
+                    AND task_id=:t AND task_version=:tv
+                """),
+                {
+                    "i": current.item_id,
+                    "v": current.version,
+                    "u": assignment.unit_key,
+                    "t": ref.object_id,
+                    "tv": ref.version,
+                },
+            )
+            if decided:
+                continue
+            link = BankLink(
+                item_version=current.version,
+                unit_key=assignment.unit_key,
+                task_ref=ref,
+                can_assess=assignment.can_assess and current.selected_version == current.version,
+                requirement_ids=assignment.requirement_ids,
+                rationale=assignment.rationale,
+                origin=assignment.origin,
+            )
+            check_link(current, link)
+            if link in current.links:
+                continue
+            await self.append_assignment(
+                db, request, domain, actor, current, link, "课程全量比对配题"
+            )
+
+    async def append_assignment(
+        self,
+        db: AsyncConnection,
+        request: UUID,
+        domain: UUID,
+        actor: Ref,
+        current: BankItemView,
+        link: BankLink,
+        note: str,
+        *,
+        active: bool = True,
+    ) -> None:
+        """可信的后台比对与发布步骤保留配题原始来源；管理员接口独立校验命令。"""
+        await self.append(
+            db,
+            request,
+            BankChange(
+                course_id=current.course_id,
+                domain_id=domain,
+                item_id=current.item_id,
+                revision=current.revision + 1,
+                version=current.version,
+                selected_version=current.selected_version,
+                status=current.status,
+                action="link" if active else "unlink",
+                change_note=note,
+                actor=actor,
+                content=None,
+                link=link,
+            ),
+        )
+
     async def textbook_candidates(self, course: UUID, tree: UUID) -> BankCandidates:
         async with self.engine.connect() as db:
             await self.sources.domain(db, course)
             return BankCandidates(
                 items=textbook_items(tree, await self.sources.tree_nodes(db, course, tree))
             )
+
+    async def backfill_textbook(
+        self, course: UUID, principal: UUID, tree: UUID
+    ) -> TextbookIntakeResult:
+        """对旧发布版复用正常收题事务；已核对、修订和停用的题均保留。"""
+        actor = Ref(owner="product", type="account", id=str(principal))
+        async with self.engine.begin() as db:
+            return await self.collect_textbook_items(db, course, actor, uuid4(), tree)
+
+    async def collect_textbook_items(
+        self, db: AsyncConnection, course: UUID, actor: Ref, request: UUID, tree: UUID
+    ) -> TextbookIntakeResult:
+        """课程锁覆盖原题查重与题库事件提交，并与正常发布共用外层事务。"""
+        domain = await self.sources.domain(db, course, lock=True)
+        candidates = textbook_items(tree, await self.sources.tree_nodes(db, course, tree))
+        known = await self.textbook_entries(db, course, tree, candidates)
+        ids: list[UUID] = []
+        created = 0
+        for content in candidates:
+            origin = content.source
+            assert isinstance(origin, TextbookOrigin) and origin.question_node_id is not None
+            root = origin.question_node_id
+            identity = uuid5(tree, f"textbook-item:{root}")
+            if root in known:
+                ids.append(known[root])
+                continue
+            cmd = BankCommand(
+                request_id=str(request),
+                action="create",
+                content=content,
+                change_note="已发布教材原题自动收录，待管理员核验",
+            )
+            change = plan_change(course, domain, identity, actor, cmd, None)
+            await self.append(db, request, change)
+            ids.append(identity)
+            created += 1
+        return TextbookIntakeResult(created=created, existing=len(ids) - created, item_ids=ids)
+
+    async def textbook_entries(
+        self, db: AsyncConnection, course: UUID, tree: UUID, candidates: list[BankItemContent]
+    ) -> dict[UUID, UUID]:
+        """旧题没有独立题根字段，仅在其原文节点唯一命中一题时复用。"""
+        roots = {
+            item.source.question_node_id
+            for item in candidates
+            if isinstance(item.source, TextbookOrigin) and item.source.question_node_id is not None
+        }
+        rows = await db.execute(
+            text("""
+            SELECT e.item_id,v.content->'source' AS source
+            FROM domain.bank_entry e
+            JOIN domain.object_version v ON (v.object_id,v.version)=(e.item_id,1)
+            WHERE e.course_id=:course AND v.content #>> '{source,kind}'='textbook'
+              AND v.content #>> '{source,tree_id}'=:tree ORDER BY e.item_id
+        """),
+            {"course": course, "tree": str(tree)},
+        )
+        known: dict[UUID, UUID] = {}
+        for row in rows:
+            source = TextbookOrigin.model_validate(row.source)
+            matches = (
+                {source.question_node_id}
+                if source.question_node_id
+                else roots.intersection(source.node_ids)
+            )
+            if len(matches) == 1:
+                known.setdefault(next(iter(matches)), row.item_id)
+        return known
 
     async def generated_candidates(self, course: UUID) -> BankCandidates:
         async with self.engine.connect() as db:
@@ -190,6 +397,15 @@ class CourseItemBank:
                 raise RequestError(
                     422, "textbook_source_mismatch", "教材版本、原文节点或覆盖原页不符。"
                 )
+            if previous is None and (source.question_node_id is not None or source.clips):
+                originals = textbook_items(source.tree_id, list(nodes.values()))
+                if not any(original.source == source for original in originals):
+                    raise RequestError(422, "textbook_source_mismatch", "原题身份或原页选区不符。")
+                entries = await self.textbook_entries(db, course, source.tree_id, originals)
+                if source.question_node_id in entries:
+                    raise RequestError(
+                        409, "textbook_already_collected", "本版原题已收录，请在课程题库中修订。"
+                    )
         knowledge = {
             (ref.object_id, ref.version): ref
             for solution in content.solutions
@@ -200,24 +416,7 @@ class CourseItemBank:
 
     async def append(self, db: AsyncConnection, request: UUID, change: BankChange) -> None:
         scope = ("course", change.course_id)
-        record = FactRecord(
-            record_id=str(change.item_id),
-            record_type=RECORD,
-            schema_version=1,
-            content=InlineContent(storage="inline", value=change.model_dump(mode="json")),
-        )
-        owner = Ref(
-            owner="domain", type="bank_item", id=str(change.item_id), revision=change.revision
-        )
-        draft = EventDraft(
-            uuid4(),
-            EVENT,
-            1,
-            *scope,
-            owner,
-            EventPayload(records=[record]).model_dump(mode="json"),
-            str(request),
-        )
+        draft = change_event(request, change)
         access = ProducerAccess("domain", change.actor, frozenset({scope}))
         prepared = await self.attachments.prepare(self.events, access, (draft,))
         seq = await lock_scope_sequence(db, *scope)
@@ -240,18 +439,30 @@ class CourseItemBank:
             receipt = (
                 await db.execute(
                     text("""
-                SELECT input_hash,result_ref FROM domain.command_receipt WHERE receipt_id=:id
+                SELECT input_hash,normalized_input,result_ref FROM domain.command_receipt
+                WHERE receipt_id=:id
             """),
                     {"id": request},
                 )
             ).one_or_none()
             if receipt:
                 if receipt.input_hash != signature:
-                    raise RequestError(409, "request_conflict", "此请求编号已用于另一项题库决定。")
+                    # 旧收据未包含后来新增的可选出处字段，按同一合同补默认值后比较。
+                    saved = BankCommand.model_validate_json(
+                        canonical_json(receipt.normalized_input)
+                    )
+                    if saved != command:
+                        raise RequestError(
+                            409, "request_conflict", "此请求编号已用于另一项题库决定。"
+                        )
                 return BankReceipt.model_validate_json(canonical_json(receipt.result_ref))
             identity = command.item_id or uuid5(request, "new-bank-item")
             previous = await read_item(db, course, identity) if command.item_id else None
             actor = Ref(owner="product", type="account", id=str(principal))
+            if command.link is not None:
+                raise RequestError(
+                    422, "runtime_task_selection", "课程题目的适用性在本次供题时核对。"
+                )
             change = plan_change(course, domain, identity, actor, command, previous)
             existing = None
             if command.content is not None:
@@ -265,14 +476,6 @@ class CourseItemBank:
                     """),
                         {"course": course, "id": origin.generated_id},
                     )
-            if command.link is not None:
-                link = command.link
-                await require_course_member(db, self.sources, course, link.task_ref)
-                fixed = await read_item(db, course, identity, link.item_version)
-                if command.action == "link":
-                    check_link(fixed, link)
-                elif link not in fixed.links:
-                    raise RequestError(409, "link_changed", "该版本上的关联已变化。")
             if existing is None:
                 await self.append(db, request, change)
             result = BankReceipt(
@@ -328,12 +531,16 @@ class CourseItemBank:
         course_id: UUID,
         assignments: list[BankTaskAssignment],
     ) -> None:
+        if assignments:
+            await self.sources.domain(db, course_id, lock=True)
         for assignment in assignments:
             fixed = await read_item(db, course_id, assignment.item_id, assignment.item_version)
-            if not any(unit.key == assignment.unit_key for unit in fixed.content.units):
+            try:
+                check_link(fixed, assignment)
+            except RequestError as exc:
                 raise RequestError(
-                    422, "unknown_unit", f"任务 {assignment.task_key} 所选的作答单元不存在。"
-                )
+                    exc.status, exc.code, f"任务 {assignment.task_key}：{exc.message}"
+                ) from exc
 
     async def publish_item_links(
         self,
@@ -359,6 +566,9 @@ class CourseItemBank:
                 unit_key=assignment.unit_key,
                 task_ref=task,
                 can_assess=assignment.can_assess,
+                requirement_ids=assignment.requirement_ids,
+                rationale=assignment.rationale,
+                origin=assignment.origin,
             )
             try:
                 check_link(item, link)
@@ -383,14 +593,6 @@ class CourseItemBank:
             await require_course_member(db, self.sources, course_id, task, publishing=True)
         for (identity, _, _, _, _), link in links.items():
             current = await read_item(db, course_id, identity)
-            cmd = BankCommand(
-                request_id=str(request),
-                action="link",
-                item_id=identity,
-                expected_revision=current.revision,
-                link=link,
-                change_note="课程模型发布配题",
-            )
-            await self.append(
-                db, request, plan_change(course_id, domain, identity, actor, cmd, current)
+            await self.append_assignment(
+                db, request, domain, actor, current, link, "课程模型发布配题"
             )

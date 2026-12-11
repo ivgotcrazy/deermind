@@ -14,6 +14,7 @@ from deermind.spaces.domain.item_bank.public import (
     BankStatus,
     CourseBankService,
     OriginKind,
+    TextbookIntakeResult,
 )
 from fastapi import APIRouter, Query, Request, Response
 
@@ -35,6 +36,21 @@ async def list_items(
     await admin_session(request, response, expected)
     bank: CourseBankService = request.app.state.course_bank
     return await bank.list_items(course_id, status, source, task_id, cursor, limit)
+
+
+@router.post("/textbook-intake", responses=ERRORS, operation_id="domain_collect_textbook_items")
+async def collect_textbook_items(
+    request: Request,
+    response: Response,
+    course_id: UUID,
+    tree_id: UUID,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> TextbookIntakeResult:
+    """补收本课程已发布教材版中的原题，重复执行保留已有题的版本及审核决定。"""
+    session = await admin_session(request, response, expected, csrf, writing=True)
+    bank: CourseBankService = request.app.state.course_bank
+    return await bank.backfill_textbook(course_id, session.account.account_id, tree_id)
 
 
 @router.get(

@@ -315,10 +315,15 @@ class Conversation:
     ) -> CurrentView | ActivityPage | MessagePage:
         """查询位置和历史，读取不占输入入口。"""
         async with self.engine.connect() as db:
-            await self.authorize(db, account, scope, False)
+            adoption = await self.authorize(db, account, scope, False)
             if view == "current":
-                # 当前会话视图：叶活动、路径与活动输入。
-                return CurrentView(current=await history.current(db, scope))
+                current = await history.current(db, scope)
+                retryable = None
+                if account.role == "student" and current.active_input_id is None:
+                    retryable = await history.retryable_work(
+                        db, scope, str(account.account_id), adoption.adoption_ref.id
+                    )
+                return CurrentView(current=current, retryable_work=retryable)
             if view == "activity_tree":
                 # 目录视图：活动森林分页。
                 return await history.directory(
@@ -331,9 +336,13 @@ class Conversation:
                 if not path:
                     raise RequestError(404, "not_found", "找不到这个活动。")
                 return ActivityPage(items=[state.view() for state in path], next_cursor=None)
-            return await history.messages(
+            page = await history.messages(
                 db, account.account_id, scope, activity, anchor, after, cursor, limit
             )
+            if account.role == "student":
+                # 此前已验证空间归属。管理员使用专门的空间证据入口查看作答。
+                await history.attach_submitted_answers(db, scope, page.items)
+            return page
 
     async def replay_control(self, scope: UUID, saved: CommandReceipt) -> ActivityControlReceipt:
         """沿已完成控制收据定位原结果，避免再次变更活动。"""

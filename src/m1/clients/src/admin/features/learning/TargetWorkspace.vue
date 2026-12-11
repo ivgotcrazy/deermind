@@ -21,7 +21,6 @@ import CourseApplication from './CourseApplication.vue';
 import { bookPath, fixedChapters } from '../../../shared/book/editions';
 import TargetPromptChoices from './TargetPromptChoices.vue';
 import { activities, type Guide, type Choices } from '../interaction/promptPreview';
-import { methodKey } from './methodNames';
 
 type Schema = components['schemas'];
 type Target = Schema['TargetView'];
@@ -30,8 +29,7 @@ type Goal = Schema['GoalItemDraft'] & {
   methods: Schema['MethodRequirement'][];
   aspects: Schema['TargetAspect'][];
 };
-type Association = Schema['ChapterAssociationView'];
-type Chapter = { id: string; title: string; revision: number; tasks: Association[] };
+type Chapter = Awaited<ReturnType<typeof fixedChapters>>[number];
 type Item = { draft: Goal; key: string; claim: Claim };
 const props = defineProps<{ session: DomainSession }>();
 const guides = ref<Guide[]>([]);
@@ -65,6 +63,22 @@ const editionOptions = ref<Schema['EditionInfo'][]>([]);
 const extractionId = ref('');
 const modelId = ref('');
 const standards = ref<Schema['AssessmentModel'][]>([]);
+// 已发布目标可回看历史判据，新目标只列出已有明确评估要求的任务。
+const selectableClaims = computed(() => {
+  const model = standards.value.find((m) => m.model_id === modelId.value);
+  return claims.value.filter((row) => {
+    if (draftItems.value.some((i) => i.draft.claim_ref.claim_id === row.claim_ref.claim_id))
+      return true;
+    const standard = model?.claims.find((c) => c.task_id === row.task_ref.object_id);
+    return (
+      !!standard?.performance?.aspects.length &&
+      !standard.performance.aspects.some((a) => a.aspect === 'retention') &&
+      chapters.value.some((ch) =>
+        ch.tasks.some((t) => !!t.assessment_requirements && compare(t.task_ref, row.task_ref)),
+      )
+    );
+  });
+});
 let editionRead = 0,
   modelRead = 0;
 async function chooseModel(id: string) {
@@ -101,13 +115,6 @@ async function chooseEdition(id: string) {
       }),
     ]);
     if (attempt === editionRead) {
-      names.value = Object.fromEntries(
-        fixed.flatMap((ch) =>
-          ch.tasks.flatMap((t) =>
-            t.method_refs.map((m, i) => [methodKey(m), t.method_names[i] ?? '所选方法']),
-          ),
-        ),
-      );
       taskNames.value = Object.fromEntries(
         fixed.flatMap((ch) =>
           ch.tasks.map((t) => [t.task_ref.object_id + ':' + t.task_ref.version, t.name]),
@@ -124,7 +131,6 @@ const editing = ref<Target>();
 const creating = ref(false);
 
 const title = ref('');
-const names = ref<Record<string, string>>({});
 const taskNames = ref<Record<string, string>>({});
 const error = ref('');
 const status = ref('');
@@ -146,12 +152,7 @@ const activeItem = computed(
   () => draftItems.value.find((i) => i.key === selectedItem.value) ?? draftItems.value[0],
 );
 const complete = (item: Item) =>
-  !!item.draft.chapter_refs.length &&
-  (item.claim.definition.aspect_rules?.length
-    ? !!item.draft.aspects.length
-    : !!item.draft.methods.length &&
-      item.draft.methods.every((m) => m.aspects.length > 0) &&
-      (item.draft.method_mode !== 'specified' || item.draft.methods.length === 1));
+  !!item.draft.chapter_refs.length && !!item.claim.definition.aspect_rules?.length;
 const selections = computed(() =>
   activities.map((a) => guides.value.find((g) => g.id === promptChoices.value[a.id])),
 );
@@ -160,35 +161,38 @@ const ready = computed(() => [
   selections.value.every((g) => g?.status === 'published'),
   !!modelId.value && draftItems.value.length > 0 && draftItems.value.every(complete),
 ]);
-const modeNames = { specified: '指定方法', any_one: '任选一种', each: '每种方法均须达标' };
 function requirement(item: Item) {
-  if (item.claim.definition.aspect_rules?.length)
-    return (
-      item.draft.aspects
-        .map(
-          (a) =>
-            item.claim.definition.aspects.find((x) => x.code === a.aspect_ref.aspect_code)?.label,
-        )
-        .filter(Boolean)
-        .join('、') || '待选评价方面'
-    );
+  const { definition } = item.claim;
+  const label = (code: string) => definition.aspects.find((a) => a.code === code)?.label ?? code;
+  const rules = definition.aspect_rules ?? [];
+  if (rules.length) {
+    return visibleRules(item)
+      .map((r) => label(r.aspect_code))
+      .join('、');
+  }
+  const methods = chapters.value
+    .flatMap((ch) => ch.tasks)
+    .filter((t) => compare(t.task_ref, definition.task_ref));
   return (
     item.draft.methods
       .map((m) => {
-        const aspects = m.aspects
-          .map(
-            (a) =>
-              item.claim.definition.aspects.find((x) => x.code === a.aspect_ref.aspect_code)?.label,
-          )
-          .filter(Boolean);
+        const t = methods.find((t) => t.method_refs.some((r) => compare(r, m.method_ref)));
+        const index = t?.method_refs.findIndex((r) => compare(r, m.method_ref)) ?? -1;
         return (
-          (names.value[methodKey(m.method_ref)] ?? '所选方法') +
+          (t?.method_names[index] ?? '原版方法') +
           '（' +
-          (aspects.join('、') || '待选评价方面') +
+          m.aspects.map((a) => label(a.aspect_ref.aspect_code)).join('、') +
           '）'
         );
       })
-      .join(item.draft.method_mode === 'any_one' ? ' 或 ' : '、') || '尚未选择方法'
+      .join(item.draft.method_mode === 'any_one' ? ' 或 ' : '、') || '此版本未记录判据。'
+  );
+}
+function visibleRules(item: Item) {
+  const rules = item.claim.definition.aspect_rules ?? [];
+  const selected = item.draft.aspects.map((a) => a.aspect_ref.aspect_code);
+  return rules.filter(
+    (r) => !published.value || !selected.length || selected.includes(r.aspect_code),
   );
 }
 const path = '/api/m1/learning-targets';
@@ -220,7 +224,7 @@ function reset() {
   creating.value = false;
   title.value = '';
   draftItems.value = [];
-  names.value = {};
+  taskNames.value = {};
 }
 
 function createTarget() {
@@ -311,7 +315,7 @@ async function changeBook(id: string) {
 async function changeBasis(id: string, level: 'edition' | 'model') {
   if (draftItems.value.length) {
     try {
-      await ElMessageBox.confirm('更换版本后需要重新选择任务和评价方面。', '更换评价依据', {
+      await ElMessageBox.confirm('更换版本后需要重新选择目标任务。', '更换评价依据', {
         confirmButtonText: '更换',
         cancelButtonText: '取消',
       });
@@ -354,6 +358,13 @@ async function toggleTask(id: string, checked: boolean) {
       draftItems.value.some((i) => i.draft.claim_ref.claim_id === row.claim_ref.claim_id)
     )
       return;
+    if (
+      !claim.definition.aspect_rules?.length ||
+      claim.definition.aspect_rules.some((r) => r.aspect_code === 'retention')
+    ) {
+      error.value = '这个旧版评估标准按方法评价。请选用按任务制定的评估标准。';
+      return;
+    }
     const item: Item = {
       key: crypto.randomUUID(),
       claim,
@@ -362,9 +373,9 @@ async function toggleTask(id: string, checked: boolean) {
         claim_ref: row.claim_ref,
         chapter_refs: [],
         task_conditions: { description: '' },
-        task_ref: claim.definition.aspect_rules?.length ? claim.definition.task_ref : null,
+        task_ref: claim.definition.task_ref,
         aspects: [],
-        method_mode: claim.definition.aspect_rules?.length ? null : 'each',
+        method_mode: null,
         methods: [],
       },
     };
@@ -422,47 +433,6 @@ function options(item: Item) {
     ),
   );
 }
-function sources(item: Item, method: Schema['SolutionRef']) {
-  return options(item).filter(
-    (chapter) =>
-      item.draft.chapter_refs.includes(chapter.id) &&
-      chapter.tasks.some(
-        (association) =>
-          compare(association.task_ref, item.claim.definition.task_ref) &&
-          association.method_refs.some((choice) => compare(choice, method)),
-      ),
-  );
-}
-function selection(item: Item, method: Schema['SolutionRef']) {
-  return item.draft.methods.find((entry) => compare(entry.method_ref, method));
-}
-function select(item: Item, method: Schema['SolutionRef'], checked: boolean) {
-  if (!checked) {
-    item.draft.methods = item.draft.methods.filter((entry) => !compare(entry.method_ref, method));
-    return;
-  }
-  const chosen: Schema['MethodRequirement'] = {
-    method_ref: method,
-    chapter_refs: sources(item, method).map((chapter) => chapter.id),
-    aspects: [],
-  };
-  item.draft.methods =
-    item.draft.method_mode === 'specified' ? [chosen] : [...item.draft.methods, chosen];
-}
-function toggleAspect(
-  method: { aspects: Schema['TargetAspect'][] },
-  claim: Claim,
-  aspect: string,
-  checked: boolean,
-) {
-  if (checked)
-    method.aspects.push({
-      aspect_ref: { claim_ref: claim.claim_ref, aspect_code: aspect },
-      condition_values: {},
-    });
-  else method.aspects = method.aspects.filter((rule) => rule.aspect_ref.aspect_code !== aspect);
-}
-
 const data = computed(() => ({
   title: title.value.trim(),
   domain_id: domainId.value || null,
@@ -470,7 +440,7 @@ const data = computed(() => ({
   extraction_id: extractionId.value || null,
   assessment_id: modelId.value || null,
   activity_guides: selections.value.filter((g): g is Guide => !!g),
-  items: draftItems.value.map((i) => i.draft),
+  items: draftItems.value.map((i) => ({ ...i.draft, aspects: [] })),
 }));
 const signature = computed(() => JSON.stringify(data.value));
 let hydrating = false;
@@ -821,13 +791,16 @@ function markPublished() {
             <p v-else-if="extractionId && !standards.length">
               尚无已发布的评估标准。<a href="#evaluation">前往评估管理</a>
             </p>
-            <div v-if="modelId" class="tasks">
+            <p v-if="modelId && !selectableClaims.length">
+              此标准没有可选任务。请选用已明确任务评估要求的领域模型和对应评估标准。
+            </p>
+            <div v-if="modelId && selectableClaims.length" class="tasks">
               <aside>
                 <h3>
                   目标任务 <small>{{ draftItems.length }}</small>
                 </h3>
                 <div
-                  v-for="c in claims"
+                  v-for="c in selectableClaims"
                   :key="c.claim_ref.claim_id"
                   class="task-option"
                   :class="{
@@ -857,91 +830,33 @@ function markPublished() {
                 </div>
               </aside>
               <div class="rules">
-                <p v-if="!activeItem">勾选一个任务后，在这里选择评价方面。</p>
+                <p v-if="!activeItem">勾选一个任务后，可查看它采用的评估要求。</p>
                 <section v-for="item in activeItem ? [activeItem] : []" :key="item.key">
                   <h3>
                     {{ taskName(item.claim.definition.task_ref, item.claim.definition.title) }}
                   </h3>
-                  <fieldset v-if="item.claim.definition.aspect_rules?.length" class="aspects">
-                    <legend>达标方面</legend>
-                    <div v-for="rule in item.claim.definition.aspect_rules" :key="rule.aspect_code">
-                      <ElCheckbox
-                        :disabled="published"
-                        :model-value="
-                          item.draft.aspects.some(
-                            (a) => a.aspect_ref.aspect_code === rule.aspect_code,
-                          )
-                        "
-                        @change="
-                          toggleAspect(item.draft, item.claim, rule.aspect_code, Boolean($event))
-                        "
-                      >
+                  <dl v-if="item.claim.definition.aspect_rules?.length" class="aspect-summary">
+                    <template v-for="rule in visibleRules(item)" :key="rule.aspect_code">
+                      <dt>
                         {{
                           item.claim.definition.aspects.find((a) => a.code === rule.aspect_code)
-                            ?.label
+                            ?.label ?? rule.aspect_code
                         }}
-                      </ElCheckbox>
-                      <small>{{ rule.evidence_requirements.join('；') }}</small>
-                    </div>
-                  </fieldset>
-                  <label v-else
-                    >达标方式
-                    <ElSelect
-                      v-model="item.draft.method_mode"
-                      :disabled="published"
-                      @change="
-                        item.draft.method_mode === 'specified' &&
-                        (item.draft.methods = item.draft.methods.slice(0, 1))
+                      </dt>
+                      <dd>{{ rule.evidence_requirements.join('；') }}</dd>
+                    </template>
+                    <template
+                      v-if="
+                        !item.claim.definition.aspect_rules.some(
+                          (r) => r.aspect_code === 'retention',
+                        )
                       "
                     >
-                      <ElOption value="specified" label="指定一种方法" />
-                      <ElOption value="any_one" label="任选一种方法" />
-                      <ElOption value="each" label="所选方法分别达标" /> </ElSelect
-                  ></label>
-                  <fieldset
-                    v-for="(method, index) in item.claim.definition.methods"
-                    :key="method.method_ref.object_id"
-                    class="method-card"
-                  >
-                    <ElCheckbox
-                      :model-value="!!selection(item, method.method_ref)"
-                      :disabled="published || sources(item, method.method_ref).length === 0"
-                      @change="select(item, method.method_ref, Boolean($event))"
-                      >{{ names[methodKey(method.method_ref)] ?? `方法 ${index + 1}` }} · v{{
-                        method.method_ref.version
-                      }}</ElCheckbox
-                    >
-                    <small
-                      >适用章节 ·
-                      {{
-                        sources(item, method.method_ref)
-                          .map((chapter) => chapter.title)
-                          .join('、') || '暂无'
-                      }}</small
-                    >
-                    <div
-                      v-for="chosen in item.draft.methods.filter((entry) =>
-                        compare(entry.method_ref, method.method_ref),
-                      )"
-                      :key="chosen.method_ref.object_id"
-                      class="aspects"
-                    >
-                      <ElCheckbox
-                        v-for="aspect in item.claim.definition.aspects.filter((a) =>
-                          method.aspect_rules.some((rule) => rule.aspect_code === a.code),
-                        )"
-                        :key="aspect.code"
-                        :disabled="published"
-                        :model-value="
-                          chosen.aspects.some(
-                            (entry) => entry.aspect_ref.aspect_code === aspect.code,
-                          )
-                        "
-                        @change="toggleAspect(chosen, item.claim, aspect.code, Boolean($event))"
-                        >{{ aspect.label }}</ElCheckbox
-                      >
-                    </div>
-                  </fieldset>
+                      <dt>保持</dt>
+                      <dd>对上述方面安排延时复测。</dd>
+                    </template>
+                  </dl>
+                  <p v-else>{{ requirement(item) }}</p>
                 </section>
               </div>
             </div>
@@ -968,15 +883,7 @@ function markPublished() {
             <h3>学生怎样算达标</h3>
             <div v-for="i in draftItems" :key="i.key" class="requirement">
               <strong>{{ i.draft.title }}</strong>
-              <p>
-                {{
-                  !i.draft.method_mode
-                    ? ''
-                    : i.draft.methods.length === 1
-                      ? '使用'
-                      : modeNames[i.draft.method_mode] + ' · '
-                }}{{ requirement(i) }}
-              </p>
+              <p>{{ requirement(i) }}</p>
             </div>
             <ul v-if="editing?.gaps.length">
               <li v-for="gap in editing.gaps" :key="gap.path + gap.code">{{ gap.message }}</li>
@@ -1132,25 +1039,18 @@ function markPublished() {
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
-.rules .method-card {
-  border-radius: var(--el-border-radius-base);
-  padding: 12px 14px;
+.aspect-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 16px;
 }
-.method-card > small {
-  display: block;
-  margin-inline-start: 22px;
-  line-height: 1.5;
-}
-.method-card > label {
+.aspect-summary dt {
   font-weight: 600;
 }
-.aspects {
-  display: flex;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--el-border-color-light);
-  margin-top: 8px;
-  padding-top: 4px;
+.aspect-summary dd {
+  margin: 0;
 }
+
 .pick small {
   white-space: nowrap;
 }

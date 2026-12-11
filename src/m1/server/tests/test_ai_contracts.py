@@ -3,23 +3,163 @@
 import hashlib
 import unittest
 from datetime import UTC, datetime
+from io import BytesIO
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import httpx2
 from deermind.abstractions.ai.calls import AIRejected
 from deermind.abstractions.ai.contracts import Budget, ExecutionConfig, ModelProfile, PurposeBinding
 from deermind.abstractions.ai.requests import ModelRequestFact
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, FactRecord, InlineContent, Ref
+from deermind.bootstrap.domain_operation import analysis_config
+from deermind.bootstrap.evaluation_operation import evaluation_config
+from deermind.bootstrap.material_operation import material_config
+from deermind.bootstrap.model_config import model_credential
+from deermind.bootstrap.student_operation import student_config
+from deermind.bootstrap.supply_operation import supply_config
 from deermind.foundation.ai.facts import AIEvent, validate
 from deermind.foundation.ai.records import ConfigurationFact
-from deermind.infrastructure.ai.models import checked_response
+from deermind.infrastructure.ai.models import (
+    OPENAI_ENDPOINT,
+    OpenAIProxyTransport,
+    bounded_tokens,
+    checked_response,
+)
+from deermind.spaces.evaluation.interpretation import Interpretation
+from PIL import Image
 from pydantic import ValidationError
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
 
+class OpenAIProxyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pre_send_connect_failures_recover_without_resending_a_read_error(self) -> None:
+        request = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+        response = httpx2.Response(200)
+        async with OpenAIProxyTransport() as transport:
+            with (
+                patch.object(
+                    httpx2.AsyncHTTPTransport, "handle_async_request", new_callable=AsyncMock
+                ) as send,
+                patch("asyncio.sleep", new_callable=AsyncMock),
+            ):
+                send.side_effect = [
+                    httpx2.ConnectError("TLS"),
+                    httpx2.ConnectTimeout("TCP"),
+                    response,
+                ]
+                self.assertIs(await transport.handle_async_request(request), response)
+                self.assertEqual(send.await_count, 3)
+                send.reset_mock()
+                send.side_effect = httpx2.ReadError("response interrupted")
+                with self.assertRaises(httpx2.ReadError):
+                    await transport.handle_async_request(request)
+                self.assertEqual(send.await_count, 1)
+                send.reset_mock()
+                send.side_effect = httpx2.ConnectError("offline")
+                with self.assertRaises(httpx2.ConnectError):
+                    await transport.handle_async_request(request)
+                self.assertEqual(send.await_count, 4)
+
+
 class AIContractTests(unittest.TestCase):
+    def test_openai_model_selection_reaches_every_business_binding(self) -> None:
+        """所有业务采用同一次部署选择，密钥只能由 OpenAI 的引用读取。"""
+        with patch.dict(
+            "os.environ",
+            {
+                "M1_OPENAI_MODEL": "gpt-5.4-mini",
+                "M1_MODEL_PROVIDER": "openai",
+                "M1_OPENAI_API_KEY": "test",
+                "M1_MATERIAL_MODEL_ENABLED": "true",
+                "M1_STUDENT_MODEL_ENABLED": "true",
+            },
+        ):
+            for config in (
+                material_config(),
+                student_config(),
+                supply_config(),
+                analysis_config(),
+                evaluation_config(1)[0],
+            ):
+                assert config
+                for binding in config.purpose_bindings.values():
+                    self.assertEqual(binding.profile.model, "gpt-5.4-mini")
+                    self.assertEqual(binding.profile.adapter, "openai_responses")
+                    self.assertEqual(binding.profile.base_url, OPENAI_ENDPOINT)
+                    self.assertEqual(model_credential(binding.profile.credential_ref), "test")
+            self.assertEqual(model_credential("M1_MATERIAL_MODEL_KEY"), "")
+
+    def test_deepseek_switch_routes_every_binding_to_its_own_key(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "M1_MODEL_PROVIDER": "deepseek",
+                "M1_MATERIAL_MODEL_ENABLED": "true",
+                "M1_STUDENT_MODEL_ENABLED": "true",
+                "M1_DEEPSEEK_API_KEY": "deepseek-test",
+                "M1_OPENAI_API_KEY": "openai-test",
+            },
+            clear=True,
+        ):
+            for config in (
+                material_config(),
+                student_config(),
+                supply_config(),
+                analysis_config(),
+                evaluation_config(1)[0],
+            ):
+                assert config
+                for binding in config.purpose_bindings.values():
+                    profile = binding.profile
+                    self.assertEqual(profile.connection_ref.id, "deepseek")
+                    self.assertEqual(profile.model, "deepseek-flash")
+                    self.assertEqual(profile.adapter, "openai_chat")
+                    self.assertEqual(profile.base_url, "https://api.deepseek.com")
+                    self.assertEqual(model_credential(profile.credential_ref), "deepseek-test")
+
+    def test_openai_material_page_counts_as_an_image(self) -> None:
+        """带图片的学生材料须能进入预约，同时按图像尺寸估算。"""
+        profile = evaluation_config(1)[0].purpose_bindings["interpret_submission"].profile
+
+        def count(size: int) -> int:
+            with BytesIO() as stream, Image.new("RGB", (size, size)) as page:
+                page.save(stream, "PNG")
+                content = BinaryContent(data=stream.getvalue(), media_type="image/png")
+            return bounded_tokens(
+                {}, [ModelRequest(parts=[UserPromptPart(content=[content])])], profile
+            )
+
+        self.assertGreater(count(1024), count(32))
+
+    def test_extra_closers_preserve_the_evaluation_object_and_strict_validation(self) -> None:
+        parameters = ModelRequestParameters(output_tools=[ToolDefinition(name="submit_candidate")])
+        body = (
+            '{"candidates":[],"unattributed":[],"declared_external_help":null,"covered_scopes":[]}'
+        )
+        for suffix in ("}", "]}", "{}", "附文"):
+            raw = ToolCallPart("submit_candidate", body + suffix, tool_call_id="one")
+            response = checked_response(
+                ModelResponse(parts=[raw]), parameters, allow_repeated_closers=True
+            )
+            part = response.parts[0]
+            assert isinstance(part, ToolCallPart) and isinstance(part.args, str)
+            self.assertEqual(raw.args, body + suffix)
+            if suffix in ("}", "]}"):
+                self.assertEqual(Interpretation.model_validate_json(part.args).candidates, [])
+            else:
+                with self.assertRaises(ValidationError):
+                    Interpretation.model_validate_json(part.args)
+
     def test_cached_response_cannot_bypass_tool_check(self) -> None:
         """新响应、缓存响应共用检查：未知工具及重复位置均不得执行。"""
         parameters = ModelRequestParameters(function_tools=[ToolDefinition(name="lookup")])

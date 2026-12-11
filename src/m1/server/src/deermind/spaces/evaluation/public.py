@@ -15,8 +15,8 @@ from pydantic import Field, JsonValue, StringConstraints
 
 MANAGE_CLAIM = "evaluation.manage_claim"
 STANDARD_ASPECTS = {
-    "independent": "独立完成",
-    "understanding": "理解与解释",
+    "independent": "独立",
+    "understanding": "理解",
     "transfer": "迁移",
     "retention": "保持",
 }
@@ -60,6 +60,7 @@ class ExecutionCriterion(CriterionFields):
 # 目标选取某方面时可提供条件值，按该方面声明的条件模式及默认值解析。
 class AspectRule(FactModel):
     aspect_code: AspectCode
+    criterion_ids: list[JsonUUID] = Field(default_factory=list[JsonUUID])
     judgement_basis: Explanation
     evidence_requirements: list[Explanation]
     condition_schema: dict[str, JsonValue]
@@ -206,6 +207,9 @@ class AspectDecision(Decision):
     aspect_code: str
     p_obs: Decimal | None
     evidence_refs: list[Ref]
+    last_observed_at: datetime | None = None
+    current_probability: Decimal | None = None
+    retest_due: bool = False
 
 
 class MethodDecision(Decision):
@@ -219,6 +223,7 @@ class ItemDecision(Decision):
     method_mode: Literal["specified", "any_one", "each"] | None = None
     aspects: list[AspectDecision] = Field(default_factory=list[AspectDecision])
     methods: list[MethodDecision]
+    current_probability: Decimal | None = None
 
 
 class GoalDecision(Decision):
@@ -271,7 +276,16 @@ class BeliefChange(FactModel):
     algorithm_ref: str
 
 
+class ItemUseReview(FactModel):
+    title: str
+    prompt: str
+    generated: bool
+    reason: str
+    coverage: dict[str, str]
+
+
 class EvidenceView(FactModel):
+    use_review: ItemUseReview | None = None
     task_instance_ref: Ref | None = None
     task_use_ref: Ref | None = None
     evidence_id: UUID
@@ -333,7 +347,9 @@ class EvaluationBasisService(Protocol):
         """只展开固定目标结果中所选目标项及方法、方面所引用的证据。"""
         ...
 
-    async def evidence(self, scope: UUID, identity: UUID, origin: UUID | None) -> BasisView: ...
+    async def evidence(
+        self, scope: UUID, identity: UUID, origin: UUID | None, *, include_use_review: bool = False
+    ) -> BasisView: ...
 
     async def from_event(
         self, scope: UUID, event: UUID, after: UUID | None, limit: int

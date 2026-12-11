@@ -12,8 +12,8 @@ export const states = {
 } as const;
 export type State = keyof typeof states;
 export const aspectNames: Record<string, string> = {
-  independent: '独立完成',
-  understanding: '理解与解释',
+  independent: '独立',
+  understanding: '理解',
   transfer: '迁移',
   retention: '保持',
 };

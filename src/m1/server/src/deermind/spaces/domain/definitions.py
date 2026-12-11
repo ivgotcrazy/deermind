@@ -294,6 +294,12 @@ class DomainDefinitions:
         """编辑草稿时先检查课程边界，不写入供题关联。"""
         await self.bank.check_draft_item_links(db, course_id, assignments)
 
+    async def collect_textbook_items(
+        self, db: AsyncConnection, course: UUID, actor: Ref, request: UUID, tree: UUID
+    ) -> None:
+        """使用教材发布事务和操作者记录本课程原题。"""
+        await self.bank.collect_textbook_items(db, course, actor, request, tree)
+
     async def publish_item_links(
         self,
         db: AsyncConnection,

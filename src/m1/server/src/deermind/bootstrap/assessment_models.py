@@ -98,7 +98,7 @@ class AssessmentAuthoring:
                     receipt.request_ref,
                     row.domain_id,
                     {
-                        entry.task_ref: None
+                        entry.task_ref: entry.assessment_requirements
                         if entry.assessment_basis == "task_requirements"
                         else entry.method_refs
                         for entry in source.entries

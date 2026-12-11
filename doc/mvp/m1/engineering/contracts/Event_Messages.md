@@ -1,11 +1,11 @@
 # M1 事件与消息载荷
 
-> **版本**：v0.22<br>
+> **版本**：v0.23<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-29<br>
-> **修订说明**：登记聊天暂停与恢复检测轮、结束未完成题单的事件<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：登记课程题库、活动指引和评估标准事实，对齐动态用题与作答事件。<br>
 
 本分册是事件信封、类型化动作字段与通知结构的唯一字段定义；完整事实正文及投影登记见[事件正文合同](Event_Facts.md)。事件何时保存、消费者怎样处理仍归业务模块；主流程事件索引保留在[工程README§6](../README.md#6-跨模块事件目录)。所有事件只追加；重试沿原事件身份。
 
@@ -37,7 +37,7 @@ E01-05接线初始账号事实、生产者投影及收据；E01-06新增FileRece
 | `client_reported_at` | Timestamp或null | 否；null | 只作参考 |
 | `payload` | 按event_type的对象 | 是 | 下文逐类型定义；禁止任意脚本或未登记字段 |
 
-同字段若为跨模块交接方便在payload中出现，必须与信封一致，否则拒绝；本稿原则上不重复scope_id。scope_kind的本批代码登记为learning_space、material_import、domain、learning_target、course_application、activity_config；账号内部事实另用account；AI及工作用execution，投递用event_delivery，文件用file，维护用maintenance。它们是待审的传输名称，不改变数据所有者。
+业务载荷与信封中的重复身份须一致。按事件登记选择 scope_kind，例如课程和题库使用 course，教材版本使用 textbook，评估标准使用 extraction，活动指引使用 activity_guide。供题、出示和作答以 learning_space 为范围。不同范围的先后关系通过明确的引用和提交身份追溯。
 
 发生时间未知时time_basis=unknown且occurred_at=null；用引用时校验time_source_ref；服务端保存动作取服务端确认时点。学习评价顺序按scope_event_seq，不能用不同机器的到达时间排序。详见[公共运行§2.2—2.3](../System_Foundation_Design.md#22-空间事件顺序与有界读取)。
 
@@ -231,18 +231,20 @@ Interaction 在开轮前或两轮之间收到结束请求时保存该事实。�
 | `request_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `supply_input_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `domain_id` | ID | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
-| `activity_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
+| `course_id` | UUID 或 null | 课程供题必填 | 限定本课题库，兼容旧请求 |
+| `claim_aspects` | Ref[] | 默认空数组 | 正式评价范围恰为一个 Claim 修订的一个方面，path 标明方面 |
+| `activity_ref` | Ref 或 null | 是 | 初次对话时活动可尚未创建，最终归属以实际出示为准 |
 | `purpose` | example/practice/assessment | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
-| `task_ref` | ObjectRef(task) | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
-| `allowed_method_refs` | ObjectRef(solution)[] | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
+| `task_ref` | Ref | 是 | 指定任务的精确版本 |
+| `allowed_method_refs` | Ref[] | 是 | 任务级请求传空数组，历史版本可带方法限制 |
 | `assessment_constraints_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `assessment_constraints` | string或null | 是 | 本次可供判定的文字限制，null表示无额外条件 |
-| `method_source_refs` | Ref[] | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
+| `method_source_refs` | Ref[] | 是 | 历史方法来源，任务级请求为空数组 |
 | `exposure_refs` | Ref[] | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `exposed_instances` | Ref[]或null | 是 | 本次能核实的已接触题版本；null表示无法核实，空数组表示已核对且无相关题 |
 | `count` | int | 是；正数 | 需提供的题量 |
 
-`supply_input_ref` 固定原需求依据。Domain 使用本事件的条件和接触范围，接触史未知时保存明确缺口。
+`supply_input_ref` 固定原需求。Domain 核验本课可用版本、实际设问和接触范围。理解按任务定义专门出题，迁移保留全部完成要求。接触史未知或材料不足时保留具体缺口。
 
 <a id="domaintasksupplycompleted"></a>
 ### 3.10 `DomainTaskSupplyCompleted`
@@ -257,11 +259,11 @@ Interaction 在开轮前或两轮之间收到结束请求时保存该事实。�
 | `supply_batch_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `result_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 
-空批是合法业务结果，技术失败不是空批；取回后仍需条件复核，检测先确认题单。
+批次逐项记录 task_instance_ref、content_ref、use_check_ref、source、can_assess、verified_aspect 和 claim_aspects。检查产物固定 item_id、item_version、unit_key 与实际题面。库存题和临时生成题都要保留本次用途依据。临时题通过检查后，同批落下[课程题库变更](#course-bank-event)。未满足项进入 unfilled，技术失败走重试。题单确认后才实际出示。
 
 #### 供题内部留痕
 
-`DomainTaskSupplyPrepared` 固定本次输入及已选库存的用途检查。`DomainTaskSupplyChecked` 保存通过复核的新题检查。两事件均归属学习空间，由 Domain 追加，包含 `trigger_event_id`、`input_artifact_ref` 和 `use_check_refs`。它们用于核对来源，接续依据是完成事件和已保存批次。
+`DomainTaskSupplyPrepared` 固定本次输入，`DomainTaskSupplyChecked` 保存供题用途检查，覆盖已核验的库存单元和临时生成题。两者归属学习空间。接续使用正式完成事件和保存的批次。
 
 <a id="answersubmitted"></a>
 ### 3.11 `AnswerSubmitted`
@@ -280,7 +282,7 @@ Interaction 在开轮前或两轮之间收到结束请求时保存该事实。�
 | `adoption_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `help_basis_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 
-练习可无轮/题单；原文在Interaction，答案全文在事件正文或固定事件附件中。一次已接受提交只产生一次触发。
+讲解中的练习可以没有检测轮和题单。每次提交沿 task_use_ref 定位题面、目标方面和判据，按本次提交及帮助记录判断资格。学生未展示全部要求时按 Claim 判断，缺少可供观察的设问时不拼接其他作答。重复投递不得新增证据或重复更新概率。
 
 <a id="teachingopportunityclosed"></a>
 ### 3.12 `TeachingOpportunityClosed`
@@ -351,10 +353,10 @@ Interaction 在开轮前或两轮之间收到结束请求时保存该事实。�
 | --- | --- | --- | --- |
 | `target_ref` | TargetRef | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `previous_target_ref` | TargetRef或null | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
-| `textbook_id` | ID | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
+| `textbook_id` | ID 或 null | 是 | 草稿允许尚未选定课程教材 |
 | `request_ref` | ID | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 
-定义保存不等于应用。
+草稿保存固定目标修订。选定的是完整任务，目标项带入对应 Claim 的全部评估方面。正式发布另走检查与确认。
 
 <a id="courseapplied"></a>
 ### 3.16 `CourseApplied`
@@ -558,6 +560,8 @@ Interaction 在开轮前或两轮之间收到结束请求时保存该事实。�
 | `plan_ref` | PlanRef或null | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `adoption_ref` | Ref | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 
+出示记录以 task_use_id 区分同一题的多次使用。内部 method_conditions 沿用字段名，保存任务引用、评价目标、用题检查引用、实际方面和判定依据。学生题卡只投影许可展示的题面，作答记录按该次出示追加回看。
+
 正式提供不等于已经阅读；题面原文由Interaction提供。
 
 <a id="presentationrecorded"></a>
@@ -724,12 +728,12 @@ provided阶段必须有已提交消息；处理阶段为null，不把请求帮�
 | `task_ref` | ObjectRef(task) | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `previous_claim_ref` | ClaimRef或null | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `claim_ref` | ClaimRef | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
-| `action` | string | 是 | E03合法动作 |
-| `affected_method_refs` | ObjectRef(solution)[] | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
+| `action` | string | 是 | 整套标准发布为 publish_model，独立定义沿用 E03 动作 |
+| `affected_method_refs` | ObjectRef(solution)[] | 是 | 任务级 Claim 为空数组，兼容历史方法定义 |
 | `affected_criterion_ids` | ID[] | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 | `request_ref` | ID | 是 | 按字段类型保存事实值或对象身份；引用不授予原文读取权限 |
 
-非学生学习事件，不自动重评或替换应用中的Claim。
+标准发布时，Claim 版本记录携带 model_id。同套同任务只产生一个 Claim，任务级判据从 definition.aspect_rules 读取。定义变更不重评历史作答。
 
 ## 4. 仅模块内部使用的事实
 
@@ -1036,12 +1040,29 @@ runtime运行留痕的records使用固定DTO，逐事件数量及条件见正文
 
 事件变更采用显式schema_version。旧事实不改写；新增字段先部署兼容读取，破坏性变化保留旧解码器。v1旧事件缺少完整正文时不能宣称可重建；现阶段未上线，不需虚构迁移记录。将来升级须明确旧事实完整性，不能静默从当前业务表补历史。详细迁移和恢复顺序沿基础设施§5.3，本稿不引入Evolution或历史重算。
 
-## 教材编校事件
+## 课程、教材与评估事件
 
 | 事件 | 所属范围 | 正文及用途 |
 | :--- | :--- | :--- |
+| CourseDefinitionSaved | Product，course | 课程完整记录，course_id 与事件范围一致 |
+| ActivityGuideSaved | Product，activity_guide | 指引版本与状态，记录 id 与事件范围一致 |
+| MaterialEditionSaved | Product，textbook | 教材内容或领域模型的版本快照。题库收录有独立事实 |
 | MaterialOriginalsRemoved | Product，material_import | 移除的原件标识及变更后的导入记录，供生产方更新可见原件 |
 | AssessmentModelSaved | Evaluation，extraction | 整套评估草稿或发布快照。正式发布与各任务的 ClaimDefinitionChanged 同事务提交 |
+
+<a id="course-bank-event"></a>
+### 课程题库变更 CourseItemBankChanged
+
+生产方 Domain，scope_kind 为 course，scope_id 为 course_id，schema_version 为 1。owner_ref 指向 bank_item 和目录 revision。载荷为 EventPayload，恰含一条内联 `domain.bank_change` 记录。record_id 等于 item_id。
+
+| 记录字段 | 用途与约束 |
+| --- | --- |
+| course_id、domain_id、item_id | 课程、所属领域和题目身份 |
+| revision、version、selected_version | 本次目录决定、题目正文版本、已核验可复用版本。最后一项可空 |
+| action、status、actor、change_note | 动作、决定后目录状态、操作者和理由。仅 approved 有 selected_version |
+| content、link | create 与 revise 保存完整内容，approve 与 retire 不复制题面。仅旧 link、unlink 带关联 |
+
+教材原题收录和临时题首次采用均产生 create，后者与当次供题同事务提交。复用资格由管理员后续决定。查询投影见[事件正文](Event_Facts.md#course-bank-projection)。
 
 ## 修订记录
 
@@ -1069,3 +1090,4 @@ runtime运行留痕的records使用固定DTO，逐事件数量及条件见正文
 | v0.20 | 2026-11-27 | 登记整本教材版本保存事件及其载荷 |
 | v0.21 | 2026-11-28 | 登记教材原件移除和评估套保存事件。 |
 | v0.22 | 2026-11-29 | 登记聊天暂停与恢复检测轮、结束未完成题单的事件 |
+| v0.23 | 2026-12-11 | 登记课程题库、活动指引和评估标准事实，对齐动态用题与作答事件。 |

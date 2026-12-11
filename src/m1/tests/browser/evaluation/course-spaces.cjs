@@ -53,7 +53,7 @@ async function run() {
     if (student.account.usage_gaps.length) {
       const consent = student.page.getByRole('button', { name: '我愿意参与测试' });
       await consent.click();
-      await student.page.getByRole('heading', { name: '选择教材和目标' }).waitFor();
+      await student.page.getByRole('heading', { name: '选择学习目标' }).waitFor();
     }
     const read = (route) => admin.call('GET', route);
     const domainId = (await read('/textbooks/' + textbook_id)).import.textbook.domain_id;

@@ -184,7 +184,9 @@ async def read_basis(
         )
     elif view == "evidence" and evidence_id:
         # 证据视图：直接取单条证据，无需续页。
-        return await service.evidence(scope_id, evidence_id, event_id)
+        return await service.evidence(
+            scope_id, evidence_id, event_id, include_use_review=session.account.role == "admin"
+        )
     elif view == "event" and event_id:
         if session.account.role != "admin":
             # 从事件回溯证据仅限管理员。

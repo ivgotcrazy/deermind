@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { enterCourse } = require('./select-course.cjs');
+const { enterCourse, finishActivity } = require('./select-course.cjs');
 const origin = process.env.M1_TEST_DOMAIN_ORIGIN;
 const out = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
 
@@ -17,7 +17,7 @@ async function run() {
     await page.getByLabel('账号').fill(process.env.M1_TEST_DOMAIN_STUDENT_LOGIN);
     await page.getByLabel('密码').fill(process.env.M1_TEST_DOMAIN_STUDENT_PASSWORD);
     await page.getByRole('button', { name: '登录' }).click();
-    await page.getByRole('button', { name: '退出登录' }).waitFor();
+    await page.getByRole('button', { name: /^(选择|切换)学习空间$/ }).waitFor();
     const scope = await enterCourse(page, /E04 合成教材/);
     const received = await (await page.request.get(origin + '/api/m1/auth/session')).json();
     const headers = {
@@ -32,17 +32,12 @@ async function run() {
       return (await got.json()).current;
     }
     let current = await state();
-    while (current.current_activity) {
+    while (current.current_activity && current.current_activity.type !== 'free_chat') {
       assert.ok(!current.current_round);
-      const acted = page.waitForResponse(
-        (item) => item.url() === root + '/activity-actions' && item.request().method() === 'POST',
-      );
-      await page.getByRole('button', { name: '结束活动', exact: true }).click();
-      const ended = await acted;
-      assert.equal(ended.status(), 200, await ended.text());
-      current = (await ended.json()).result.current;
+      current = await finishActivity(page, scope, headers);
     }
-    await page.getByRole('button', { name: '准备检测', exact: true }).click();
+    await page.getByLabel('输入消息').fill('按当前学习目标开始正式检测。');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
     const confirm = page.getByRole('button', { name: '确认并开始', exact: true }).last();
     await confirm.waitFor({ timeout: 200_000 });
     current = await state();

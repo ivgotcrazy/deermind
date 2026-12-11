@@ -380,6 +380,71 @@
         "title": "ActivityView",
         "type": "object"
       },
+      "AdmissionAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/CriterionVerdict"
+          }
+        },
+        "required": [
+          "code",
+          "verdict",
+          "reason",
+          "node_ids"
+        ],
+        "title": "AdmissionAnswer",
+        "type": "object"
+      },
+      "AdmissionCriterion": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "定义",
+              "范围",
+              "规则"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "group",
+          "title",
+          "question"
+        ],
+        "title": "AdmissionCriterion",
+        "type": "object"
+      },
       "AdoptedMaterialResult": {
         "additionalProperties": false,
         "properties": {
@@ -789,12 +854,35 @@
               }
             ]
           },
+          "current_probability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Probability"
+          },
           "evidence_refs": {
             "items": {
               "$ref": "#/components/schemas/Ref"
             },
             "title": "Evidence Refs",
             "type": "array"
+          },
+          "last_observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Observed At"
           },
           "p_obs": {
             "anyOf": [
@@ -816,6 +904,11 @@
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "retest_due": {
+            "default": false,
+            "title": "Retest Due",
+            "type": "boolean"
           }
         },
         "required": [
@@ -872,6 +965,13 @@
             },
             "title": "Condition Schema",
             "type": "object"
+          },
+          "criterion_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Criterion Ids",
+            "type": "array"
           },
           "default_values": {
             "additionalProperties": {
@@ -1088,7 +1188,7 @@
             "$ref": "#/components/schemas/BankAction"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "content": {
             "anyOf": [
@@ -1130,6 +1230,16 @@
               }
             ]
           },
+          "model_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"
           }
@@ -1147,7 +1257,7 @@
         "properties": {
           "missing_materials": {
             "items": {
-              "$ref": "#/components/schemas/NonBlank"
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
             },
             "title": "Missing Materials",
             "type": "array"
@@ -1182,10 +1292,10 @@
             "title": "Source"
           },
           "statement": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "title": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "units": {
             "items": {
@@ -1307,11 +1417,32 @@
           "item_version": {
             "$ref": "#/components/schemas/Version"
           },
+          "origin": {
+            "default": "manual",
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "requirement_ids": {
+            "items": {
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+            },
+            "title": "Requirement Ids",
+            "type": "array"
+          },
           "task_ref": {
             "$ref": "#/components/schemas/TaskRef"
           },
           "unit_key": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -1364,11 +1495,32 @@
           "item_version": {
             "$ref": "#/components/schemas/Version"
           },
+          "origin": {
+            "default": "manual",
+            "enum": [
+              "automatic",
+              "manual"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "requirement_ids": {
+            "items": {
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+            },
+            "title": "Requirement Ids",
+            "type": "array"
+          },
           "task_key": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "unit_key": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -1387,7 +1539,7 @@
           "answer_basis": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
               },
               {
                 "type": "null"
@@ -1395,13 +1547,24 @@
             ]
           },
           "key": {
-            "$ref": "#/components/schemas/NonBlank",
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1",
             "default": "whole"
           },
           "prompt": {
             "default": "",
             "title": "Prompt",
             "type": "string"
+          },
+          "requires_source_image": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Source Image"
           }
         },
         "title": "BankUnit",
@@ -1910,10 +2073,21 @@
       "CapabilityTask": {
         "additionalProperties": false,
         "properties": {
+          "assessment_requirements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "chapter_id": {
             "$ref": "#/components/schemas/JsonUUID"
           },
           "completion_conditions": {
+            "default": "",
             "title": "Completion Conditions",
             "type": "string"
           },
@@ -1922,6 +2096,7 @@
             "type": "string"
           },
           "expected_output": {
+            "default": "",
             "title": "Expected Output",
             "type": "string"
           },
@@ -1951,6 +2126,13 @@
               "$ref": "#/components/schemas/TeachingDependency"
             },
             "title": "Prerequisites",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionRequirement"
+            },
+            "title": "Requirements",
             "type": "array"
           },
           "reuse_nodes": {
@@ -1983,9 +2165,7 @@
           "knowledge_key",
           "chapter_id",
           "source_nodes",
-          "description",
-          "expected_output",
-          "completion_conditions"
+          "description"
         ],
         "title": "CapabilityTask",
         "type": "object"
@@ -2467,6 +2647,19 @@
         "title": "CheckManualInstance",
         "type": "object"
       },
+      "CheckState": {
+        "enum": [
+          "text",
+          "figure",
+          "not_required",
+          "image_only",
+          "missing",
+          "conflict",
+          "unclear",
+          "unchecked"
+        ],
+        "type": "string"
+      },
       "ClaimDefinition": {
         "additionalProperties": false,
         "properties": {
@@ -2695,6 +2888,23 @@
         "pattern": "^#[0-9a-fA-F]{6}$",
         "type": "string"
       },
+      "CompletionRequirement": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          },
+          "text": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "CompletionRequirement",
+        "type": "object"
+      },
       "ConfigReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -2785,7 +2995,7 @@
         "properties": {
           "insufficient_examples": {
             "items": {
-              "$ref": "#/components/schemas/NonBlank"
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
             },
             "minItems": 1,
             "title": "Insufficient Examples",
@@ -2797,7 +3007,7 @@
           "not_direct_reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
               },
               {
                 "type": "null"
@@ -2805,7 +3015,7 @@
             ]
           },
           "observable_behavior": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"
@@ -3567,7 +3777,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/DomainDefinition-Input"
@@ -3643,7 +3853,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/KnowledgeComponent-Input"
@@ -3690,7 +3900,7 @@
             ]
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/SolutionDefinition-Input"
@@ -3853,7 +4063,7 @@
             ]
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/TaskDefinition-Input"
@@ -3928,6 +4138,15 @@
         "title": "CriterionDraft",
         "type": "object"
       },
+      "CriterionVerdict": {
+        "enum": [
+          "pass",
+          "fail",
+          "uncertain",
+          "na"
+        ],
+        "type": "string"
+      },
       "CurrentConversation": {
         "additionalProperties": false,
         "description": "当前活动与正在处理的输入。",
@@ -3998,6 +4217,16 @@
         "properties": {
           "current": {
             "$ref": "#/components/schemas/CurrentConversation"
+          },
+          "retryable_work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetryableWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4165,7 +4394,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "expected_version": {
             "$ref": "#/components/schemas/Version"
@@ -4202,7 +4431,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "expected_version": {
             "$ref": "#/components/schemas/Version"
@@ -4260,7 +4489,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "expected_version": {
             "$ref": "#/components/schemas/Version"
@@ -4324,7 +4553,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "expected_version": {
             "$ref": "#/components/schemas/Version"
@@ -4693,7 +4922,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -4727,7 +4956,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -5016,6 +5245,16 @@
           "kind": {
             "$ref": "#/components/schemas/EditionKind"
           },
+          "knowledge_admission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeAdmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/ContentNode"
@@ -5066,6 +5305,20 @@
             "title": "Revision",
             "type": "integer"
           },
+          "source_checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceCheck"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Checks"
+          },
           "status": {
             "enum": [
               "processing",
@@ -5076,6 +5329,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "task_admission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAdmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "teaching": {
             "anyOf": [
@@ -5138,7 +5401,8 @@
               "discard",
               "edit_tree",
               "edit_teaching",
-              "review_teaching"
+              "review_teaching",
+              "review_tree"
             ],
             "title": "Action",
             "type": "string"
@@ -5179,6 +5443,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Name"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
               },
               {
                 "type": "null"
@@ -5917,6 +6191,16 @@
               }
             ]
           },
+          "use_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemUseReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verdict": {
             "anyOf": [
               {
@@ -6518,7 +6802,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "classification_check_ref": {
             "anyOf": [
@@ -7143,6 +7427,17 @@
           "claim_ref": {
             "$ref": "#/components/schemas/ClaimRef"
           },
+          "current_probability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Probability"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -7191,6 +7486,43 @@
           "methods"
         ],
         "title": "ItemDecision",
+        "type": "object"
+      },
+      "ItemUseReview": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Coverage",
+            "type": "object"
+          },
+          "generated": {
+            "title": "Generated",
+            "type": "boolean"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "prompt",
+          "generated",
+          "reason",
+          "coverage"
+        ],
+        "title": "ItemUseReview",
         "type": "object"
       },
       "JsonUUID": {
@@ -7260,6 +7592,36 @@
         "title": "KCPathView",
         "type": "object"
       },
+      "KnowledgeAdmission": {
+        "additionalProperties": false,
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionCriterion"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "criteria",
+          "decisions"
+        ],
+        "title": "KnowledgeAdmission",
+        "type": "object"
+      },
       "KnowledgeComponent-Input": {
         "additionalProperties": false,
         "description": "含义与适用条件为必填，例子可单独补充。",
@@ -7281,7 +7643,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "non_examples": {
             "anyOf": [
@@ -7323,7 +7685,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "non_examples": {
             "anyOf": [
@@ -7367,6 +7729,73 @@
           "object_ref"
         ],
         "title": "KnowledgeContentRef",
+        "type": "object"
+      },
+      "KnowledgeDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "extraction": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionAnswer"
+            },
+            "title": "Extraction",
+            "type": "array"
+          },
+          "first_summary": {
+            "default": "",
+            "title": "First Summary",
+            "type": "string"
+          },
+          "knowledge": {
+            "$ref": "#/components/schemas/ModelKnowledge"
+          },
+          "merge_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Key"
+          },
+          "outcome": {
+            "enum": [
+              "include",
+              "exclude",
+              "merge",
+              "pending"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "review": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionAnswer"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "review_summary": {
+            "default": "",
+            "title": "Review Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "knowledge",
+          "outcome",
+          "reason",
+          "merge_key",
+          "extraction",
+          "review"
+        ],
+        "title": "KnowledgeDecision",
         "type": "object"
       },
       "KnowledgeDetail": {
@@ -7634,6 +8063,16 @@
             ],
             "title": "Assessment Basis",
             "type": "string"
+          },
+          "assessment_requirements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "chapter_id": {
             "$ref": "#/components/schemas/JsonUUID"
@@ -8895,31 +9334,6 @@
         "title": "MessagePage",
         "type": "object"
       },
-      "MessagePart": {
-        "discriminator": {
-          "mapping": {
-            "activity_notice": "#/components/schemas/ActivityNotice",
-            "detection_plan": "#/components/schemas/DetectionPlanPart",
-            "question": "#/components/schemas/QuestionPart",
-            "text": "#/components/schemas/TextPart"
-          },
-          "propertyName": "type"
-        },
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/TextPart"
-          },
-          {
-            "$ref": "#/components/schemas/ActivityNotice"
-          },
-          {
-            "$ref": "#/components/schemas/QuestionPart"
-          },
-          {
-            "$ref": "#/components/schemas/DetectionPlanPart"
-          }
-        ]
-      },
       "MessageView": {
         "additionalProperties": false,
         "description": "正式提供的聊天消息。",
@@ -8950,7 +9364,29 @@
           },
           "parts": {
             "items": {
-              "$ref": "#/components/schemas/MessagePart"
+              "discriminator": {
+                "mapping": {
+                  "activity_notice": "#/components/schemas/ActivityNotice",
+                  "detection_plan": "#/components/schemas/DetectionPlanPart",
+                  "question": "#/components/schemas/StudentQuestionPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/ActivityNotice"
+                },
+                {
+                  "$ref": "#/components/schemas/StudentQuestionPart"
+                },
+                {
+                  "$ref": "#/components/schemas/DetectionPlanPart"
+                }
+              ]
             },
             "title": "Parts",
             "type": "array"
@@ -9053,7 +9489,7 @@
         "additionalProperties": false,
         "properties": {
           "reason": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "task_ref": {
             "$ref": "#/components/schemas/TaskRef"
@@ -9217,10 +9653,21 @@
       "ModelTask": {
         "additionalProperties": false,
         "properties": {
+          "assessment_requirements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "chapter_id": {
             "$ref": "#/components/schemas/JsonUUID"
           },
           "completion_conditions": {
+            "default": "",
             "title": "Completion Conditions",
             "type": "string"
           },
@@ -9229,6 +9676,7 @@
             "type": "string"
           },
           "expected_output": {
+            "default": "",
             "title": "Expected Output",
             "type": "string"
           },
@@ -9267,6 +9715,13 @@
             "title": "Prerequisites",
             "type": "array"
           },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionRequirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
           "reuse_nodes": {
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
@@ -9297,9 +9752,7 @@
           "knowledge_key",
           "chapter_id",
           "source_nodes",
-          "description",
-          "expected_output",
-          "completion_conditions"
+          "description"
         ],
         "title": "ModelTask",
         "type": "object"
@@ -9380,10 +9833,6 @@
           "diagram",
           "image"
         ],
-        "type": "string"
-      },
-      "NonBlank": {
-        "minLength": 1,
         "type": "string"
       },
       "ObjectDetail": {
@@ -9685,6 +10134,32 @@
       "PrepareDetectionCommand": {
         "additionalProperties": false,
         "properties": {
+          "aspect_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "independent",
+                  "understanding",
+                  "transfer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect Code"
+          },
+          "goal_item_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"
           }
@@ -9714,7 +10189,7 @@
             "type": "array"
           },
           "reason": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "task_ref": {
             "$ref": "#/components/schemas/TaskRef"
@@ -9918,60 +10393,6 @@
           "basis_refs"
         ],
         "title": "PurposeCheck",
-        "type": "object"
-      },
-      "QuestionPart": {
-        "additionalProperties": false,
-        "description": "题目卡片固定本次使用身份，练习和正式检测只带题面。",
-        "properties": {
-          "part_id": {
-            "title": "Part Id",
-            "type": "string"
-          },
-          "purpose": {
-            "enum": [
-              "example",
-              "practice",
-              "detection"
-            ],
-            "title": "Purpose",
-            "type": "string"
-          },
-          "statement": {
-            "$ref": "#/components/schemas/RichContent-Output"
-          },
-          "task_use_ref": {
-            "$ref": "#/components/schemas/Ref"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "const": "question",
-            "title": "Type",
-            "type": "string"
-          },
-          "worked_solution": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RichContent-Output"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "part_id",
-          "type",
-          "title",
-          "purpose",
-          "task_use_ref",
-          "statement"
-        ],
-        "title": "QuestionPart",
         "type": "object"
       },
       "Readiness": {
@@ -10454,6 +10875,37 @@
         "title": "ResolvedActivityConfig",
         "type": "object"
       },
+      "RetestSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "aspect_code": {
+            "title": "Aspect Code",
+            "type": "string"
+          },
+          "goal_item_id": {
+            "format": "uuid",
+            "title": "Goal Item Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "goal_item_id",
+          "aspect_code",
+          "title"
+        ],
+        "title": "RetestSuggestion",
+        "type": "object"
+      },
       "RetryLearningWork": {
         "additionalProperties": false,
         "properties": {
@@ -10469,6 +10921,36 @@
           "execution_ref"
         ],
         "title": "RetryLearningWork",
+        "type": "object"
+      },
+      "RetryableWork": {
+        "additionalProperties": false,
+        "description": "原发起人在当前交流位置仍可重试的请求。",
+        "properties": {
+          "action": {
+            "enum": [
+              "interaction.handle_input",
+              "interaction.prepare_detection",
+              "interaction.submit_answer"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "execution_ref": {
+            "format": "uuid",
+            "title": "Execution Ref",
+            "type": "string"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        },
+        "required": [
+          "action",
+          "request_id",
+          "execution_ref"
+        ],
+        "title": "RetryableWork",
         "type": "object"
       },
       "ReviewDecision": {
@@ -11488,7 +11970,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "rationale": {
             "anyOf": [
@@ -11563,7 +12045,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "rationale": {
             "anyOf": [
@@ -11663,6 +12145,126 @@
           "gaps"
         ],
         "title": "SolutionView",
+        "type": "object"
+      },
+      "SourceCheck": {
+        "additionalProperties": false,
+        "description": "教材原页的一项独立观察，以及本版草稿中可复查的对应证据。",
+        "properties": {
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "figure_box": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figure Box"
+          },
+          "instruction": {
+            "default": "",
+            "title": "Instruction",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUUID"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "resolved",
+                  "kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CheckState"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "support_node_ids": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Support Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "page_id",
+          "subject",
+          "location",
+          "fact",
+          "state",
+          "node_id",
+          "evidence"
+        ],
+        "title": "SourceCheck",
         "type": "object"
       },
       "SourceExcerpt": {
@@ -11819,6 +12421,16 @@
           "pending": {
             "title": "Pending",
             "type": "boolean"
+          },
+          "retest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetestSuggestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "target_basis_ref": {
             "$ref": "#/components/schemas/Ref"
@@ -12192,6 +12804,67 @@
         "title": "StudentInput",
         "type": "object"
       },
+      "StudentQuestionPart": {
+        "additionalProperties": false,
+        "description": "读取消息时附上这次出示的作答，原始题卡事实仍只包含题面。",
+        "properties": {
+          "part_id": {
+            "title": "Part Id",
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "example",
+              "practice",
+              "detection"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/RichContent-Output"
+          },
+          "submitted_answers": {
+            "items": {
+              "$ref": "#/components/schemas/SubmittedAnswerView"
+            },
+            "title": "Submitted Answers",
+            "type": "array"
+          },
+          "task_use_ref": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "question",
+            "title": "Type",
+            "type": "string"
+          },
+          "worked_solution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RichContent-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "part_id",
+          "type",
+          "title",
+          "purpose",
+          "task_use_ref",
+          "statement"
+        ],
+        "title": "StudentQuestionPart",
+        "type": "object"
+      },
       "SubjectKind": {
         "enum": [
           "task",
@@ -12229,6 +12902,27 @@
           "adopted_content_refs"
         ],
         "title": "SubmitDomainIntake",
+        "type": "object"
+      },
+      "SubmittedAnswerView": {
+        "additionalProperties": false,
+        "description": "仅公开学生实际提交的文本和受理时间。",
+        "properties": {
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "submitted_at"
+        ],
+        "title": "SubmittedAnswerView",
         "type": "object"
       },
       "Table": {
@@ -12491,6 +13185,68 @@
         "title": "TargetView",
         "type": "object"
       },
+      "TaskAdmission": {
+        "additionalProperties": false,
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCriterion"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "criteria",
+          "decisions"
+        ],
+        "title": "TaskAdmission",
+        "type": "object"
+      },
+      "TaskAssessmentRequirements": {
+        "additionalProperties": false,
+        "description": "独立适用于所有任务，保持驱动复测；只有两项专项要求随任务而变化。",
+        "properties": {
+          "transfer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "understanding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "understanding",
+          "transfer"
+        ],
+        "title": "TaskAssessmentRequirements",
+        "type": "object"
+      },
       "TaskConditions": {
         "additionalProperties": false,
         "properties": {
@@ -12531,6 +13287,78 @@
         "title": "TaskContentRef",
         "type": "object"
       },
+      "TaskCriterion": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "能力定义",
+              "教学范围",
+              "达标要求",
+              "任务粒度"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "group",
+          "title",
+          "question"
+        ],
+        "title": "TaskCriterion",
+        "type": "object"
+      },
+      "TaskDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "disputed_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disputed Codes",
+            "type": "array"
+          },
+          "extraction": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionAnswer"
+            },
+            "title": "Extraction",
+            "type": "array"
+          },
+          "review": {
+            "items": {
+              "$ref": "#/components/schemas/AdmissionAnswer"
+            },
+            "title": "Review",
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/CapabilityTask"
+          }
+        },
+        "required": [
+          "task",
+          "extraction",
+          "review",
+          "disputed_codes"
+        ],
+        "title": "TaskDecision",
+        "type": "object"
+      },
       "TaskDefinition-Input": {
         "additionalProperties": false,
         "description": "可保存未填齐的定义；就绪要求与个人评价独立。",
@@ -12553,6 +13381,16 @@
             ],
             "title": "Assessment Basis",
             "type": "string"
+          },
+          "assessment_requirements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "boundaries": {
             "anyOf": [
@@ -12602,13 +13440,20 @@
             "type": "array"
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "prerequisites": {
             "items": {
               "$ref": "#/components/schemas/Prerequisite"
             },
             "title": "Prerequisites",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionRequirement"
+            },
+            "title": "Requirements",
             "type": "array"
           },
           "responsibility": {
@@ -12666,6 +13511,16 @@
             "title": "Assessment Basis",
             "type": "string"
           },
+          "assessment_requirements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "boundaries": {
             "anyOf": [
               {
@@ -12714,13 +13569,20 @@
             "type": "array"
           },
           "name": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "prerequisites": {
             "items": {
               "$ref": "#/components/schemas/Prerequisite"
             },
             "title": "Prerequisites",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionRequirement"
+            },
+            "title": "Requirements",
             "type": "array"
           },
           "responsibility": {
@@ -12863,7 +13725,7 @@
             "$ref": "#/components/schemas/TaskRef"
           },
           "title": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -12911,7 +13773,7 @@
             "$ref": "#/components/schemas/TaskRef"
           },
           "title": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           }
         },
         "required": [
@@ -13157,6 +14019,17 @@
         "additionalProperties": false,
         "description": "同一版内身份不变，最近一次决定随教材事件留存。",
         "properties": {
+          "candidate_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Key"
+          },
           "detail": {
             "title": "Detail",
             "type": "string"
@@ -13223,6 +14096,13 @@
               }
             ],
             "title": "Reviewed By"
+          },
+          "task_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Task Criteria",
+            "type": "array"
           },
           "task_keys": {
             "items": {
@@ -13357,6 +14237,99 @@
         "title": "TextSpan",
         "type": "object"
       },
+      "TextbookClip": {
+        "additionalProperties": false,
+        "description": "原页上的千分比矩形，保留题干、小问与私有题解之间的归属。",
+        "properties": {
+          "box": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "node_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "role": {
+            "enum": [
+              "statement",
+              "unit",
+              "solution"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "solution_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "node_id",
+          "page_id",
+          "box",
+          "role"
+        ],
+        "title": "TextbookClip",
+        "type": "object"
+      },
+      "TextbookIntakeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          },
+          "existing": {
+            "title": "Existing",
+            "type": "integer"
+          },
+          "item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Item Ids",
+            "type": "array"
+          },
+          "upgraded": {
+            "default": 0,
+            "title": "Upgraded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "existing",
+          "item_ids"
+        ],
+        "title": "TextbookIntakeResult",
+        "type": "object"
+      },
       "TextbookList": {
         "additionalProperties": false,
         "properties": {
@@ -13486,6 +14459,13 @@
       "TextbookOrigin": {
         "additionalProperties": false,
         "properties": {
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/TextbookClip"
+            },
+            "title": "Clips",
+            "type": "array"
+          },
           "kind": {
             "const": "textbook",
             "title": "Kind",
@@ -13506,6 +14486,16 @@
             "minItems": 1,
             "title": "Page Ids",
             "type": "array"
+          },
+          "question_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tree_id": {
             "$ref": "#/components/schemas/JsonUuid"
@@ -13651,7 +14641,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/KnowledgeComponent-Input"
@@ -13692,7 +14682,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/SolutionDefinition-Input"
@@ -13733,7 +14723,7 @@
             "type": "string"
           },
           "change_note": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "definition": {
             "$ref": "#/components/schemas/TaskDefinition-Input"
@@ -13901,7 +14891,7 @@
         "additionalProperties": false,
         "properties": {
           "content": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
           "kc_refs": {
             "items": {
@@ -13919,9 +14909,19 @@
             "title": "Origin",
             "type": "string"
           },
+          "source_node_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonUuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unit_keys": {
             "items": {
-              "$ref": "#/components/schemas/NonBlank"
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
             },
             "title": "Unit Keys",
             "type": "array"
@@ -13933,6 +14933,15 @@
         ],
         "title": "WorkedSolution",
         "type": "object"
+      },
+      "deermind__spaces__domain__public__NonBlank__1": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "deermind__spaces__domain__public__NonBlank__2": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string"
       }
     }
   },
@@ -16367,6 +17376,192 @@
           }
         },
         "summary": "Textbook Candidates",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/textbook-intake": {
+      "post": {
+        "description": "补收本课程已发布教材版中的原题，重复执行保留已有题的版本及审核决定。",
+        "operationId": "domain_collect_textbook_items",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tree_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tree Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextbookIntakeResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Collect Textbook Items",
         "tags": [
           "course-item-bank"
         ]

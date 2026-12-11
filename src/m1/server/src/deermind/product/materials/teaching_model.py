@@ -14,6 +14,7 @@ from deermind.spaces.domain.public import (
     Prerequisite,
     TaskDefinition,
     TaskRef,
+    check_requirement_coverage,
     paragraph,
 )
 
@@ -35,7 +36,9 @@ def belongs_to_chapter(source: UUID, chapter: UUID, parents: dict[UUID, UUID | N
     return False
 
 
-def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
+def validate_model(
+    model: TeachingModel, nodes: list[ContentNode], *, previous: TeachingModel | None = None
+) -> list[str]:
     """校验同版知识配对、章节依据和必备先修，返回先修在前的任务键。"""
     tasks = {t.key: t for t in model.tasks}
     knowledge = {k.key for k in model.knowledge}
@@ -48,6 +51,8 @@ def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
     for task in tasks.values():
         if task.methods:
             raise invalid(f"《{task.name}》含旧版任务方法，请核对任务要求并将具体解法收录到题目。")
+        if len({r.id for r in task.requirements}) != len(task.requirements):
+            raise invalid(f"《{task.name}》的完成要求编号重复。")
         key = task.knowledge_key
         if task.task_type == "knowledge":
             if not key or key not in knowledge or key in paired:
@@ -73,11 +78,39 @@ def validate_model(model: TeachingModel, nodes: list[ContentNode]) -> list[str]:
     if paired != knowledge:
         raise invalid("每个知识都须有唯一的知识任务。")
     seen_links: set[tuple[str, UUID, int, str]] = set()
+    # 旧草稿在首次编辑时保留未经逐项判定的练习关系，发布仍执行全部覆盖检查。
+    legacy: set[tuple[str, UUID, int, str]] = (
+        {
+            (prior.task_key, prior.item_id, prior.item_version, prior.unit_key)
+            for prior in previous.item_links
+            if not prior.requirement_ids and not prior.rationale
+        }
+        if previous
+        else set()
+    )
     for link in model.item_links:
         binding = (link.task_key, link.item_id, link.item_version, link.unit_key)
         if link.task_key not in tasks or binding in seen_links:
             raise invalid("配题引用了缺失的任务或重复的作答单元。")
         seen_links.add(binding)
+        if (
+            binding in legacy
+            and not link.can_assess
+            and not link.requirement_ids
+            and not link.rationale
+        ):
+            continue
+        if previous and link.can_assess and not tasks[link.task_key].requirements:
+            raise invalid("请先填写任务完成要求，再登记可评价配题。")
+        try:
+            check_requirement_coverage(
+                tasks[link.task_key].requirements,
+                link.requirement_ids,
+                link.rationale,
+                link.can_assess,
+            )
+        except ValueError as exc:
+            raise invalid(str(exc)) from exc
     try:
         return list(TopologicalSorter(edges).static_order())
     except CycleError as exc:
@@ -150,8 +183,6 @@ def build_teaching(
             x.strip() for x in (task.description, task.expected_output, task.completion_conditions)
         ):
             raise invalid(f"请补全《{task.name}》的教材正文依据、能力目标、预期作品和合格要求。")
-        if task.knowledge_key and not task.insufficient_example.strip():
-            raise invalid(f"请补充《{task.name}》的证据不足示例。")
         direct = kcs[task.knowledge_key] if task.knowledge_key else None
         prerequisites = [
             Prerequisite(task_ref=refs[d.task_key], reason=d.reason, applies_to="all")
@@ -168,6 +199,8 @@ def build_teaching(
                     responsibility=paragraph(task.description, "definition"),
                     expected_output=paragraph(task.expected_output, "definition"),
                     completion_conditions=paragraph(task.completion_conditions, "definition"),
+                    requirements=task.requirements,
+                    assessment_requirements=task.assessment_requirements,
                     prerequisites=prerequisites,
                 ),
             )
@@ -185,6 +218,7 @@ def build_teaching(
                 MapTask(
                     task_key=key,
                     assessment_basis="task_requirements",
+                    assessment_requirements=task.assessment_requirements,
                     chapter_id=chapter,
                     task_ref=refs[key],
                     name=task.name,

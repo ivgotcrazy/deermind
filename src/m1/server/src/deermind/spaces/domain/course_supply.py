@@ -9,9 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
-from deermind.abstractions.task_supply import SuppliedTask, TaskSupplyRequested, UnfilledSupply
+from deermind.abstractions.task_supply import SuppliedTask, TaskSupplyRequested
 from deermind.spaces.domain.analysis_facts import AnalysisArtifact
-from deermind.spaces.domain.bank_queries import select_bank_units
 from deermind.spaces.domain.public import TaskInstance, TaskRef
 from deermind.spaces.domain.rich_content import paragraph
 
@@ -42,6 +41,8 @@ def freeze_question(
     *,
     link_event: UUID | None = None,
     generated_by: UUID | None = None,
+    reviewed_by: UUID | None = None,
+    review: dict[str, JsonValue] | None = None,
     solution: str | None = None,
 ) -> tuple[SuppliedTask, AnalysisArtifact]:
     """历史读取绑定当次设问及 Task，收录、换版或停用不会改变这份依据。"""
@@ -72,16 +73,21 @@ def freeze_question(
         "link_event_id": str(link_event) if link_event else None,
         "ai_candidate_ref": str(generated_by) if generated_by else None,
         "result": "passed",
+        "claim_aspects": [a.model_dump(mode="json") for a in requested.claim_aspects],
+        "review": review,
+        "review_candidate_ref": str(reviewed_by) if reviewed_by else None,
     }
     artifact = AnalysisArtifact(
         artifact_id=identity,
         domain_id=requested.domain_id,
         kind="use_check",
         input_ref=input_ref,
-        definition_refs=[requested.task_ref],
+        definition_refs=[requested.task_ref, *requested.claim_aspects],
         payload=payload,
         rule_ref=Ref(owner="domain", type="rule", id="course_item_supply", version=1),
-        model_call_ref=None,
+        model_call_ref=Ref(owner="runtime", type="ai_candidate", id=str(reviewed_by))
+        if reviewed_by
+        else None,
         command_ref=requested.request_ref,
         created_at=now,
     )
@@ -94,8 +100,53 @@ def freeze_question(
         source="generated" if generated else "existing",
         can_assess=can_assess,
         claim_aspects=requested.claim_aspects if can_assess else [],
+        verified_aspect=requested.claim_aspects[0].path
+        if can_assess and reviewed_by and len(requested.claim_aspects) == 1
+        else None,
     )
     return item, artifact
+
+
+async def read_use_review(db: AsyncConnection, fixed: Ref) -> dict[str, JsonValue] | None:
+    """只从实际用题的不可变引用读取管理员可回看的选题理由。"""
+    if fixed.owner != "domain" or fixed.type not in {"generated_item", "bank_item"}:
+        return None
+    if not fixed.path or not fixed.path.startswith("/supply/"):
+        return None
+    try:
+        identity = UUID(fixed.path.removeprefix("/supply/"))
+    except ValueError:
+        return None
+    row = (
+        await db.execute(
+            text("""
+        SELECT payload->>'title' AS title, payload->>'prompt' AS prompt,
+               payload->'review'->>'reason' AS reason,
+               payload->'review'->'coverage' AS coverage,
+               payload->'review'->'coverage_labels' AS labels
+          FROM domain.artifact
+         WHERE artifact_id=:id AND kind='use_check' AND payload->>'item_id'=:item
+           AND payload->>'item_version'=:version AND payload->>'generated'=:generated
+    """),
+            {
+                "id": identity,
+                "item": fixed.id,
+                "version": str(fixed.version),
+                "generated": "true" if fixed.type == "generated_item" else "false",
+            },
+        )
+    ).one_or_none()
+    if row is None or not row.reason:
+        return None
+    labels: dict[str, str] = row.labels or {}
+    coverage: dict[str, str] = row.coverage or {}
+    return {
+        "title": row.title,
+        "prompt": row.prompt,
+        "reason": row.reason,
+        "coverage": {labels.get(key, key): quote for key, quote in coverage.items()},
+        "generated": fixed.type == "generated_item",
+    }
 
 
 async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
@@ -121,83 +172,12 @@ async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
     return TaskInstance.model_validate_json(canonical_json(body)) if body else None
 
 
-async def course_stock(
-    db: AsyncConnection,
-    req: TaskSupplyRequested,
-    task: TaskRef,
-    trigger: UUID,
-    input_ref: Ref,
-    now: datetime,
-) -> tuple[list[SuppliedTask], list[AnalysisArtifact], UnfilledSupply | None, list[str]]:
-    assert req.course_id is not None
-    items: list[SuppliedTask] = []
-    artifacts: list[AnalysisArtifact] = []
-    seen: list[str] = []
-    if req.exposed_instances is None:
-        return (
-            [],
-            [],
-            UnfilledSupply(
-                count=req.count,
-                condition=req.assessment_constraints,
-                reason="exposure_unknown",
-                retryable=False,
-            ),
-            [],
-        )
-    candidates = await select_bank_units(
-        db,
-        req.course_id,
-        task,
-        can_assess=req.purpose == "assessment",
-        excluded_ids={UUID(item.id) for item in req.exposed_instances},
-    )
-    for old in req.exposed_instances:
+async def seen_questions(db: AsyncConnection, exposed: list[Ref]) -> list[str]:
+    """用学生实际见过的题面去重，供迁移候选与此前练习对照。"""
+    statements: list[str] = []
+    for old in exposed:
         if old.type in {"bank_item", "generated_item"} and (
             previous := await read_snapshot(db, old)
         ):
-            seen.append(canonical_json(previous.statement.model_dump(mode="json")))
-    for unit in candidates:
-        prompt = unit.question_text()
-        question = question_snapshot(task, unit.title, prompt, unit.answer_basis)
-        key = canonical_json(question.statement.model_dump(mode="json"))
-        if key in seen:
-            continue
-        seen.append(key)
-        if req.assessment_constraints or len(items) >= req.count:
-            continue
-        chosen, check = freeze_question(
-            req,
-            trigger,
-            input_ref,
-            unit.item_id,
-            unit.item_version,
-            unit.unit_key,
-            question,
-            prompt,
-            unit.answer_basis,
-            unit.can_assess,
-            now,
-            link_event=unit.link_event_id,
-            solution=unit.solution,
-        )
-        items.append(chosen)
-        artifacts.append(check)
-    missing = req.count - len(items)
-    return (
-        items,
-        artifacts,
-        (
-            UnfilledSupply(
-                count=missing,
-                condition=req.assessment_constraints,
-                reason="requires_semantic_check"
-                if req.assessment_constraints
-                else "no_eligible_instance",
-                retryable=True,
-            )
-            if missing
-            else None
-        ),
-        seen,
-    )
+            statements.append(canonical_json(previous.statement.model_dump(mode="json")))
+    return statements

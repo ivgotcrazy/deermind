@@ -55,6 +55,9 @@ async def write_snapshot(db: AsyncConnection, value: Edition, event_id: UUID) ->
         "base_edition_id": data.pop("base_edition_id"),
         "issues": value.issues,
         "reviews": data.pop("reviews"),
+        "source_checks": data.pop("source_checks"),
+        "knowledge_admission": data.pop("knowledge_admission"),
+        "task_admission": data.pop("task_admission"),
         "related": data.pop("related_tasks"),
     }
     await db.execute(

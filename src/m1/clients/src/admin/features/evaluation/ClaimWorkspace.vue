@@ -3,7 +3,6 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   ElButton,
-  ElCheckbox,
   ElDialog,
   ElEmpty,
   ElForm,
@@ -25,8 +24,8 @@ type Claim = BookTypes['TaskStandard'];
 type Book = BookTypes['TextbookListItem'];
 const modelPath = '/api/m1/evaluation/textbooks/{book}/extractions/{extraction}/models';
 const aspects = {
-  independent: '独立完成',
-  understanding: '理解与解释',
+  independent: '独立',
+  understanding: '理解',
   transfer: '迁移',
   retention: '保持',
 } as const;
@@ -47,6 +46,11 @@ let revision = 0;
 const tasks = computed(() =>
   Array.from(new Map(source.value?.entries.map((t) => [t.task_ref.object_id, t])).values()),
 );
+const missingAssessment = computed(() =>
+  tasks.value.filter(
+    (t) => t.assessment_basis !== 'task_requirements' || !t.assessment_requirements,
+  ),
+);
 const current = computed(() =>
   tasks.value.find((t) => t.task_ref.object_id === draft.value?.task_id),
 );
@@ -57,11 +61,27 @@ const standards = computed(() => {
     ? [{ title: '任务整体表现', rule: c.performance }]
     : (c.methods ?? []).map((rule, i) => ({ title: current.value?.method_names[i], rule }));
 });
-function toggleAspect(code: keyof typeof aspects, selected: boolean) {
-  const rule = draft.value?.performance;
-  if (!rule) return;
-  if (selected) rule.aspects.push({ aspect: code, evidence: '' });
-  else rule.aspects = rule.aspects.filter((a) => a.aspect !== code);
+function aspectSummary(taskId: string) {
+  const claim = selected.value?.claims.find((c) => c.task_id === taskId);
+  if (!claim?.performance) return claim?.methods?.length ? '按方法查看判据' : '待补充';
+  const enabled = claim.performance.aspects.map((a) => a.aspect);
+  return (
+    (Object.keys(aspects) as (keyof typeof aspects)[])
+      .filter((aspect) => enabled.includes(aspect))
+      .map((aspect) => aspects[aspect])
+      .join('、') || '待补充'
+  );
+}
+function performanceAspects(t: BookTypes['MapTask'], existing?: Claim) {
+  const prior = existing?.performance?.aspects ?? [];
+  if (selected.value?.status === 'published') return prior.map((a) => ({ ...a }));
+  const enabled: ('independent' | 'understanding' | 'transfer')[] = ['independent'];
+  if (t.assessment_requirements?.understanding) enabled.push('understanding');
+  if (t.assessment_requirements?.transfer) enabled.push('transfer');
+  return enabled.map((aspect) => ({
+    aspect,
+    evidence: prior.find((a) => a.aspect === aspect)?.evidence ?? '',
+  }));
 }
 // 教材切换会使旧提取版及其评价模型一起过期，两项读完后核对同一个选择序号。
 async function scope(b?: Book, edition?: BookTypes['EditionInfo']) {
@@ -154,7 +174,7 @@ function openTask(t: BookTypes['MapTask']) {
             pass_description: existing?.performance?.pass_description ?? '',
             fail_description: existing?.performance?.fail_description ?? '',
             unknown_description: existing?.performance?.unknown_description ?? '',
-            aspects: existing?.performance?.aspects.map((a) => ({ ...a })) ?? [],
+            aspects: performanceAspects(t, existing),
           }
         : null,
     methods: t.method_refs.map((m) => {
@@ -183,7 +203,7 @@ async function save(action: 'save' | 'publish') {
   if (action === 'publish') {
     try {
       await ElMessageBox.confirm(
-        '发布「' + s.name + '」整套标准？发布后只读，可在创建目标时选取其中的 Claim。',
+        '发布「' + s.name + '」整套标准？发布后只读，学习目标可选择其中的任务并沿用其完整判据。',
         '发布评估标准',
         { confirmButtonText: '发布', cancelButtonText: '取消' },
       );
@@ -261,7 +281,7 @@ async function save(action: 'save' | 'publish') {
             >刷新</ElButton
           ><ElButton
             type="primary"
-            :disabled="!source || busy"
+            :disabled="!tasks.length || !!missingAssessment.length || busy"
             @click="
               name = '';
               focus = '';
@@ -271,6 +291,10 @@ async function save(action: 'save' | 'publish') {
           >
         </div>
       </header>
+      <p v-if="source && !selected && missingAssessment.length" class="field-label">
+        {{ missingAssessment.length }}
+        项任务尚未定义评估要求。请复制此领域模型，在任务详情中确认理解、迁移要求并发布，再生成评估标准。
+      </p>
       <ElEmpty v-if="!source" description="先选择领域、课程和已发布的领域模型" :image-size="72" />
       <ElTable v-else-if="!selected" :data="models" empty-text="这版领域模型尚无评估标准"
         ><ElTableColumn prop="name" label="评估标准" min-width="150" /><ElTableColumn
@@ -295,10 +319,10 @@ async function save(action: 'save' | 'publish') {
           ></ElTableColumn
         ></ElTable
       >
-      <ElTable v-else :data="tasks" row-key="name"
-        ><ElTableColumn prop="name" label="任务" /><ElTableColumn label="Claim"
+      <ElTable v-else :data="tasks" row-key="task_ref.object_id"
+        ><ElTableColumn prop="name" label="任务" /><ElTableColumn label="评估方面"
           ><template #default="{ row }">{{
-            selected?.claims.find((c) => c.task_id === row.task_ref.object_id)?.title ?? '待补充'
+            aspectSummary(row.task_ref.object_id)
           }}</template></ElTableColumn
         ><ElTableColumn label="操作" width="100"
           ><template #default="{ row }"
@@ -342,7 +366,7 @@ async function save(action: 'save' | 'publish') {
         class="criteria-body criteria-reading"
       >
         <header>
-          <h3>{{ draft.title }}</h3>
+          <h3 v-if="draft.title && draft.title !== current?.name">{{ draft.title }}</h3>
           <p class="field-label">可观察的学习表现</p>
           <p>{{ draft.description }}</p>
         </header>
@@ -363,7 +387,7 @@ async function save(action: 'save' | 'publish') {
         </section>
       </article>
       <ElForm v-else-if="draft" class="criteria-body" label-position="top"
-        ><ElFormItem label="Claim 名称"><ElInput v-model="draft.title" /></ElFormItem
+        ><ElFormItem label="判据名称"><ElInput v-model="draft.title" /></ElFormItem
         ><ElFormItem label="可观察的学习表现"
           ><ElInput v-model="draft.description" type="textarea"
         /></ElFormItem>
@@ -376,17 +400,14 @@ async function save(action: 'save' | 'publish') {
           ><ElFormItem label="证据不足"
             ><ElInput v-model="m.unknown_description" type="textarea"
           /></ElFormItem>
-          <div v-if="draft.performance">
-            <ElCheckbox
-              v-for="(label, code) in aspects"
-              :key="code"
-              :model-value="m.aspects.some((a) => a.aspect === code)"
-              @change="toggleAspect(code, Boolean($event))"
-              >{{ label }}</ElCheckbox
-            >
-          </div>
+          <p v-if="draft.performance" class="field-label">
+            本任务按领域模型定义的方面评估。保持通过延时复测体现。
+          </p>
           <ElFormItem v-for="a in m.aspects" :key="a.aspect" :label="aspects[a.aspect] + '的证据'"
-            ><ElInput v-model="a.evidence" type="textarea"
+            ><p v-if="a.aspect === 'understanding' || a.aspect === 'transfer'" class="field-label">
+              {{ current?.assessment_requirements?.[a.aspect] }}
+            </p>
+            <ElInput v-model="a.evidence" type="textarea"
           /></ElFormItem></section
       ></ElForm>
       <p v-if="error" role="alert">{{ error }}</p>

@@ -13,7 +13,8 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import PURPOSE as MATERIAL_PURPOSE
-from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config, model_credential
+from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config
+from deermind.bootstrap.model_config import model_credential
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.executions import store
@@ -44,7 +45,7 @@ def analysis_config() -> ExecutionConfig | None:
         return None
     model = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
     return ExecutionConfig(
-        revision="domain-intake-analysis-5",
+        revision="domain-intake-analysis-6",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,

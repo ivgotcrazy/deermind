@@ -18,14 +18,20 @@ from deermind.product.public.material_editions import (
     TeachingModel,
     TeachingTask,
 )
-from deermind.spaces.domain.public import SolutionRef, TaskRef
-from deermind.spaces.evaluation.assessment_models import definitions
+from deermind.spaces.domain.public import (
+    SolutionRef,
+    TaskAssessmentRequirements,
+    TaskDefinition,
+    TaskRef,
+)
+from deermind.spaces.evaluation.assessment_models import definitions, task_standards
 from deermind.spaces.evaluation.conditions import resolve_conditions
 from deermind.spaces.evaluation.public import (
     STANDARD_ASPECTS,
     AssessmentModel,
     EvidenceRule,
     MethodStandard,
+    PerformanceStandard,
     TaskStandard,
 )
 from pydantic import ValidationError
@@ -59,6 +65,9 @@ class BookModelTests(unittest.TestCase):
             description="说明单位量",
             expected_output="说明分率",
             completion_conditions="写明部分与整体的关系",
+            assessment_requirements=TaskAssessmentRequirements(
+                understanding="解释单位量改变后，同一部分为什么有不同分率。", transfer=None
+            ),
             source_nodes=[self.source.node_id],
         )
         self.model = TeachingModel(
@@ -72,6 +81,59 @@ class BookModelTests(unittest.TestCase):
             ],
             tasks=[self.task],
         )
+
+    def test_claim_uses_exactly_the_aspects_enabled_for_its_task(self) -> None:
+        entries, members, _ = build_teaching(uuid4(), self.model, [self.chapter, self.source])
+        entry = entries[0]
+        basis = entry.assessment_requirements
+        self.assertIsNotNone(basis)
+        self.assertEqual(basis, self.task.assessment_requirements)
+        task = dict(members)[entry.task_ref]
+        assert isinstance(task, TaskDefinition)
+        self.assertEqual(task.assessment_requirements, basis)
+        expected = dict.fromkeys([entry.task_ref], basis)
+        independent = EvidenceRule(aspect="independent", evidence="独立说明部分与整体的关系")
+        understanding = EvidenceRule(aspect="understanding", evidence="解释单位量改变的影响")
+        performance = PerformanceStandard(
+            pass_description="关系和解释均正确",
+            fail_description="错认整体",
+            unknown_description="缺少原始作答",
+            aspects=[independent, understanding],
+        )
+        standard = TaskStandard(
+            task_id=entry.task_ref.object_id,
+            title="读懂分率",
+            description="说明单位量",
+            performance=performance,
+        )
+        self.assertEqual(task_standards([standard], expected), {standard.task_id: standard})
+        model = AssessmentModel(
+            claims=[standard],
+            model_id=uuid4(),
+            extraction_id=uuid4(),
+            name="专项评估要求",
+            number=1,
+            revision=1,
+            status="draft",
+            created_at=datetime.now(UTC),
+        )
+        _, definition = definitions(model, uuid4(), expected)[0]
+        criteria = {c.criterion_id: c for c in definition.criteria}
+        by_code = {a.aspect_code: criteria[a.criterion_ids[0]] for a in definition.aspect_rules}
+        self.assertEqual(by_code["independent"].title, standard.title)
+        self.assertEqual(by_code["understanding"].title, "理解专问")
+        self.assertEqual(by_code["understanding"].pass_description, understanding.evidence)
+        for aspects in (
+            [independent],
+            [independent, understanding, understanding],
+            [independent, understanding, EvidenceRule(aspect="transfer", evidence="换一情境")],
+            [independent, understanding, EvidenceRule(aspect="retention", evidence="延迟复测")],
+        ):
+            invalid = standard.model_copy(
+                update={"performance": performance.model_copy(update={"aspects": aspects})}
+            )
+            with self.subTest(aspects=[a.aspect for a in aspects]), self.assertRaises(RequestError):
+                task_standards([invalid], expected)
 
     def test_new_edition_owns_new_definitions(self) -> None:
         first, second = uuid4(), uuid4()

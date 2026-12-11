@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 编辑教材树草稿，按父节点维护同级顺序，并在保存成功后同步选择。
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   ElTree,
   ElButton,
@@ -14,58 +14,168 @@ import {
   ElRadioGroup,
   ElRadioButton,
 } from 'element-plus';
-import { outline, type Edition, type Node } from '../../../shared/book/editions';
+import {
+  outline,
+  nodeKinds,
+  type Edition,
+  type Node,
+  type BookSession,
+} from '../../../shared/book/editions';
+import {
+  bookOutline,
+  reviewOutline,
+  sourceClip,
+  type SourceCheck,
+  type ReviewRow,
+  type BookRow,
+  type PageClip,
+} from './bookOutline';
+import BookSourceChecks from './BookSourceChecks.vue';
+import BookNodeDetail from './BookNodeDetail.vue';
+import BookClipEditor from './BookClipEditor.vue';
 const props = defineProps<{
   edition: Edition;
+  session: BookSession;
   selected: string;
   busy: boolean;
-  save: (nodes: Node[]) => Promise<void>;
+  activeCheck: string;
+  save: (nodes: Node[], reviewKey?: string, target?: string) => Promise<void>;
 }>();
-const emit = defineEmits<{ select: [string] }>();
-type Row = { id: string; label: string; children: Row[] };
-const rows = computed(() => {
-  const data = outline(props.edition.nodes),
-    byId = new Map<string, Row>(
-      data.map(({ node, title }) => [
-        node.node_id,
-        { id: node.node_id, label: title, children: [] },
+const emit = defineEmits<{
+  select: [string];
+  page: [string];
+  locate: [SourceCheck];
+  correct: [SourceCheck];
+  decide: [SourceCheck, 'kept' | 'reopen'];
+}>();
+const outlineData = computed(() => bookOutline(props.edition.nodes));
+const records = ref(false);
+const pageNames = computed(
+  () =>
+    new Map(
+      props.edition.pages.map((p, i) => [
+        p.page_id,
+        p.printed ? '第 ' + p.printed + ' 页' : '原件第 ' + (i + 1) + ' 页',
       ]),
-    );
-  const roots: Row[] = [];
-  for (const { node } of data) {
-    (node.parent_id ? byId.get(node.parent_id)!.children : roots).push(byId.get(node.node_id)!);
+    ),
+);
+function directoryNote(row: BookRow) {
+  if (row.node.node_kind === 'section') {
+    const numbers = props.edition.pages
+      .filter((p) => row.node.covered_page_ids.includes(p.page_id))
+      .map((p) => p.printed);
+    if (numbers.length && numbers.every(Boolean)) {
+      const contiguous = numbers.every(
+        (n, i) => i === 0 || Number(n) === Number(numbers[i - 1]) + 1,
+      );
+      if (numbers.length === 1) return '第 ' + numbers[0] + ' 页';
+      if (contiguous) return '第 ' + numbers[0] + '–' + numbers.at(-1) + ' 页';
+    }
   }
-  return roots;
+  if (
+    row.children.length &&
+    row.children.every((c) => ['subquestion', 'exercise', 'example'].includes(c.node.node_kind))
+  )
+    return row.children.length + ' 题';
+  return '';
+}
+const rows = computed(() =>
+  reviewOutline(outlineData.value.roots, props.edition, records.value, props.activeCheck),
+);
+function reviewNodeName(id?: string | null) {
+  const byId = outlineData.value.byId;
+  const row = id ? byId.get(id) : undefined;
+  if (!row) return;
+  for (let parent = row.node.parent_id; parent;) {
+    const owner = byId.get(parent);
+    if (!owner || owner.directory) break;
+    if (['exercise', 'example'].includes(owner.node.node_kind))
+      return owner.label + ' › ' + row.label;
+    parent = owner.node.parent_id;
+  }
+  return row.label;
+}
+// 从核对入口定位题内公式时，目录高亮承载它的题目。
+const visibleSelection = computed(() => {
+  if (props.activeCheck) return 'check:' + props.activeCheck;
+  let row = outlineData.value.byId.get(props.selected);
+  for (let p = row?.node.parent_id; p;) {
+    const parent = outlineData.value.byId.get(p);
+    if (!parent) break;
+    if (!parent.directory) row = parent;
+    p = parent.node.parent_id;
+  }
+  return row?.id;
 });
 const expanded = computed(() => {
-  const parents = new Map(props.edition.nodes.map((node) => [node.node_id, node.parent_id]));
   const path = new Set(rows.value.map((root) => root.id));
-  let id: string | null | undefined = props.selected;
-  while (id && !path.has(id)) {
-    path.add(id);
-    id = parents.get(id);
+  let first: BookRow | undefined = [...outlineData.value.byId.values()].find(
+    (r) => r.node.node_kind === 'section',
+  );
+  while (first) {
+    path.add(first.id);
+    first = first.node.parent_id ? outlineData.value.byId.get(first.node.parent_id) : undefined;
   }
   return [...path];
 });
-const kinds = {
-  book: '全书',
-  unit: '单元',
-  chapter: '章',
-  section: '节',
-  group: '栏目',
-  example: '例题',
-  exercise: '练习',
-  subquestion: '小问',
-  solution: '解法',
-  heading: '标题',
-  paragraph: '段落',
-  caption: '图注',
-  formula: '公式',
-  table: '表格',
-  chart: '统计图',
-  diagram: '示意图',
-  image: '插图',
-};
+const treeControl = ref<InstanceType<typeof ElTree>>();
+function showCheck(key: string) {
+  // 等子树和展开的说明完成排版，标题上方留一行给所属节点。
+  requestAnimationFrame(() => {
+    if (!key || key !== props.activeCheck) return;
+    const el = treeControl.value?.$el as HTMLElement | undefined;
+    const card = el?.querySelector<HTMLElement>('.tree-check.opened');
+    if (!el || !card) return;
+    const bounds = el.getBoundingClientRect();
+    el.scrollTop += card.getBoundingClientRect().top - bounds.top - 42;
+  });
+}
+function locate(check: SourceCheck) {
+  emit('locate', check);
+  showCheck(check.key);
+}
+watch(
+  [visibleSelection, treeControl, rows],
+  async ([id, tree]) => {
+    if (!id || !tree) return;
+    tree.setCurrentKey(id);
+    const current = tree.getNode(id);
+    for (let p = current?.parent; p?.level; p = p.parent) p.expand();
+    await nextTick();
+    if (props.activeCheck) {
+      showCheck(props.activeCheck);
+      return;
+    }
+    const el = tree.$el as HTMLElement;
+    const row = el.querySelector<HTMLElement>('.is-current > .el-tree-node__content');
+    if (row) {
+      const bounds = el.getBoundingClientRect(),
+        box = row.getBoundingClientRect();
+      if (box.top < bounds.top) el.scrollTop += box.top - bounds.top;
+      else if (box.bottom > bounds.bottom) el.scrollTop += box.bottom - bounds.bottom;
+    }
+  },
+  { flush: 'post' },
+);
+const detailId = ref(''),
+  shortTitle = ref(''),
+  teachingRole = ref(''),
+  clip = ref<PageClip>();
+const detail = computed(() => outlineData.value.byId.get(detailId.value));
+function choose(
+  item: ReviewRow,
+  treeNode: { expanded: boolean; expand: () => void; collapse: () => void },
+) {
+  if (item.check) {
+    locate(item.check);
+    return;
+  }
+  if (!item.row) return;
+  emit('select', item.id);
+  if (!item.row.directory) detailId.value = item.id;
+  else if (treeNode.expanded) treeNode.collapse();
+  else treeNode.expand();
+}
 const open = ref(false),
   mode = ref<'edit' | 'add'>('edit'),
   place = ref<'child' | 'sibling'>('child');
@@ -80,13 +190,18 @@ watch(
   () => props.edition.edition_id,
   () => {
     open.value = false;
+    detailId.value = '';
+    records.value = false;
   },
 );
-function start(type: 'edit' | 'add') {
-  const node = props.edition.nodes.find((n) => n.node_id === props.selected);
+const correcting = ref('');
+function start(type: 'edit' | 'add', id = props.selected, pageId = '', reviewKey = '') {
+  const node = outlineData.value.byId.get(id)?.node;
   if (!node) return;
+  correcting.value = reviewKey;
   mode.value = type;
   base.value = node;
+  detailId.value = '';
   place.value = 'child';
   error.value = '';
   draft.value =
@@ -98,9 +213,12 @@ function start(type: 'edit' | 'add') {
           node_kind: 'paragraph',
           sibling_order: 1,
           content: null,
-          covered_page_ids: [...node.covered_page_ids],
+          covered_page_ids: pageId ? [pageId] : [...node.covered_page_ids],
         };
   text.value = String(draft.value?.content?.text ?? '');
+  shortTitle.value = String(draft.value?.content?.short_title ?? '');
+  teachingRole.value = String(draft.value?.content?.teaching_role ?? '');
+  clip.value = draft.value ? sourceClip(draft.value) : undefined;
   structure.value = draft.value?.content?.structure
     ? JSON.stringify(draft.value.content.structure, null, 2)
     : '';
@@ -114,6 +232,18 @@ async function submit() {
     const value = { ...draft.value },
       nodes = props.edition.nodes.map((n) => ({ ...n }));
     const content = { ...value.content };
+    if (
+      teachingRole.value &&
+      ['paragraph', 'example', 'exercise', 'solution', 'subquestion'].includes(value.node_kind)
+    )
+      content.teaching_role = teachingRole.value;
+    else delete content.teaching_role;
+    if (!shortTitle.value.trim() && text.value.trim().length > 26)
+      throw Error('请用短标题概括这段内容。');
+    if (shortTitle.value.trim()) content.short_title = shortTitle.value.trim();
+    else delete content.short_title;
+    if (clip.value) content.source_clip = { page_id: clip.value.page_id, box: clip.value.box };
+    else delete content.source_clip;
     if (text.value.trim()) content.text = text.value;
     else delete content.text;
     if (structure.value.trim()) {
@@ -138,17 +268,17 @@ async function submit() {
           n.sibling_order++;
       nodes.push(value);
     }
-    await props.save(nodes);
+    await props.save(nodes, correcting.value, value.node_id);
     open.value = false;
-    emit('select', value.node_id);
+    if (!correcting.value) emit('select', value.node_id);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     saving.value = false;
   }
 }
-async function remove() {
-  const node = props.edition.nodes.find((n) => n.node_id === props.selected);
+async function remove(id = props.selected) {
+  const node = outlineData.value.byId.get(id)?.node;
   if (!node?.parent_id) return;
   // 目录按父节点先行的顺序展开，一次遍历即可得到确认框和删除操作共用的整个子树。
   const ids = new Set([node.node_id]);
@@ -165,38 +295,104 @@ async function remove() {
   }
   try {
     await props.save(props.edition.nodes.filter((n) => !ids.has(n.node_id)));
+    detailId.value = '';
     emit('select', node.parent_id);
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
+defineExpose({ start });
 </script>
 <template>
+  <div v-if="edition.source_checks?.length" class="record-control">
+    <ElButton link :aria-pressed="records" @click="records = !records">{{
+      records ? '收起已核对记录' : '显示已核对记录'
+    }}</ElButton>
+  </div>
   <ElTree
+    ref="treeControl"
     aria-label="教材内容"
     :data="rows"
     node-key="id"
-    :current-node-key="selected"
+    :current-node-key="visibleSelection"
+    :indent="12"
     highlight-current
     :default-expanded-keys="expanded"
     :expand-on-click-node="false"
-    @node-click="(row: Row) => emit('select', row.id)"
+    @node-click="choose"
   >
-    <template #default="{ data }">
-      <span class="node-label" :title="data.label">{{ data.label }}</span>
-      <span v-if="editable && data.id === selected" class="node-actions">
-        <ElButton link type="primary" :disabled="busy" @click.stop="start('edit')">编辑</ElButton>
-        <ElButton link type="primary" :disabled="busy" @click.stop="start('add')">添加</ElButton>
-        <ElButton
-          link
-          type="danger"
-          :disabled="busy || selected === rows[0]?.id"
-          @click.stop="remove"
-          >删除</ElButton
+    <template #default="{ data, node: treeNode }">
+      <BookSourceChecks
+        v-if="data.check"
+        :check="data.check"
+        :page="pageNames.get(data.check.page_id) || '原页'"
+        :node-name="reviewNodeName(data.check.node_id)"
+        :expanded="activeCheck === data.check.key"
+        :editable="editable"
+        :busy="busy"
+        @locate="locate(data.check)"
+        @close="emit('select', selected)"
+        @correct="emit('correct', data.check)"
+        @decide="(decision) => emit('decide', data.check, decision)"
+      />
+      <template v-else>
+        <span class="node-kind">{{ data.row.kind }}</span>
+        <span
+          class="node-label"
+          :data-node-id="data.id"
+          :class="{ directory: data.row.directory }"
+          :title="data.label"
+          >{{ data.label }}</span
         >
-      </span>
+        <ElButton
+          v-if="data.pending.length && (!treeNode.expanded || !data.row.directory)"
+          class="check-badge"
+          size="small"
+          type="warning"
+          plain
+          :aria-label="data.label + '，待核对 ' + data.pending.length + ' 项'"
+          @click.stop="emit('locate', data.pending[0])"
+          >待核对 {{ data.pending.length }}</ElButton
+        >
+        <span v-else-if="!data.row.directory" class="open-detail" aria-hidden="true">›</span>
+        <span v-else-if="!editable || data.id !== selected" class="directory-note">{{
+          directoryNote(data.row)
+        }}</span>
+        <span v-if="editable && data.id === selected && data.row.directory" class="node-actions">
+          <ElButton link type="primary" :disabled="busy" @click.stop="start('edit', data.id)"
+            >编辑</ElButton
+          >
+          <ElButton link type="primary" :disabled="busy" @click.stop="start('add', data.id)"
+            >添加</ElButton
+          >
+          <ElButton
+            link
+            type="danger"
+            :disabled="busy || !data.row.node.parent_id"
+            @click.stop="remove(data.id)"
+            >删除</ElButton
+          >
+        </span>
+      </template>
     </template>
   </ElTree>
+  <BookNodeDetail
+    v-if="detail"
+    :row="detail"
+    :edition="edition"
+    :session="session"
+    :editable="editable && !busy"
+    @close="detailId = ''"
+    @page="
+      (id) => {
+        detailId = '';
+        emit('page', id);
+      }
+    "
+    @edit="(id) => start('edit', id)"
+    @add="(id) => start('add', id)"
+    @remove="remove"
+  />
   <p v-if="error && !open" role="alert">{{ error }}</p>
   <ElDialog
     v-model="open"
@@ -217,12 +413,30 @@ async function remove() {
       <ElFormItem label="类型"
         ><ElSelect v-model="draft.node_kind" :disabled="!draft.parent_id"
           ><ElOption
-            v-for="(label, key) in kinds"
+            v-for="(label, key) in nodeKinds"
             :key="key"
             :label="label"
             :value="key"
             :disabled="key === 'book'" /></ElSelect
       ></ElFormItem>
+      <ElFormItem
+        v-if="
+          ['paragraph', 'example', 'exercise', 'solution', 'subquestion'].includes(draft.node_kind)
+        "
+        label="教学性质"
+      >
+        <ElSelect v-model="teachingRole" clearable placeholder="沿用节点类型"
+          ><ElOption label="原理讲解" value="principle" /><ElOption
+            label="开放提问"
+            value="open_question"
+        /></ElSelect>
+      </ElFormItem>
+      <ElFormItem label="目录短标题"
+        ><ElInput
+          v-model="shortTitle"
+          :maxlength="40"
+          placeholder="用短语概括本节点，如“把 4/5 张纸平分成两份”"
+      /></ElFormItem>
       <ElFormItem label="正文"><ElInput v-model="text" type="textarea" :rows="4" /></ElFormItem>
       <ElFormItem
         v-if="structure || ['table', 'chart', 'formula', 'diagram'].includes(draft.node_kind)"
@@ -235,16 +449,37 @@ async function remove() {
             v-for="(p, i) in edition.pages"
             :key="p.page_id"
             :value="p.page_id"
-            :label="p.printed ? '书页 ' + p.printed : '原页 ' + (i + 1)" /></ElSelect></ElFormItem
-    ></ElForm>
+            :label="p.printed ? '书页 ' + p.printed : '原页 ' + (i + 1)" /></ElSelect
+      ></ElFormItem>
+      <ElFormItem label="原图选区"
+        ><BookClipEditor
+          v-model="clip"
+          :edition="edition"
+          :session="session"
+          :pages="draft.covered_page_ids"
+      /></ElFormItem>
+    </ElForm>
     <p v-if="error" role="alert">{{ error }}</p>
     <template #footer
       ><ElButton @click="open = false">取消</ElButton
-      ><ElButton type="primary" :loading="saving" @click="submit">保存节点</ElButton></template
+      ><ElButton type="primary" :loading="saving" @click="submit">{{
+        correcting ? '保存并完成核对' : '保存节点'
+      }}</ElButton></template
     ></ElDialog
   >
 </template>
 <style scoped>
+.record-control {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 3px;
+}
+.check-badge {
+  flex: none;
+  margin: 0 3px 0 auto;
+  height: 22px;
+  padding-inline: 5px;
+}
 .node-actions {
   display: flex;
   gap: 6px;
@@ -258,15 +493,52 @@ async function remove() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.directory {
+  font-weight: 600;
+}
+.node-kind {
+  flex: none;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  padding: 0 4px;
+  line-height: 18px;
+  border-radius: 3px;
+  background: var(--el-fill-color-light);
+  margin-right: 6px;
+}
+.open-detail {
+  margin-left: auto;
+  padding: 0 7px;
+  color: var(--el-text-color-secondary);
+}
+.directory-note {
+  margin-left: auto;
+  flex: none;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  padding-right: 6px;
+}
 .el-tree :deep(.el-tree-node__content) {
+  min-width: 0;
   min-height: 34px;
+  height: auto;
+  padding-block: 2px;
 }
 .el-tree {
   max-height: 60vh;
   overflow: auto;
+  overflow-anchor: none;
 }
 .el-tree :deep(.el-tree-node__label) {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 核对卡仍挂在对应题下，展开的正文使用列宽，避免深层节点缩进挤窄说明。 */
+.el-tree :deep(.el-tree-node__content:has(> .tree-check.opened)) {
+  padding-inline: 6px !important;
+  background: transparent;
+}
+.el-tree :deep(.el-tree-node__content:has(> .tree-check.opened) > .el-tree-node__expand-icon) {
+  display: none;
 }
 </style>

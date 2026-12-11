@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 在教材任务中对照方法、前置任务和目标评价，并提供学习入口。
+// 展示学习空间固定版本的任务要求、评价依据与教材出处。
 import { computed } from 'vue';
 import type { BookSession, BookTypes, MapTask } from '../../../shared/book/editions';
 import { Button } from '../../components/ui/button';
@@ -32,11 +32,30 @@ defineEmits<{
   review: [path: BookTypes['ActivityView'][]];
 }>();
 const model = computed(() => {
-  const teaching = props.book.extraction.teaching;
-  return teaching && !Array.isArray(teaching) && props.task.task_ref.version === 1
-    ? teaching.tasks.find((t) => t.key === props.book.model_keys?.[props.task.task_ref.object_id])
-    : undefined;
+  const { teaching, entries } = props.book.extraction;
+  const entry = entries.find((entry) => sameVersion(entry.task_ref, props.task.task_ref));
+  if (!teaching || Array.isArray(teaching) || !entry) return undefined;
+  const key = entry.task_key || props.book.model_keys?.[entry.task_ref.object_id];
+  return teaching.tasks.find((task) => task.key === key);
 });
+const evaluatesTask = computed(() => props.task.assessment_basis === 'task_requirements');
+const answerNote = computed(() => {
+  const task = model.value;
+  const output = task?.expected_output?.trim();
+  if (!task || !output) return '';
+  const defined = [
+    task.description,
+    task.completion_conditions,
+    ...(task.requirements || []).map((r) => r.text),
+  ];
+  return defined.some((text) => text?.includes(output)) ? '' : output;
+});
+const showMethods = computed(() => !evaluatesTask.value && props.task.method_refs.length > 0);
+const aspectDescriptions = computed<Record<string, string | null | undefined>>(() => ({
+  independent: '自己完成这项任务的全部要求。',
+  understanding: props.task.assessment_requirements?.understanding,
+  transfer: props.task.assessment_requirements?.transfer,
+}));
 const method = computed(
   () =>
     props.task.method_refs.find((r) => r.object_id === methodId.value) ?? props.task.method_refs[0],
@@ -77,7 +96,7 @@ const requirements = computed(() =>
           a.aspect_ref.claim_ref.revision === item.claim_ref.revision,
       ),
     }));
-    return [{ item, aspects, decision }];
+    return [{ item, aspects, decision, probability: result?.current_probability }];
   }),
 );
 const modes = {
@@ -99,13 +118,20 @@ const modes = {
       <span class="state" :data-state="progress.state">{{ states[progress.state] }}</span>
     </header>
     <p v-if="model?.description">{{ model.description }}</p>
-    <p v-if="model?.expected_output"><strong>任务目标</strong> {{ model.expected_output }}</p>
-    <p v-if="model?.completion_conditions">
+    <section v-if="evaluatesTask && (model?.requirements?.length || model?.completion_conditions)">
+      <h4>完成要求</h4>
+      <ul v-if="model.requirements?.length" class="completion-list" aria-label="完成要求">
+        <li v-for="r in model.requirements" :key="r.id">{{ r.text }}</li>
+      </ul>
+      <p v-else>{{ model.completion_conditions }}</p>
+    </section>
+    <p v-if="answerNote"><strong>作答提示</strong> {{ answerNote }}</p>
+    <p v-if="!evaluatesTask && model?.completion_conditions">
       <strong>必备要求</strong> {{ model.completion_conditions }}
     </p>
-    <section v-if="task.method_refs.length || dependencies.length">
-      <h4 v-if="task.method_refs.length">完成方法</h4>
-      <div v-if="task.method_refs.length > 1" class="method-picks">
+    <section v-if="showMethods || dependencies.length">
+      <h4 v-if="showMethods">完成方法</h4>
+      <div v-if="showMethods && task.method_refs.length > 1" class="method-picks">
         <Button
           v-for="(r, i) in task.method_refs"
           :key="r.object_id"
@@ -116,15 +142,17 @@ const modes = {
           >{{ task.method_names[i] }}</Button
         >
       </div>
-      <h5 v-if="task.method_refs.length === 1">
+      <h5 v-if="showMethods && task.method_refs.length === 1">
         {{
           task.method_names[task.method_refs.findIndex((r) => method && sameVersion(method, r))] ||
           '暂无方法'
         }}
       </h5>
-      <p v-if="definition?.steps">{{ definition.steps }}</p>
-      <p v-if="definition?.rationale"><strong>思路</strong> {{ definition.rationale }}</p>
-      <p v-if="definition?.applicability">
+      <p v-if="showMethods && definition?.steps">{{ definition.steps }}</p>
+      <p v-if="showMethods && definition?.rationale">
+        <strong>思路</strong> {{ definition.rationale }}
+      </p>
+      <p v-if="showMethods && definition?.applicability">
         <strong>适用情况</strong> {{ definition.applicability }}
       </p>
       <div v-if="dependencies.length">
@@ -151,13 +179,21 @@ const modes = {
       <p v-if="!requirements.length">
         {{ adoption.snapshot.target_title }} · 当前学习目标未选取这一项。
       </p>
-      <div v-for="{ item, aspects, decision } in requirements" :key="item.item_id">
+      <div v-for="{ item, aspects, decision, probability } in requirements" :key="item.item_id">
         <p v-if="item.title !== task.name">{{ item.title }}</p>
-        <small
+        <small v-if="!evaluatesTask"
           >{{ adoption.snapshot.target_title
           }}{{ item.method_mode ? ' · ' + modes[item.method_mode] : '' }}</small
         >
-        <span v-if="decision" class="method-status"> {{ attainment(decision) }}</span>
+        <span v-if="!evaluatesTask && decision" class="method-status">
+          {{ attainment(decision) }}</span
+        >
+        <p v-if="probability != null">
+          <strong>当前综合掌握度</strong> {{ (Number(probability) * 100).toFixed(1) }}%
+          <small v-if="aspects.length && aspects.every((a) => a.outcome?.p_obs == null)">
+            初始估计，尚无作答证据
+          </small>
+        </p>
         <p v-if="item.task_conditions.description">{{ item.task_conditions.description }}</p>
         <ul class="aspect-list" aria-label="要掌握的方面与我的达标情况">
           <li
@@ -169,15 +205,28 @@ const modes = {
               <strong>
                 {{ aspectNames[a.aspect_ref.aspect_code] || a.aspect_ref.aspect_code }}
               </strong>
-              <small v-for="(v, k) in a.condition_values" :key="k" class="condition"
-                >{{ k }} · {{ v }}</small
-              >
+              <template v-if="!evaluatesTask">
+                <small v-for="(v, k) in a.condition_values" :key="k" class="condition"
+                  >{{ k }} · {{ v }}</small
+                >
+              </template>
             </div>
             <span
               class="state"
               :data-state="outcome?.readiness === 'unprepared' ? 'unprepared' : outcome?.attainment"
-              >{{ attainment(outcome) }}</span
+              >{{ outcome?.retest_due ? '待复测' : attainment(outcome)
+              }}{{
+                outcome?.current_probability != null && outcome?.attainment !== 'unknown'
+                  ? ' · ' + (Number(outcome.current_probability) * 100).toFixed(1) + '%'
+                  : ''
+              }}</span
             >
+            <small
+              v-if="evaluatesTask && aspectDescriptions[a.aspect_ref.aspect_code]"
+              class="aspect-description"
+            >
+              {{ aspectDescriptions[a.aspect_ref.aspect_code] }}
+            </small>
             <AspectEvidence
               v-if="outcome?.evidence_refs.length"
               :space="space"
@@ -275,6 +324,14 @@ h5 {
   flex-wrap: wrap;
   gap: 0.35rem;
 }
+.completion-list {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+  margin: 0.5rem 0 0;
+}
+.completion-list li + li {
+  margin-top: 0.35rem;
+}
 .method-picks [aria-pressed='true'] {
   background: var(--primary);
   color: var(--primary-foreground);
@@ -303,15 +360,27 @@ h5 {
   border-top: 1px solid var(--border);
   font: var(--study-font-ui);
 }
-.condition {
+.condition,
+.aspect-description {
   display: block;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+.aspect-description {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.aspect-row > :deep(button) {
+  grid-column: 3;
+  grid-row: 1;
 }
 @container (max-width: 16rem) {
   .aspect-row {
     grid-template-columns: 1fr auto;
   }
-  .aspect-row > button {
+  .aspect-row > :deep(button) {
     grid-column: 1 / -1;
+    grid-row: auto;
     justify-self: start;
   }
 }

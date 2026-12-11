@@ -127,16 +127,10 @@ class TurnRequests:
         scope, input_id = work.scope_id, UUID(work.input_ref.id)
         basis = await self.current_adoption(db, scope, False)
         if action == "retry":
-            valid = await db.scalar(
-                text(
-                    "SELECT 1 FROM interaction.inputs i JOIN interaction.space_runtime p "
-                    "ON p.scope_id=i.scope_id WHERE i.scope_id=:scope AND i.input_id=:id "
-                    "AND p.active_input_id IS NULL AND p.turn_epoch=i.turn_epoch"
-                ),
-                {"scope": scope, "id": input_id},
+            candidate = await history.retryable_work(
+                db, scope, authorization.initiator_ref.id, str(basis)
             )
-            if not valid or str(basis) != authorization.basis_refs[0].id:
-                # 无进行中输入或采用依据已变，重试被拒绝。
+            if candidate is None or candidate.execution_ref != work.execution_id:
                 raise RequestError(409, "revision_conflict", "当前交流已变化，无法重试原请求。")
             await set_active_input(db, scope, input_id)
             return
@@ -196,7 +190,7 @@ class TurnRequests:
                 attachment_refs=[],
                 explicit_refs=[],
             )
-            identity_input = content
+            identity_input = command if command.goal_item_id else content
         else:
             # 普通聊天消息。
             action, kind = entry, "message"
@@ -235,6 +229,24 @@ class TurnRequests:
         ):
             # 目标检测轮已闭环，不能再作答。
             raise RequestError(409, "round_closed", "当前检测轮已经结束。")
+        basis_refs = [adoption.adoption_ref]
+        if isinstance(command, PrepareDetectionCommand) and command.goal_item_id is not None:
+            if not any(
+                item.item_id == command.goal_item_id
+                and any(a.aspect_ref.aspect_code == command.aspect_code for a in item.aspects)
+                for item in adoption.snapshot.items
+            ):
+                raise RequestError(
+                    422, "invalid_retest_target", "复测任务和方面须属于本空间采用的学习目标。"
+                )
+            basis_refs.append(
+                Ref(
+                    owner="product",
+                    type="retest_goal_item",
+                    id=str(command.goal_item_id),
+                    path=command.aspect_code,
+                )
+            )
         if before.active_input_id is not None:
             # 空间尚有进行中输入，拒绝并发。
             raise RequestError(409, "interaction_busy", "正在处理上一条，草稿已保留。")
@@ -358,7 +370,7 @@ class TurnRequests:
                     acceptance_key=str(response.request_ref),
                     input_ref=identity,
                     seconds=300,
-                    basis_refs=[adoption.adoption_ref],
+                    basis_refs=basis_refs,
                     ai_config_ref=response.execution_ref,
                 )
                 await ai_store.pin(db, work, config)

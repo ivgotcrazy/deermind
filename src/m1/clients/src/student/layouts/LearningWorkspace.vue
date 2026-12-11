@@ -5,7 +5,7 @@ import { useEventListener, useMediaQuery } from '@vueuse/core';
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { components } from '../../../../contracts/generated/http/schema';
-import { ApiError, get, post } from '../../shared/api/http';
+import { ApiError, get, post, postAccepted } from '../../shared/api/http';
 import AdoptedChapter from '../../shared/content/AdoptedChapter.vue';
 import BookReader from '../components/BookReader.vue';
 import type { Realtime } from '../../shared/realtime/client';
@@ -14,6 +14,7 @@ import ActivityHistoryPanel from '../features/conversation/ActivityHistoryPanel.
 import DetectionPlanCard from '../features/conversation/DetectionPlanCard.vue';
 import QuestionCard from '../features/conversation/QuestionCard.vue';
 import StudyComposer from '../features/conversation/StudyComposer.vue';
+import { aspectNames } from '../features/book/taskProgress';
 
 import {
   activityClock,
@@ -146,6 +147,37 @@ try {
 const controller = new AbortController();
 let turnCheck: AbortController | undefined;
 const goalRefresh = ref(0);
+const retest = ref<Schema['RetestSuggestion']>();
+const deferredRetest = ref('');
+const deferKey = key + ':retest';
+function offerRetest(suggestion: Schema['RetestSuggestion'] | null | undefined) {
+  retest.value = suggestion ?? undefined;
+  try {
+    const saved = JSON.parse(localStorage.getItem(deferKey) ?? 'null');
+    deferredRetest.value = saved?.until > Date.now() ? saved.id : '';
+  } catch {
+    /* 本次学习仍可暂缓复测。 */
+  }
+}
+function deferRetest() {
+  if (!retest.value) return;
+  deferredRetest.value = retest.value.request_id;
+  try {
+    localStorage.setItem(
+      deferKey,
+      JSON.stringify({ id: deferredRetest.value, until: Date.now() + 86400000 }),
+    );
+  } catch {
+    /* 存储不可用时只在当前页面记住选择。 */
+  }
+}
+useEventListener(document, 'visibilitychange', () => {
+  if (!document.hidden) goalRefresh.value++;
+});
+const goalClock = window.setInterval(() => {
+  if (!document.hidden) goalRefresh.value++;
+}, 600000);
+onBeforeUnmount(() => window.clearInterval(goalClock));
 const unsubscribe = realtime.watch(
   { kind: 'learning_space', id: opened.space.space_id },
   ['conversation', 'activity_tree', 'goal'],
@@ -214,7 +246,6 @@ watch(
   { flush: 'sync' },
 );
 let stopCommand: Schema['StopReply'] | undefined;
-let detectionRequest: Schema['PrepareDetectionCommand'] | undefined;
 let roundRequest: Schema['OpenDetectionRound'] | undefined;
 let navigation = 0;
 const options = { params: { scope_id: opened.space.space_id }, session, signal: controller.signal };
@@ -438,6 +469,16 @@ async function readCurrent(signal = controller.signal) {
   if (!('current' in result)) throw new Error('当前活动返回格式不正确。');
   const previous = active.value?.current_activity?.activity_ref.activity_id;
   active.value = result.current;
+  const retryable = result.retryable_work;
+  if (!retryable) {
+    retryChoice.value = undefined;
+  } else if (retryChoice.value?.execution !== retryable.execution_ref) {
+    retryChoice.value = {
+      work: { requestId: retryable.request_id, action: retryable.action },
+      execution: retryable.execution_ref,
+      requestId: crypto.randomUUID(),
+    };
+  }
   if (previous !== result.current.current_activity?.activity_ref.activity_id) {
     const ancestors = result.current.path.slice(0, -1);
     for (const item of ancestors) expanded.value[item.activity_ref.activity_id] = true;
@@ -467,19 +508,12 @@ async function readWork(work: WorkRequest, signal: AbortSignal) {
   });
 }
 
-function offerRetry(work: WorkRequest, execution: string | null | undefined) {
-  if (!execution) return;
-  retryChoice.value = { work, execution, requestId: crypto.randomUUID() };
-  workNotice.value =
-    work.action === 'interaction.submit_answer' ? '作答已保存，反馈未完成。' : '这次处理未完成。';
-}
-
 async function retryLast() {
   const choice = retryChoice.value;
   if (!choice || saving.value || active.value?.active_input_id) return;
   saving.value = true;
   try {
-    await post(
+    await postAccepted(
       '/api/m1/learning-spaces/{scope_id}/input-retries',
       {
         request_id: choice.requestId,
@@ -517,7 +551,6 @@ async function checkTurn() {
         if (receipt.receipt_state === 'completed') {
           persistPending();
           workNotice.value = receipt.business_state === 'cancelled' ? '已停止本次回复。' : '';
-          if (receipt.business_state === 'failed') offerRetry(work, receipt.execution_ref);
         }
       }
     }
@@ -528,7 +561,6 @@ async function checkTurn() {
       if (receipt.receipt_state === 'completed') {
         trackedWork.value = undefined;
         workNotice.value = '';
-        if (receipt.business_state === 'failed') offerRetry(tracked, receipt.execution_ref);
       }
     }
     const previous = active.value;
@@ -537,7 +569,7 @@ async function checkTurn() {
     if (
       previous?.active_input_id &&
       !active.value?.active_input_id &&
-      workNotice.value === '作答已保存，正在核对这道题。'
+      workNotice.value === '作答已提交，正在生成反馈。'
     ) {
       workNotice.value = '作答已保存。';
     }
@@ -587,7 +619,7 @@ async function send() {
   workNotice.value = '';
   saving.value = true;
   try {
-    await post('/api/m1/learning-spaces/{scope_id}/inputs', sent, options);
+    await postAccepted('/api/m1/learning-spaces/{scope_id}/inputs', sent, options);
     confirmAccepted(sent);
     history.value = undefined;
     await refresh();
@@ -605,7 +637,7 @@ async function send() {
   if (pending.value) void checkTurn();
 }
 
-async function answer(part: Schema['QuestionPart']) {
+async function answer(part: Schema['StudentQuestionPart']) {
   const identity = part.task_use_ref.id;
   const activity = active.value?.current_activity;
   const wording = answers.value[identity]?.trim();
@@ -635,7 +667,7 @@ async function answer(part: Schema['QuestionPart']) {
     answerRequests.delete(identity);
     if (answers.value[identity]?.trim() === command.answer.text) answers.value[identity] = '';
     history.value = undefined;
-    workNotice.value = '作答已保存，正在核对这道题。';
+    workNotice.value = '作答已提交，正在生成反馈。';
     await refresh();
   } catch (reason) {
     if (reason instanceof ApiError && reason.status < 500 && reason.status !== 408) {
@@ -647,25 +679,29 @@ async function answer(part: Schema['QuestionPart']) {
   }
 }
 
-async function prepareDetection() {
+async function prepareRetest(suggestion: Schema['RetestSuggestion']) {
   if (saving.value || active.value?.active_input_id) return;
-  detectionRequest ??= { request_id: crypto.randomUUID() };
   saving.value = true;
   error.value = '';
   try {
-    await post('/api/m1/learning-spaces/{scope_id}/detection-plans', detectionRequest, options);
+    await postAccepted(
+      '/api/m1/learning-spaces/{scope_id}/detection-plans',
+      {
+        request_id: suggestion.request_id,
+        goal_item_id: suggestion.goal_item_id,
+        aspect_code: suggestion.aspect_code as 'independent' | 'understanding' | 'transfer',
+      },
+      options,
+    );
     trackedWork.value = {
-      requestId: detectionRequest.request_id,
+      requestId: suggestion.request_id,
       action: 'interaction.prepare_detection',
     };
     retryChoice.value = undefined;
-    detectionRequest = undefined;
+    deferRetest();
     history.value = undefined;
     await refresh();
   } catch (reason) {
-    if (reason instanceof ApiError && reason.status < 500 && reason.status !== 408) {
-      detectionRequest = undefined;
-    }
     showError(reason);
   } finally {
     saving.value = false;
@@ -912,18 +948,6 @@ void refresh();
                 </h1>
               </div>
             </div>
-            <div class="dialogue-actions">
-              <Button
-                v-if="!history && active && active.current_activity?.type !== 'detection'"
-                type="button"
-                variant="outline"
-                size="sm"
-                :disabled="saving || !!active.active_input_id"
-                @click="prepareDetection()"
-              >
-                准备检测
-              </Button>
-            </div>
           </div>
         </header>
         <div id="study-chat-content" ref="chatContent" class="chat-content">
@@ -935,6 +959,29 @@ void refresh();
               >
             </div>
             <p v-if="completedDisplay" class="past-state">{{ completedDisplay }}</p>
+            <aside
+              v-if="
+                !history &&
+                retest &&
+                deferredRetest !== retest.request_id &&
+                !active?.active_input_id &&
+                (!active?.current_activity || active.current_activity.type === 'free_chat')
+              "
+              class="retest-offer"
+            >
+              <div>
+                <strong>复习一下《{{ retest.title }}》</strong>
+                <p>
+                  距离上次达标已有一段时间了，可以用一道题复测「{{
+                    aspectNames[retest.aspect_code]
+                  }}」。
+                </p>
+              </div>
+              <Button variant="outline" size="sm" :disabled="saving" @click="prepareRetest(retest)"
+                >开始复测</Button
+              >
+              <Button variant="ghost" size="sm" @click="deferRetest">明天再说</Button>
+            </aside>
             <p v-if="history && loadingHistory" role="status">正在读取活动消息…</p>
             <div v-if="messages && !messages.length && !history" class="new-space">
               <h2 v-if="created">这是你在课程 v{{ opened.space.application_version }} 的新空间</h2>
@@ -1043,7 +1090,14 @@ void refresh();
               "
               class="composer-status"
             >
-              <p v-if="workNotice" role="status">{{ workNotice }}</p>
+              <p v-if="retryChoice" role="status">
+                {{
+                  retryChoice.work.action === 'interaction.submit_answer'
+                    ? '作答已保存，反馈未完成。'
+                    : '上次请求未完成，可以继续处理。'
+                }}
+              </p>
+              <p v-else-if="workNotice" role="status">{{ workNotice }}</p>
               <p v-if="waitingForReceipt && !active?.active_input_id" role="status">
                 正在核对是否已受理，草稿已保留。
               </p>
@@ -1112,6 +1166,7 @@ void refresh();
             :space="opened.space.space_id"
             :adoption="opened.adoption"
             :goal-refresh="goalRefresh"
+            @retest="offerRetest"
             @review="reviewActivity"
             @ask="askAboutTask"
           >
@@ -1130,6 +1185,21 @@ void refresh();
 </template>
 
 <style scoped>
+.retest-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.retest-offer div {
+  flex: 1 1 15rem;
+}
+.retest-offer p {
+  margin: 0.25rem 0 0;
+}
 .workspace {
   display: flex;
   flex: 1 1 auto;
@@ -1225,8 +1295,7 @@ void refresh();
   width: min(100%, 780px);
   margin-inline: auto;
 }
-.heading-row,
-.dialogue-actions {
+.heading-row {
   display: flex;
   justify-content: space-between;
   gap: 0.375rem;
@@ -1236,11 +1305,6 @@ void refresh();
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
-}
-.dialogue-actions {
-  flex-wrap: wrap;
-  align-content: flex-start;
-  justify-content: flex-end;
 }
 .activity-path {
   margin: 0;

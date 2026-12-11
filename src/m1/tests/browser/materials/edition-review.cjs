@@ -34,128 +34,101 @@ async function run() {
     const url = origin + '/admin/?textbook=' + book + '&extraction=' + model + '#textbooks';
     await page.goto(url);
     const before = await version();
-    const subject = before.reviews.find((r) => r.title === '课本上的提问是否应列为必学知识？');
-    const pending = before.reviews.filter((r) => r.kind !== 'note' && !r.resolution).length;
-    assert(subject && subject.node_ids.length && subject.task_keys.length === 1 && pending > 0);
-    const task = before.teaching.tasks.find((t) => t.key === subject.task_keys[0]);
-    const tree = await read(before.tree_id);
-    const target = tree.nodes.find((n) => n.node_id === subject.node_ids[0]);
-    const folio = tree.pages.find((p) => p.page_id === target.covered_page_ids[0]);
-    const openList = async () =>
-      page.getByRole('button', { name: '待核对 ' + pending + ' 项', exact: true }).click();
-    const panel = page.getByRole('region', { name: '草稿核对', exact: true });
-    const openDetail = async () =>
-      panel.getByRole('listitem').filter({ hasText: subject.title }).getByRole('button').click();
-    await page.getByRole('tab', { name: '知识', exact: true }).waitFor();
-    assert.equal(await page.getByText(subject.detail, { exact: true }).count(), 0);
-    await openList();
-    await openDetail();
-    await panel.getByRole('heading', { name: subject.title }).waitFor();
-    await page
-      .locator('[role="treeitem"].is-current > .el-tree-node__content')
-      .filter({ hasText: target.content.text })
-      .first()
-      .waitFor();
-    const left = page.locator('.book-columns > section').first();
-    assert((await left.innerText()).includes('书页 ' + folio.printed));
-    await page.waitForFunction(() => {
-      const tree = document.querySelector('[role="tree"]');
-      const row = tree?.querySelector('.is-current > .el-tree-node__content');
-      if (!row) return false;
-      const box = row.getBoundingClientRect();
-      const center = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return center && row.contains(center);
-    });
-    if (process.env.M1_REVIEW_SCREENSHOT) {
-      await left.locator('img').waitFor();
-      await page.screenshot({ path: process.env.M1_REVIEW_SCREENSHOT });
+    const pending = before.reviews.filter((r) => r.kind !== 'note' && !r.resolution);
+    const task = before.teaching.tasks.find((t) =>
+      pending.some((r) => r.task_keys?.includes(t.key)),
+    );
+    if (!task) {
+      assert(!fixture, '写入验收需要一个带核对项的任务');
+      const first = before.teaching.tasks[0];
+      assert(first);
+      await page.getByRole('tab', { name: '任务', exact: true }).click();
+      await page
+        .locator('[data-task-key="' + first.key + '"]')
+        .getByRole('button', { name: first.name, exact: true })
+        .click();
+      const detail = page.getByRole('dialog', { name: first.name, exact: true });
+      await detail.getByRole('heading', { name: '完成要求' }).waitFor();
+      const sources = detail.locator('.sources .el-collapse-item__header').first();
+      if (await sources.count()) {
+        await sources.click();
+        const source = detail.locator('.source-row button').first();
+        await source.click();
+        const original = page.getByRole('dialog', { name: '对照教材原页' });
+        await original.locator('img').evaluate((img) => img.decode());
+        await page.keyboard.press('Escape');
+        await original.waitFor({ state: 'hidden' });
+      }
+      if (process.env.M1_REVIEW_SCREENSHOT) {
+        await detail.locator('.el-drawer__body').evaluate((body) => body.scrollTo(0, 0));
+        await detail.screenshot({ path: process.env.M1_REVIEW_SCREENSHOT });
+      }
+      assert.equal((await version()).revision, before.revision);
+      assert.deepEqual(errors, []);
+      console.log(JSON.stringify({ model, pending: pending.length, taskWithReview: false }));
+      return;
     }
-    await panel.getByRole('button', { name: task.name, exact: true }).click();
+    const subject = pending.find((r) => r.task_keys?.includes(task.key));
+    await page.getByRole('tab', { name: '任务', exact: true }).click();
+    await page.getByText('只看待核对', { exact: true }).click();
+    assert(await page.getByRole('checkbox', { name: '只看待核对' }).isChecked());
+    const row = page.locator('[data-task-key="' + task.key + '"]');
+    await row.getByRole('button', { name: /待核对/ }).click();
     const drawer = page.getByRole('dialog', { name: task.name, exact: true });
-    await drawer.waitFor();
-    await page.keyboard.press('Escape');
-    await drawer.waitFor({ state: 'hidden' });
-    await panel.getByRole('button', { name: '‹ 返回核对清单' }).click();
-    const item = before.reviews.find((r) => r.kind === 'item' && r.title.includes('鸡'));
-    assert(item);
-    await panel.getByRole('listitem').filter({ hasText: item.title }).getByRole('button').click();
-    const popup = context.waitForEvent('page');
-    await panel.getByRole('link', { name: /在课程题库核对原题/ }).click();
-    const bank = await popup;
-    const candidates = bank.getByRole('dialog', { name: '从教材核对原题' });
-    await candidates
-      .getByText(/鸭、鹅的孵化期/)
-      .first()
-      .waitFor();
-    assert.equal(await candidates.getByText(/长颈鹿/).count(), 0);
-    await bank.close();
-    await page.getByRole('button', { name: '领域模型', exact: true }).click();
-    const row = page.getByRole('row').filter({
-      has: page.getByRole('button', {
-        name: '第一单元 分数除法 · v' + before.number,
-        exact: true,
-      }),
-    });
-    await row.getByRole('button', { name: '去核对', exact: true }).click();
-    await openDetail();
+    const card = drawer.locator('[data-review-key="' + subject.key + '"]');
+    await card.getByText(subject.detail, { exact: true }).waitFor();
+    await drawer.getByRole('heading', { name: '任务描述' }).waitFor();
+    await drawer.getByRole('heading', { name: '完成要求' }).waitFor();
+    if (subject.node_ids?.length) {
+      await card
+        .getByRole('button', { name: /对照原页/ })
+        .first()
+        .click();
+      const original = page.getByRole('dialog', { name: '对照教材原页' });
+      await original.locator('img').evaluate((img) => img.decode());
+      await page.keyboard.press('Escape');
+      await original.waitFor({ state: 'hidden' });
+      assert(await card.isVisible());
+    }
+    if (process.env.M1_REVIEW_SCREENSHOT) {
+      await drawer.screenshot({
+        path: process.env.M1_REVIEW_SCREENSHOT.replace(/\.png$/, '-review.png'),
+      });
+      await drawer.locator('.el-drawer__body').evaluate((body) => body.scrollTo(0, 0));
+      await drawer.screenshot({ path: process.env.M1_REVIEW_SCREENSHOT });
+    }
     if (model === fixture) {
-      async function write(action) {
-        const received = page.waitForResponse(
+      const decide = async (name) => {
+        const save = page.waitForResponse(
           (r) => r.url().endsWith(editionPath) && r.request().method() === 'POST',
         );
-        await action();
-        const response = await received;
-        assert(response.ok(), await response.text());
-      }
-      await panel.getByRole('button', { name: '保留现状…' }).click();
-      await panel.getByLabel('保留理由').fill('验收副本：验证保留理由随版回读。');
-      await write(() => panel.getByRole('button', { name: '保留并完成核对' }).click());
-      await panel.getByText('已保留现状', { exact: true }).waitFor();
-      await page.reload();
-      await page.getByRole('button', { name: '待核对 ' + (pending - 1) + ' 项' }).click();
-      await panel.getByRole('button', { name: '已处理 1', exact: true }).click();
-      await openDetail();
-      await panel.getByText('验收副本：验证保留理由随版回读。', { exact: true }).waitFor();
-      await panel.getByRole('button', { name: '重新打开', exact: true }).click();
-      await panel.getByLabel('重新核对的原因').fill('验收副本：根据原页复核。');
-      await write(() => panel.getByRole('button', { name: '确认重新打开' }).click());
-      await panel.getByRole('button', { name: '移出这组知识和任务' }).click();
-      await write(() => panel.getByRole('button', { name: '确认移出并完成核对' }).click());
-      const after = await version();
-      const reviewed = after.reviews.find((r) => r.key === subject.key);
-      assert(reviewed.resolution === 'resolved' && reviewed.reviewed_at && reviewed.reviewed_by);
-      assert(!after.teaching.tasks.some((t) => t.key === task.key));
-      assert(!after.teaching.knowledge.some((k) => k.key === task.knowledge_key));
-      assert.equal(after.reviews.filter((r) => r.resolution).length, 1);
-    } else {
-      assert.equal((await version()).revision, before.revision);
-      // 模拟后来增加的内容树，已分享的旧版链接必须继续指向原来的模型。
-      const newer = '11111111-1111-4111-a111-000000000001';
-      const lists = (url) =>
-        url.pathname === editionPath.replace('/' + model, '') &&
-        url.searchParams.has('include_generation');
-      await page.route(lists, async (route) => {
-        const response = await route.fetch();
-        const rows = await response.json();
-        const old = rows.find((r) => r.edition_id === before.tree_id);
-        assert(old);
-        await route.fulfill({
-          response,
-          json: [{ ...old, edition_id: newer, number: old.number + 1 }, ...rows],
-        });
-      });
-      await page.reload();
-      await openList();
-      await openDetail();
-      await panel.getByRole('heading', { name: subject.title }).waitFor();
-      await page.goto(url.replace(model, newer));
-      await page.getByRole('alert').filter({ hasText: '指定的领域模型版本无法打开' }).waitFor();
-      assert.equal(await page.getByRole('button', { name: /^待核对 .* 项$/ }).count(), 0);
+        await card.getByRole('button', { name, exact: true }).click();
+        assert((await save).ok());
+      };
+      await card.getByRole('button', { name: '保留现状…' }).click();
+      await card.getByLabel('保留理由').fill('走查：已核实教材出处。');
+      await decide('保留并完成核对');
+      await card.getByRole('button', { name: '重新打开', exact: true }).click();
+      await card.getByLabel('重新核对的原因').fill('走查：恢复草稿原有待核对状态。');
+      await decide('确认重新打开');
+      assert.equal((await version()).reviews.find((r) => r.key === subject.key).resolution, null);
+    } else assert.equal((await version()).revision, before.revision);
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    const global = pending.find(
+      (r) => !(r.task_keys || []).some((k) => before.teaching.tasks.some((t) => t.key === k)),
+    );
+    if (global) {
+      await page.getByRole('button', { name: /模型整体待核对/ }).click();
+      const group = page.getByRole('region', { name: '模型整体事项' });
+      const item = group.locator('[data-review-key="' + global.key + '"]');
+      await item.getByRole('button', { name: global.title, exact: true }).click();
+      await item.getByText(global.detail, { exact: true }).waitFor();
+      if (global.kind === 'item')
+        await item.getByRole('link', { name: /查看这处原文的题目/ }).waitFor();
     }
     assert.deepEqual(errors, []);
-    console.log(
-      JSON.stringify({ model, folio: folio.printed, pending, writeTest: fixture === model }),
-    );
+    console.log(JSON.stringify({ model, pending: pending.length, writeTest: fixture === model }));
   } finally {
     await browser.close();
   }

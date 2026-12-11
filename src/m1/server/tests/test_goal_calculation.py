@@ -1,6 +1,7 @@
 """目标状态尊重观测精度、方法边界和证据条件。"""
 
 import unittest
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -18,12 +19,53 @@ from deermind.spaces.evaluation.goal_calculation import (
     CoveredAnswer,
     GoalKey,
     Observation,
+    current_mastery,
     derive_target,
 )
 from deermind.spaces.evaluation.public import ClaimRef
 
 
 class GoalCalculationTests(unittest.TestCase):
+    def test_three_aspects_use_mean_and_retest_without_creating_evidence(self) -> None:
+        stamp = datetime(2026, 12, 1, tzinfo=UTC)
+        claim = ClaimRef(claim_id=uuid4(), revision=1)
+        aspects = [
+            TargetAspect(
+                aspect_ref=TargetAspectRef(claim_ref=claim, aspect_code=code), condition_values={}
+            )
+            for code in ("independent", "understanding", "transfer")
+        ]
+        item = GoalItem(
+            item_id=uuid4(),
+            title="由部分量和分率求整体",
+            claim_ref=claim,
+            chapter_refs=[uuid4()],
+            aspects=aspects,
+            methods=[],
+            task_conditions=TaskConditions(description=""),
+        )
+        answer = CoveredAnswer(
+            Ref(owner="evaluation", type="evidence", id=str(uuid4())), "eligible", {}
+        )
+        observations: dict[BeliefKey, Observation] = {
+            (claim, None, aspect.aspect_ref.aspect_code): Observation(Decimal(p), [answer], stamp)
+            for aspect, p in zip(aspects, ("0.98", "0.97", "0.75"), strict=True)
+        }
+        stored = derive_target([item], {}, observations, as_of=stamp)
+        self.assertEqual(stored.items[0].current_probability, Decimal("0.90"))
+        self.assertEqual(stored.items[0].attainment, "met")
+        later = stamp + timedelta(days=10)
+        live = current_mastery(stored, later)
+        self.assertTrue(live.items[0].aspects[0].retest_due)
+        self.assertFalse(live.items[0].aspects[2].retest_due)
+        self.assertEqual(live.items[0].aspects[0].evidence_refs, [answer.evidence_ref])
+        self.assertEqual(current_mastery(live, later), live)
+        self.assertEqual(stored.items[0].attainment, "met")
+        untested = derive_target([item], {}, {}, as_of=later).items[0]
+        self.assertEqual(untested.current_probability, Decimal("0.5"))
+        self.assertEqual(untested.attainment, "unknown")
+        self.assertFalse(any(a.retest_due for a in untested.aspects))
+
     def test_threshold_needs_eligible_evidence_and_precise_observation(self) -> None:
         claim = ClaimRef(claim_id=uuid4(), revision=1)
         first, second = (

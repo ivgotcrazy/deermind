@@ -1,14 +1,14 @@
 # deermind 数据库：领域空间数据字典
 
-> **版本**：v0.11<br>
+> **版本**：v0.12<br>
 > **状态**：设计合同；迁移覆盖范围见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-03<br>
-> **修订说明**：课程题库表<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：补齐课程题库两张表，区分核验版本、供题快照和历史配题。<br>
 
-**课程题库表。** 迁移 0052 建立 `domain.bank_entry` 和 `domain.item_task_link`。前者保存本课程条目的当前修订与审核供选状态，后者把指定题目版本的设问与 Task 版本关联，记录评价资格。按课程查询，发放使用的具体内容由该次供题事实固定。 [能力、题库与评价专项](../../design/Capability_Model_and_Item_Bank.md)
+**课程内供题。** 课程题目与领域对象共用身份和版本表。题库目录指向可复用的核验版本。真正采用的 Task、Claim 方面和设问由本次供题与出示事实关联。见[课程题库合同](../contracts/Domain_API.md#course-bank)。
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **9 张表、93 个列定义**。处理流程、接口和业务载荷由[Domain_Space_Design.md](../Domain_Space_Design.md) §1、§4.3、§6.2维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **11 张表、112 个列定义**。处理流程、接口和业务载荷由[Domain_Space_Design.md](../Domain_Space_Design.md) §1、§4.3、§6.2维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 迁移 `0012_domain_roots` 建立 §1、§2 和 §9 三张表。E02-03 复用这些表保存 `kc` 身份及版本。迁移 `0013_kc_versions` 授予应用角色更新 `object_identity.head_version`、`catalog_revision` 两列的权限。应用角色对版本表仅可查询和插入。§9 的 `input_artifact_id` 保持为空，外键随 §6 建表补齐。
 
@@ -16,7 +16,7 @@
 
 | 表 | 用途 |
 | --- | --- |
-| [object_identity](#1-domainobject_identity) | 五类领域对象的稳定身份 |
+| [object_identity](#1-domainobject_identity) | 含课程题目的领域对象身份 |
 | [object_version](#2-domainobject_version) | 完整领域对象版本，含删除标记 |
 | [object_reference](#3-domainobject_reference) | 版本正文内引用的可查询投影 |
 | [intake_submission](#4-domainintake_submission) | Domain接收教材来源的固定结论 |
@@ -25,6 +25,8 @@
 | [kc_test_path](#7-domainkc_test_path) | 已确认的KC直接检验路径 |
 | [supply_batch](#8-domainsupply_batch) | 一次用途明确的供题结果 |
 | [command_receipt](#9-domaincommand_receipt) | 领域写命令的幂等收据 |
+| [bank_entry](#10-domainbank_entry) | 课程题目目录与当前供选版本 |
+| [item_task_link](#11-domainitem_task_link) | 旧静态配题关系的投影 |
 
 图中实体前缀是schema；实线为列外键，虚线为复合键或受程序校验的固定引用。图按“可有多条引用”展示；一对一关系的UQ/PK以表下注明为准，不能忽略唯一约束。跨schema关系在总册集中列出。
 
@@ -60,6 +62,21 @@ erDiagram
     domain__command_receipt {
         uuid receipt_id PK
     }
+    domain__bank_entry {
+        uuid item_id PK
+        uuid course_id FK
+        bigint selected_version
+    }
+    domain__item_task_link {
+        uuid item_id PK
+        bigint item_version PK
+        text unit_key PK
+        uuid task_id PK
+        bigint task_version PK
+    }
+    domain__object_identity ||--o| domain__bank_entry : item_id
+    domain__object_version |o..o| domain__bank_entry : selected_version
+    domain__bank_entry ||--o{ domain__item_task_link : legacy_links
     domain__artifact |o--o{ domain__command_receipt : "input_artifact_id"
     domain__artifact ||--o{ domain__intake_item : "input_artifact_id"
     domain__artifact ||--o{ domain__intake_submission : "input_artifact_id"
@@ -80,14 +97,14 @@ erDiagram
 
 数据性质：确定性派生索引；来源和重建规则见[事件正文§3.1](../contracts/Event_Facts.md#31-派生索引与控制数据)。不保存独立历史事实。
 
-五类领域对象的稳定身份。
+领域、知识、任务与课程题目共用稳定身份。早期方法和题目实例沿原类型读取。
 
 主键：`(object_id)`。写入方式：仅头及目录修订可更新。
 
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
-| `object_id` | `uuid` | 否 | 无 | Domain、Task、Solution、KC或TaskInstance身份；主键组成字段 |
-| `kind` | `text` | 否 | 无 | Domain、Task、Solution、KC、TaskInstance |
+| `object_id` | `uuid` | 否 | 无 | 全局稳定身份，主键 |
+| `kind` | `text` | 否 | 无 | `domain`、`kc`、`task`、`bank_item`，兼容 `solution`、`task_instance` |
 | `domain_id` | `uuid` | 是 | 无 | 所属Domain；根对象为空；FK → `domain.object_identity.object_id` |
 | `head_version` | `bigint` | 否 | 无 | 当前头版本；正整数 |
 | `source_edition_id` | `uuid` | 是 | 无 | 外键指向发布该定义的教材提炼。已归属的成员只能从提炼新版本重新生成 |
@@ -111,7 +128,7 @@ erDiagram
 | `object_id` | `uuid` | 否 | 无 | 对象；主键组成字段；FK → `domain.object_identity.object_id` |
 | `version` | `bigint` | 否 | 无 | 从1递增的内容版本；主键组成字段 |
 | `content_schema_version` | `bigint` | 否 | 无 | 正文语法版本；正整数 |
-| `content` | `jsonb` | 否 | 无 | Domain§1.2完整对象载荷；RichContent见§1.4；TaskInstance内保存参考解法 |
+| `content` | `jsonb` | 否 | 无 | 按 kind 读取正文。课程题保存 BankItemContent，含共用题干、作答单元、判定依据、题内解法和出处。历史 TaskInstance 保留原有引用 |
 | `is_deleted` | `boolean` | 否 | false | 本版是否表示软删除；仍保存完整正文 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `created_by` | `jsonb` | 否 | 无 | 创建者或服务授权身份；Ref，见总册§3 |
@@ -130,7 +147,7 @@ erDiagram
 
 主键：`(owner_id,owner_version,path)`。写入方式：只追加。
 
-迁移 `0014_domain_references` 建立此表及精确版本外键。应用角色仅可查询和插入。E02-05 写入任务方法、任务先导、先导指定方法及方法知识引用。既有领域定义没有这些关系，迁移后的索引初始为空。
+新模型以 `task_knowledge` 指向知识任务对应的 KC，以 `task_prerequisite` 保存任务级先修关系。题目实例、方法与方法先修关系用于原版本读取。迁移 `0014_domain_references` 建立本表及版本外键，应用只查询和插入。
 
 | 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
 | --- | --- | --- | --- | --- |
@@ -275,7 +292,7 @@ Domain接收教材来源的固定结论。
 | `trigger_event_id` | `uuid` | 否 | 无 | 唯一触发事实；逻辑引用 runtime.events.event_id |
 | `scope_id` | `uuid` | 否 | 无 | 学习空间身份；逻辑引用 product.learning_space.space_id |
 | `input_artifact_id` | `uuid` | 否 | 无 | 供题条件；FK → `domain.artifact.artifact_id` |
-| `items` | `jsonb` | 否 | 无 | 按需求项保存TaskInstance精确引用、用途检查引用、已有或生成来源；不保存学生答案 |
+| `items` | `jsonb` | 否 | 无 | SuppliedTask 列表，逐题保存当次精确引用、use_check_ref、来源、can_assess、verified_aspect 和 claim_aspects。题目版本、单元键和实发内容由关联的 use_check 产物固定 |
 | `unfilled` | `jsonb` | 否 | 无 | 未满足的需求项、原因、可重试性；不足不伪造成空成功 |
 | `completed_event_id` | `uuid` | 否 | 无 | 供题完成事件；逻辑引用runtime.events |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -312,6 +329,43 @@ Domain接收教材来源的固定结论。
 
 查询索引：主键及上述唯一键；其他索引遵循总册§3。
 
+## 10. `domain.bank_entry`
+
+迁移 [0052](../../../../../src/m1/server/migrations/versions/0052_course_item_bank.py) 建表。由 `CourseItemBankChanged` 投影，题目正文追加至 §2。目录修订、题目正文版本和可再次供题版本各自独立。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `item_id` | uuid | 否 | 主键，外键指向 object_identity |
+| `course_id` | uuid | 否 | 外键指向 product.course。与 item_id 组成唯一键 |
+| `revision` | bigint | 否 | 正整数，每次决定递增，供并发写入校验 |
+| `status` | text | 否 | draft、approved、retired |
+| `selected_version` | bigint | 是 | 与 item_id 共同引用 object_version。当且仅当 status 为 approved 时有值 |
+| `generated_from` | uuid | 是 | 临时题生成身份。同一课程内的非空生成身份唯一 |
+| `source_event_id` | uuid | 否 | 最近一次目录决定的 runtime.events 事件 |
+
+按 `(course_id,status,item_id)` 建索引。临时题首次供给时写入 draft，selected_version 为空。若 v1 已核验，修订出 v2 后目录可以继续指向 v1。核验通过才切到 v2，停用则清空指针。供题提交时再次核对选定版本。历史作答沿固定的用题记录回查。
+
+## 11. `domain.item_task_link`
+
+迁移 0052 建表，[0054](../../../../../src/m1/server/migrations/versions/0054_task_item_matching.py) 补充逐项依据。仅供旧配题数据读取及投影。新课程供题从 §10 的可用版本选择，再核验实际题面。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `course_id` | uuid | 否 | 与 item_id 共同引用 bank_entry |
+| `item_id` | uuid | 否 | 题目身份 |
+| `item_version` | bigint | 否 | 与 item_id 共同引用 object_version |
+| `unit_key` | text | 否 | 非空白作答单元键 |
+| `task_id` | uuid | 否 | 任务身份 |
+| `task_version` | bigint | 否 | 与 task_id 共同引用 object_version |
+| `can_assess` | boolean | 否 | 当时登记的静态用途 |
+| `active` | boolean | 否 | 该关联当时是否有效 |
+| `source_event_id` | uuid | 否 | 外键指向 runtime.events |
+| `requirement_ids` | jsonb | 否 | 当时覆盖的要求编号，默认空数组 |
+| `rationale` | text | 否 | 原匹配理由，默认空串 |
+| `origin` | text | 否 | manual 或 automatic，默认 manual |
+
+主键为 `(item_id,item_version,unit_key,task_id,task_version)`。索引 `item_task_supply` 仅含 active 行，列为 course_id、task_id、task_version、can_assess。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -327,3 +381,4 @@ Domain接收教材来源的固定结论。
 | v0.9 | 2026-11-28 | 登记发布提炼持有的领域成员及直接检验路径 |
 | v0.10 | 2026-11-28 | 登记 0046 关系索引 |
 | v0.11 | 2026-12-03 | 课程题库表 |
+| v0.12 | 2026-12-11 | 补齐课程题库两张表，区分核验版本、供题快照和历史配题。 |

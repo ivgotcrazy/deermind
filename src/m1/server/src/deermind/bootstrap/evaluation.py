@@ -8,6 +8,7 @@ from deermind.product.learning.course_spaces import CourseSpaces
 from deermind.product.learning.targets import TargetDefinitions
 from deermind.product.materials.receiving import MaterialReceiving
 from deermind.product.persistence import receipts
+from deermind.spaces.domain.course_supply import read_use_review
 from deermind.spaces.domain.evaluation_references import read_fixed_reference
 from deermind.spaces.domain.instances import evaluation_task
 from deermind.spaces.evaluation.assessment_models import require_members
@@ -37,7 +38,7 @@ def configure_claims(engine: AsyncEngine, settings: Settings) -> ClaimDefinition
 
 def configure_evaluation_basis(claims: ClaimDefinitions) -> EvaluationBasis:
     """以评价事件读取器提供评价依据查询。"""
-    return EvaluationBasis(claims.engine, claims.reader)
+    return EvaluationBasis(claims.engine, claims.reader, read_use_review)
 
 
 def configure_activity_configs(engine: AsyncEngine, settings: Settings) -> ActivityConfigs:

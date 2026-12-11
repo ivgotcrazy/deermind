@@ -1,9 +1,11 @@
 """库存不足时保留本次供题事实，按已固定条件执行生成与复核。"""
 
+import re
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import UUID, uuid4, uuid5
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -31,17 +33,26 @@ from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.foundation.system.executions import commands, store
 from deermind.foundation.system.executions.contracts import Caller, Entry, Registry
+from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain import analysis_facts, supply_facts
+from deermind.spaces.domain.bank_queries import (
+    BankSupplyUnit,
+    previously_banked_statements,
+    selected_bank_versions,
+)
 from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
     GeneratedQuestions,
     QualityChecks,
+    QuestionCheck,
     accepted_numbers,
     materialize,
 )
 from deermind.spaces.domain.instance_facts import InstanceVersion, project_instance
 from deermind.spaces.domain.instances import instance_event, validate_instance
+from deermind.spaces.domain.item_bank import facts as bank_facts
+from deermind.spaces.domain.item_bank.candidates import generated_content
 from deermind.spaces.domain.public import SolutionRef, TaskInstance, TaskRef
 
 OPERATION = "domain.supply_task"
@@ -62,6 +73,124 @@ class Basis(FactModel):
     method_text: list[dict[str, JsonValue]]
     seen_statements: list[str]
 
+    bank_units: list[BankSupplyUnit] = Field(default_factory=list[BankSupplyUnit])
+    claim_rule: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+
+    def coverage_ids(self) -> set[str]:
+        if not self.requested.course_id or not self.requested.claim_aspects:
+            return set()
+        aspects = {aspect.path for aspect in self.requested.claim_aspects}
+        if aspects == {"understanding"}:
+            return {"understanding"}
+        requirements = self.task_text.get("requirements")
+        ids: set[str] = (
+            {str(item["id"]) for item in requirements if isinstance(item, dict) and "id" in item}
+            if isinstance(requirements, list)
+            else set()
+        )
+        if "transfer" in aspects:
+            ids.add("transfer")
+        return ids
+
+    def question_context(self) -> dict[str, JsonValue]:
+        """生成与复核只受当次方面约束；保留完整 Task 定义供事后核对。"""
+        context = self.model_dump(mode="json", exclude={"bank_units", "task_text"})
+        aspect = next((a.path for a in self.requested.claim_aspects), None)
+        task = dict(self.task_text)
+        specific = task.pop("assessment_requirements", None)
+        if aspect and isinstance(specific, dict):
+            task["assessment_requirements"] = {aspect: specific.get(aspect)}
+        if aspect == "understanding":
+            task.pop("requirements", None)
+        context["task_text"] = task
+        context["active_aspect"] = aspect
+        context["required_coverage_keys"] = sorted(self.coverage_ids())
+        return context
+
+
+def question_lines(statement: str, *, display: bool = False) -> dict[str, str]:
+    """编号与该份学生题面绑定；增删文字后原编号不再有效。"""
+    stamp = sha256(statement.encode()).hexdigest()[:8]
+    parts = [p.strip() for p in re.split(r"(?<=[。！？；])|[\r\n]+", statement) if p.strip()]
+    return {(f"L{n}" if display else f"L{n}-{stamp}"): part for n, part in enumerate(parts, 1)}
+
+
+def bind_review_lines(checks: QualityChecks, statements: list[str]) -> QualityChecks:
+    """模型只选本题短行号；程序从复核时固定的题面生成不可跨题面复用的引用。"""
+    bound: list[QuestionCheck] = []
+    for check in checks.checks:
+        ids: dict[str, str] = {}
+        if 1 <= check.question_number <= len(statements):
+            ids = {
+                line.split("-")[0]: line
+                for line in question_lines(statements[check.question_number - 1])
+            }
+        coverage = {
+            key: [ids.get(line, line) for line in lines] for key, lines in check.coverage.items()
+        }
+        bound.append(check.model_copy(update={"coverage": coverage}))
+    return QualityChecks(checks=bound)
+
+
+def review_snapshot(basis: Basis, check: QuestionCheck, statement: str) -> dict[str, JsonValue]:
+    """冻结当次要求名称，历史说明可直接阅读，审核编号仍可回查。"""
+    labels = {"understanding": "理解专项", "transfer": "迁移条件"}
+    requirements = basis.task_text.get("requirements")
+    if isinstance(requirements, list):
+        labels.update(
+            {
+                str(row["id"]): str(row["text"])
+                for row in requirements
+                if isinstance(row, dict) and "id" in row and "text" in row
+            }
+        )
+    result = check.model_dump(mode="json")
+    lines = question_lines(statement)
+    result["coverage_line_ids"] = check.coverage
+    result["coverage"] = {
+        key: " … ".join(lines[line] for line in ids) for key, ids in check.coverage.items()
+    }
+    result["coverage_labels"] = {key: labels.get(key, key) for key in check.coverage}
+    return result
+
+
+def coverage_passes(basis: Basis, check: QuestionCheck, statement: str) -> bool:
+    """引用须来自真正向学生出示的文字，每项必备产出均须能定位。"""
+    required = basis.coverage_ids()
+    if basis.requested.course_id and basis.requested.claim_aspects and not required:
+        return False
+    if set(check.coverage) != required:
+        return False
+    lines = question_lines(statement)
+    return all(
+        ids and len(ids) == len(set(ids)) and all(line in lines for line in ids)
+        for ids in check.coverage.values()
+    )
+
+
+def reviewed_bank(
+    basis: Basis, checks: QualityChecks
+) -> list[tuple[BankSupplyUnit, QuestionCheck]]:
+    seen = set(basis.seen_statements)
+    selected: list[tuple[BankSupplyUnit, QuestionCheck]] = []
+    by_number = {c.question_number: c for c in checks.checks}
+    for number in accepted_numbers(checks, len(basis.bank_units)):
+        unit = basis.bank_units[number - 1]
+        check = by_number[number]
+        statement = unit.question_text()
+        key = canonical_json(
+            question_snapshot(
+                basis.task, unit.title, statement, unit.answer_basis
+            ).statement.model_dump(mode="json")
+        )
+        if key in seen or not coverage_passes(basis, check, statement):
+            continue
+        seen.add(key)
+        selected.append((unit, check))
+        if len(selected) == basis.remaining:
+            break
+    return selected
+
 
 def reference(kind: str, identity: UUID) -> Ref:
     """用领域所有者与产物种类标识本次供题输入或结果。"""
@@ -69,16 +198,30 @@ def reference(kind: str, identity: UUID) -> Ref:
 
 
 def verified_questions(
-    basis: Basis, proposed: GeneratedQuestions, checks: QualityChecks
+    basis: Basis,
+    proposed: GeneratedQuestions,
+    checks: QualityChecks,
+    *,
+    banked: set[str] | None = None,
 ) -> tuple[list[TaskInstance], list[GeneratedQuestion]]:
     """从独立核验通过的候选中按缺额取题；重复、无效或多给的候选不占名额。"""
     instances: list[TaskInstance] = []
     questions: list[GeneratedQuestion] = []
     seen = set(basis.seen_statements)
+    seen_texts = set(banked or ())
     for number in accepted_numbers(checks, len(proposed.questions)):
         if len(questions) + len(instances) >= basis.remaining:
             break
         candidate = proposed.questions[number - 1]
+        visible_text = " ".join(candidate.statement.split())
+        if basis.requested.course_id and visible_text in seen_texts:
+            continue
+        if not coverage_passes(
+            basis,
+            next(c for c in checks.checks if c.question_number == number),
+            candidate.statement,
+        ):
+            continue
         if basis.requested.course_id:
             fixed = question_snapshot(
                 basis.task, candidate.title, candidate.statement, candidate.answer_basis
@@ -95,6 +238,7 @@ def verified_questions(
             continue
         seen.add(key)
         if basis.requested.course_id:
+            seen_texts.add(visible_text)
             questions.append(candidate)
         else:
             instances.append(fixed)
@@ -121,11 +265,13 @@ class GenerateSupply:
         attachments: FactAttachments,
         queue: str,
         config: ExecutionConfig | None,
+        sources: CourseBankSources[AsyncConnection],
     ) -> None:
         self.engine = engine
         self.events = events
         self.attachments = attachments
         self.config = config
+        self.sources = sources
         self.registry = Registry(
             [
                 Entry(
@@ -216,6 +362,9 @@ class GenerateSupply:
         proposed: GeneratedQuestions,
         checks: QualityChecks,
         check_candidate: UUID,
+        bank_checks: QualityChecks | None = None,
+        bank_review: UUID | None = None,
+        generation_candidate: UUID | None = None,
     ) -> None:
         """将经复核并可物化的候选写入领域，按原触发保存完整供题结果。"""
         async with self.engine.connect() as db:
@@ -227,16 +376,50 @@ class GenerateSupply:
         trigger = basis.trigger_event_id
         domain = execution.scope_id
         now = datetime.now(UTC)
-        identities, course_questions = verified_questions(basis, proposed, checks)
-        prepared, result, versions = await self._prepare(
-            basis, execution, identities, check_candidate, now, course_questions
-        )
+        accepted = reviewed_bank(basis, bank_checks) if bank_checks else []
+        reviews = {
+            id(proposed.questions[c.question_number - 1]): c
+            for c in checks.checks
+            if 1 <= c.question_number <= len(proposed.questions)
+        }
         async with self.engine.begin() as db:
             saved = await store.lock_owned(db, self.registry, run.execution_id)
             if saved.state == "completed":
                 # 加锁后发现已完成，放弃重复提交。
                 return
             await store.active(db, self.registry, run, "finish")
+            course = basis.requested.course_id
+            banked: set[str] = set()
+            if course and (accepted or proposed.questions):
+                # 同一课程的收题、人工核验及停用串行提交；模型复核发生在锁外。
+                await self.sources.domain(db, course, lock=True)
+                if accepted:
+                    selected = await selected_bank_versions(
+                        db, course, [u.item_id for u, _ in accepted]
+                    )
+                    accepted = [
+                        (u, c) for u, c in accepted if selected.get(u.item_id) == u.item_version
+                    ]
+                proposed_texts = {" ".join(q.statement.split()) for q in proposed.questions}
+                banked = await previously_banked_statements(db, course, proposed_texts)
+            generation_basis = basis.model_copy(
+                update={"remaining": basis.remaining - len(accepted)}
+            )
+            identities, course_questions = verified_questions(
+                generation_basis, proposed, checks, banked=banked
+            )
+            prepared, result, versions = await self._prepare(
+                basis,
+                execution,
+                identities,
+                check_candidate,
+                now,
+                course_questions,
+                accepted,
+                bank_review,
+                reviews,
+                generation_candidate,
+            )
             for instance in identities:
                 await validate_instance(db, domain, instance)
             scopes = {(draft.scope_kind, draft.scope_id) for draft in prepared.drafts}
@@ -255,6 +438,8 @@ class GenerateSupply:
                 if instance := versions.get(event.draft.event_id):
                     # 题目版本事件投影实例表。
                     await project_instance(db, event, instance)
+                elif event.draft.event_type == bank_facts.EVENT:
+                    await bank_facts.project(db, event)
                 else:
                     # 其余为供题批次/检查事件。
                     await supply_facts.project(db, event)
@@ -268,6 +453,10 @@ class GenerateSupply:
         check_candidate: UUID,
         now: datetime,
         course_questions: list[GeneratedQuestion] | None = None,
+        bank: list[tuple[BankSupplyUnit, QuestionCheck]] | None = None,
+        bank_review: UUID | None = None,
+        reviews: dict[int, QuestionCheck] | None = None,
+        generation_candidate: UUID | None = None,
     ) -> tuple[PreparedEvents, Ref, dict[UUID, InstanceVersion]]:
         trigger, scope, domain = basis.trigger_event_id, basis.scope_id, work.scope_id
         requested = basis.requested
@@ -277,8 +466,30 @@ class GenerateSupply:
         items = list(basis.existing)
         drafts: list[EventDraft] = []
         versions: dict[UUID, InstanceVersion] = {}
-        # 临时题的题面、判据和解法只随本次检查保存。管理员收录后才进入课程题库。
+        for unit, checked in bank or []:
+            prompt = unit.question_text()
+            item, artifact = freeze_question(
+                requested,
+                trigger,
+                input_ref,
+                unit.item_id,
+                unit.item_version,
+                unit.unit_key,
+                question_snapshot(basis.task, unit.title, prompt, unit.answer_basis),
+                prompt,
+                unit.answer_basis,
+                bool(requested.claim_aspects and unit.answer_basis),
+                now,
+                reviewed_by=bank_review,
+                review=review_snapshot(basis, checked, prompt),
+                solution=unit.solution,
+            )
+            items.append(item)
+            check_records.append(record(analysis_facts.ARTIFACT, artifact.artifact_id, artifact))
+        # 本次供题与待核验题库记录同时提交；后续选题只读取人工核验过的版本。
         for number, proposal in enumerate(course_questions or [], 1):
+            assert requested.course_id is not None
+            identity = uuid5(trigger, f"generated-question:{number}")
             fixed = question_snapshot(
                 basis.task, proposal.title, proposal.statement, proposal.answer_basis
             )
@@ -286,19 +497,46 @@ class GenerateSupply:
                 requested,
                 trigger,
                 input_ref,
-                uuid5(trigger, f"generated-question:{number}"),
+                identity,
                 1,
                 "whole",
                 fixed,
                 proposal.statement,
                 proposal.answer_basis,
-                True,
+                bool(requested.claim_aspects),
                 now,
-                generated_by=check_candidate,
+                generated_by=generation_candidate or check_candidate,
+                reviewed_by=check_candidate,
+                review=review_snapshot(basis, reviews[id(proposal)], proposal.statement)
+                if reviews
+                else None,
                 solution=proposal.method_body,
             )
             items.append(item)
             check_records.append(record(analysis_facts.ARTIFACT, artifact.artifact_id, artifact))
+            change = bank_facts.BankChange(
+                course_id=requested.course_id,
+                domain_id=domain,
+                item_id=identity,
+                revision=1,
+                version=1,
+                selected_version=None,
+                status="draft",
+                action="create",
+                change_note="本次供题自动收录，待管理员核验后复用",
+                actor=ACTOR,
+                link=None,
+                content=generated_content(
+                    identity,
+                    artifact.artifact_id,
+                    proposal.title,
+                    proposal.statement,
+                    "whole",
+                    proposal.answer_basis,
+                    proposal.method_body,
+                ),
+            )
+            drafts.append(bank_facts.change_event(trigger, change))
         for number, question in enumerate(new, 1):
             # 为每道新题生成检查产物、实例事件与供题条目。
             identity = uuid5(trigger, f"generated-question:{number}")
@@ -363,7 +601,7 @@ class GenerateSupply:
             validated = supply_facts.SupplyPrepared(
                 trigger_event_id=trigger,
                 input_artifact_ref=input_ref,
-                use_check_refs=[item.use_check_ref for item in items if item.source == "generated"],
+                use_check_refs=[item.use_check_ref for item in items[len(basis.existing) :]],
                 records=check_records,
             )
             drafts.insert(

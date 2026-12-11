@@ -1,18 +1,18 @@
 # deermind 数据库：产品业务数据字典
 
-> **版本**：v0.17<br>
+> **版本**：v0.18<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-11-29<br>
-> **修订说明**：空间首次创建时固定是否启用活动 Prompt。<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐版本生成状态、任务与目标快照，登记历史配题工作表。<br>
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **33 张表、293 个列定义**。处理流程、接口和业务载荷由[Product_Application_Design.md](../Product_Application_Design.md) §2.5、§3.7、§5.3维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **34 张表、307 个列定义**。处理流程、接口和业务载荷由[Product_Application_Design.md](../Product_Application_Design.md) §2.5、§3.7、§5.3维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 ## 表目录与关系
 
 | 表 | 用途 |
 | --- | --- |
-| [material_edition](#30-productmaterial_edition) | 整本树与教学提炼版本 |
+| [material_edition](#30-productmaterial_edition) | 教材内容及领域模型版本 |
 | [material_content_node](#31-productmaterial_content_node) | 版本内的逻辑节点与原页覆盖 |
 | [accounts](#1-productaccounts) | 预置账号与固定角色 |
 | [credentials](#2-productcredentials) | 密码验证资料 |
@@ -33,7 +33,7 @@
 | [material_adoption](#16-productmaterial_adoption) | 采用或不采用的不可变决定 |
 | [material_chapter](#17-productmaterial_chapter) | 教材当前目录索引 |
 | [material_intake_submission](#18-productmaterial_intake_submission) | 提交Domain的教材内容包 |
-| [chapter_association](#19-productchapter_association) | 章节采用的Task及方法 |
+| [chapter_association](#19-productchapter_association) | 早期章节采用的任务及方法 |
 | [command_receipt](#20-productcommand_receipt) | 普通写命令的幂等收据 |
 | [learning_target](#21-productlearning_target) | 学习目标身份及草稿头 |
 | [learning_target_version](#22-productlearning_target_version) | 完整目标定义快照 |
@@ -43,6 +43,9 @@
 | [target_basis](#26-producttarget_basis) | 规范化的目标评价依据 |
 | [learning_space](#27-productlearning_space) | 一个学生的教材和目标组合 |
 | [space_adoption](#28-productspace_adoption) | 空间的历次课程采用 |
+| [course](#32-productcourse) | 课程和领域归属 |
+| [activity_guide](#33-productactivity_guide) | 活动指引版本 |
+| [item_match_job](#34-productitem_match_job) | 历史配题工作状态 |
 
 login_attempts按账号标识和来源摘要计数，须覆盖未知账号，故不关联accounts外键。
 
@@ -50,6 +53,8 @@ login_attempts按账号标识和来源摘要计数，须覆盖未知账号，故
 
 ```mermaid
 erDiagram
+    product__course ||--o{ product__textbook : course_id
+    product__material_edition ||--o{ product__item_match_job : legacy_model_id
     product__textbook ||--o{ product__material_edition : textbook_id
     product__material_edition ||--o{ product__material_edition : tree_id
     product__material_edition ||--o{ product__material_content_node : material_version_id
@@ -654,7 +659,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 数据性质：事件生成的业务投影。正文类型及产生事件见[事件正文登记](../contracts/Event_Facts.md#3-事实正文与投影登记)；修改本行只能由已提交新事实的投影器执行，原始事件不可覆盖。
 
 
-章节采用的Task及方法。
+早期章节采用的 Task 与方法。现行课程按领域模型发布时的 entries 读取 Task 归属和章节范围。
 
 主键：`(association_id)`。写入方式：当前关系可更新；历次事实与应用快照不改。
 
@@ -665,14 +670,14 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | `chapter_id` | `uuid` | 否 | 无 | 章节；FK → `product.material_chapter.chapter_id` |
 | `task_id` | `uuid` | 否 | 无 | Task的稳定身份 |
 | `task_version` | `bigint` | 否 | 无 | Task的精确版本；正整数；与ID组成逻辑引用 domain.object_version |
-| `method_refs` | `jsonb` | 否 | '[]'::jsonb | 该章实际选用的Solution；必须属于Task本版；Ref[]，固定版本；空数组表示没有，不表示未知 |
+| `method_refs` | `jsonb` | 否 | '[]'::jsonb | 历史章节的 Solution 引用，保留采用时版本。任务级流程无需选用方法 |
 | `revision` | `bigint` | 否 | 无 | 从1递增；写入时比较预期修订，不以时间代替 |
 | `active` | `boolean` | 否 | true | 是否仍作为当前章节关联 |
 | `last_event_ref` | `uuid` | 否 | 无 | 变更事实；逻辑引用runtime.events |
 | `updated_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
 
-约束与关系：部分UQ(chapter_id,task_id) WHERE active；保留方法×章节适用关系；不直接关联KC。
+有效行以 `(chapter_id,task_id) WHERE active` 唯一。知识任务对应的 KC 来自领域对象版本。
 
 查询索引：source_event_id；主键及上述唯一键；其他索引遵循总册§3。
 
@@ -740,7 +745,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | `target_id` | `uuid` | 否 | 无 | 目标；主键组成字段；FK → `product.learning_target.target_id` |
 | `revision` | `bigint` | 否 | 无 | 从1递增；写入时比较预期修订，不以时间代替；主键组成字段 |
 | `title` | `text` | 否 | 无 | 目标名称 |
-| `items` | `jsonb` | 否 | 无 | Product§4.2.1 GoalItem[]：Claim、章节依据、Task条件、方法模式、方法及方面 |
+| `items` | `jsonb` | 否 | 无 | GoalItem[]，逐项固定 Task 版本、整套标准中的 Claim 修订、全部启用方面和模型章节。方法与方法模式仅供旧记录 |
 | `assessment_id` | `uuid` | 是 | 无 | 发布前必选；与 extraction_id 共同引用同一评估套 |
 | `extraction_id` | `uuid` | 是 | 无 | 发布前必选同教材已发布提炼，旧目标无此引用。外键指向 material_edition。 |
 | `chapter_basis` | `jsonb` | 否 | '[]'::jsonb | 选用章节及关联修订；Ref[]，固定版本；空数组表示没有，不表示未知 |
@@ -795,7 +800,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | `previous_application_id` | `uuid` | 是 | 无 | 上一应用；FK → `product.course_application.application_id` |
 | `revision` | `bigint` | 否 | 无 | 从1递增，由前一应用确定；CHECK > 0 |
 | `check_ref` | `uuid` | 否 | 无 | 通过的固定检查；FK → `product.application_check.check_id` |
-| `content_snapshot` | `jsonb` | 否 | 无 | 教材、章节、Task及方法适用来源的固定版本；不自动取最新 |
+| `content_snapshot` | `jsonb` | 否 | 无 | 采用时的教材、章节、Task 及出处快照，历史版本保留原方法引用 |
 | `target_basis_ref` | `uuid` | 否 | 无 | 评价目标依据；FK → `product.target_basis.basis_id` |
 | `actor_ref` | `jsonb` | 否 | 无 | 实际管理员、学生或服务身份，不能用模型声称的身份；Ref，见总册§3 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -838,7 +843,7 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | `basis_id` | `uuid` | 否 | 无 | 依据身份；主键组成字段 |
 | `textbook_id` | `uuid` | 否 | 无 | 教材；FK → `product.textbook.textbook_id` |
 | `target_id` | `uuid` | 否 | 无 | 目标；FK → `product.learning_target.target_id` |
-| `normalized_basis` | `jsonb` | 否 | 无 | Product§5：目标项、Claim/方法精确引用、条件、采用规则；显示名称不参与评价依据 |
+| `normalized_basis` | `jsonb` | 否 | 无 | 目标项及对应 Task、Claim 修订、评估方面和判据。显示名称不参与评价依据 |
 | `digest` | `text` | 否 | 无 | 规范化依据SHA-256；命中后仍比较实际正文 |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
@@ -926,12 +931,12 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | kind | text | tree 或 extraction |
 | number | integer | 正整数，同教材、同类型唯一 |
 | tree_id | uuid | 提炼必填，引用本教材已发布树。树本身为空 |
-| status | text | draft、published 或 discarded |
+| status | text | 0050、0051 迁移后允许 processing、failed、draft、published、discarded。生成受理即留版本，失败可查原因 |
 | revision | integer | 正整数，保存草稿时检查，发布后只读 |
 | pages | jsonb | 有序原页数组，记录文件、页序与可见印刷页码 |
-| teaching | jsonb | 新提炼正文含 knowledge 和 tasks 两个数组。对象以版本内稳定 key 关联。知识任务持 knowledge_key，方法持 dependencies。内容树为空。历史数组按原版读取。 |
-| entries | jsonb | 教学提炼的章节、Task、方法与知识引用数组 |
-| pending | jsonb | 草稿修正、待处理项、来源版本与关联任务快照 |
+| teaching | jsonb | 领域模型的 knowledge 与 tasks。知识任务以 knowledge_key 对应 KC，prerequisites 引用同版任务。requirements 按编号列出全部完成要求，assessment_requirements 明示理解与迁移的适用性。历史方法按原版读取 |
+| entries | jsonb | 领域模型发布时，记录章节、Task 及知识的精确引用和评估要求，用于标准与目标校验 |
+| pending | jsonb | 版本处理和核对信息，按版本快照读取。接口以 source_checks、reviews 及入选依据等字段提供核对视图 |
 | created_at | timestamptz | 版本首次保存时间 |
 | source_event_id | uuid | 最近一次 MaterialEditionSaved 事实 |
 
@@ -972,6 +977,25 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | body | text | 否 | 无 | 指引正文，已发布版本固定 |
 | source_event_id | uuid | 否 | 无 | 外键，产生该状态的指引事件 |
 
+## 34. `product.item_match_job`
+
+[迁移 0054](../../../../../src/m1/server/migrations/versions/0054_task_item_matching.py) 保存早期按模型批量配题的控制数据。该工作表不决定新模型能否发布，也不为学生供题授权。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `job_id` | uuid | 否 | 主键 |
+| `course_id` | uuid | 否 | 与 item_id 共同引用 domain.bank_entry |
+| `model_id` | uuid | 否 | 引用 product.material_edition |
+| `item_id` | uuid | 否 | 题目身份 |
+| `item_version` | bigint | 否 | 与 item_id 共同引用 domain.object_version |
+| `task_digest` | text | 否 | 该批任务内容摘要 |
+| `existing_links` | jsonb | 否 | 工作开始时已有的关联快照 |
+| `state` | text | 否 | pending、running、completed、failed |
+| `error` | text | 否 | 默认空串，失败时留原因 |
+| `updated_at` | timestamptz | 否 | 默认 clock_timestamp() |
+
+同一 `(model_id,item_id,item_version,task_digest)` 唯一。索引 `match_job_by_model` 使用 model_id、state。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -993,3 +1017,4 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | v0.15 | 2026-11-28 | 登记迁移 0047 的课程、指引及固定选择 |
 | v0.16 | 2026-11-29 | 增加修订的教材和领域字段、目标删除标记，允许不完整草稿。 |
 | v0.17 | 2026-11-29 | 空间首次创建时固定是否启用活动 Prompt |
+| v0.18 | 2026-12-11 | 对齐版本生成状态、任务与目标快照，登记历史配题工作表。 |

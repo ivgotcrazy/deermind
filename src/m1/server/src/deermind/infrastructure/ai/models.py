@@ -1,10 +1,14 @@
 """Pydantic AI模型适配；只在Activity外发，密钥不进入deps、事实或Temporal历史。"""
 
 import asyncio
+import json
 import logging
+import os
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import replace
+from io import BytesIO
+from math import ceil
 from typing import Any
 
 import httpx2
@@ -14,6 +18,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.hashing import digest
 from openai import AsyncOpenAI
+from PIL import Image
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.messages import (
     BinaryContent,
@@ -29,7 +34,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model, ModelRequestParameters
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.profiles import ModelProfile as SDKProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
@@ -40,17 +45,39 @@ from temporalio.exceptions import ApplicationError
 ModelFactory = Callable[[ModelProfile, str], Model[Any]]
 SecretReader = Callable[[str], str]
 LOGGER = logging.getLogger("ai")
+OPENAI_ENDPOINT = "https://api.openai.com/v1"
+
+
+class OpenAIProxyTransport(httpx2.AsyncHTTPTransport):
+    """代理建立连接失败时退避重连；一旦请求可能已经发出，由有记账的上层决定是否重试。"""
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        for delay in (1, 3, 8):
+            try:
+                return await super().handle_async_request(request)
+            except (httpx2.ConnectTimeout, httpx2.ConnectError):
+                await asyncio.sleep(delay)
+        return await super().handle_async_request(request)
 
 
 def provider_model(profile: ModelProfile, key: str) -> Model[Any]:
     """SDK不自行重试；连接10秒、请求90秒，上层还会收紧到工作剩余时间。"""
+    proxy = os.environ.get("M1_OPENAI_PROXY_URL") if profile.base_url == OPENAI_ENDPOINT else None
     client = AsyncOpenAI(
         api_key=key,
         base_url=profile.base_url,
         max_retries=0,
         timeout=httpx2.Timeout(90.0, connect=10.0),
+        http_client=httpx2.AsyncClient(
+            transport=OpenAIProxyTransport(proxy=proxy), follow_redirects=False
+        )
+        if proxy
+        else None,
     )
-    return OpenAIChatModel(profile.model, provider=OpenAIProvider(openai_client=client))
+    provider = OpenAIProvider(openai_client=client)
+    if profile.adapter == "openai_responses":
+        return OpenAIResponsesModel(profile.model, provider=provider)
+    return OpenAIChatModel(profile.model, provider=provider)
 
 
 class ControlledModel(Model[None]):
@@ -63,8 +90,12 @@ class ControlledModel(Model[None]):
         credentials: SecretReader,
         *,
         factory: ModelFactory = provider_model,
+        allow_repeated_closers: bool = False,
+        request_timeout: int = 90,
     ) -> None:
         super().__init__(profile=SDKProfile(supports_tools=True, supports_json_schema_output=False))
+        self.request_timeout = request_timeout
+        self.allow_repeated_closers = allow_repeated_closers
         self.handle, self.calls, self.credentials, self.factory = (
             handle,
             calls,
@@ -103,8 +134,8 @@ class ControlledModel(Model[None]):
                 "messages": encoded_messages,
                 "parameters": parameters,
                 "model": self.model_name,
-                "thinking": "disabled",
-                "temperature": 0,
+                "thinking": handle.binding.profile.thinking,
+                "temperature": handle.binding.profile.temperature,
                 "max_tokens": handle.budget.max_output_tokens,
             }
         )
@@ -112,7 +143,7 @@ class ControlledModel(Model[None]):
         if len(encoded) > handle.budget.max_input_bytes:
             # 固定编码后的请求体超出输入字节预算，不发起请求。
             raise AIRejected("required_context_too_large")
-        # 图片原始字节仍计入传输大小。DeepSeek 每张图片最多 1024 tokens。
+        # 图片的传输字节和视觉 token 分别计量。
         estimate = bounded_tokens(body, messages, handle.binding.profile)
         ordinal = sum(isinstance(item, ModelResponse) for item in messages) + 1
         transport = activity.info().attempt if activity.in_activity() else 1
@@ -144,7 +175,9 @@ class ControlledModel(Model[None]):
                 saved.response_ref, source=source, max_bytes=handle.budget.max_result_bytes
             )
             return checked_response(
-                TypeAdapter(ModelResponse).validate_python(previous), model_request_parameters
+                TypeAdapter(ModelResponse).validate_python(previous),
+                model_request_parameters,
+                self.allow_repeated_closers,
             )
         if saved.outcome != "pending":
             # 预约结果为失败/取消等终态，本次请求不再继续。
@@ -169,19 +202,27 @@ class ControlledModel(Model[None]):
             remaining = await self.calls.remaining(handle)
             settings: ModelSettings = {
                 "max_tokens": handle.budget.max_output_tokens,
-                "temperature": 0,
                 "parallel_tool_calls": False,
-                "timeout": min(90.0, remaining),
-                "extra_body": {"thinking": {"type": "disabled"}},
+                "timeout": min(self.request_timeout, remaining),
             }
-            async with asyncio.timeout(min(90.0, remaining)), AsyncExitStack() as stack:
+            profile = handle.binding.profile
+            if profile.temperature is not None:
+                settings["temperature"] = profile.temperature
+            if profile.base_url == OPENAI_ENDPOINT:
+                settings["extra_body"] = {"store": False}
+            elif profile.thinking == "disabled":
+                settings["extra_body"] = {"thinking": {"type": "disabled"}}
+            async with (
+                asyncio.timeout(min(self.request_timeout, remaining)),
+                AsyncExitStack() as stack,
+            ):
                 # 注入OpenAI客户端由本层创建；Provider不负责关闭外部传入的客户端。
-                if isinstance(model, OpenAIChatModel):
+                if isinstance(model, (OpenAIChatModel, OpenAIResponsesModel)):
                     # 本层创建的 OpenAI 客户端需随请求一并关闭。
                     await stack.enter_async_context(model.client)
                 await stack.enter_async_context(model)
                 response = await model.request(messages, settings, model_request_parameters)
-            # thinking关闭仍不保存供应商意外带回的隐藏思考。
+            # 仅保存可用于本次任务的回答。
             response = replace(
                 response,
                 parts=[part for part in response.parts if not isinstance(part, ThinkingPart)],
@@ -258,7 +299,23 @@ class ControlledModel(Model[None]):
                 non_retryable=permanent,
             ) from None
         assert response is not None
-        return checked_response(response, model_request_parameters)
+        return checked_response(response, model_request_parameters, self.allow_repeated_closers)
+
+
+def openai_image_tokens(data: bytes, model: str) -> int:
+    """按原图尺寸预约视觉输入；小型号的倍率和早期模型的分块计费分别处理。"""
+    try:
+        with Image.open(BytesIO(data)) as image:
+            width, height = image.size
+    except (OSError, Image.DecompressionBombError) as error:
+        raise AIRejected("unsupported_input") from error
+    if model.startswith(("gpt-4o", "gpt-4.1-20", "gpt-5.1")) or model == "gpt-4.1":
+        scale = 768 / min(width, height)
+        tiles = ceil(width * scale / 512) * ceil(height * scale / 512)
+        return 2833 + 5667 * tiles if model.startswith("gpt-4o-mini") else 85 + 170 * tiles
+    patches = ceil(width / 32) * ceil(height / 32)
+    multiplier = 4 if "mini" in model or "nano" in model else 1
+    return 256 + patches * multiplier
 
 
 def bounded_tokens(
@@ -266,7 +323,7 @@ def bounded_tokens(
 ) -> int:
     """分开估算文字与内联图片；真实计费仍依据服务商响应。"""
     text_messages: list[ModelMessage] = []
-    images = 0
+    image_tokens = 0
     for message in messages:
         if not isinstance(message, ModelRequest):
             # 非请求消息直接参与文本编码估算。
@@ -282,11 +339,15 @@ def bounded_tokens(
                     elif (
                         isinstance(item, BinaryContent)
                         and item.media_type in {"image/jpeg", "image/png"}
-                        and profile.base_url.rstrip("/") == "https://api.deepseek.com"
+                        and profile.base_url.rstrip("/")
+                        in {OPENAI_ENDPOINT, "https://api.deepseek.com"}
                     ):
                         # 受信供应商支持的图片，以占位符计入文本并单独估算图片 tokens。
                         contents.append("[image]")
-                        images += 1
+                        if profile.base_url.rstrip("/") == OPENAI_ENDPOINT:
+                            image_tokens += openai_image_tokens(item.data, profile.model)
+                        else:
+                            image_tokens += 1024
                     else:
                         # 其余二进制内容当前输入合同不支持。
                         raise AIRejected("unsupported_input")
@@ -294,10 +355,27 @@ def bounded_tokens(
             parts.append(part)
         text_messages.append(replace(message, parts=parts))
     encoded_text = ModelMessagesTypeAdapter.dump_python(text_messages, mode="json")
-    return len(canonical_body({**body, "messages": encoded_text})) + 256 + 1024 * images
+    return len(canonical_body({**body, "messages": encoded_text})) + 256 + image_tokens
 
 
-def checked_response(response: ModelResponse, parameters: ModelRequestParameters) -> ModelResponse:
+def single_output_object(args: str) -> str:
+    """保留完整 JSON 对象原文，仅忽略尾随的多余闭括号；截断、附文与第二个值仍报错。"""
+    body = args.lstrip()
+    try:
+        value, end = json.JSONDecoder().raw_decode(body)
+    except ValueError:
+        return args
+    suffix = body[end:].strip()
+    if isinstance(value, dict) and suffix and all(c in "]}" or c.isspace() for c in suffix):
+        return body[:end]
+    return args
+
+
+def checked_response(
+    response: ModelResponse,
+    parameters: ModelRequestParameters,
+    allow_repeated_closers: bool = False,
+) -> ModelResponse:
     """新响应与已存响应执行相同检查，缓存不扩大工具权限。"""
     calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
     if len({part.tool_call_id for part in calls}) != len(calls):
@@ -307,6 +385,19 @@ def checked_response(response: ModelResponse, parameters: ModelRequestParameters
     if any(part.tool_name not in permitted for part in calls):
         # 模型调用了未授权工具，缓存响应同样不得放行。
         raise AIRejected("forbidden_tool")
+    if allow_repeated_closers:
+        output_names = {tool.name for tool in parameters.output_tools}
+        response = replace(
+            response,
+            parts=[
+                replace(part, args=single_output_object(part.args))
+                if isinstance(part, ToolCallPart)
+                and part.tool_name in output_names
+                and isinstance(part.args, str)
+                else part
+                for part in response.parts
+            ],
+        )
     return response
 
 

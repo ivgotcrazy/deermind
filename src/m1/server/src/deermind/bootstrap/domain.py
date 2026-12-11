@@ -15,6 +15,7 @@ from deermind.product.materials.receiving import require_empty_domain
 from deermind.spaces.domain.definitions import DomainDefinitions
 from deermind.spaces.domain.supply import TaskSupply
 from deermind.spaces.domain.supply_generation import GenerateSupply
+from deermind.spaces.evaluation.definitions import supply_rule
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 
@@ -41,5 +42,8 @@ def configure_task_supply(
     settings: Settings,
 ) -> tuple[TaskSupply, GenerateSupply]:
     """复用传入的事件服务，向供题查询和生成过程提供同一生成器。"""
-    generation = GenerateSupply(engine, events, attachments, settings.task_queue, supply_config())
-    return TaskSupply(events, reader, generation, BookBankSources()), generation
+    sources = BookBankSources()
+    generation = GenerateSupply(
+        engine, events, attachments, settings.task_queue, supply_config(), sources
+    )
+    return TaskSupply(events, reader, generation, sources, supply_rule), generation

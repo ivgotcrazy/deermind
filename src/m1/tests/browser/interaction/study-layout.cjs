@@ -195,9 +195,17 @@ async function run() {
           committed_at: item.started_at,
         }));
         if (work.message) items.push(work.message);
+        const selected = query.get('activity_ref');
         return route.fulfill({
           json: {
-            items,
+            items: selected
+              ? items.filter(
+                  (message) =>
+                    message.activity_ref.activity_id === selected ||
+                    (selected === prior.activity_ref.activity_id &&
+                      message.activity_ref.activity_id === child.activity_ref.activity_id),
+                )
+              : items,
             next_cursor: null,
             last_seq: items.length,
             upper_seq: items.length,
@@ -390,10 +398,11 @@ async function run() {
       await directory.getByRole('button', { name: '展开先前的讲解' }).click();
       await directory.getByRole('button', { name: child.name }).click();
       await page.locator('#study-message-' + child.first_message_ref + '.selected').waitFor();
-      await page
-        .getByRole('region', { name: '学习对话' })
-        .getByText(active.name, { exact: true })
-        .waitFor();
+      await dialogue.getByRole('heading', { name: child.name, exact: true }).waitFor();
+      assert.equal(
+        await dialogue.getByText('开始「' + active.name + '」。', { exact: true }).count(),
+        0,
+      );
       assert.equal(writes.length, writesBeforeReading);
       await page.screenshot({ path: path.join(evidence, 'activity-history.png'), fullPage: true });
       await page.getByRole('button', { name: '回到当前' }).click();

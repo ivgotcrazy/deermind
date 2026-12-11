@@ -15,7 +15,7 @@ export function nodeText(node: Node) {
   return typeof text === 'string' ? text : node.content ? JSON.stringify(node.content) : '';
 }
 
-const names: Record<Node['node_kind'], string> = {
+export const nodeKinds: Record<Node['node_kind'], string> = {
   book: '全书',
   unit: '单元',
   chapter: '章',
@@ -51,7 +51,7 @@ export function outline(nodes: Node[]) {
       result.push({
         node,
         depth,
-        title: nodeText(node) || (heading && nodeText(heading)) || names[node.node_kind],
+        title: nodeText(node) || (heading && nodeText(heading)) || nodeKinds[node.node_kind],
       });
       visit(node.node_id, depth + 1);
     }
@@ -84,6 +84,7 @@ export async function fixedChapters(session: BookSession, book: string, id: stri
         .filter((t) => t.chapter_id === node.node_id)
         .map((t) => ({
           active: true,
+          assessment_requirements: t.assessment_requirements,
           task_ref: t.task_ref,
           name: t.name,
           method_names: t.method_names,

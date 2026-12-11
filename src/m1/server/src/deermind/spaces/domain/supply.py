@@ -1,5 +1,6 @@
 """只由 Domain 按固定要求供题，库存判断与批次结果共用一次事务。"""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4, uuid5
@@ -32,8 +33,8 @@ from deermind.foundation.system.events.query import EventReader
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain import analysis_facts, supply_facts
-from deermind.spaces.domain.bank_queries import require_course_member
-from deermind.spaces.domain.course_supply import course_stock, read_snapshot
+from deermind.spaces.domain.bank_queries import require_course_member, select_bank_units
+from deermind.spaces.domain.course_supply import read_snapshot, seen_questions
 from deermind.spaces.domain.instances import chapter_methods, require_definition
 from deermind.spaces.domain.public import (
     InstanceRef,
@@ -164,11 +165,14 @@ class TaskSupply:
         reader: EventReader,
         generation: GenerateSupply | None = None,
         sources: CourseBankSources[AsyncConnection] | None = None,
+        read_claim_rule: Callable[[AsyncConnection, Ref, TaskRef], Awaitable[dict[str, JsonValue]]]
+        | None = None,
     ) -> None:
         self.events = events
         self.reader = reader
         self.generation = generation
         self.sources = sources
+        self.read_claim_rule = read_claim_rule
 
     @staticmethod
     async def read_batch(
@@ -302,12 +306,16 @@ class TaskSupply:
             if self.sources is None:
                 raise RuntimeError("课程供题未接入课程版本查询。")
             await require_course_member(db, self.sources, requested.course_id, task)
-            supplied, checks, unfilled, seen = await course_stock(
-                db, requested, task, trigger, _ref("supply_input", input_id), when
+            supplied, records = [], []
+            seen = await seen_questions(db, requested.exposed_instances or [])
+            unfilled = UnfilledSupply(
+                count=requested.count,
+                condition=requested.assessment_constraints,
+                reason="exposure_unknown"
+                if requested.exposed_instances is None
+                else "requires_semantic_check",
+                retryable=requested.exposed_instances is not None,
             )
-            records = [
-                _record(analysis_facts.ARTIFACT, check.artifact_id, check) for check in checks
-            ]
         else:
             supplied, records, unfilled, seen = await _method_stock(
                 db, requested, task, trigger, when
@@ -328,6 +336,29 @@ class TaskSupply:
                 SolutionDefinition.model_validate(await require_definition(db, domain, method))
                 for method in methods
             ]
+            bank_units = []
+            if requested.course_id and not any(
+                a.path == "understanding" for a in requested.claim_aspects
+            ):
+                bank_units = await select_bank_units(
+                    db,
+                    requested.course_id,
+                    can_assess=bool(requested.claim_aspects) or requested.purpose == "assessment",
+                    excluded_ids={UUID(ref.id) for ref in requested.exposed_instances},
+                    query=" ".join(
+                        [
+                            definition.name,
+                            *(r.text for r in definition.requirements),
+                            requested.assessment_constraints or "",
+                        ]
+                    ),
+                    limit=max(8, 2 * requested.count),
+                )
+            claim_rule: dict[str, JsonValue] = {}
+            if requested.course_id and requested.claim_aspects:
+                if len(requested.claim_aspects) != 1 or self.read_claim_rule is None:
+                    raise ValueError("正式供题须固定一个 Task 和一个 Claim 方面。")
+                claim_rule = await self.read_claim_rule(db, requested.claim_aspects[0], task)
             basis = Basis(
                 scope_id=scope,
                 trigger_event_id=trigger,
@@ -335,6 +366,8 @@ class TaskSupply:
                 task=task,
                 methods=methods,
                 existing=supplied,
+                bank_units=bank_units,
+                claim_rule=claim_rule,
                 remaining=unfilled.count,
                 task_text=definition.model_dump(mode="json"),
                 method_text=[item.model_dump(mode="json") for item in solutions],

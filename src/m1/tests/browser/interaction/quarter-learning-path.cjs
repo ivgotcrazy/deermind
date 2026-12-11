@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { enterCourse } = require('./select-course.cjs');
+const { enterCourse, finishActivity } = require('./select-course.cjs');
 
 const origin = process.env.M1_TEST_DOMAIN_ORIGIN;
 const out = process.env.M1_TEST_DOMAIN_BROWSER_EVIDENCE;
@@ -38,7 +38,7 @@ async function run() {
     await page.getByLabel('账号').fill(process.env.M1_TEST_DOMAIN_STUDENT_LOGIN);
     await page.getByLabel('密码').fill(process.env.M1_TEST_DOMAIN_STUDENT_PASSWORD);
     await page.getByRole('button', { name: '登录' }).click();
-    await page.getByRole('button', { name: '退出登录' }).waitFor();
+    await page.getByRole('button', { name: /^(选择|切换)学习空间$/ }).waitFor();
     const scope = await enterCourse(page, /E04 合成教材/);
     const api = origin + '/api/m1';
     const root = api + '/learning-spaces/' + scope;
@@ -55,6 +55,7 @@ async function run() {
       return (await response.json()).current;
     }
     async function control(button) {
+      if (button === '结束活动') return finishActivity(page, scope, headers);
       const changed = page.waitForResponse(
         (response) =>
           response.url() === root + '/activity-actions' && response.request().method() === 'POST',
@@ -93,7 +94,8 @@ async function run() {
     }
 
     let state = await current();
-    while (state.current_activity) state = await control('结束活动');
+    while (state.current_activity && state.current_activity.type !== 'free_chat')
+      state = await control('结束活动');
     const results = [];
     for (const [index, scenario] of scenarios.entries()) {
       const initial = await turn(scenario.introduction);
@@ -110,7 +112,8 @@ async function run() {
         (await control('结束活动')).current_activity.activity_ref.activity_id,
         lesson.activity_ref.activity_id,
       );
-      await chat.getByRole('button', { name: '准备检测', exact: true }).click();
+      await page.getByLabel('输入消息').fill('按当前学习目标开始正式检测。');
+      await page.getByRole('button', { name: '发送', exact: true }).click();
       const confirm = chat.getByRole('button', { name: '确认并开始', exact: true }).last();
       await confirm.waitFor({ timeout: 220_000 });
       assert.equal((await current()).current_round, null);

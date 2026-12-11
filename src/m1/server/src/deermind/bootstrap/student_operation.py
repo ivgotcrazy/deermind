@@ -10,7 +10,6 @@ from deermind.abstractions.ai.contracts import (
     Budget,
     CallHandle,
     ExecutionConfig,
-    ModelProfile,
     PromptCallInput,
     PurposeBinding,
 )
@@ -20,6 +19,7 @@ from deermind.abstractions.executions import RunInput
 from deermind.abstractions.task_supply import SuppliedTask
 from deermind.abstractions.waits import WaitCall
 from deermind.bootstrap.material_operation import STEP_OPTIONS
+from deermind.bootstrap.model_config import model_credential, model_profile
 from deermind.bootstrap.student_tools import configure_student_tools
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.system.executions import store
@@ -52,8 +52,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
-_KEY = "M1_STUDENT_MODEL_KEY"
-
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
@@ -69,23 +67,14 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-22",
+        revision="student-conversation-23",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
                 prompt_ref=PURPOSE.prompt_ref,
                 schema_ref=PURPOSE.schema_ref,
                 tool_refs=list(TOOL_REFS.values()),
-                profile=ModelProfile(
-                    connection_ref=Ref(owner="ai", type="connection", id="deepseek", version=1),
-                    profile_ref=Ref(owner="ai", type="profile", id="student", version=1),
-                    adapter="openai_chat",
-                    base_url="https://api.deepseek.com",
-                    credential_ref=_KEY,
-                    model=os.environ.get("M1_STUDENT_MODEL", "deepseek-flash"),
-                    thinking="disabled",
-                    temperature=0,
-                ),
+                profile=model_profile("student"),
             )
         },
         budget=Budget(
@@ -100,10 +89,6 @@ def student_config() -> ExecutionConfig | None:
             finalize_reserve_seconds=15,
         ),
     )
-
-
-def _credential(reference: str) -> str:
-    return os.environ.get(_KEY, "") if reference == _KEY else ""
 
 
 def configure_detection(
@@ -154,6 +139,11 @@ class StudentWorkflow(PydanticAIWorkflow):
             if run.implementation_ref.id == PREPARE_DETECTION:
                 # 检测准备子流程：不进入对话回复，直接完成准备后返回。
                 await self._prepare_detection(raw, None)
+                return raw
+            # 同一输入可能已开检测、登记供题后中断，此时当前活动已不同于原意图识别时。
+            if workflow.patched(
+                "resume_registered_chat_detection"
+            ) and await self._prepare_detection(raw, None, restore=True):
                 return raw
             if workflow.patched("student_activity_memory"):
                 # 只有含此补丁的新历史才执行摘要步骤，否则重放会多出一次 Activity。
@@ -307,10 +297,12 @@ class StudentWorkflow(PydanticAIWorkflow):
             # 原消息仍可供主回应使用，摘要属于辅助步骤。
             workflow.logger.info("当前活动摘要不可用，使用已保存原文")
 
-    async def _prepare_detection(self, raw: str, candidate: str | None) -> bool:
+    async def _prepare_detection(
+        self, raw: str, candidate: str | None, *, restore: bool = False
+    ) -> bool:
         prepared = await workflow.execute_activity(
-            "interaction.prepare_detection",
-            args=[raw, candidate],
+            "interaction.restore_detection" if restore else "interaction.prepare_detection",
+            args=[raw] if restore else [raw, candidate],
             result_type=str,
             **STEP_OPTIONS,
         )
@@ -481,7 +473,7 @@ class StudentActivities:
             PURPOSE,
             calls,
             configure_student_tools(service.engine, service.read_course, calls),
-            _credential,
+            model_credential,
             first_batch_limit=2,
         )
         StudentWorkflow.__pydantic_ai_agents__ = [StudentWorkflow.agent]
@@ -596,6 +588,12 @@ class StudentActivities:
         return rule_review_context(
             context, post_round_reply(candidate) if mode == "post_detection_help" else candidate
         )
+
+    @activity.defn(name="interaction.restore_detection")
+    async def restore_detection(self, raw: str) -> str:
+        """沿原工作已登记的供题批次继续处理，没有准备记录时交给正常聊天。"""
+        plan = await self.detection.restore(RunInput.model_validate_json(raw))
+        return plan.model_dump_json() if plan else ""
 
     @activity.defn(name="interaction.prepare_detection")
     async def prepare_detection(self, raw: str, candidate_id: str | None) -> str:

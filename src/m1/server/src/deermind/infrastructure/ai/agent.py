@@ -147,6 +147,8 @@ def build_agent(
     *,
     factory: ModelFactory = provider_model,
     first_batch_limit: int | None = None,
+    allow_repeated_closers: bool = False,
+    request_timeout: int = 90,
 ) -> Agent[CallHandle, BaseModel]:
     """启动前登记；解析函数无I/O，当前密钥只在ControlledModel.request中读取。"""
 
@@ -162,7 +164,14 @@ def build_agent(
         ):
             # 提示词允许恢复已受理的旧版本，其余身份字段及候选 Schema 须与登记一致。
             raise AIRejected("configuration_unavailable")
-        return ControlledModel(ctx.deps, calls, credentials, factory=factory)
+        return ControlledModel(
+            ctx.deps,
+            calls,
+            credentials,
+            factory=factory,
+            allow_repeated_closers=allow_repeated_closers,
+            request_timeout=request_timeout,
+        )
 
     def instructions(ctx: RunContext[CallHandle]) -> str:
         return ctx.deps.input.instructions
@@ -186,8 +195,8 @@ def build_agent(
                     "retry_policy": RetryPolicy(maximum_attempts=1),
                 },
                 model_activity_config={
-                    "start_to_close_timeout": timedelta(seconds=120),
-                    "schedule_to_close_timeout": timedelta(seconds=250),
+                    "start_to_close_timeout": timedelta(seconds=request_timeout + 30),
+                    "schedule_to_close_timeout": timedelta(seconds=2 * (request_timeout + 30) + 10),
                     "retry_policy": RetryPolicy(maximum_attempts=2),
                 },
             ),

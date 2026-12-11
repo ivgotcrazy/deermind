@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 class TeachingQuestion(FactModel):
     purpose: Literal["example", "practice"]
     task: TaskRef
+    aspect: Literal["independent", "understanding", "transfer"] = "independent"
 
 
 # 将供题返回的固定题目和方法绑定到展示片段，供正式呈现事件引用。
@@ -145,6 +146,7 @@ async def wait_for_question(
                 )
                 for goal in goals
                 for aspect in goal.aspects
+                if aspect.aspect_ref.aspect_code == question.aspect
             ],
             activity_ref=activity_ref,
             purpose=question.purpose,

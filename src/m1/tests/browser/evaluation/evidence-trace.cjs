@@ -43,7 +43,10 @@ async function run() {
     await page.goBack();
     await chapter.waitFor();
     await tabs.getByRole('button', { name: '学习目标' }).click();
-    const aspect = workspace.locator('.aspect-row').filter({ hasText: '独立完成' }).first();
+    const aspect = workspace
+      .locator('.aspect-row')
+      .filter({ has: page.getByText('独立', { exact: true }) })
+      .first();
     await aspect.waitFor();
     const current = await workspace.locator('.result-overview strong').innerText();
     const targetList = page.waitForResponse((r) => r.ok() && r.url().includes('view=target'));
@@ -56,10 +59,23 @@ async function run() {
     const id = chosen.evidence_ref.id,
       event = chosen.timed_event_id;
     const evidence = page.getByRole('dialog', { name: '评价证据' });
+    const readDetail = page.waitForResponse(
+      (r) => r.ok() && r.url().includes('view=evidence') && r.url().includes(id),
+    );
     await evidence.locator('[data-evidence="' + id + '"]').click();
+    const detailBasis = (await (await readDetail).json()).evidence;
     await evidence.getByRole('button', { name: '查看原始作答' }).click();
     const original = evidence.getByRole('region', { name: '来源事实' });
     await original.waitFor();
+    if (detailBasis.use_review) {
+      await original.getByRole('heading', { name: '当次题面' }).waitFor();
+      if (!(await original.locator('.rich-content').count())) {
+        assert.equal(
+          await original.locator('.issued-prompt').innerText(),
+          detailBasis.use_review.prompt,
+        );
+      }
+    }
     const answer = await original.locator('.origin-text').innerText();
     assert.ok(answer.length > 0);
     await capture('03-goal-basis');

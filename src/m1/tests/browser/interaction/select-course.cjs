@@ -21,4 +21,33 @@ async function enterCourse(page, title) {
   return scope;
 }
 
-module.exports = { enterCourse };
+// 从学生对话结束当前活动，回读这条消息的收据后再开始下一段操作。
+async function finishActivity(page, scope, headers) {
+  const api = new URL('/api/m1', page.url()).href;
+  const chat = page.getByRole('form', { name: '学习消息' });
+  await chat.getByRole('textbox').fill('我没有其他问题了，请结束当前活动，返回上一层。');
+  const sent = page.waitForResponse(
+    (r) => r.url() === api + '/learning-spaces/' + scope + '/inputs' && r.status() === 202,
+  );
+  await chat.getByRole('button', { name: '发送', exact: true }).click();
+  const request = (await sent).request().postDataJSON();
+  const query = new URLSearchParams({
+    action: 'interaction.handle_input',
+    resource_kind: 'learning_space',
+    resource_id: scope,
+    request_id: request.request_id,
+  });
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const read = await page.request.get(api + '/requests/receipt?' + query, { headers });
+    assert.ok(read.ok(), await read.text());
+    const receipt = await read.json();
+    if (receipt.receipt_state === 'completed') {
+      assert.equal(receipt.result?.outcome, 'completed', JSON.stringify(receipt));
+      return receipt.result.current;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error('结束活动的请求在等待时限内尚未完成。');
+}
+
+module.exports = { enterCourse, finishActivity };

@@ -104,6 +104,35 @@ class WaitTests(DatabaseTestCase):
 
         asyncio.run(check())
 
+    def test_parallel_supply_waits_share_one_execution_event_sequence(self) -> None:
+        async def check() -> None:
+            f = self.fixture
+            async with self.database() as engine:
+                async with engine.begin() as conn:
+                    producer, consumer, key = await f.setup(conn)
+                    waits = [await f.register(conn, consumer, key, step=k) for k in ("a", "b")]
+                    await f.publish(conn, producer, key)
+
+                async with engine.connect() as other:
+                    pid = await other.scalar(text("SELECT pg_backend_pid()"))
+                    async with engine.begin() as first:
+                        first_result = await f.waits.probe(first, consumer, waits[0].wait_id)
+                        pending = asyncio.create_task(
+                            f.waits.probe(other, consumer, waits[1].wait_id)
+                        )
+                        # 确定第二次探测已遇到第一笔事务的锁，再提交，复现不同题同时供给的顺序。
+                        async with asyncio.timeout(2):
+                            while not await first.scalar(
+                                text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": pid}
+                            ):
+                                await asyncio.sleep(0.01)
+                    second_result = await pending
+                    await other.commit()
+                self.assertEqual(first_result.resolution, "matched")
+                self.assertEqual(second_result.resolution, "matched")
+
+        asyncio.run(check())
+
     def test_deadline_queries_result_and_late_result_does_not_revive(self) -> None:
         async def check() -> None:
             f = self.fixture

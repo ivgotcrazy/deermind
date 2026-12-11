@@ -1,34 +1,27 @@
 <script setup lang="ts">
 // 核对清单只作用于当前领域模型版本。点出处联动原页和内容树，处理结果以服务端回读为准。
 import { computed, ref, watch } from 'vue';
-import { ElButton, ElCollapse, ElCollapseItem, ElEmpty, ElInput, ElTag } from 'element-plus';
-import { nodeText, type BookTypes, type Edition } from '../../../shared/book/editions';
+import { ElButton, ElInput, ElTag } from 'element-plus';
+import { nodeKinds, type BookTypes, type Edition } from '../../../shared/book/editions';
 import { forEditing, withoutTask, type Selection } from './modelEditing';
 
 type Review = BookTypes['TeachingReview'];
 const props = defineProps<{
   edition: Edition;
   tree: Edition;
-  selected: string;
+  review: Review;
+  ownerKey?: string;
+  expanded: boolean;
   busy: boolean;
-  save: (extra: Partial<BookTypes['EditionCommand']>) => Promise<void>;
+  save?: (extra: Partial<BookTypes['EditionCommand']>) => Promise<void>;
 }>();
-const emit = defineEmits<{ close: []; select: [string]; source: [string]; edit: [Selection] }>();
-const filter = ref<'pending' | 'done'>('pending');
+const emit = defineEmits<{ toggle: []; source: [string]; edit: [Selection]; correct: [] }>();
 const choice = ref<'keep' | 'remove' | 'resolve' | 'reopen'>();
 const reason = ref('');
 const error = ref('');
 const saving = ref(false);
-const reviews = computed(() => props.edition.reviews ?? []);
-const pending = computed(() =>
-  reviews.value
-    .filter((r) => r.kind !== 'note' && !r.resolution)
-    .sort((a, b) => Number(b.kind === 'model') - Number(a.kind === 'model')),
-);
-const done = computed(() => reviews.value.filter((r) => r.resolution));
-const notes = computed(() => reviews.value.filter((r) => r.kind === 'note' && !r.resolution));
-const current = computed(() => reviews.value.find((r) => r.key === props.selected));
-const draft = computed(() => props.edition.status === 'draft');
+const current = computed(() => props.review);
+const draft = computed(() => props.edition.status === 'draft' && !!props.save);
 const model = computed(() => {
   const value = props.edition.teaching;
   return value && !Array.isArray(value) ? forEditing(value) : undefined;
@@ -55,12 +48,8 @@ function sourcePages(item: Review) {
   );
   return [...pages].join('、');
 }
-function open(item: Review) {
-  emit('select', item.key);
-  if (item.node_ids?.[0]) emit('source', item.node_ids[0]);
-}
 watch(
-  () => props.selected,
+  () => [props.review.key, props.expanded],
   () => {
     choice.value = undefined;
     reason.value = '';
@@ -74,7 +63,7 @@ function start(action: 'keep' | 'remove' | 'resolve' | 'reopen') {
 }
 async function decide(decision: 'kept' | 'resolved' | 'reopen', remove = false) {
   const r = current.value;
-  if (!r || saving.value || props.busy) return;
+  if (!props.save || saving.value || props.busy) return;
   error.value = '';
   saving.value = true;
   try {
@@ -89,7 +78,6 @@ async function decide(decision: 'kept' | 'resolved' | 'reopen', remove = false) 
     }
     await props.save(extra);
     choice.value = undefined;
-    filter.value = decision === 'reopen' ? 'pending' : 'done';
   } catch (cause) {
     error.value = (cause as Error).message;
   } finally {
@@ -106,68 +94,29 @@ const bankLink = computed(() => {
 });
 </script>
 <template>
-  <section class="review" aria-label="草稿核对">
-    <ElButton link type="primary" @click="current ? emit('select', '') : emit('close')">
-      {{ current ? '‹ 返回核对清单' : '‹ 返回领域模型' }}
-    </ElButton>
-    <template v-if="!current">
-      <h4>草稿核对</h4>
-      <div class="switcher">
-        <ElButton
-          size="small"
-          :aria-pressed="filter === 'pending'"
-          :type="filter === 'pending' ? 'primary' : undefined"
-          plain
-          @click="filter = 'pending'"
-          >待处理 {{ pending.length }}</ElButton
-        >
-        <ElButton
-          size="small"
-          :aria-pressed="filter === 'done'"
-          :type="filter === 'done' ? 'primary' : undefined"
-          plain
-          @click="filter = 'done'"
-          >已处理 {{ done.length }}</ElButton
-        >
-      </div>
-      <ul>
-        <li v-for="r in filter === 'pending' ? pending : done" :key="r.key">
-          <strong>{{ r.title }}</strong>
-          <div class="meta">
-            {{
-              r.resolution
-                ? r.resolution === 'kept'
-                  ? '已保留现状'
-                  : '已解决'
-                : r.kind === 'model'
-                  ? '发布前处理'
-                  : '题目核对'
-            }}
-            <span v-if="sourcePages(r)"> · {{ sourcePages(r) }}</span>
-          </div>
-          <ElButton link type="primary" @click="open(r)">{{
-            r.resolution ? '查看记录' : r.node_ids?.length ? '核对原页' : '查看并处理'
-          }}</ElButton>
-        </li>
-      </ul>
-      <ElEmpty
-        v-if="!(filter === 'pending' ? pending : done).length"
-        :image-size="42"
-        :description="filter === 'pending' ? '没有待处理事项' : '暂无处理记录'"
-      />
-      <ElCollapse v-if="notes.length"
-        ><ElCollapseItem :title="'解析备注（' + notes.length + '）'">
-          <div v-for="n in notes" :key="n.key" class="note">
-            <ElButton link @click="open(n)">{{ n.title }}</ElButton>
-          </div>
-        </ElCollapseItem></ElCollapse
+  <article class="review" :data-review-key="current.key">
+    <div class="summary">
+      <ElButton class="review-title" link :aria-expanded="expanded" @click="emit('toggle')">{{
+        current.title
+      }}</ElButton>
+      <ElTag
+        size="small"
+        effect="plain"
+        :type="current.resolution ? 'success' : current.kind === 'note' ? 'info' : 'warning'"
+        >{{
+          current.resolution
+            ? '已处理'
+            : current.kind === 'model'
+              ? '发布前处理'
+              : current.kind === 'item'
+                ? '题目核对'
+                : '备注'
+        }}</ElTag
       >
-    </template>
-    <template v-else>
-      <h4>{{ current.title }}</h4>
+    </div>
+    <div v-if="expanded" class="body">
       <div class="meta">
         {{ sourcePages(current) }}
-        <span v-if="current.kind === 'model' && !current.resolution"> · 发布前处理</span>
       </div>
       <p class="detail">{{ current.detail }}</p>
       <div v-if="current.node_ids?.length" class="sources">
@@ -179,27 +128,24 @@ const bankLink = computed(() => {
           type="primary"
           @click="emit('source', id)"
         >
-          {{ (sources.get(id) && nodeText(sources.get(id)!))?.slice(0, 50) || '查看教材节点' }}
+          对照原页 ·
+          {{
+            sources.get(id)?.content?.short_title ||
+            (sources.get(id) && nodeKinds[sources.get(id)!.node_kind]) ||
+            '教材节点'
+          }}
         </ElButton>
       </div>
-      <div v-if="tasks.length" class="objects">
-        <b>关联知识与任务</b>
-        <div v-for="t in tasks" :key="t.key">
-          <ElButton
-            v-if="t.knowledge_key"
-            link
-            type="primary"
-            @click="emit('edit', { kind: 'knowledge', key: t.knowledge_key })"
-          >
-            {{ model?.knowledge.find((k) => k.key === t.knowledge_key)?.name }}
-          </ElButton>
+      <div v-if="tasks.some((t) => t.key !== ownerKey)" class="objects">
+        <b>同一事项涉及的其他任务</b>
+        <div v-for="t in tasks.filter((t) => t.key !== ownerKey)" :key="t.key">
           <ElButton link type="primary" @click="emit('edit', { kind: 'tasks', key: t.key })">{{
             t.name
           }}</ElButton>
         </div>
       </div>
       <a v-if="current.kind === 'item'" :href="bankLink" target="_blank" rel="noopener"
-        >在课程题库核对原题 ↗</a
+        >查看这处原文的题目 ↗</a
       >
       <p v-if="error" role="alert" class="error">{{ error }}</p>
       <div v-if="current.resolution" class="record" role="status">
@@ -232,7 +178,7 @@ const bankLink = computed(() => {
           <p>
             确认从此版草稿移出「{{ tasks[0]?.name }}」{{
               tasks[0]?.knowledge_key ? '及对应知识' : ''
-            }}和该任务的配题？教材原文仍可查阅。
+            }}？教材原文仍可查阅。
           </p>
           <ElButton type="danger" :loading="saving" @click="decide('resolved', true)"
             >确认移出并完成核对</ElButton
@@ -259,6 +205,13 @@ const bankLink = computed(() => {
           <ElButton :disabled="saving" @click="choice = undefined">取消</ElButton>
         </div>
         <div v-else class="actions">
+          <ElButton
+            v-if="ownerKey && current.kind === 'model'"
+            type="primary"
+            :disabled="saving || busy"
+            @click="emit('correct')"
+            >编辑任务</ElButton
+          >
           <ElButton type="primary" plain :disabled="saving || busy" @click="start('resolve')"
             >确认已解决</ElButton
           >
@@ -273,20 +226,38 @@ const bankLink = computed(() => {
           >
         </div>
       </template>
-    </template>
-  </section>
+    </div>
+  </article>
 </template>
 <style scoped>
 .review {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.review h4 {
-  font-size: 16px;
-  line-height: 1.5;
-  margin: 12px 0 6px;
+.summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
-.switcher,
+.review {
+  border-left: 3px solid var(--el-border-color);
+  padding: 8px 12px;
+  margin: 6px 0;
+}
+.review:has([aria-expanded='true']) {
+  background: var(--el-fill-color-lighter);
+  border-left-color: var(--el-color-warning);
+}
+.review-title.el-button {
+  white-space: normal;
+  height: auto;
+  text-align: left;
+  line-height: 1.55;
+  font-weight: 600;
+  padding: 2px 0;
+}
 .actions,
 .confirm {
   margin: 14px 0;
@@ -295,20 +266,9 @@ const bankLink = computed(() => {
   flex-wrap: wrap;
   gap: 8px;
 }
-.switcher :deep(.el-button),
 .actions :deep(.el-button),
 .confirm :deep(.el-button) {
   margin: 0;
-}
-.review ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.review li,
-.note {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 .meta,
 .record small {
@@ -330,8 +290,7 @@ const bankLink = computed(() => {
   margin: 12px 0;
 }
 .sources :deep(.el-button),
-.objects :deep(.el-button),
-.note :deep(.el-button) {
+.objects :deep(.el-button) {
   white-space: normal;
   height: auto;
   text-align: left;

@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:model-review-r2
-  client: deermind/client:model-review-r2
+  server: deermind/server:course-bank-review-11
+  client: deermind/client:course-bank-review-10
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files
@@ -17,19 +17,18 @@ messaging:
   address: nats://deermind-nats:4222
   deployment: local-wsl
   existingSecret: deermind-nats
+modelProvider: deepseek
+deepseek:
+  model: deepseek-flash
+  existingSecret: deermind-material-model
+openai:
+  model: gpt-6.2-sol
+  existingSecret: deermind-openai-model
+  proxyUrl: http://172.27.144.1:7890
 materialAssistant:
   enabled: true
-  model: deepseek-flash
-  existingSecret: deermind-material-model
-
 studentAssistant:
   enabled: true
-  model: deepseek-flash
-  existingSecret: deermind-material-model
-
-evaluationAssistant:
-  model: deepseek-flash
-  existingSecret: deermind-material-model
 
 auth:
   origins:

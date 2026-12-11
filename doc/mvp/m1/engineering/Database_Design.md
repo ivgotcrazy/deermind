@@ -1,12 +1,12 @@
 # M1 数据库设计
 
-> **版本**：v0.25<br>
-> **状态**：E01-15接线AI七表；部署与验证见实施计划，119张规划表按需迁移<br>
+> **版本**：v0.26<br>
+> **状态**：业务字典含规划表和历史兼容表，实际部署范围见交付记录<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-11-29<br>
-> **修订说明**：迁移 0048 支持学习目标草稿和删除引用检查。<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：对齐课程题库、任务评价与复测的数据关系，补齐至迁移 0054 的变更。<br>
 
-截至 `0023_material_deletion`，本机业务库实际 57 张表（含迁移表），规划表仍按下文目录维护。教材原件、候选、采用、领域入库和章节关联的字段见各数据分册。
+本册核对到 [0054_task_item_matching](../../../../src/m1/server/migrations/versions/0054_task_item_matching.py)。下列表数和列数按设计字典统计，包含旧版兼容结构与规划表。部署状态见[实施与交付计划](Delivery_Plan.md)。
 
 **一个PostgreSQL实例，三个数据库。** `deermind`保存业务与应用运行数据；`temporal`、`temporal_visibility`由Temporal管理。业务库内部按责任划分schema，schema不是独立数据库，也不等于独立服务。
 
@@ -18,7 +18,7 @@
 
 | 数据库 | 内容 | 表数 | 管理方与账号边界 | 字段字典 |
 | --- | --- | --- | --- | --- |
-| `deermind` | 业务、事件、运行、文件元数据及AI调用 | 119 | 各模块维护各自schema；运行账号与迁移账号分开 | 本册§2及六个分册 |
+| `deermind` | 业务、事件、运行、文件元数据及AI调用 | 122 | 各模块维护各自schema；运行账号与迁移账号分开 | 本册§2及六个分册 |
 | `temporal` | Workflow历史、执行、任务队列及组件元数据 | 40 | Temporal专用账号，官方Schema工具升级 | [执行库](database/Temporal.md) |
 | `temporal_visibility` | Workflow检索视图及Schema记录 | 3 | Temporal查询库专用账号，官方工具升级 | [查询库](database/Temporal_Visibility.md) |
 
@@ -47,11 +47,11 @@ NATS、教材原件、派生图片和大载荷不是SQL表。文件字节经隔�
 
 | schema | 表数 / 列数 | 内容与完整字典 |
 | --- | --- | --- |
-| `product` | 33 / 293 | [产品业务](database/Business_Product.md) |
-| `domain` | 9 / 93 | [领域空间](database/Business_Domain.md) |
-| `interaction` | 35 / 306 | [交互空间](database/Business_Interaction.md) |
-| `evaluation` | 14 / 137 | [评估空间](database/Business_Evaluation.md) |
-| `runtime` | 20 / 207 | [公共运行及文件登记](database/Business_Runtime.md) |
+| `product` | 34 / 307 | [产品业务](database/Business_Product.md) |
+| `domain` | 11 / 112 | [领域空间](database/Business_Domain.md) |
+| `interaction` | 35 / 308 | [交互空间](database/Business_Interaction.md) |
+| `evaluation` | 14 / 136 | [评估空间](database/Business_Evaluation.md) |
+| `runtime` | 20 / 211 | [公共运行及文件登记](database/Business_Runtime.md) |
 | `ai` | 7 / 77 | [AI调用](database/Business_AI.md) |
 | `public` | 1 / 1 | Alembic迁移记录，见§5 |
 
@@ -59,7 +59,7 @@ NATS、教材原件、派生图片和大载荷不是SQL表。文件字节经隔�
 
 ### 2.1 业务库跨模块关系图
 
-图中是主要追溯链，虚线为跨schema逻辑引用；完整表图在六个分册。`ObjectVersion`是Domain五类对象的统一版本表，不另建旧TaskTemplate/SolutionTemplate/SolutionInstance表。
+下图以实线表示数据库外键，虚线表示运行时逻辑引用。课程可以先建立，再绑定一本有效教材。新模型按任务与知识建模，题库独立归属课程。历史章节关联与定义导入链路详见分册。
 
 ```mermaid
 erDiagram
@@ -71,14 +71,17 @@ erDiagram
     product_target_basis ||..o{ product_space_adoption : target_basis_ref
     product_textbook ||--o{ product_material_edition : textbook_id
     product_material_edition ||--o{ evaluation_assessment_model : extraction_id
-    evaluation_assessment_model ||--o{ evaluation_claim : model_id
-    evaluation_assessment_model ||--o{ product_learning_target_version : assessment_id
-    product_material_edition ||--o{ domain_object_identity : source_edition_id
-    product_textbook ||..o{ product_material_chapter : chapters
-    product_material_chapter ||..o{ product_chapter_association : task_and_methods
-    domain_object_identity ||..o{ domain_object_version : versions
-    domain_object_version ||..o{ domain_object_reference : exact_references
-    domain_object_version ||..o{ product_chapter_association : task_method_versions
+    evaluation_assessment_model |o--o{ evaluation_claim : model_id
+    evaluation_assessment_model |o--o{ product_learning_target_version : assessment_id
+    product_material_edition |o--o{ domain_object_identity : source_edition_id
+    product_course ||--o{ product_textbook : course_id
+    product_course ||--o{ domain_bank_entry : course_id
+    domain_object_identity ||--o{ domain_object_version : versions
+    domain_object_identity ||--o| domain_bank_entry : item_id
+    domain_object_version |o..o| domain_bank_entry : selected_version
+    domain_object_version ||..o{ domain_object_reference : task_knowledge_and_prerequisites
+    domain_object_version ||..o{ domain_supply_batch : checked_item_version
+    domain_supply_batch ||..o{ interaction_task_uses : use_check_ref
     domain_object_version ||..o{ evaluation_claim : task_version
     evaluation_claim ||..o{ evaluation_claim_version : revisions
     evaluation_claim_version ||..o{ product_learning_target_version : selected_claims
@@ -91,7 +94,7 @@ erDiagram
     interaction_activities ||..o{ interaction_activities : parent_activity
     interaction_activities ||..o{ interaction_messages : assignment
     interaction_activities ||..o{ interaction_task_uses : question_use
-    domain_object_version ||..o{ interaction_task_uses : instance_version
+    evaluation_claim_version ||..o{ interaction_task_uses : assessment_targets
     interaction_task_uses ||..o{ interaction_submissions : student_answer
     runtime_events ||..o{ interaction_messages : source_event_id
     runtime_events ||..o{ interaction_submissions : AnswerSubmitted
@@ -117,15 +120,15 @@ erDiagram
 | 账号→学习空间 | 学生1:N；学生+课程应用版本唯一 | Product检查学生身份；重复选择同一发布版本复用原空间 |
 | 教材→领域 | N:1稳定Domain身份 | Product经Domain公开端口检查；导入后不改归属 |
 | 领域身份→版本 | 1:N精确版本，头指向其中一版 | Domain；草稿、新版、软删除均不覆盖历史 |
-| Task→Solution、先导Task；Solution→KC | 固定版本的N:M引用 | Domain同步写object_reference；不得重建旧“子调用树” |
-| TaskInstance→Task | 一题一个主要Task精确版本 | Domain归类检查及入库；题内参考解法引用该Task的一种Solution |
-| 章节→Task与采用方法 | 章节可多Task；每个Task选本章方法 | Product调用Domain核对；不直接关联KC |
-| Task→Claim→目标项 | Task精确版本至多一个Claim；目标选Claim修订及方法条件 | Evaluation维护Claim；Product固定目标采用依据 |
+| 课程→教材、题库 | 课程锁下只允许一本有效教材，题库按 course_id 隔离 | 已发布教材内容是领域模型的提炼来源，也是收录原题的依据 |
+| Task→KC、先修 Task | 知识任务直接引用 KC，前置依赖指向任务版本 | Domain 保存对应关系，解法随题目版本保存 |
+| 题库→本次用题 | 目录保存可复用版本。供题时核对单元、Task 与所需评估方面 | 核验通过的临时题可用于当次，供题与待核验条目同事务落库。再次选择只看管理员核验的版本 |
+| Task→Claim→目标项 | 同一标准内，每个 Task 精确版本对应一个 Claim。一个目标内同一 Task 只选一次 | Evaluation 持有判据，Product 固定完整章节范围及全部启用方面 |
 | 课程应用→空间采用 | 1:N；同教材、同target_id内追加采用，当前指针可换 | Product核对应用与空间身份；换target_id进入另一空间，不修改旧应用、不重算旧作答 |
 | 活动→消息、题目使用、作答 | 同空间；消息通过assignment唯一归属 | Interaction；学生作答不能只凭原题ID串联 |
 | 原始事件→Evidence | 一事实可形成多个有独立依据的分项；来源去重 | Evaluation只在授权原文和Task候选范围内提取 |
 | Evidence→Belief | 每Evidence至多一次数值处理；分项键固定 | Evaluation按空间事件顺序处理；无依据不传播概率 |
-| Belief→目标结果 | 固定快照+目标依据；方法要求按目标计算 | Evaluation；Product短暂保护当前采用，旧依据结果只留历史 |
+| Belief→目标结果 | 当前视图按同一时刻计算。Task 取启用方面的概率均值，目标再汇总各 Task 判断 | Evaluation 保存计算依据。保持驱动衰减与复测，查询不写观测 |
 | Execution→Attempt→Step | 工作1:N尝试；已保存Step跨尝试复用 | Runtime；副作用仍由业务所有者幂等提交 |
 | 业务引用→文件 | N:1固定file_id/hash；读取授权不随文件ID授予 | 基础设施登记文件，业务所有者校验来源及用途 |
 
@@ -162,10 +165,10 @@ JSON字段不是未设计的占位。下表定义跨分册简称，具体业务�
 | Issue | code:string、path:string、message:string；空数组表示无检查问题，不代替未知结论 | [Domain§1.2](Domain_Space_Design.md) |
 | ArtifactValue | 小内容 `{storage:"inline", value:<schema_ref校验的对象>}`；大内容 `{storage:"file", file_id, sha256, media_type}`；恰选一种，hash对应规范化解码内容的规则须随Schema固定 | [AI§4.2、§6.3](AI_Foundation_Design.md)及[基础设施§2](Infrastructure_and_Deployment_Design.md) |
 | RichContent | schema_version:string及有稳定ID的有序块；文字、公式、表格、图形和来源；每类必备字段、坐标/数据及渲染规则沿原合同 | [Domain§1.4](Domain_Space_Design.md) |
-| 五类领域载荷 | Domain、Task、Solution、KC、TaskInstance的完整定义；题内ReferenceSolution含reference_id、solution_ref、content、origin、source_refs | [Domain§1.2](Domain_Space_Design.md) |
+| 领域载荷 | domain、task、kc 与 bank_item 共用版本表。题内解法绑定作答单元。solution 与 task_instance 保留历史版本 | [领域字典](database/Business_Domain.md) |
 | 解析候选与采用集合 | 固定scope、read_set、write_set、coverage；候选KC/题目/解法各有正文、父题绑定和出处；批内键由程序分配 | [产品业务§3](Product_Application_Design.md) |
-| GoalItem / ApplicationSnapshot | Claim修订、Task条件、章节依据、指定/任一/各方法要求和方面；应用固定教材与目标快照，不自动读最新版 | [产品业务§4.2.1、§5](Product_Application_Design.md) |
-| 活动配置 | 蓝图nodes/transitions，Rule、Strategy、Binding及解析配置包；节点只保存本层绑定 | [Interaction§1.3](Interaction_Space_Design.md) |
+| GoalItem / ApplicationSnapshot | 固定 Task、Claim 修订、章节、启用方面和活动指引。保留采用时教材与目标版本 | [产品字典](database/Business_Product.md#22-productlearning_target_version) |
+| 活动配置 | 新空间保存采用的指引版本。活动和上下文在 guide_ref 与历史蓝图 config_ref 中择一 | [交互字典](database/Business_Interaction.md) |
 | 消息parts | part_id、type；按type分别保存text、RichContent、文件引用、task_use或活动通知；学生原文不可覆盖 | [Interaction§2.4](Interaction_Space_Design.md) |
 | Evidence及解释 | execution_checks、aspect_judgement、condition_facts、source_spans、reason、limitations；资格由程序核对后保存 | [Evaluation§2.3—2.4](Evaluation_Space_Design.md) |
 | 发布快照 / 目标结果 | 分项键、概率、更新引用、覆盖/未完成状态；目标结果固定目标依据与所用快照 | [Evaluation§4—6](Evaluation_Space_Design.md) |
@@ -196,6 +199,8 @@ P为事件正文的业务投影，D为由事实生成的当前索引，C为运�
 | [domain.kc_test_path](database/Business_Domain.md#7-domainkc_test_path) | P | 完整正文及产生事件见事件正文§3 |
 | [domain.supply_batch](database/Business_Domain.md#8-domainsupply_batch) | P | 完整正文及产生事件见事件正文§3 |
 | [domain.command_receipt](database/Business_Domain.md#9-domaincommand_receipt) | C | 沿原模块恢复；不重放业务副作用 |
+| [domain.bank_entry](database/Business_Domain.md#10-domainbank_entry) | D | 按 CourseItemBankChanged 生成目录和供选指针 |
+| [domain.item_task_link](database/Business_Domain.md#11-domainitem_task_link) | D | 旧版关联决定的投影，运行时选题不读取 |
 | [evaluation.assessment_model](database/Business_Evaluation.md#assessment_model) | P | AssessmentModelSaved 保存整套评估标准 |
 | [evaluation.claim](database/Business_Evaluation.md#1-evaluationclaim) | D | 来源与重建见事件正文§3.1 |
 | [evaluation.claim_version](database/Business_Evaluation.md#2-evaluationclaim_version) | P | 完整正文及产生事件见事件正文§3 |
@@ -246,6 +251,7 @@ P为事件正文的业务投影，D为由事实生成的当前索引，C为运�
 | [interaction.proactive_prompts](database/Business_Interaction.md#34-interactionproactive_prompts) | P | 完整正文及产生事件见事件正文§3 |
 | [interaction.resume_actions](database/Business_Interaction.md#35-interactionresume_actions) | C | 沿原模块恢复；不重放业务副作用 |
 | [product.course](database/Business_Product.md#32-productcourse) | P | CourseDefinitionSaved |
+| [product.item_match_job](database/Business_Product.md#34-productitem_match_job) | C | 旧版批量配题工作，独立于正式供题决定 |
 | [product.activity_guide](database/Business_Product.md#33-productactivity_guide) | P | ActivityGuideSaved |
 | [product.material_edition](database/Business_Product.md#30-productmaterial_edition) | P | MaterialEditionSaved 整本版本 |
 | [product.material_content_node](database/Business_Product.md#31-productmaterial_content_node) | P | 同一树版本事实展开的节点 |
@@ -346,11 +352,20 @@ P为事件正文的业务投影，D为由事实生成的当前索引，C为运�
 
 E01-10的`0006_account_usage`追加既定guardian_records、student_guardian_relations、usage_confirmations和usage_conditions，实际16张表，规划114张不变。开户/重置要求应用受控插入凭据及更新散列、代次、时间，替代E01-09仅查询散列的阶段权限；账号身份、角色、物理删除和DDL仍不可由应用修改。字段与授权列只在[Product数据字典](database/Business_Product.md)维护，部署和验证见[E01-10记录](../../../../src/m1/deploy/environments/local-wsl/E01-10-account-usage.md)。
 
+### 5.5 课程与整项任务评价
+
+| 迁移 | 字典变化 | 核对条件 |
+| --- | --- | --- |
+| 0049 | 空间冻结活动来源，活动和上下文允许引用活动指引 | 每条记录只能有一种活动来源 |
+| 0050、0051 | 教材内容及领域模型增加生成中和失败状态 | 失败版本保留原因，与随后创建的版本分开 |
+| 0052、0054 | 课程题库目录、旧配题关系与匹配工作 | 已核验版本与最新版本可以不同。无静态配题关系也能供题 |
+| 0053 | 证据、掌握修订及当前索引允许方法键同时为空 | 空方法键的同一来源、Claim 修订、方面只计一次，当前分项在同一空间只有一行 |
+
 ## 6. 自检与审阅范围
 
 首轮字段稿的表字段、官方Temporal Schema及Mermaid语法核对见[登记§92](../../DECISIONS.md#92-m1完整数据库设计与字段字典)。本轮检查字段承接、主外键及索引列、链接和升版；早期归并结果见[登记§93](../../DECISIONS.md#93-数据库定义单一维护与schema边界)。该段是首轮字段稿的检查范围；E01-04迁移验证另见[交付记录](../../../../src/m1/deploy/environments/local-wsl/E01-04-database.md)，不等于当前全部规划表或性能验收完成。
 
-本次供审阅的选择是：业务字段的物理类型及枚举、JSON与列的分界、同schema外键/跨schema逻辑引用、索引以及少量此前只有逻辑对象的落表位置。它们不是已批准的实现。若审阅调整这些细节，只同步相关表和责任合同，不扩大产品范围。
+核对任务与题库变更时，以对应迁移确认已建表的类型、枚举和唯一性。对照管理命令、供题事实和空间查询校验读写边界。后续如调整约束，须同步字段分册和责任合同。
 
 首轮字段稿明确的落表位置包括最小监护关系/使用确认、Interaction的resume_actions和Alembic元表。已有账号、活动、文件、AI和概率记录按原职责落表，没有新增权限平台、算法配置页面、监控库或Evolution库。
 
@@ -391,3 +406,4 @@ E01-14通过`0010_waits_results`接线结果与等待五表，当前实际29张�
 | v0.23 | 2026-11-28 | 迁移 0047 增加课程目录和活动指引版本 |
 | v0.24 | 2026-11-28 | 收录课程目录和活动指引版本 |
 | v0.25 | 2026-11-29 | 迁移 0048 支持学习目标草稿和删除引用检查。 |
+| v0.26 | 2026-12-11 | 对齐课程题库、任务评价与复测的数据关系，补齐至迁移 0054 的变更。 |

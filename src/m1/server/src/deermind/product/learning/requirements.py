@@ -11,6 +11,7 @@ from deermind.product.public.learning_targets import (
     GoalItemDraft,
     MethodRequirement,
     TargetAspect,
+    TargetAspectRef,
 )
 from deermind.spaces.evaluation.public import STANDARD_ASPECTS, AspectRule, ClaimView
 from pydantic import JsonValue
@@ -130,13 +131,23 @@ def prepare_item(
             item.methods
             or item.method_mode
             or item.task_ref not in (None, claim.definition.task_ref)
+            or item.task_conditions.description.strip()
         ):
-            raise RequestError(409, "invalid_reference", "请选择该任务的章节和评价方面。")
-        aspects, gaps = _aspects(item.aspects, claim.definition.aspect_rules, claim, path, resolve)
-        if not aspects:
-            gaps.append(
-                Issue(code="missing_aspect", path=f"{path}/aspects", message="尚未选择评价方面。")
+            raise RequestError(409, "invalid_reference", "所选任务与评估标准不一致。")
+        rules = claim.definition.aspect_rules
+        if item.aspects and (
+            {a.aspect_ref.aspect_code for a in item.aspects} != {r.aspect_code for r in rules}
+            or any(a.condition_values for a in item.aspects)
+        ):
+            raise RequestError(409, "invalid_reference", "选定任务后须采用该任务的全部评价要求。")
+        selected = item.aspects or [
+            TargetAspect(
+                aspect_ref=TargetAspectRef(claim_ref=claim.claim_ref, aspect_code=r.aspect_code),
+                condition_values={},
             )
+            for r in rules
+        ]
+        aspects, gaps = _aspects(selected, rules, claim, path, resolve)
         saved = GoalItem(
             **item.model_dump(exclude={"item_id", "aspects", "task_ref"}),
             item_id=item.item_id or uuid4(),

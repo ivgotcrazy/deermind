@@ -7,18 +7,26 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from uuid import UUID, uuid4
 
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.edition_facts import write_snapshot
 from deermind.product.materials.edition_proposals import (
+    InitialPageOutline,
     OutlineBatch,
     OutlineItem,
+    PageOutline,
+    PairedTeachingBatch,
     TeachingModelBatch,
     TeachingReuse,
     assemble,
     assemble_teaching_draft,
+    join_outline_pages,
+    teaching_batches,
 )
 from deermind.product.materials.editions import MaterialEditions, new_draft, read_edition
-from deermind.product.materials.teaching_model import build_teaching
+from deermind.product.materials.teaching_copy import edited_model
+from deermind.product.materials.teaching_model import build_teaching, validate_model
 from deermind.product.materials.teaching_reviews import decide_review, legacy_reviews
+from deermind.product.materials.unit_teaching import UnitDraft, UnitReview, node_labels, unit_plans
 from deermind.product.public.material_editions import (
     BookPage,
     CapabilityModel,
@@ -30,9 +38,246 @@ from deermind.product.public.material_editions import (
     TeachingModel,
     TeachingReview,
 )
+from deermind.spaces.domain.definitions import DomainDefinitions
+from deermind.spaces.domain.public import BankTaskAssignment, CompletionRequirement
+from pydantic import JsonValue
 
 
 class DraftSourcesTest(unittest.TestCase):
+    def test_legacy_link_survives_unrelated_edits_as_practice_until_coverage_is_reviewed(
+        self,
+    ) -> None:
+        """保存旧稿保留可回查的原有配题；新的关联和模型发布仍须提供覆盖依据。"""
+        old, _ = self.assemble_with(self.nodes[1].node_id)
+        link = BankTaskAssignment(
+            task_key=old.tasks[0].key,
+            item_id=uuid4(),
+            item_version=1,
+            unit_key="whole",
+            can_assess=True,
+        )
+        old = old.model_copy(update={"item_links": [link]})
+        incoming = CapabilityModel.model_validate(
+            old.model_dump(exclude={"tasks": {"__all__": {"methods", "requirements"}}})
+        )
+        corrected = edited_model(old, incoming)
+        self.assertEqual(corrected.item_links, [link.model_copy(update={"can_assess": False})])
+        validate_model(corrected, self.nodes, previous=old)
+        with self.assertRaisesRegex(RequestError, "覆盖"):
+            validate_model(corrected, self.nodes)
+
+    def test_edit_keeps_stable_coverage_and_drops_only_matches_for_changed_tasks(self) -> None:
+        """调整要求顺序沿用原编号，实质修改后的旧自动和人工配题都须重核。"""
+        model, _ = self.assemble_with(self.nodes[1].node_id)
+        reqs = [
+            CompletionRequirement(id="first", text="算对"),
+            CompletionRequirement(id="second", text="解释"),
+        ]
+        task = model.tasks[0].model_copy(update={"requirements": reqs})
+        other = task.model_copy(update={"key": "other"})
+        link = BankTaskAssignment(
+            task_key=task.key,
+            item_id=uuid4(),
+            item_version=1,
+            unit_key="whole",
+            can_assess=False,
+            origin="automatic",
+            rationale="提供解释",
+            requirement_ids=["second"],
+        )
+        keep = link.model_copy(update={"task_key": "other", "origin": "manual"})
+        previous = model.model_copy(update={"tasks": [task, other], "item_links": [link, keep]})
+        payload = previous.model_dump(exclude={"tasks": {"__all__": {"methods"}}})
+        incoming = CapabilityModel.model_validate(payload)
+        reordered = incoming.tasks[0].model_copy(update={"requirements": list(reversed(reqs))})
+        updated = edited_model(
+            previous, incoming.model_copy(update={"tasks": [reordered, incoming.tasks[1]]})
+        )
+        self.assertEqual(updated.item_links, [link, keep])
+        revised = reordered.model_copy(update={"description": "给出反例"})
+        corrected = edited_model(
+            previous, incoming.model_copy(update={"tasks": [revised, incoming.tasks[1]]})
+        )
+        self.assertEqual(corrected.item_links, [keep])
+        self.assertEqual([r.id for r in corrected.tasks[0].requirements], ["second", "first"])
+        with self.assertRaisesRegex(RequestError, "人工"):
+            edited_model(
+                previous,
+                incoming.model_copy(
+                    update={"item_links": [link.model_copy(update={"rationale": "伪造"})]}
+                ),
+            )
+
+    def test_legacy_task_edit_reuses_requirement_ids_for_unmodified_text(self) -> None:
+        """旧客户端没有结构化要求字段，前插一项不会挪用原有的覆盖编号。"""
+        model, _ = self.assemble_with(self.nodes[1].node_id)
+        old = model.tasks[0].model_copy(
+            update={"completion_conditions": "说明；列式", "requirements": []}
+        )
+        previous = model.model_copy(update={"tasks": [old]})
+        payload = old.model_dump(exclude={"methods", "requirements"})
+        incoming = CapabilityModel.model_validate(
+            {"knowledge": [], "tasks": [{**payload, "completion_conditions": "画图；列式；说明"}]}
+        )
+        updated = edited_model(previous, incoming)
+        ids = {r.text: r.id for r in updated.tasks[0].requirements}
+        self.assertEqual((ids["说明"], ids["列式"]), ("R1", "R2"))
+        self.assertNotIn(ids["画图"], {"R1", "R2"})
+
+    def test_generation_reports_unpaired_knowledge_before_saving(self) -> None:
+        batch = self.batch.model_dump()
+        batch["knowledge"] = [
+            {
+                "key": "inverse",
+                "name": "乘除互逆",
+                "meaning": "除法是乘法的逆运算",
+                "applicability": "除数不为零",
+            }
+        ]
+        with self.assertRaisesRegex(ValueError, "缺少任务的知识键.*inverse"):
+            PairedTeachingBatch.model_validate(batch)
+
+    def test_proof_can_restore_method_owner_without_crossing_the_contents_tree(self) -> None:
+        from deermind.product.materials.page_reading import PageProof, SourceFix
+
+        def node(key: str, kind: NodeKind, parent: str) -> OutlineItem:
+            return OutlineItem(key=key, parent=parent, kind=kind, text=key, pages=[1], order=1)
+
+        page = PageOutline(
+            nodes=[
+                node("n1", "section", "book"),
+                node("n2", "example", "n1"),
+                node("n3", "example", "n1"),
+                node("n4", "solution", "n3"),
+            ]
+        )
+        proof = PageProof(fixes=[SourceFix(node="n4", parent_node="n2")])
+        corrected = proof.apply(page, [])
+        self.assertEqual(corrected.nodes[-1].parent, "n2")
+        with self.assertRaisesRegex(ValueError, "循环"):
+            PageProof(fixes=[SourceFix(node="n3", parent_node="n4")]).apply(page, [])
+
+    def test_proof_can_attach_a_diagram_to_its_subquestion_and_report_an_unusable_suggestion(
+        self,
+    ) -> None:
+        from deermind.product.materials.page_reading import PageProof, SourceFix
+
+        page = PageOutline(
+            nodes=[
+                OutlineItem(
+                    key="n1", parent="book", kind="exercise", text="画一画", pages=[3], order=1
+                ),
+                OutlineItem(
+                    key="n2", parent="n1", kind="subquestion", text="4/7 的一半", pages=[3], order=2
+                ),
+                OutlineItem(key="n3", parent="n1", kind="diagram", text="左图", pages=[3], order=3),
+            ]
+        )
+        unresolved: dict[str, str] = {}
+        corrected = PageProof(
+            fixes=[
+                SourceFix(node="n3", parent_node="n2"),
+                SourceFix(node="n2", parent_node="n9", corrected_text="4/7 的一半是多少？"),
+            ]
+        ).apply(page, [], unresolved)
+        self.assertEqual(corrected.nodes[2].parent, "n2")
+        self.assertEqual(corrected.nodes[1].parent, "n1")
+        self.assertEqual(corrected.nodes[1].text, "4/7 的一半是多少？")
+        self.assertEqual(set(unresolved), {"n2"})
+
+    def test_proof_keeps_directory_structure_while_correcting_its_exercises(self) -> None:
+        from deermind.product.materials.page_reading import PageProof, SourceFix
+
+        page = PageOutline(
+            nodes=[
+                OutlineItem(
+                    key="n1",
+                    parent="book",
+                    kind="section",
+                    text="分数除法（二）",
+                    pages=[4],
+                    order=1,
+                ),
+                OutlineItem(
+                    key="n2", parent="book", kind="group", text="填一填，说一说", pages=[4], order=2
+                ),
+                OutlineItem(
+                    key="n3", parent="n2", kind="exercise", text="每张一份", pages=[4], order=3
+                ),
+            ]
+        )
+        proof = PageProof(
+            fixes=[
+                SourceFix(node="n2", parent_node="n1"),
+                SourceFix(
+                    node="n3", parent_node="n1", corrected_text="每 2 张一份，可以分成几份？"
+                ),
+            ]
+        )
+        corrected = proof.apply(page, [])
+        self.assertEqual(corrected.nodes[1], page.nodes[1])
+        self.assertEqual(corrected.nodes[2].parent, "n2")
+        self.assertEqual(corrected.nodes[2].text, "每 2 张一份，可以分成几份？")
+
+    def test_large_sections_split_at_a_chapter_boundary(self) -> None:
+        sections = [self.nodes[0].model_copy(update={"node_id": uuid4()}) for _ in range(2)]
+        nodes: list[ContentNode] = []
+        for section in sections:
+            body = self.nodes[1].model_copy(
+                update={
+                    "node_id": uuid4(),
+                    "parent_id": section.node_id,
+                    "content": {"text": "分数除法" * 800},
+                }
+            )
+            nodes.extend([section, body])
+        groups = teaching_batches(nodes)
+        self.assertEqual([list(group) for group in groups], [[s.node_id] for s in sections])
+        self.assertEqual([len(rows) for group in groups for rows in group.values()], [2, 2])
+
+    def test_unit_heading_does_not_separate_review_from_three_lessons(self) -> None:
+        template = self.nodes[0]
+        unit = template.model_copy(update={"node_kind": "unit"})
+        nodes = [unit]
+        for i in range(4):
+            section = template.model_copy(
+                update={
+                    "node_id": uuid4(),
+                    "parent_id": unit.node_id,
+                    "sibling_order": i + 1,
+                }
+            )
+            body = self.nodes[1].model_copy(
+                update={"node_id": uuid4(), "parent_id": section.node_id}
+            )
+            nodes.extend([section, body])
+        second_unit = unit.model_copy(update={"node_id": uuid4(), "sibling_order": 2})
+        groups = teaching_batches([*nodes, second_unit])
+        self.assertEqual([len(group) for group in groups], [5, 1])
+        self.assertEqual(set(groups[0]), {n.node_id for n in nodes if n.node_kind != "exercise"})
+        plans = unit_plans([*nodes, second_unit])
+        self.assertEqual([(p.start, p.draft, p.review) for p in plans], [(0, 1, 2), (3, 4, 5)])
+        scoped = unit_plans([*nodes, second_unit], with_outline=True)
+        self.assertEqual(
+            [(p.start, p.evidence_end, p.draft, p.review) for p in scoped],
+            [(0, 1, 2, 3), (4, 5, 6, 7)],
+        )
+        self.assertEqual(set(plans[0].chapters()), set(groups[0]))
+
+    def test_review_must_supply_replacement_only_when_revising(self) -> None:
+        with self.assertRaisesRegex(ValueError, "完整替代稿"):
+            UnitReview(decision="revise", reasons=["缺少识别数量关系的能力"], replacement=None)
+        self.assertIsNone(UnitReview(decision="accept", reasons=[], replacement=None).replacement)
+
+    def test_unit_draft_restores_original_ids_without_guessing(self) -> None:
+        original = {v: k for k, v in node_labels(self.nodes).items()}
+        draft = UnitDraft.model_validate(
+            {"tasks": [], "reuse": [{"task_key": "prior", "source_nodes": ["n2"]}], "gaps": []}
+        )
+        self.assertEqual(draft.resolve(original).reuse[0].source_nodes, [self.nodes[1].node_id])
+        with self.assertRaisesRegex(ValueError, "不存在的原文位置"):
+            draft.resolve({"n1": self.nodes[0].node_id})
+
     def setUp(self) -> None:
         def node(
             parent: UUID | None = None, kind: NodeKind = "section", label: str = ""
@@ -358,6 +603,74 @@ class ReviewCommandTest(unittest.IsolatedAsyncioTestCase):
             await self.service.command(Mock(), self.book, self.identity, publish)
         self.persist.assert_not_awaited()
 
+    async def test_publishing_a_tree_collects_its_exercise_in_the_same_course(self) -> None:
+        """从正式发布入口通过领域门面，把教材例题写入相同课程、事务及请求。"""
+        page = BookPage(
+            page_id=uuid4(), source_id=uuid4(), file_id=uuid4(), name="合成页", index=1, printed="1"
+        )
+        question = OutlineItem(
+            key="q", parent="book", kind="exercise", text="计算 1 + 2。", pages=[1], order=1
+        )
+        nodes, pages = assemble(self.identity, [page], [OutlineBatch(nodes=[question])])
+        self.read.return_value = self.value.model_copy(
+            update={
+                "kind": "tree",
+                "tree_id": None,
+                "nodes": nodes,
+                "pages": pages,
+                "issues": [],
+                "reviews": [],
+            }
+        )
+        course = uuid4()
+        self.db.execute.return_value.one_or_none.return_value = Mock(course_id=course)
+        sources = AsyncMock()
+        sources.tree_nodes.return_value = nodes
+        sources.domain.return_value = uuid4()
+        domain = DomainDefinitions(Mock(), Mock(), Mock(), Mock(), AsyncMock(), sources)
+        publish = EditionCommand(request_id="valid-tree", action="publish", revision=3)
+        with (
+            patch.object(self.service.materials, "domain", domain),
+            patch.object(domain.bank, "textbook_entries", return_value={}),
+            patch.object(domain.bank, "append", new_callable=AsyncMock) as append,
+        ):
+            info = await self.service.command(Mock(), self.book, self.identity, publish)
+        self.assertEqual((info.status, info.revision), ("published", 4))
+        sources.tree_nodes.assert_awaited_once_with(self.db, course, self.identity)
+        append.assert_awaited_once()
+        call = append.await_args
+        assert call is not None
+        db, request, change = call.args
+        self.assertIs(db, self.db)
+        self.assertEqual(request, self.claim.return_value.request_ref)
+        self.assertEqual(
+            (change.course_id, change.action, change.selected_version), (course, "create", None)
+        )
+        self.assertEqual(change.content.statement, "计算 1 + 2。")
+        self.assertEqual(change.content.source.tree_id, self.identity)
+
+    async def test_tree_publication_collects_items_before_completing_receipt(self) -> None:
+        """题库收录故障沿原发布事务传播，避免只发布教材却留下空题库。"""
+        self.read.return_value = self.value.model_copy(
+            update={"kind": "tree", "tree_id": None, "issues": [], "reviews": []}
+        )
+        publish = EditionCommand(request_id="publish-tree", action="publish", revision=3)
+        collect = AsyncMock(side_effect=RuntimeError("收录失败"))
+        with (
+            patch("deermind.product.materials.editions.validate_tree"),
+            patch.object(self.service.materials.domain, "collect_textbook_items", collect),
+            patch("deermind.product.materials.editions.complete_request") as complete,
+            self.assertRaisesRegex(RuntimeError, "收录失败"),
+        ):
+            await self.service.command(Mock(), self.book, self.identity, publish)
+        self.persist.assert_awaited_once()
+        collect.assert_awaited_once()
+        call = collect.await_args
+        assert call is not None
+        self.assertIs(call.args[0], self.db)
+        self.assertEqual(call.args[-1], self.identity)
+        complete.assert_not_awaited()
+
     async def test_copy_carries_only_open_items_with_new_keys(self) -> None:
         """已核对结论仍归原版；新稿继承未处理事项并分配本版身份。"""
         reviews = decide_review(
@@ -454,6 +767,33 @@ class BookTreeTest(unittest.TestCase):
         self.assertEqual(pages[1].printed, "50")
         self.assertIsNone(pages[0].printed)
 
+    def test_source_clip_is_scoped_to_the_node_and_cannot_change_its_text(self) -> None:
+        self.items[-1] = self.items[-1].model_copy(update={"short_title": "用速度求路程"})
+        nodes, pages = assemble(self.edition, self.pages, [OutlineBatch(nodes=self.items)])
+        method = next(n for n in nodes if n.node_kind == "solution")
+        assert method.content
+        self.assertEqual(method.content["short_title"], "用速度求路程")
+        clip: dict[str, JsonValue] = {"page_id": str(pages[1].page_id), "box": [0, 150, 900, 400]}
+        method.content["source_clip"] = clip
+        validate_tree(nodes, pages)
+        corrected = self.items[-1].model_copy(
+            update={"key": str(method.node_id), "parent": str(method.parent_id)}
+        )
+        kept, _ = assemble(self.edition, pages, [OutlineBatch(nodes=[corrected])], nodes)
+        self.assertEqual(
+            next(n.content for n in kept if n.node_id == method.node_id), method.content
+        )
+        invalid_clips: list[dict[str, JsonValue]] = [
+            {**clip, "page_id": str(pages[0].page_id)},
+            {**clip, "box": [0, 0, 1001, 200]},
+            {**clip, "box": [400, 0, 200, 200]},
+            {**clip, "box": [False, 0, 900, 200]},
+        ]
+        for invalid_clip in invalid_clips:
+            method.content["source_clip"] = invalid_clip
+            with self.assertRaisesRegex(ValueError, "原图选区"):
+                validate_tree(nodes, pages)
+
     def test_two_batches_can_restart_sibling_order_on_a_later_page(self) -> None:
         later = self.items[1].model_copy(update={"key": "next", "text": "练一练", "pages": [2]})
         nodes, _ = assemble(
@@ -466,6 +806,378 @@ class BookTreeTest(unittest.TestCase):
             [n.content for n in exercises], [{"text": "行驶多远？"}, {"text": "练一练"}]
         )
         self.assertEqual([n.sibling_order for n in exercises], [1, 2])
+
+    def test_reviewed_questions_keep_their_own_images_and_methods(self) -> None:
+        from deermind.product.materials.page_reading import (
+            Excerpt,
+            PageReading,
+            ReadingBlock,
+            WorkedSolution,
+        )
+
+        page = PageReading(
+            printed_page="12",
+            blocks=[
+                ReadingBlock(kind="section", text="观察长度"),
+                ReadingBlock(
+                    kind="example",
+                    text="量一量",
+                    subquestions=[
+                        Excerpt(text="左图", source_box=[10, 20, 120, 150]),
+                        Excerpt(text="右图", source_box=[200, 20, 320, 150]),
+                    ],
+                    solutions=[WorkedSolution(text="用尺测量")],
+                ),
+                ReadingBlock(kind="exercise", text="自己试一试"),
+            ],
+        )
+        edition = join_outline_pages([page.outline(1)])[0]
+        heading, example, left, right, method, exercise = edition.nodes
+        self.assertEqual([left.parent, right.parent, method.parent], [example.key] * 3)
+        self.assertEqual([example.parent, exercise.parent], [heading.key] * 2)
+        self.assertEqual(left.source_box, [10, 20, 120, 150])
+        self.assertEqual(right.source_box, [200, 20, 320, 150])
+        self.assertEqual(edition.printed_pages, {"1": "12"})
+
+    def test_review_can_read_a_complete_object_with_repeated_closers_only(self) -> None:
+        from deermind.infrastructure.ai.models import single_output_object
+
+        self.assertEqual(single_output_object('{"rows": []} ]}'), '{"rows": []}')
+        for broken in ('{"rows": [', '{} {"extra":1}', '{"rows":[]} ignored', "[]]}"):
+            self.assertEqual(single_output_object(broken), broken)
+
+    def test_page_proof_preserves_unaffected_nodes_and_rejects_unbound_fixes(self) -> None:
+        from deermind.product.materials.page_reading import PageProof, SourceFix
+
+        page = PageOutline(
+            nodes=[
+                self.items[1].model_copy(update={"key": "n1", "parent": "book"}),
+                self.items[2].model_copy(update={"key": "n2", "parent": "n1"}),
+            ]
+        )
+        proof = PageProof(fixes=[SourceFix(node="n2", missing_source_text="图示长度 5 厘米。")])
+        result = proof.apply(page, [])
+        self.assertEqual(result.nodes[0], page.nodes[0])
+        self.assertTrue(result.nodes[1].text.endswith("图示长度 5 厘米。"))
+        self.assertEqual(proof.apply(result, []), result)
+        with self.assertRaisesRegex(ValueError, "不存在"):
+            PageProof(fixes=[SourceFix(node="n3")]).apply(page, [])
+
+    def test_blank_answer_line_is_preserved_but_cannot_be_a_worked_method(self) -> None:
+        from deermind.product.materials.page_reading import (
+            PageReading,
+            ReadingBlock,
+            WorkedSolution,
+        )
+
+        reading = PageReading(
+            printed_page=None,
+            blocks=[
+                ReadingBlock(
+                    kind="example",
+                    text="还剩多少本？",
+                    solutions=[
+                        WorkedSolution(text="9−4=5（本）"),
+                        WorkedSolution(text="答：＿＿＿＿＿。"),
+                    ],
+                )
+            ],
+        )
+        example, method, blank = reading.outline(1).nodes
+        self.assertEqual((method.kind, blank.kind), ("solution", "paragraph"))
+        self.assertEqual((blank.parent, blank.text), (example.key, "答：＿＿＿＿＿。"))
+
+    def test_proof_keeps_visual_tasks_and_drops_redundant_arithmetic_thumbnails(self) -> None:
+        from deermind.product.materials.page_reading import PageProof, SourceFix
+
+        def row(key: str, parent: str, kind: str, text: str) -> OutlineItem:
+            return self.items[1].model_copy(
+                update={
+                    "key": key,
+                    "parent": parent,
+                    "kind": kind,
+                    "text": text,
+                    "source_box": [20, 30, 400, 180],
+                }
+            )
+
+        page = PageOutline(
+            nodes=[
+                row("n1", "book", "exercise", "2. 算一算。"),
+                row("n2", "n1", "subquestion", "7/12 ÷ 3"),
+                row("n3", "book", "exercise", "根据下图，计算并画出结果。"),
+                row("n4", "n3", "subquestion", "7/12 ÷ 3"),
+                row("n5", "book", "example", "图中标注：甲车\n甲车说：“甲车每小时行42千米。”"),
+            ]
+        )
+        result = PageProof(
+            fixes=[
+                SourceFix(
+                    node="n5", missing_source_text="图中标注：甲车；甲车说：“甲车每小时行42千米。”"
+                )
+            ]
+        ).apply(page, [])
+        self.assertIsNone(result.nodes[1].source_box)
+        self.assertEqual(result.nodes[1].text, page.nodes[1].text)
+        self.assertEqual(result.nodes[3:], page.nodes[3:])
+
+    def test_matching_stem_retains_numeric_labels_but_keeps_other_questions_separate(self) -> None:
+        from deermind.product.materials.page_reading import reconcile_page_readings
+
+        stem = "观察图中长方形，计算这个花园的面积。"
+        row = self.items[1].model_copy(
+            update={"key": "n1", "parent": "book", "kind": "exercise", "text": stem}
+        )
+        first = PageOutline(
+            nodes=[row.model_copy(update={"text": stem + "图中标注：宽12米，长16米。"})]
+        )
+        other = row.model_copy(update={"key": "n2", "text": "画一个圆并标出圆心。"})
+        result = reconcile_page_readings(PageOutline(nodes=[row, other]), first)
+        self.assertIn("宽12米", result.nodes[0].text)
+        self.assertEqual(result.nodes[1], other)
+
+    def test_solution_keeps_same_row_diagram_between_caption_and_equation(self) -> None:
+        from deermind.product.materials.page_reading import reconcile_page_readings
+
+        question = self.items[1].model_copy(
+            update={"key": "p", "parent": "book", "kind": "example"}
+        )
+        method = question.model_copy(
+            update={
+                "key": "m",
+                "parent": "p",
+                "kind": "solution",
+                "text": "3 × 5 = 15",
+                "source_box": [640, 320, 920, 410],
+            }
+        )
+        caption = method.model_copy(
+            update={
+                "key": "c",
+                "kind": "paragraph",
+                "text": "先画图看一看。",
+                "source_box": [74, 302, 295, 415],
+            }
+        )
+        original = method.model_copy(
+            update={"text": "图示有三组，算式 3×5=15。", "source_box": [70, 294, 920, 420]}
+        )
+        result = reconcile_page_readings(
+            PageOutline(nodes=[question, caption, method]), PageOutline(nodes=[question, original])
+        )
+        self.assertEqual(result.nodes[2].source_box, [295, 294, 920, 420])
+        self.assertEqual(result.nodes[1], caption)
+
+    def test_numbered_unit_review_and_worked_calculation(self) -> None:
+        from deermind.product.materials.page_reading import (
+            CountingLabel,
+            PageReading,
+            ReadingBlock,
+            WorkedSolution,
+        )
+
+        reading = PageReading(
+            printed_page="20",
+            blocks=[
+                ReadingBlock(kind="unit", text="本章小结", continues="previous_group"),
+                ReadingBlock(kind="section", text="想一想"),
+                ReadingBlock(
+                    kind="example",
+                    text="每份有多少？",
+                    counted_labels=[CountingLabel(count=3, unit_value="0.01")],
+                    solutions=[
+                        WorkedSolution(text="算式为9÷3=3。", role="preparatory_explanation")
+                    ],
+                ),
+            ],
+        )
+        review, column, example, solution = reading.outline(3, prior_unit="第二单元 小数").nodes
+        self.assertEqual((review.kind, review.parent, column.kind), ("section", "book", "group"))
+        self.assertEqual(example.parent, column.key)
+        self.assertIn("3个0.01", example.text)
+        self.assertEqual(solution.kind, "solution")
+
+    def test_example_crop_ends_before_its_worked_answer(self) -> None:
+        from deermind.product.materials.page_reading import (
+            PageReading,
+            ReadingBlock,
+            WorkedSolution,
+        )
+
+        page = PageReading(
+            printed_page="12",
+            blocks=[
+                ReadingBlock(
+                    kind="example",
+                    text="观察两幅图并计算。",
+                    source_box=[40, 50, 920, 610],
+                    solutions=[WorkedSolution(text="用尺测量。", figure_ref=1)],
+                )
+            ],
+        )
+        question, solution = page.outline(1, [[80, 310, 890, 600]]).nodes
+        assert question.source_box and solution.source_box
+        self.assertLess(question.source_box[3], 310)
+        self.assertGreaterEqual(solution.source_box[3], 600)
+
+    def test_only_place_value_counts_use_numeric_notation(self) -> None:
+        from deermind.product.materials.page_reading import numeric_count_units
+
+        self.assertEqual(
+            numeric_count_units("左边有3个百，右边有7个十。"), "左边有3个100，右边有7个10。"
+        )
+        self.assertEqual(
+            numeric_count_units("取2个十边形和3个十分之一。"), "取2个十边形和3个十分之一。"
+        )
+
+    def test_ink_repairs_clipped_grid_without_including_the_adjacent_question(self) -> None:
+        from io import BytesIO
+
+        from deermind.infrastructure.files.page_ink import page_ink_boxes
+        from deermind.product.materials.page_reading import complete_figure
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (500, 500), "white")
+        draw = ImageDraw.Draw(image)
+        for x in (40, 200):
+            draw.rectangle((x, 120, x + 100, 190), outline="black", width=2)
+        image_file = BytesIO()
+        image.save(image_file, "PNG")
+        boxes = page_ink_boxes(image_file.getvalue())
+        left, top, right, bottom = complete_figure([100, 255, 260, 365], boxes)
+        self.assertLess(left, 80)
+        self.assertLess(top, 240)
+        self.assertGreater(right, 280)
+        self.assertGreater(bottom, 380)
+        self.assertLess(right, 400)
+
+    def test_numbered_header_is_reused_and_illustrated_givens_follow_the_question(self) -> None:
+        from deermind.product.materials.page_reading import PageReading, ReadingBlock
+
+        unit = ReadingBlock(kind="unit", text="第三单元 长度")
+        start = PageReading(printed_page="1", blocks=[unit]).outline(1)
+        later = PageReading(
+            printed_page="2",
+            blocks=[
+                unit,
+                ReadingBlock(kind="section", text="比较长度"),
+                ReadingBlock(kind="image", text="两根彩绳"),
+                ReadingBlock(kind="paragraph", text="蓝色彩绳长12厘米。"),
+                ReadingBlock(kind="example", text="蓝色彩绳的一半有多长？"),
+            ],
+        ).outline(2)
+        result = join_outline_pages([start, later])
+        rows = [node for page in result for node in page.nodes]
+        self.assertEqual(sum(n.kind == "unit" for n in rows), 1)
+        q = next(n for n in rows if n.kind == "example")
+        self.assertIn("12厘米", q.text)
+        self.assertEqual([n.kind for n in rows if n.parent == q.key], ["image", "paragraph"])
+
+    def test_visual_margin_reaches_fraction_label_and_stops_at_white_gap(self) -> None:
+        from io import BytesIO
+
+        from deermind.infrastructure.files.page_ink import include_margin_labels
+        from PIL import Image, ImageDraw
+
+        image = Image.new("RGB", (500, 500), "white")
+        pen = ImageDraw.Draw(image)
+        pen.rectangle((100, 180, 200, 250), outline="black")
+        pen.rectangle((135, 168, 139, 176), fill="black")
+        pen.rectangle((135, 133, 139, 149), fill="black")
+        stream = BytesIO()
+        image.save(stream, "PNG")
+        _, top, _, _ = include_margin_labels(stream.getvalue(), [[200, 360, 405, 503]])[0]
+        self.assertLessEqual(top, 336)
+        self.assertGreater(top, 300)
+
+    def test_continued_exercise_group_in_first_reading(self) -> None:
+        """分数除法（二）第6印刷页的两次初识：同一新栏目、五题及两个小问。"""
+        self.assertEqual(InitialPageOutline.model_json_schema(), PageOutline.model_json_schema())
+        group = OutlineItem(
+            key="g_lianyilian", parent="section", kind="group", text="练一练", pages=[5], order=1
+        )
+        page_rows: list[tuple[str, str, NodeKind, str]] = [
+            ("q1", "g_lianyilian", "exercise", "算一算，说一说。"),
+            ("q1_1", "q1", "subquestion", "2张同样大的饼，每2/3张一份，可以分成几份？"),
+            ("q1_2", "q1", "subquestion", "6张同样大的饼，每3/4张一份，可以分成几份？"),
+            ("q2", "g_lianyilian", "exercise", "四道分数除法计算"),
+            ("q3", "g_lianyilian", "exercise", "圈出得数大于6的算式"),
+            ("q4", "g_lianyilian", "exercise", "填大于小于或等于号"),
+            ("q5", "g_lianyilian", "exercise", "结合面积图解释算式"),
+        ]
+        children = [
+            OutlineItem(key=key, parent=parent, kind=kind, text=title, pages=[5], order=order)
+            for order, (key, parent, kind, title) in enumerate(page_rows, 2)
+        ]
+        heading = group.model_copy(
+            update={
+                "key": "s",
+                "parent": "book",
+                "kind": "section",
+                "text": "分数除法（二）",
+                "pages": [4],
+            }
+        )
+        first = PageOutline(nodes=[heading])
+        for parent in ("section", "section:分数除法（二）"):
+            rows = [group.model_copy(update={"parent": parent}), *children]
+            with self.assertRaisesRegex(ValueError, "g_lianyilian"):
+                PageOutline(nodes=rows)
+            initial = InitialPageOutline(nodes=rows, printed_pages={"5": "6"})
+            self.assertEqual(initial.nodes[0].parent, "book")
+            self.assertEqual(initial.nodes[1:], children)
+            joined = join_outline_pages([first, initial])[1]
+            self.assertEqual(joined.nodes[0].parent, "page1:s")
+            self.assertEqual(joined.nodes[2].parent, "page2:q1")
+        for rows in (
+            [group.model_copy(update={"parent": "typo"})],
+            [group.model_copy(update={"pages": [1]})],
+            [group.model_copy(update={"parent": "unknown-question"}), *children],
+            [group, children[1].model_copy(update={"parent": "section"})],
+            [heading.model_copy(update={"pages": [5]}), group],
+        ):
+            with self.assertRaises(ValueError):
+                InitialPageOutline(nodes=rows)
+
+    def test_page_local_keys_and_explicit_continuation(self) -> None:
+        first = PageOutline(nodes=self.items[:2])
+        second = PageOutline(
+            nodes=[
+                self.items[1].model_copy(update={"key": "new", "parent": "book"}),
+                self.items[2].model_copy(update={"key": "q", "parent": "previous_question"}),
+            ]
+        )
+        merged = join_outline_pages([first, second])
+        prior_section, prior_q = merged[0].nodes
+        new_q, continuation = merged[1].nodes
+        self.assertEqual(new_q.parent, prior_section.key)
+        self.assertEqual(continuation.parent, prior_q.key)
+        self.assertNotEqual(continuation.key, prior_q.key)
+        self.assertEqual(new_q.pages, [2])
+        with self.assertRaisesRegex(ValueError, "父键"):
+            PageOutline(nodes=[self.items[1]])
+
+    def test_generated_region_binds_to_physical_page_and_rejects_ambiguous_pages(self) -> None:
+        item = self.items[-1].model_copy(update={"source_box": [50, 100, 800, 350]})
+        nodes, _ = assemble(
+            self.edition, self.pages, [OutlineBatch(nodes=[*self.items[:-1], item])]
+        )
+        solution = next(n for n in nodes if n.node_kind == "solution")
+        assert solution.content
+        self.assertEqual(
+            solution.content["source_clip"],
+            {
+                "page_id": str(self.pages[1].page_id),
+                "box": [50, 100, 800, 350],
+            },
+        )
+        for change in ({"pages": [1, 2]}, {"source_box": [0, 500, 1000, 400]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                assemble(
+                    self.edition,
+                    self.pages,
+                    [OutlineBatch(nodes=[*self.items[:-1], item.model_copy(update=change)])],
+                )
 
     def test_correction_preserves_identity_and_other_content(self) -> None:
         nodes, pages = assemble(self.edition, self.pages, [OutlineBatch(nodes=self.items)])

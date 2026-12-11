@@ -1,6 +1,5 @@
 """把评价解释接到共享 Temporal Worker 和受控模型。"""
 
-import os
 from typing import ClassVar
 from uuid import UUID
 
@@ -8,7 +7,6 @@ from deermind.abstractions.ai.contracts import (
     Budget,
     CallHandle,
     ExecutionConfig,
-    ModelProfile,
     PromptCallInput,
     PurposeBinding,
 )
@@ -16,6 +14,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import STEP_OPTIONS
+from deermind.bootstrap.model_config import model_profile
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.events.query import EventReader
@@ -46,25 +45,15 @@ TEACHING = Purpose(
     PURPOSE.schema_ref,
     interpretation.Interpretation,
 )
-_KEY = "M1_EVALUATION_API_KEY"
 
 
 def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
     """按固定候选规模计算请求和工作上限，模型配置与教学分开。"""
     count = max(1, combinations)
     requests = 8 * count
-    profile = ModelProfile(
-        connection_ref=Ref(owner="ai", type="connection", id="deepseek", version=1),
-        profile_ref=Ref(owner="ai", type="profile", id="evaluation", version=1),
-        adapter="openai_chat",
-        base_url="https://api.deepseek.com",
-        credential_ref=_KEY,
-        model=os.environ.get("M1_EVALUATION_MODEL", "deepseek-flash"),
-        thinking="disabled",
-        temperature=0,
-    )
+    profile = model_profile("evaluation")
     config = ExecutionConfig(
-        revision="evaluation-1",
+        revision="evaluation-2",
         purpose_bindings={
             purpose.name: PurposeBinding(
                 contract_ref=purpose.contract_ref,
@@ -88,11 +77,6 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
         ),
     )
     return config, 600 * count
-
-
-def evaluation_credential(reference: str) -> str:
-    """仅为登记的评价连接读取环境密钥，其他引用返回空串。"""
-    return os.environ.get(_KEY, "") if reference == _KEY else ""
 
 
 def configure_evaluation_operation(
@@ -211,9 +195,14 @@ class EvaluationActivities:
         self.service, self.calls = service, calls
         self.mastery = Mastery(service.inputs, service.registry)
         tools = Tools(calls, [])
-        EvaluationWorkflow.agent = build_agent(PURPOSE, calls, tools, credential)
+        # 保留模型原始响应，按同一完整 JSON 对象校验。额外闭括号不应堵住空间评价队列。
+        EvaluationWorkflow.agent = build_agent(
+            PURPOSE, calls, tools, credential, allow_repeated_closers=True
+        )
         EvaluationWorkflow.__pydantic_ai_agents__ = [EvaluationWorkflow.agent]
-        TeachingWorkflow.agent = build_agent(TEACHING, calls, tools, credential)
+        TeachingWorkflow.agent = build_agent(
+            TEACHING, calls, tools, credential, allow_repeated_closers=True
+        )
         TeachingWorkflow.__pydantic_ai_agents__ = [TeachingWorkflow.agent]
 
     @activity.defn(name="evaluation.prepare_input")

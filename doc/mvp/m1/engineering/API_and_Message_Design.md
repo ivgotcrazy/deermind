@@ -1,29 +1,36 @@
 # M1 API 与消息设计
 
-> **版本**：v0.6<br>
+> **版本**：v0.7<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-11-16<br>
-> **修订说明**：v0.5 → v0.6，统一错误、只读收据和生成类型客户端的实际接线<br>
+> **更新日期**：2026-12-11<br>
+> **修订说明**：串联教材、题库、任务评价和复测合同，校准已接线回执、协议及生成物位置。<br>
 
 本册维护传输格式、入口目录和共同约束；分册逐项定义请求、响应与事件。模块文档维护业务处理、AI输入输出语义、提交和恢复规则；数据库分册维护物理字段。接口对象不直接等于数据库行。
 
-本稿沿用现有入口与授权边界。原先仅有业务查询名称的入口，在分册标为“补齐查询投影”；这些路径和字段是本次待审设计，不表示已获批准或已经实现。没有增加AI Operation、算法或新的管理页面。
+[内容与模型业务规格](../design/Content_and_Model_Reference.md)定义 M1 的教学和评价语义。HTTP 已接线范围以[仓库 OpenAPI](../../../../src/m1/contracts/generated/http/openapi.json)和处理入口为准。分册中标明历史、兼容或设计中的路径不能用作新流程的调用依据。声明可选字段或枚举值也不代表业务允许该操作。
 
 ## 1. 分册与覆盖
 
 | 分册 | 定义范围 |
 | --- | --- |
-| [Product API](contracts/Product_API.md) | 登录、教材助手、候选采用、章节关联、目标、应用和空间；账号维护等内部入口另列 |
-| [Domain API](contracts/Domain_API.md) | 定义、实例、待入库、内容与依赖查询；内部来源与引用保护 |
-| [Interaction API](contracts/Interaction_API.md) | 活动配置、学生输入、作答、控制、历史和评价原文读取 |
-| [Evaluation API](contracts/Evaluation_API.md) | Claim定义、目标、Evidence与Belief只读查询；不提供概率写接口 |
+| [Product API](contracts/Product_API.md) | 登录、教材原件与内容版本、领域模型提炼、学习目标发布、学习空间和学生目标视图 |
+| [Domain API](contracts/Domain_API.md) | 课程题库、题目修订及核验、运行时供题边界、历史定义与实例 |
+| [Interaction API](contracts/Interaction_API.md) | 活动配置、学生输入、准备检测、出题、提交、重试与到期复测 |
+| [Evaluation API](contracts/Evaluation_API.md) | 评估标准、任务 Claim、分方面证据和评价依据。无直接改写掌握概率的入口 |
 | [运行协议](contracts/Runtime_Protocols.md) | 文件上传、请求收据、空间事件查询、WebSocket及内部结果/等待端口 |
 | [事件正文](contracts/Event_Facts.md) | 完整事实DTO、对象身份/来源引用、逐事件记录矩阵、用途授权及重建边界 |
 | [事件消息](contracts/Event_Messages.md) | 正式事件信封、逐类型payload、生产/消费关系、NATS投递格式和版本处理 |
 
-每份分册中的P/D/I/E/R编号只用于文档定位，不进入业务请求。
+每份分册中的 P/D/I/E/R 编号只用于文档定位，不进入业务请求。
+
+### 1.1 从课程配置到评价回看
+
+1. 管理员在[教材与领域模型](contracts/Product_API.md#material-editions)核对来源与 Task 定义。在[课程题库](contracts/Domain_API.md#course-bank)管理题面、作答单元及可复用状态，不维护题目与 Task 的静态关系。
+2. [评估标准](contracts/Evaluation_API.md#assessment-models)承接任务的评估要求。[P17](contracts/Product_API.md#p17) 按完整 Task 保存目标，[P19](contracts/Product_API.md#p19) 与 [P20](contracts/Product_API.md#p20) 检查并发布。题库库存不构成发布门槛。
+3. [准备检测](contracts/Interaction_API.md#i04)或讲解中的练习触发[运行时供题](contracts/Event_Messages.md#tasksupplyrequested)。题面、选定单元、判据与实际出示事实分开授权。临时题本次可用，进入[课程题库核验流程](contracts/Event_Messages.md#course-bank-event)后仍需管理员通过才能再次选用。
+4. [提交作答](contracts/Interaction_API.md#i05)后从[对话状态](contracts/Interaction_API.md#i07)查看进度，从[目标结果](contracts/Product_API.md#p25)及[评价依据](contracts/Evaluation_API.md#e06)回看。到期后按 [I08](contracts/Interaction_API.md#i08) 复测原方面，不新增保持概率。
 
 所有HTTP路径相对`/api/m1`；WebSocket为同源`/ws`，协议名`deermind.v1`。内部端口是程序调用，不因列入分册自动成为HTTP接口。Temporal内部历史不是业务事实；AI实际请求和已知结果有专门留痕事件，不作为学生新表现。
 
@@ -35,8 +42,8 @@ E01-11已接线使用确认的公共收据，按[运行协议R04](contracts/Runt
 
 | 结构 | 字段 | 规则 |
 | --- | --- | --- |
-| MutationReceipt | request_ref:ID、result:该入口结果 | 200只确认该业务提交；作答已保存不等于反馈或评价已完成 |
-| AcceptedReceipt | request_ref:ID、state:"accepted"、runtime_ref:ID | 202只在可靠保存受理与派发后返回；不包含尚未核对的AI正文 |
+| MutationReceipt | request_ref:ID、result:该入口结果 | 通用 200 回执。专用结构以分册为准，例如 [I05](contracts/Interaction_API.md#i05) 的 AnswerReceipt 在顶层返回提交及反馈执行引用，回执不表示评价已完成 |
+| LearningInputAcceptance | request_ref:ID、execution_ref:ID、input_id:ID | 聊天、准备检测和恢复输入使用的 202 受理回执。其他异步命令使用各自的受理类型 |
 | ErrorResponse | error:{code:string,message:string,issues:Issue[],retryable:boolean}、request_ref?:ID | 可追溯引用放在授权的Issue中；不返回堆栈、密钥或私有Prompt |
 | Issue | code:string、path:string、message:string、related_ref?:Ref | path定位请求字段/内容块；related_ref只在当前调用者可读取时返回 |
 
@@ -107,36 +114,36 @@ HTTP错误响应与WebSocket error帧共用同一个error对象（code、message
 
 ## 5. 三类消息的边界
 
-HTTP承担查询与普通写入；WebSocket command映射同一业务入口，changed只通知补读；NATS只交接后端事件引用。浏览器不能直接发布AnswerSubmitted等正式事件，也不能从NATS消费原文。业务事件与聊天消息分别保存；通知、呈现回执、服务端正式提供内容是三种不同事实。
+HTTP承担查询与普通写入；已接线的 WebSocket command 映射同一业务入口，保留名见[动作表](contracts/Runtime_Protocols.md#动作与授权视图)，changed只通知补读；NATS只交接后端事件引用。浏览器不能直接发布AnswerSubmitted等正式事件，也不能从NATS消费原文。业务事件与聊天消息分别保存；通知、呈现回执、服务端正式提供内容是三种不同事实。
 
 跨Space读取走有界授权端口；需要AI或加工的跨Space请求走事件。结果读取不启动生产任务，通知不代表结果可直接展示。消费方自行决定等待条件、期限和超时；本册不改变现有等待和恢复机制。
 
 ## 6. 审阅与接收
 
-本批检查：原HTTP入口、WS动作和正式事件均能找到分册；请求/响应类型、权限、错误和幂等一致；事件保存完整事实、查询对象保留来源；Operation及页面不变，数据库新增投影进度和来源字段。首次分册检查见DECISIONS §94，本轮评审修订见[§95](../../DECISIONS.md#95-api与数据库评审修订)；静态检查不代表实现或协议联调通过。
+早期的合同拆分与审阅记录见 [DECISIONS §95](../../DECISIONS.md#95-api与数据库评审修订)。本轮按课程配置、实际出示、提交与评价回看核对合同。静态检查不证明部署、授权或异步流程已通过联调。
 
-具体路径、字段、错误和新增查询投影供审阅；通过后实现者定义DTO和路由，按§7导出OpenAPI及消息Schema。本轮只维护文档，不另生成一份待手工同步的OpenAPI草稿。限额候选、技术选型版本继续由原责任文档审阅。
+接收时既核对路径和字段，也核对可执行条件。例如题库管理命令保留历史枚举值，但新关联写入会被拒绝。目标整选、题目核验、证据归属等条件还须由业务代码和行为测试验证。
 
 ## 7. OpenAPI与可执行合同
 
-HTTP API采用OpenAPI规范；先审阅本册及分册的业务合同，实现时由Pydantic请求/响应DTO和FastAPI路由生成机器合同。不同时手写一套OpenAPI YAML；生成文件用于评审、客户端生成和兼容检查，不成为第二份手工事实源。设计阶段字段仍以本册和分册为准，本轮不创建Schema或生成代码。
+HTTP 机器合同由 Pydantic 请求和响应 DTO 以及 FastAPI 路由导出。OpenAPI 用于评审、生成类型和检查兼容性，不再手写平行的 YAML。分册记录取值约束、授权、业务含义和与既有协议的边界。
 
 ### 7.1 定义与生成位置
 
 | 内容 | 源位置（相对src/m1） | 产物或使用方 |
 | --- | --- | --- |
 | 业务请求、响应、分页与错误类型 | server/src/deermind下所属模块public | FastAPI路由、模块公开端口及校验 |
-| HTTP方法、路径、状态码、认证和参数绑定 | server/src/deermind/entrypoints/api/routes | contracts/generated/http/openapi.json |
+| HTTP 方法、路径、状态码、认证和参数绑定 | server/src/deermind/entrypoints/api | contracts/generated/http/openapi.json |
 | 共用错误、通用引用和收据协议 | foundation/system/public；业务result仍由所有者定义 | 按需被各公开DTO引用 |
-| HTTP客户端和类型 | 从OpenAPI生成 | clients/src/shared/api/generated |
-| WS与事件版本Schema | 通用信封归底座，业务payload归所有者public | contracts/generated/websocket、events；浏览器只取公开WS类型 |
-| 统一内容结构 | spaces/domain/public | contracts/generated/content；HTTP已引用的类型不另手工复制 |
+| HTTP 客户端类型 | 从 OpenAPI 生成 | contracts/generated/http/schema.d.ts，客户端包装层在 clients/src/shared/api |
+| WS 与事件版本 | entrypoints/api/realtime_protocol.py 与业务事件注册、DTO | 对照运行协议和事件分册。当前生成目录未提供独立 WS 或事件 Schema |
+| 统一内容结构 | 业务公开类型 | contracts/generated/content/rich-content.schema.json |
 
 公开DTO只含接口允许字段，不直接序列化SQLAlchemy行，也不把数据库的所有表自动公开。公开Schema模块导入无I/O；导出工具使用应用工厂的合同模式，只装配路由和类型，不连接PG/NATS/Temporal、不执行迁移、不启动Worker。
 
 ### 7.2 HTTP合同最低要求
 
-每条实际HTTP路由登记稳定且唯一的`operationId`、所属模块tag、请求参数位置、正文媒体类型、成功/失败响应及示例。这里的OpenAPI operation是HTTP术语，与九项AI Operation不是同一目录；不得借此增加AI能力。内部函数和消息处理器不生成HTTP路径。
+每条实际HTTP路由登记稳定且唯一的`operationId`、所属模块tag、请求参数位置、正文媒体类型、成功/失败响应及示例。这里的OpenAPI operation是HTTP术语，与 AI Operation 分别登记；不得借此增加AI能力。内部函数和消息处理器不生成HTTP路径。
 
 认证声明采用现行Cookie会话；`X-Expected-Session`、`X-CSRF-Token`按各入口要求分别登记。二者不伪装成角色权限；OpenAPI展示不能代替服务端授权。200/202、统一ErrorResponse及框架校验错误都按本册§2登记；默认校验错误通过异常适配转换，不能出现未声明的另一种错误外壳。
 
@@ -145,14 +152,14 @@ HTTP API采用OpenAPI规范；先审阅本册及分册的业务合同，实现�
 ### 7.3 变更与兼容检查
 
 1. 修改所属业务合同并确认行为；在同一变更中调整DTO、路由和对应测试。
-2. 通过`scripts/export-contracts.sh`导出OpenAPI及消息Schema。输出顺序稳定，文件中不注入随机值、环境秘密或每次变化的时间戳；来源提交和hash放manifest。
+2. 通过 `scripts/export-openapi.py` 导出 HTTP 和富文本合同。输出顺序稳定，不注入密钥或随生成变化的时间戳。消息变更另外核对事件注册和载荷。
 3. 与上一接收基线比较。删除接口/字段、增加必填输入、收窄枚举、改变空值、认证或响应语义均需显式评审；新增响应枚举也检查客户端穷举分支。机器diff不能替代语义审阅。
-4. 生成TypeScript客户端及公开消息类型，执行类型检查和接口/组件合同测试。共用DTO只生成一份可复用类型，不在WS或页面里手写副本。
+4. 在 `clients` 执行 `npm run generate:api` 生成 TypeScript 类型，以 `npm run check:api` 核对，再执行类型检查与对应接口和组件测试。
 5. CI重新生成并检查工作区差异；生成物陈旧、operationId重复、响应未声明或新增未经登记路由均阻止发布。
 
 新增字段不要求一次全盘重写历史事件；事件/正文Schema版本仍按原合同保留解码器。HTTP变更与事件兼容分别检查，不能只因OpenAPI通过就判定NATS、WS和历史事实兼容。HTTP授权、字段裁剪、CSRF和幂等还需实际接线测试。
 
-客户端请求头、会话、错误提示、稳定请求ID和受理不明处理放手写包装层；生成器不能默认启用写请求重试。生成器及版本在接线前确认，方向参照[FastAPI SDK生成](https://fastapi.tiangolo.com/advanced/generate-clients/)。OpenAPI、WS Schema和事件合同不新增API网关、消息平台或算法配置页面。
+客户端请求头、会话、错误提示、稳定请求 ID 和受理不明处理放在手写包装层。不得默认重试写入。HTTP 生成类型不承担 WS 动作注册或业务授权。
 
 ## 修订记录
 
@@ -164,3 +171,4 @@ HTTP API采用OpenAPI规范；先审阅本册及分册的业务合同，实现�
 | v0.4 | 2026-11-15 | 同步工程目录、职责依赖、Vue客户端及OpenAPI生成边界。仅文档修订，见MVP决定登记§97。 |
 | v0.5 | 2026-11-15 | 补齐事件正文、记录映射、状态或读取边界；容量及保留候选仍待确认。仅文档修订，见MVP决定登记§98。 |
 | v0.6 | 2026-11-16 | 统一错误、只读收据和生成类型客户端的实际接线 |
+| v0.7 | 2026-12-11 | 串联教材、题库、任务评价和复测合同，校准已接线回执、协议及生成物位置。 |

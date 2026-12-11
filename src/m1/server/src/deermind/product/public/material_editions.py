@@ -1,7 +1,7 @@
 """教材编辑所用的版本合同及学生按目标版本读取的教材视图。"""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from deermind.abstractions.events import FactModel, Ref
@@ -9,12 +9,14 @@ from deermind.abstractions.material_intake import JsonUUID
 from deermind.product.public.materials import Name, RequestId
 from deermind.spaces.domain.public import (
     BankTaskAssignment,
+    CompletionRequirement,
     KnowledgeRef,
     Prerequisite,
     SolutionRef,
+    TaskAssessmentRequirements,
     TaskRef,
 )
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
 type NodeKind = Literal[
     "book",
@@ -69,6 +71,7 @@ class ChapterTask(FactModel):
 class MapTask(ChapterTask):
     task_key: str | None = None
     assessment_basis: Literal["methods", "task_requirements"] = "methods"
+    assessment_requirements: TaskAssessmentRequirements | None = None
     name: str
     method_names: list[str]
     method_knowledge: list[list[KnowledgeRef]]
@@ -129,6 +132,40 @@ class ModelKnowledge(FactModel):
     applicability: str
 
 
+class AdmissionCriterion(FactModel):
+    code: str
+    group: Literal["定义", "范围", "规则"]
+    title: str
+    question: str
+
+
+type CriterionVerdict = Literal["pass", "fail", "uncertain", "na"]
+
+
+class AdmissionAnswer(FactModel):
+    code: str
+    verdict: CriterionVerdict
+    reason: str
+    node_ids: list[JsonUUID]
+
+
+class KnowledgeDecision(FactModel):
+    knowledge: ModelKnowledge
+    outcome: Literal["include", "exclude", "merge", "pending"]
+    reason: str
+    merge_key: str | None
+    extraction: list[AdmissionAnswer]
+    review: list[AdmissionAnswer]
+    first_summary: str = ""
+    review_summary: str = ""
+
+
+class KnowledgeAdmission(FactModel):
+    version: int
+    criteria: list[AdmissionCriterion]
+    decisions: list[KnowledgeDecision]
+
+
 class CapabilityTask(FactModel):
     key: Name
     name: Name
@@ -137,16 +174,57 @@ class CapabilityTask(FactModel):
     chapter_id: JsonUUID
     source_nodes: list[JsonUUID]
     description: str
-    expected_output: str
-    completion_conditions: str
+    expected_output: str = ""
+    completion_conditions: str = ""
+    requirements: list[CompletionRequirement] = Field(default_factory=list[CompletionRequirement])
+    assessment_requirements: TaskAssessmentRequirements | None = None
     insufficient_example: str = ""
     prerequisites: list[TeachingDependency] = Field(default_factory=list[TeachingDependency])
     reuse_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
+
+    @model_validator(mode="before")
+    @classmethod
+    def numbered_conditions(cls, value: object) -> object:
+        """结构化要求是编辑入口；兼容读者仍可获得完整的文字要求。"""
+        if not isinstance(value, dict):
+            return value
+        data = cast(dict[str, object], value)
+        rows = data.get("requirements")
+        if not isinstance(rows, list) or not rows:
+            return data
+        combined = "；".join(
+            CompletionRequirement.model_validate(row).text for row in cast(list[object], rows)
+        )
+        return {
+            **data,
+            "completion_conditions": combined,
+            "expected_output": data.get("expected_output") or combined,
+        }
 
 
 # 历史快照仍能读出原有方法，新命令与生成合同只接收 CapabilityTask。
 class ModelTask(CapabilityTask):
     methods: list[ModelMethod] = Field(default_factory=list[ModelMethod])
+
+
+class TaskCriterion(FactModel):
+    code: str
+    group: Literal["能力定义", "教学范围", "达标要求", "任务粒度"]
+    title: str
+    question: str
+
+
+class TaskDecision(FactModel):
+    task: CapabilityTask
+    extraction: list[AdmissionAnswer]
+    review: list[AdmissionAnswer]
+    disputed_codes: list[str]
+
+
+class TaskAdmission(FactModel):
+    version: int
+    criteria: list[TaskCriterion]
+    decisions: list[TaskDecision]
 
 
 class CapabilityModel(FactModel):
@@ -194,14 +272,42 @@ class TeachingReview(ReviewFinding):
     """同一版内身份不变，最近一次决定随教材事件留存。"""
 
     key: str
+    candidate_key: str | None = None
+    task_criteria: list[str] = Field(default_factory=list[str])
     resolution: Literal["resolved", "kept"] | None = None
     reason: str = ""
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
 
 
+type CheckState = Literal[
+    "text", "figure", "not_required", "image_only", "missing", "conflict", "unclear", "unchecked"
+]
+
+
+class SourceCheck(FactModel):
+    """教材原页的一项独立观察，以及本版草稿中可复查的对应证据。"""
+
+    key: str
+    page_id: JsonUUID
+    subject: str
+    location: str
+    fact: str
+    state: CheckState
+    figure_box: list[int] | None = Field(default=None, min_length=4, max_length=4)
+    node_id: JsonUUID | None
+    evidence: str
+    instruction: str = ""
+    support_node_ids: list[JsonUUID] = Field(default_factory=list[JsonUUID])
+    resolution: Literal["resolved", "kept"] | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+
+
 class Edition(EditionInfo):
     teaching: TeachingModel | list[TeachingTask] | None = None
+    knowledge_admission: KnowledgeAdmission | None = None
+    task_admission: TaskAdmission | None = None
     base_edition_id: UUID | None = None
     pages: list[BookPage]
     nodes: list[ContentNode]
@@ -210,6 +316,7 @@ class Edition(EditionInfo):
     pending: list[ContentNode] | None = None
     issues: list[str] = Field(default_factory=list)
     reviews: list[TeachingReview] = Field(default_factory=list[TeachingReview])
+    source_checks: list[SourceCheck] | None = None
 
 
 class EditionCommand(FactModel):
@@ -221,11 +328,13 @@ class EditionCommand(FactModel):
         "edit_tree",
         "edit_teaching",
         "review_teaching",
+        "review_tree",
     ]
     revision: int = Field(ge=1)
     teaching: CapabilityModel | None = None
     nodes: list[ContentNode] | None = None
     review_key: Name | None = None
+    review_node_id: JsonUUID | None = None
     decision: ReviewDecision | None = None
     reason: str = ""
 

@@ -135,7 +135,7 @@ onBeforeUnmount(() => {
         <Action :disabled="busy" @click="checkResult">查询本次确认结果</Action>
         <Action class="secondary" :disabled="busy" @click="submit"> 用原请求重试 </Action>
       </div>
-      <p v-else-if="view.allowed">测试确认已完成。聊天与教材将在后续增量接入。</p>
+      <p v-else-if="view.allowed">使用确认已完成，正在进入学习空间。</p>
       <p v-else>本人意愿已记录，请等待管理员补齐其余确认。</p>
     </template>
     <p v-else-if="!error" role="status">正在读取使用条件…</p>

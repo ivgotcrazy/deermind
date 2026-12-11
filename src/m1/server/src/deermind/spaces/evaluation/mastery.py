@@ -1,6 +1,7 @@
 """将通过核验的证据和信念修订作为一次掌握结果共同保存。"""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal, cast
 from uuid import UUID, uuid4, uuid5
 
@@ -89,6 +90,15 @@ def calculate_revision(
     prior = previous.p_current if previous else parameters.p0
     observed = previous.p_obs if previous else None
     last_seen = previous.last_observed_at if previous else None
+    if item.method_id is None and source.input.algorithm_ref != belief.LEGACY_FORMULA[1]:
+        # Task 只接受本方面的作答观测。教学机会与保持复测本身不产生新分数。
+        if not item.verdict or item.aspect_code not in belief.SCORED_ASPECTS:
+            return None
+        if last_seen and source.input.occurred_at < last_seen:
+            return None
+        prior = float(
+            belief.decayed_probability(Decimal(str(prior)), last_seen, source.input.occurred_at)
+        )
     kind: Literal["observation", "learning_transition"]
     # 有判定结论走观测更新；无结论只做学习状态推演。
     if item.verdict:
@@ -291,10 +301,10 @@ class Mastery:
         )
         source = InputRecord.model_validate_json(canonical_json(raw))
         # 输入钉住的参数与算法引用须为当前认可的 BKT 公式版本。
-        if (source.input.parameter_ref, source.input.algorithm_ref) != (
-            belief.PARAMETER_REF,
-            belief.ALGORITHM_REF,
-        ):
+        if (source.input.parameter_ref, source.input.algorithm_ref) not in {
+            (belief.PARAMETER_REF, belief.ALGORITHM_REF),
+            belief.LEGACY_FORMULA,
+        }:
             raise ValueError("Unrecognized pinned belief formula")
         return source, interpretation_row
 

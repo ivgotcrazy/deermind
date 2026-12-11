@@ -24,7 +24,7 @@ from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.waits.service import Waits
 from deermind.product.public.courses import CourseSnapshot
 from deermind.spaces.domain.public import SolutionRef, TaskRef
-from deermind.spaces.evaluation.public import ClaimRef
+from deermind.spaces.evaluation.public import STANDARD_ASPECTS, ClaimRef
 from deermind.spaces.interaction.supply_wait import PROBE
 from pydantic import Field, JsonValue
 from sqlalchemy import text
@@ -45,12 +45,20 @@ class PlanRef(FactModel):
 class PlanRequirement(FactModel):
     key: str
     task_ref: TaskRef
+    task_title: str | None = None
     methods: list[SolutionRef]
     sources: list[Ref]
     assessment_constraints: str | None
     aspects: list[str]
     course_id: UUID | None = None
     claim_aspects: list[Ref] = Field(default_factory=list[Ref])
+
+    def gap(self, reason: str, *, show_task: bool) -> str:
+        aspects = "、".join(
+            STANDARD_ASPECTS[code] for code in self.aspects if code in STANDARD_ASPECTS
+        )
+        task = self.task_title if show_task or not aspects else None
+        return " · ".join(label for label in (task, aspects, "缺题") if label) + "。" + reason
 
 
 class PlanItem(FactModel):
@@ -251,28 +259,32 @@ def requirements(
             if not sources or not course.course_id or goal.task_ref != task:
                 gaps.append(goal.title + "缺少本课程的任务采用依据。")
                 continue
-            codes = sorted({aspect.aspect_ref.aspect_code for aspect in goal.aspects})
-            items.append(
-                PlanRequirement(
-                    key=str(goal.item_id),
-                    task_ref=task,
-                    methods=[],
-                    sources=sources,
-                    assessment_constraints=goal.task_conditions.description or None,
-                    aspects=codes,
-                    course_id=course.course_id,
-                    claim_aspects=[
-                        Ref(
-                            owner="evaluation",
-                            type="claim",
-                            id=str(goal.claim_ref.claim_id),
-                            revision=goal.claim_ref.revision,
-                            path=code,
-                        )
-                        for code in codes
-                    ],
+            # 每一题只面向一个 Claim 方面；保持复测沿用需要复测的原方面。
+            available = {aspect.aspect_ref.aspect_code for aspect in goal.aspects}
+            for code in ("independent", "understanding", "transfer"):
+                if code not in available:
+                    continue
+                items.append(
+                    PlanRequirement(
+                        key=f"{goal.item_id}:{code}",
+                        task_ref=task,
+                        task_title=goal.title,
+                        methods=[],
+                        sources=sources,
+                        assessment_constraints=goal.task_conditions.description or None,
+                        aspects=[code],
+                        course_id=course.course_id,
+                        claim_aspects=[
+                            Ref(
+                                owner="evaluation",
+                                type="claim",
+                                id=str(goal.claim_ref.claim_id),
+                                revision=goal.claim_ref.revision,
+                                path=code,
+                            )
+                        ],
+                    )
                 )
-            )
             continue
         eligible: list[tuple[SolutionRef, list[Ref], list[str]]] = []
         for condition in goal.methods:
@@ -298,6 +310,7 @@ def requirements(
                 PlanRequirement(
                     key=str(goal.item_id),
                     task_ref=task,
+                    task_title=goal.title,
                     methods=[item[0] for item in eligible],
                     sources=list(
                         dict.fromkeys(source for _, sources, _ in eligible for source in sources)
@@ -313,6 +326,7 @@ def requirements(
                     PlanRequirement(
                         key=f"{goal.item_id}:{method.object_id}:{method.version}",
                         task_ref=task,
+                        task_title=goal.title,
                         methods=[method],
                         sources=sources,
                         assessment_constraints=goal.task_conditions.description or None,

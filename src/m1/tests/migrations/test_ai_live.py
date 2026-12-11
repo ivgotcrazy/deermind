@@ -50,8 +50,10 @@ class LiveAITests(DatabaseTestCase):
     async def run_live(self) -> None:
         directory = Path(os.environ["M1_AI_EVIDENCE_DIR"])
         directory.mkdir(parents=True, exist_ok=True)
-        if os.environ["DEERMIND_LLM_MODEL"] != "deepseek-flash":
+        if os.environ["DEERMIND_LLM_MODEL"] != os.environ["M1_OPENAI_MODEL"]:
             raise ValueError("Live model differs from approved selection")
+        if os.environ["DEERMIND_LLM_BASE_URL"].rstrip("/") != "https://api.openai.com/v1":
+            raise ValueError("Live test requires the OpenAI endpoint")
         engine = application_engine(self.app)
         try:
             with tempfile.TemporaryDirectory() as files:
@@ -64,6 +66,8 @@ class LiveAITests(DatabaseTestCase):
                         "model": os.environ["DEERMIND_LLM_MODEL"],
                         "base_url": os.environ["DEERMIND_LLM_BASE_URL"],
                         "credential_ref": "live-test-key",
+                        "thinking": "provider_default",
+                        "temperature": None,
                     }
                 )
                 binding = binding.model_copy(update={"profile": profile, "tool_refs": []})

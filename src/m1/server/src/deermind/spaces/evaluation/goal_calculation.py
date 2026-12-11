@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -10,6 +11,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.product.public.learning_targets import GoalItem, TargetAspect
 from deermind.spaces.domain.public import SolutionRef
+from deermind.spaces.evaluation import belief
 from deermind.spaces.evaluation.public import (
     AspectDecision,
     Attainment,
@@ -43,6 +45,7 @@ class Observation:
 
     p_obs: Decimal | None
     covered_answers: Sequence[CoveredAnswer]
+    last_observed_at: datetime | None = None
 
 
 def _covers(required: Mapping[str, JsonValue], actual: Mapping[str, JsonValue]) -> bool:
@@ -119,6 +122,7 @@ def _aspect(
         reasons=[reason],
         aspect_code=code,
         p_obs=probability,
+        last_observed_at=observed.last_observed_at,
         evidence_refs=list(
             dict.fromkeys(answer.evidence_ref for answer in observed.covered_answers)
         ),
@@ -148,10 +152,67 @@ def _combine(children: Sequence[Decision], *, any_one: bool = False) -> Decision
     )
 
 
+def current_mastery(stored: GoalDecision, as_of: datetime | None) -> GoalDecision:
+    """Task 各方面从固定作答时点推算。历史观测和证据保留，实时均值只含启用方面。"""
+    items: list[ItemDecision] = []
+    for item in stored.items:
+        if not item.aspects or any(
+            a.aspect_code not in belief.SCORED_ASPECTS for a in item.aspects
+        ):
+            items.append(item)
+            continue
+        aspects: list[AspectDecision] = []
+        for aspect in item.aspects:
+            if aspect.readiness != "ready":
+                aspects.append(aspect)
+                continue
+            if aspect.p_obs is None or aspect.attainment == "unknown":
+                aspects.append(
+                    aspect.model_copy(
+                        update={"current_probability": Decimal(str(belief.M1_PARAMETERS.p0))}
+                    )
+                )
+                continue
+            probability = (
+                belief.decayed_probability(aspect.p_obs, aspect.last_observed_at, as_of)
+                if as_of
+                else aspect.p_obs
+            )
+            due = aspect.p_obs >= THRESHOLD > probability
+            met = probability >= THRESHOLD
+            aspects.append(
+                aspect.model_copy(
+                    update={
+                        "current_probability": probability,
+                        "retest_due": due,
+                        "attainment": "met" if met else "needs_strengthening",
+                        "reasons": [
+                            "retest_due" if due else "threshold_met" if met else "below_threshold"
+                        ],
+                    }
+                )
+            )
+        summary = _combine(aspects)
+        values = [a.current_probability for a in aspects if a.current_probability is not None]
+        mean = sum(values, Decimal(0)) / len(values) if len(values) == len(aspects) else None
+        if mean is not None and any(a.attainment != "unknown" for a in aspects):
+            summary = summary.model_copy(
+                update={"attainment": "met" if mean >= THRESHOLD else "needs_strengthening"}
+            )
+        items.append(
+            item.model_copy(
+                update={**summary.model_dump(), "aspects": aspects, "current_probability": mean}
+            )
+        )
+    return GoalDecision(**_combine(items).model_dump(), items=items)
+
+
 def derive_target(
     items: Sequence[GoalItem],
     gaps: Mapping[GoalKey, Sequence[str]],
     snapshot: Mapping[BeliefKey, Observation],
+    *,
+    as_of: datetime | None = None,
 ) -> GoalDecision:
     """按已保存的判断推导目标达成情况，不重评作答或更新概率。"""
     result: list[ItemDecision] = []
@@ -184,4 +245,4 @@ def derive_target(
                 aspects=task_aspects,
             )
         )
-    return GoalDecision(**_combine(result).model_dump(), items=result)
+    return current_mastery(GoalDecision(**_combine(result).model_dump(), items=result), as_of)

@@ -1,12 +1,17 @@
 """已存题目按固定 Task、方法、用途和学生接触事实筛选。"""
 
 from datetime import UTC, datetime
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
-from deermind.abstractions.events import Ref
+from deermind.abstractions.events import EventPayload, InlineContent, PreparedEvents, Ref
 from deermind.abstractions.task_supply import TaskSupplyRequested
+from deermind.bootstrap.events import event_store
+from deermind.foundation.system.events.attachments import FactAttachments
+from deermind.spaces.domain import supply_facts
+from deermind.spaces.domain.bank_queries import BankSupplyUnit
 from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
@@ -16,8 +21,19 @@ from deermind.spaces.domain.generated_tasks import (
     accepted_numbers,
     materialize,
 )
+from deermind.spaces.domain.item_bank import facts as bank_facts
+from deermind.spaces.domain.item_bank.public import GeneratedOrigin
 from deermind.spaces.domain.public import InstanceView
-from deermind.spaces.domain.supply_generation import Basis, verified_questions
+from deermind.spaces.domain.supply_generation import (
+    Basis,
+    GenerateSupply,
+    bind_review_lines,
+    coverage_passes,
+    question_lines,
+    review_snapshot,
+    reviewed_bank,
+    verified_questions,
+)
 from deermind.spaces.domain.supply_selection import select_instances
 from deermind.spaces.interaction.task_facts import assessment_conditions
 from pydantic import JsonValue
@@ -168,6 +184,93 @@ class TaskSupplyTests(TestCase):
             accepted_numbers(QualityChecks(checks=[*checks.checks, checks.checks[0]]), 2), []
         )
 
+    def test_runtime_checks_only_accept_requirements_observable_in_this_unit(self) -> None:
+        unit = BankSupplyUnit(
+            item_id=SCOPE,
+            item_version=2,
+            unit_key="first",
+            title="平均分",
+            statement="半块饼分成三份。",
+            prompt="画图，并算出每份大小。",
+            answer_basis="1/6",
+            solution="每份 1/6。",
+            generated_from=None,
+        )
+        claim = Ref(owner="evaluation", type="claim", id=str(SCOPE), revision=1, path="independent")
+        basis = Basis(
+            scope_id=SCOPE,
+            trigger_event_id=SCOPE,
+            requested=request().model_copy(update={"course_id": SCOPE, "claim_aspects": [claim]}),
+            task=instance(1).content.task_ref,
+            methods=[],
+            existing=[],
+            remaining=1,
+            task_text={"requirements": [{"id": "r1"}, {"id": "r2"}]},
+            method_text=[],
+            seen_statements=[],
+            bank_units=[unit],
+        )
+        first, second = question_lines(unit.question_text())
+        result = QuestionCheck(
+            question_number=1,
+            judgment="pass",
+            reason="题面要求两项产出",
+            coverage={"r1": [second], "r2": [first, second]},
+        )
+        short = result.model_copy(update={"coverage": {"r1": ["L2"], "r2": ["L1", "L2"]}})
+        checked = bind_review_lines(QualityChecks(checks=[short]), [unit.question_text()])
+        self.assertEqual(checked.checks, [result])
+        self.assertFalse(coverage_passes(basis, checked.checks[0], unit.question_text() + "已换题"))
+        self.assertEqual(reviewed_bank(basis, QualityChecks(checks=[result])), [(unit, result)])
+        self.assertEqual(
+            review_snapshot(basis, result, unit.question_text())["coverage"],
+            {"r1": "画图，并算出每份大小。", "r2": "半块饼分成三份。 … 画图，并算出每份大小。"},
+        )
+        self.assertFalse(coverage_passes(basis, result, unit.question_text() + "材料变更"))
+        for quotes in (
+            {"r1": [second]},
+            {"r1": [second], "r2": ["L3-bad"]},
+            {"r1": [], "r2": [first]},
+        ):
+            self.assertFalse(
+                coverage_passes(
+                    basis, result.model_copy(update={"coverage": quotes}), unit.question_text()
+                )
+            )
+        for aspect in ("transfer", "understanding"):
+            req = basis.requested.model_copy(
+                update={"claim_aspects": [claim.model_copy(update={"path": aspect})]}
+            )
+            fixed = basis.model_copy(
+                update={
+                    "requested": req,
+                    "task_text": {
+                        **basis.task_text,
+                        "assessment_requirements": {
+                            "understanding": "解释机制",
+                            "transfer": "改变关系",
+                        },
+                    },
+                }
+            )
+            context = fixed.question_context()
+            task_text = context["task_text"]
+            assert isinstance(task_text, dict)
+            self.assertEqual(
+                task_text["assessment_requirements"],
+                {aspect: "解释机制" if aspect == "understanding" else "改变关系"},
+            )
+            self.assertEqual("requirements" in task_text, aspect != "understanding")
+            self.assertFalse(coverage_passes(fixed, result, unit.question_text()))
+            quotes = (
+                {**result.coverage, aspect: [first]} if aspect == "transfer" else {aspect: [first]}
+            )
+            self.assertTrue(
+                coverage_passes(
+                    fixed, result.model_copy(update={"coverage": quotes}), unit.question_text()
+                )
+            )
+
     def test_one_missing_question_takes_first_verified_unseen_from_larger_batch(self) -> None:
         task = instance(10).content.task_ref
         old = GeneratedQuestion(
@@ -198,6 +301,10 @@ class TaskSupplyTests(TestCase):
             seen_statements=[canonical_json(old_statement.model_dump(mode="json"))],
         )
         self.assertEqual(verified_questions(basis, batch, checks), ([], [next_one]))
+        self.assertEqual(verified_questions(basis, batch, checks, banked={"求乙"}), ([], [extra]))
+        self.assertEqual(
+            verified_questions(basis, batch, checks, banked={"求乙", "求丙"}), ([], [])
+        )
 
     def test_generation_cannot_choose_method_outside_fixed_request(self) -> None:
         original = instance(20).content
@@ -244,3 +351,79 @@ class TaskSupplyTests(TestCase):
             self.assertEqual(selected, [])
             assert unfilled is not None
             self.assertEqual(unfilled.reason, reason)
+
+
+class GeneratedIntakeTests(IsolatedAsyncioTestCase):
+    async def test_first_issue_stores_pending_item_and_original_use_in_one_event_batch(
+        self,
+    ) -> None:
+        course, check = UUID(int=24), UUID(int=25)
+        events, sources = event_store(), AsyncMock()
+        generation = GenerateSupply(
+            MagicMock(), events, FactAttachments(Mock(), Mock()), "test", None, sources
+        )
+        basis = Basis(
+            scope_id=SCOPE,
+            trigger_event_id=UUID(int=26),
+            task=instance(10).content.task_ref,
+            methods=[],
+            existing=[],
+            requested=request().model_copy(update={"course_id": course}),
+            remaining=1,
+            task_text={},
+            method_text=[],
+            seen_statements=[],
+        )
+        proposal = GeneratedQuestion(
+            title="分巧克力",
+            statement="半块分三份，每份多大？",
+            answer_basis="1/6 块",
+            method_body="1/2 ÷ 3 = 1/6",
+        )
+        run = Mock(execution_id=UUID(int=42))
+        work = Mock(scope_id=SCOPE, input_ref=ref("supply_input", SCOPE), state="running")
+        questions = GeneratedQuestions(questions=[proposal])
+        checks = QualityChecks(
+            checks=[QuestionCheck(question_number=1, judgment="pass", reason="已核对")]
+        )
+        module = "deermind.spaces.domain.supply_generation"
+        with (
+            patch(f"{module}.store.load", return_value=work),
+            patch(f"{module}.store.lock_owned", side_effect=[work, Mock(state="completed")]),
+            patch(f"{module}.store.active"),
+            patch(f"{module}.commands.complete") as completed,
+            patch(f"{module}.previously_banked_statements", return_value=set()),
+            patch(f"{module}.lock_scope_sequence", return_value=0),
+            patch.object(generation, "_basis", return_value=basis),
+            patch.object(events, "append", return_value=[]) as append,
+        ):
+            await generation.save(run, questions, checks, check)
+            await generation.save(run, questions, checks, check)
+            sources.domain.assert_awaited_once()
+            append.assert_awaited_once()
+            completed.assert_awaited_once()
+            assert append.await_args is not None
+            prepared = append.await_args.args[2]
+            assert isinstance(prepared, PreparedEvents)
+        checked, queued, supplied = prepared.drafts
+        self.assertEqual(
+            (checked.event_type, queued.event_type), (supply_facts.CHECKED, bank_facts.EVENT)
+        )
+        self.assertEqual((queued.scope_id, supplied.scope_id), (course, SCOPE))
+        record = EventPayload.model_validate_json(canonical_json(queued.payload)).records[0]
+        assert isinstance(record.content, InlineContent)
+        pending = bank_facts.BankChange.model_validate_json(canonical_json(record.content.value))
+        assert pending.content is not None and isinstance(pending.content.source, GeneratedOrigin)
+        self.assertEqual((pending.status, pending.selected_version), ("draft", None))
+        self.assertEqual(pending.content.statement, proposal.statement)
+        self.assertEqual(pending.content.units[0].answer_basis, proposal.answer_basis)
+        self.assertEqual(pending.content.solutions[0].content, proposal.method_body)
+        result = EventPayload.model_validate_json(
+            canonical_json({"records": supplied.payload["records"]})
+        ).records[0]
+        assert isinstance(result.content, InlineContent)
+        batch = supply_facts.SupplyBatch.model_validate_json(canonical_json(result.content.value))
+        (item,) = batch.items
+        self.assertEqual(item.source, "generated")
+        self.assertEqual(str(pending.item_id), item.task_instance_ref.id)
+        self.assertEqual(str(pending.content.source.check_id), item.use_check_ref.id)

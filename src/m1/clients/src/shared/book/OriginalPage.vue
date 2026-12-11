@@ -5,7 +5,12 @@ const { Action, Choice } = useClientControls();
 import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { BookSession, BookTypes } from './editions';
-const props = defineProps<{ pages: BookTypes['BookPage'][]; url: string; session: BookSession }>();
+const props = defineProps<{
+  pages: BookTypes['BookPage'][];
+  url: string;
+  session: BookSession;
+  highlight?: [number, number, number, number];
+}>();
 const pageId = defineModel<string>({ required: true });
 const image = ref(''),
   error = ref('');
@@ -79,8 +84,19 @@ function move(by: number) {
       </Action>
     </div>
     <a v-if="image" :href="image" target="_blank" rel="noopener" title="打开原图"
-      ><img :src="image" alt="所选教材原页"
-    /></a>
+      ><img :src="image" alt="所选教材原页" />
+      <span
+        v-if="highlight"
+        aria-label="所选节点的原图位置"
+        class="source-mark"
+        :style="{
+          left: highlight[0] / 10 + '%',
+          top: highlight[1] / 10 + '%',
+          width: (highlight[2] - highlight[0]) / 10 + '%',
+          height: (highlight[3] - highlight[1]) / 10 + '%',
+        }"
+      ></span>
+    </a>
     <p v-else role="status">{{ error || (pages.length ? '正在读取原页…' : '尚无原页') }}</p>
   </section>
 </template>
@@ -107,5 +123,15 @@ function move(by: number) {
 }
 .original-view {
   min-width: 0;
+}
+.original-view a {
+  display: block;
+  position: relative;
+}
+.source-mark {
+  position: absolute;
+  outline: 2px solid #a26413;
+  background: #edaa2612;
+  pointer-events: none;
 }
 </style>

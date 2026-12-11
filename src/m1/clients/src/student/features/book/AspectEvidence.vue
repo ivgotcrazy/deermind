@@ -119,9 +119,12 @@ watch(
           .filter(Boolean)
           .join(' · ')
       }}</small>
-      <small v-if="row.detail.task_instance_ref?.version"
-        >题目版本 v{{ row.detail.task_instance_ref.version }}</small
+      <strong
+        v-if="row.detail.verdict === 'positive' || row.detail.verdict === 'negative'"
+        class="observation"
       >
+        {{ row.detail.verdict === 'positive' ? '本次作答符合要求' : '本次作答还需加强' }}
+      </strong>
       <p>{{ row.detail.reason }}</p>
       <blockquote v-for="(span, i) in row.detail.source_spans" :key="i">
         {{ span.quote }}
@@ -163,6 +166,10 @@ article + article {
 }
 .evidence p {
   margin: 0.35rem 0;
+}
+.observation {
+  display: block;
+  margin-top: 0.2rem;
 }
 blockquote {
   margin: 0.65rem 0;

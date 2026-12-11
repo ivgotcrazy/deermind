@@ -68,6 +68,7 @@ def assessment_conditions(
         ],
         "answer_basis": answer_basis,
         "use_check_ref": supplied.use_check_ref.model_dump(mode="json"),
+        "verified_aspect": supplied.verified_aspect,
     }
 
 
