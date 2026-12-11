@@ -2,6 +2,17 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 
+// 标题与详情会按本版原页格式化，用核对项自身的身份定位，再检查展开内容。
+async function openReview(scope, key) {
+  const card = scope.locator('[data-review-key="' + key + '"]');
+  const toggle = card.locator('.review-title');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const detail = card.locator('p.detail');
+  await detail.waitFor({ state: 'visible' });
+  assert((await detail.innerText()).trim(), '核对说明不可为空');
+  return card;
+}
+
 async function run() {
   const {
     M1_REVIEW_BOOK: book,
@@ -35,12 +46,57 @@ async function run() {
     await page.goto(url);
     const before = await version();
     const pending = before.reviews.filter((r) => r.kind !== 'note' && !r.resolution);
+    // 即便没有任何任务入选，也必须能找到整体缺口。这里只打开补建草稿，取消后不可写入。
+    const global = pending.filter(
+      (r) => !(r.task_keys || []).some((k) => before.teaching.tasks.some((t) => t.key === k)),
+    );
+    if (global.length) {
+      const toggle = page.getByRole('button', { name: /模型整体待核对/ });
+      for (const name of ['任务', '知识']) {
+        await page.getByRole('tab', { name, exact: true }).click();
+        await toggle.waitFor();
+      }
+      await toggle.click();
+      const group = page.getByRole('region', { name: '模型整体事项' });
+      const tree = await read(before.tree_id);
+      for (const review of global) {
+        const item = await openReview(group, review.key);
+        if (review.kind === 'item')
+          await item.getByRole('link', { name: /查看这处原文的题目/ }).waitFor();
+        if (!review.title.startsWith('核对教学覆盖') || review.kind !== 'model') {
+          assert.equal(await item.getByRole('button', { name: /补建/ }).count(), 0);
+          continue;
+        }
+        const hasSource = tree.nodes.some(
+          (n) =>
+            review.node_ids.includes(n.node_id) &&
+            Object.keys(n.content ?? {}).length &&
+            !['book', 'unit', 'chapter', 'section', 'group', 'heading'].includes(n.node_kind),
+        );
+        if (before.status === 'draft' && !review.task_keys.length && hasSource) {
+          for (const name of ['补建知识任务', '补建应用任务']) {
+            await item.getByRole('button', { name }).click();
+            const form = page.locator('.task-drawer');
+            await form.getByLabel('任务描述', { exact: true }).waitFor();
+            await form.getByRole('button', { name: '取消', exact: true }).click();
+            await form.waitFor({ state: 'hidden' });
+          }
+        }
+      }
+      await toggle.click();
+      assert.equal((await version()).revision, before.revision);
+      assert.deepEqual(errors, []);
+    }
     const task = before.teaching.tasks.find((t) =>
       pending.some((r) => r.task_keys?.includes(t.key)),
     );
     if (!task) {
       assert(!fixture, '写入验收需要一个带核对项的任务');
       const first = before.teaching.tasks[0];
+      if (!first && global.length) {
+        console.log(JSON.stringify({ model, globalReviews: global.length, tasks: 0 }));
+        return;
+      }
       assert(first);
       await page.getByRole('tab', { name: '任务', exact: true }).click();
       await page
@@ -75,8 +131,7 @@ async function run() {
     const row = page.locator('[data-task-key="' + task.key + '"]');
     await row.getByRole('button', { name: /待核对/ }).click();
     const drawer = page.getByRole('dialog', { name: task.name, exact: true });
-    const card = drawer.locator('[data-review-key="' + subject.key + '"]');
-    await card.getByText(subject.detail, { exact: true }).waitFor();
+    const card = await openReview(drawer, subject.key);
     await drawer.getByRole('heading', { name: '任务描述' }).waitFor();
     await drawer.getByRole('heading', { name: '完成要求' }).waitFor();
     if (subject.node_ids?.length) {
@@ -115,18 +170,6 @@ async function run() {
     } else assert.equal((await version()).revision, before.revision);
     await page.keyboard.press('Escape');
     await drawer.waitFor({ state: 'hidden' });
-    const global = pending.find(
-      (r) => !(r.task_keys || []).some((k) => before.teaching.tasks.some((t) => t.key === k)),
-    );
-    if (global) {
-      await page.getByRole('button', { name: /模型整体待核对/ }).click();
-      const group = page.getByRole('region', { name: '模型整体事项' });
-      const item = group.locator('[data-review-key="' + global.key + '"]');
-      await item.getByRole('button', { name: global.title, exact: true }).click();
-      await item.getByText(global.detail, { exact: true }).waitFor();
-      if (global.kind === 'item')
-        await item.getByRole('link', { name: /查看这处原文的题目/ }).waitFor();
-    }
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ model, pending: pending.length, writeTest: fixture === model }));
   } finally {

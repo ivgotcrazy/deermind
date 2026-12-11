@@ -1,5 +1,5 @@
 /** 为任务编辑器补齐空集合，写命令仅提交任务定义、评估要求和必备先修。 */
-import type { BookTypes } from '../../../shared/book/editions';
+import { sectionOf, type BookTypes, type Node } from '../../../shared/book/editions';
 
 export type Task = BookTypes['ModelTask'] & {
   requirements: NonNullable<BookTypes['ModelTask']['requirements']>;
@@ -12,6 +12,56 @@ export type Model = {
   tasks: Task[];
 };
 export type Selection = { kind: 'knowledge' | 'tasks'; key: string };
+export type TaskSources = Pick<Task, 'chapter_id' | 'source_nodes' | 'reuse_nodes'>;
+
+/** 提纲以外的教学点共用一个默认标题，折叠时用首个可定位的教材出处区分。 */
+export function reviewTitle(
+  title: string,
+  ids: string[],
+  sourceName: (id: string) => string | undefined,
+) {
+  if (title === '核对教学覆盖 · 教材中的其他教学内容') {
+    for (const id of ids) {
+      const label = sourceName(id);
+      if (label) return '核对教学覆盖 · ' + label;
+    }
+  }
+  return title;
+}
+
+/** 只展开本版已知的独立标识，保留数学环境和算式中的同名变量。 */
+export function formatEvidence(text: string, labels: ReadonlyMap<string, string>) {
+  const tokens = /\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\b[A-Za-z_]\w*\b/g;
+  const operator = /[=+\-*/÷×<>≤≥^{}]/;
+  return text.replace(tokens, (word, index: number) => {
+    const label = labels.get(word);
+    if (!label) return word === 'peers' ? '本版其他候选' : word;
+    const left = text.slice(0, index).trimEnd().at(-1) ?? '';
+    const right = text.slice(index + word.length).trimStart()[0] ?? '';
+    return operator.test(left) || operator.test(right) ? word : '「' + label + '」';
+  });
+}
+
+/** 核对项可能同时引用目录和多节正文。第一处可定位正文定主章节，其余章节仅作复用。 */
+export function coverageSources(nodes: Node[], ids: string[]): TaskSources | undefined {
+  const byId = new Map(nodes.map((node) => [node.node_id, node]));
+  let result: TaskSources | undefined;
+  for (const id of new Set(ids)) {
+    const node = byId.get(id);
+    if (
+      !node?.content ||
+      !Object.keys(node.content).length ||
+      ['book', 'unit', 'chapter', 'section', 'heading', 'group'].includes(node.node_kind)
+    )
+      continue;
+    const chapter = sectionOf(nodes, id);
+    if (!chapter) continue;
+    result ??= { chapter_id: chapter, source_nodes: [], reuse_nodes: [] };
+    if (chapter === result.chapter_id) result.source_nodes.push(id);
+    else result.reuse_nodes.push(id);
+  }
+  return result;
+}
 
 export function forEditing(model: BookTypes['TeachingModel']): Model {
   return {

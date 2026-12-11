@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:course-bank-review-11
-  client: deermind/client:course-bank-review-10
+  server: deermind/server:admission-fixed-1212-3
+  client: deermind/client:admission-fixed-1212-1
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files

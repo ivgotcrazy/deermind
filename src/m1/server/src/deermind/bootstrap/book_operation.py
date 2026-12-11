@@ -16,6 +16,7 @@ from deermind.infrastructure.files.originals import render_original_page
 from deermind.infrastructure.files.page_ink import include_margin_labels, include_side_captions
 from deermind.product.materials import knowledge_admission as admission
 from deermind.product.materials import task_admission as task_rules
+from deermind.product.materials import teaching_coverage as coverage
 from deermind.product.materials.assistant import MaterialAssistant
 from deermind.product.materials.edition_proposals import (
     InitialPageOutline,
@@ -83,34 +84,38 @@ def purpose(
 
 # 初识沿用原有传输结构，已受理执行可以继续使用它固定的提示词和候选。
 OUTLINE = replace(
-    purpose("book_outline", PageOutline, prompt_version=8, schema_version=5),
+    purpose("book_outline", PageOutline, prompt_version=9, schema_version=5),
     output=InitialPageOutline,
 )
-PAGE_REVIEW = purpose("book_page_review", PageReading, prompt_version=9, schema_version=5)
-PAGE_PROOF = purpose("book_page_proof", PageProof, prompt_version=6, schema_version=3)
+PAGE_REVIEW = purpose("book_page_review", PageReading, prompt_version=11, schema_version=5)
+PAGE_PROOF = purpose("book_page_proof", PageProof, prompt_version=7, schema_version=3)
 SOURCE_INVENTORY = purpose(
-    "book_source_inventory", PageInventory, prompt_version=4, schema_version=2
+    "book_source_inventory", PageInventory, prompt_version=5, schema_version=2
 )
-SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=3, schema_version=2)
-SOURCE_CROPS = purpose("book_source_crops", CropReadings)
-TEACHING = purpose("book_teaching", PairedTeachingBatch, prompt_version=11, schema_version=5)
-UNIT_EVIDENCE = purpose("book_unit_evidence", TeachingEvidence)
-UNIT_OUTLINE = purpose("book_unit_outline", UnitOutline)
-UNIT_DRAFT = purpose("book_unit_draft", UnitDraft, prompt_version=6, schema_version=2)
-UNIT_REVIEW = purpose("book_unit_review", UnitReview, prompt_version=3, schema_version=2)
-UNIT_AMEND = purpose("book_unit_amend", UnitAmendments, prompt_version=3, schema_version=2)
+SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=4, schema_version=2)
+SOURCE_CROPS = purpose("book_source_crops", CropReadings, prompt_version=2)
+TEACHING = purpose("book_teaching", PairedTeachingBatch, prompt_version=12, schema_version=5)
+UNIT_EVIDENCE = purpose("book_unit_evidence", TeachingEvidence, prompt_version=2)
+UNIT_OUTLINE = purpose("book_unit_outline", UnitOutline, prompt_version=4)
+UNIT_DRAFT = purpose("book_unit_draft", UnitDraft, prompt_version=9, schema_version=2)
+UNIT_REVIEW = purpose("book_unit_review", UnitReview, prompt_version=4, schema_version=2)
+UNIT_AMEND = purpose("book_unit_amend", UnitAmendments, prompt_version=6, schema_version=2)
+LEGACY_KC_CATALOG = purpose(
+    "book_kc_catalog", admission.BoundaryCatalog, prompt_version=6, schema_version=2
+)
 KC_CATALOG = purpose(
-    "book_kc_catalog", admission.BoundaryCatalog, prompt_version=2, schema_version=2
+    "book_kc_catalog", admission.FocusedCatalog, prompt_version=7, schema_version=3
 )
-KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch)
-TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=4)
-ITEM_MATCH = purpose("book_item_match", ItemMatchBatch, prompt_version=4)
+KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch, prompt_version=6)
+TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=8)
+UNIT_COVERAGE = purpose("book_unit_coverage", coverage.Audit, prompt_version=3)
+ITEM_MATCH = purpose("book_item_match", ItemMatchBatch, prompt_version=5)
 ITEM_MATCH_CHECK = purpose(
-    "book_item_match_check", TargetCheckBatch, prompt_version=5, schema_version=3
+    "book_item_match_check", TargetCheckBatch, prompt_version=6, schema_version=3
 )
 
 
-ASSESS = purpose("book_assessment", AssessmentBatch, prompt_version=4, schema_version=2)
+ASSESS = purpose("book_assessment", AssessmentBatch, prompt_version=5, schema_version=2)
 
 
 async def read_source_page(assistant: MaterialAssistant, page: dict[str, JsonValue]) -> bytes:
@@ -179,6 +184,7 @@ class EditionInput(FactModel):
     review_page: bool = False
     proof_page: bool = False
     check_page: bool = False
+    finish_only: bool = False
 
 
 class EditionActivities:
@@ -207,6 +213,7 @@ class EditionActivities:
         check_tasks: bool = False,
         sample_limit: int | None = None,
         compact_review: bool = False,
+        check_coverage: bool = False,
     ) -> str:
         """按冻结的调用顺序恢复证据、初稿和复核结果，避免重跑已完成的章节。"""
         plans = unit_plans(source.nodes, with_outline=with_outline)
@@ -214,7 +221,7 @@ class EditionActivities:
             raise ValueError("教材内容缺少可提炼的教学章节。")
         if check_knowledge and offset > plans[-1].review:
             return await self.admission_input(
-                run, source, plans, offset, prior or "", sample_limit, check_tasks
+                run, source, plans, offset, prior or "", sample_limit, check_tasks, check_coverage
             )
         position, plan = next((i, p) for i, p in enumerate(plans) if p.start <= offset <= p.review)
         labels = node_labels(source.nodes)
@@ -347,6 +354,7 @@ class EditionActivities:
         prior: str,
         sample_limit: int | None,
         check_tasks: bool = False,
+        check_coverage: bool = False,
     ) -> str:
         """前序结果已经留存。两轮判断各自读取教材，不向复核者披露首轮结论。"""
         keys = prior.split(",")
@@ -381,11 +389,22 @@ class EditionActivities:
                 for t in drafts[unit].tasks
                 if t.knowledge
             ]
+            # 只比较同一轮已复核的前序草稿。前序原文单列，不能当作本单元的新授依据。
+            earlier: list[JsonValue] = []
+            for i, previous in enumerate(drafts[:unit]):
+                excerpts = admission.unit_text(plans[i], labels)
+                for t in previous.tasks:
+                    if t.knowledge:
+                        cited = [n for n in t.source_nodes if n in excerpts][:2]
+                        peer: dict[str, JsonValue] = t.knowledge.model_dump(mode="json")
+                        peer["source_nodes"] = [*cited]
+                        peer["excerpts"] = {n: excerpts[n] for n in cited}
+                        earlier.append(peer)
+            payload["earlier"] = earlier
             following = offset + 1
         else:
             catalogs = [
-                admission.BoundaryCatalog.model_validate(await saved(base + i))
-                for i in range(len(plans))
+                admission.BoundaryCatalog.read(await saved(base + i)) for i in range(len(plans))
             ]
             by_unit = [
                 admission.candidates(
@@ -399,6 +418,36 @@ class EditionActivities:
             ordered = admission.schedule(by_unit)
             step = offset - base - len(plans)
             task_batches = task_rules.schedule(drafts) if check_tasks else []
+            # 两轮任务判断只产生核对项，不更改任务定义。按落库时相同的知识裁决计算保留集。
+            task_start = base + len(plans) + 2 * len(ordered)
+            coverage_start = task_start + 2 * len(task_batches)
+            if check_coverage and offset >= coverage_start:
+                unit = offset - coverage_start
+                ids = {label: node for node, label in labels.items()}
+                proposals: list[TeachingModelBatch] = [d.resolve(ids) for d in drafts]
+                try:
+                    teaching, reviews = assemble_teaching_draft(
+                        run.execution_id, proposals, source.nodes, [p.chapters() for p in plans]
+                    )
+                except RequestError:
+                    # 无法组装时跳过收费复核，由原收尾步骤回读同批候选并保存具体原因。
+                    return EditionInput(
+                        purpose=UNIT_COVERAGE.name, prompt="", next_offset=None, finish_only=True
+                    ).model_dump_json()
+                rounds = [
+                    admission.JudgmentBatch.model_validate(await saved(i))
+                    for i in range(base + len(plans), task_start)
+                ]
+                retained, _, _ = admission.finalize(
+                    run.execution_id, teaching, reviews, by_unit, plans, labels, rounds, catalogs
+                )
+                outline = UnitOutline.model_validate(await saved(plans[unit].evidence_end))
+                points = coverage.targets(outline, drafts[unit], retained)
+                return EditionInput(
+                    purpose=UNIT_COVERAGE.name,
+                    prompt=canonical_json(coverage.payload(points, retained, plans[unit], labels)),
+                    next_offset=offset + 1 if unit + 1 < len(plans) else None,
+                ).model_dump_json()
             if step >= 2 * len(ordered):
                 task_step = step - 2 * len(ordered)
                 unit, subjects = task_batches[task_step // 2]
@@ -430,7 +479,9 @@ class EditionActivities:
                 return EditionInput(
                     purpose=TASK_JUDGE.name,
                     prompt=canonical_json(task_payload),
-                    next_offset=offset + 1 if task_step + 1 < 2 * len(task_batches) else None,
+                    next_offset=offset + 1
+                    if task_step + 1 < 2 * len(task_batches) or check_coverage
+                    else None,
                 ).model_dump_json()
             unit, batch = ordered[step // 2]
             name = KC_JUDGE.name
@@ -458,11 +509,17 @@ class EditionActivities:
                     "字母和文字的差别、换教材例题或换计量单位本身不能算独立性。"
                 )
             payload["peers"] = [
-                r.knowledge.model_dump(mode="json", include={"key", "name", "meaning"})
+                r.knowledge.model_dump(
+                    mode="json", include={"key", "name", "meaning", "applicability"}
+                )
                 for rows in by_unit
                 for r in rows
             ]
-            following = offset + 1 if step + 1 < len(ordered) * 2 or task_batches else None
+            following = (
+                offset + 1
+                if step + 1 < len(ordered) * 2 or task_batches or check_coverage
+                else None
+            )
         payload["source_text"] = admission.unit_text(plans[unit], labels)
         return EditionInput(
             purpose=name, prompt=canonical_json(payload), next_offset=following
@@ -523,6 +580,7 @@ class EditionActivities:
                     with_outline=bool(turn.input.get("unit_outline")),
                     check_knowledge=bool(turn.input.get("knowledge_admission")),
                     check_tasks=bool(turn.input.get("task_admission")),
+                    check_coverage=bool(turn.input.get("teaching_coverage")),
                     compact_review=bool(turn.input.get("compact_unit_review")),
                     sample_limit=int(str(turn.input["boundary_sample_limit"]))
                     if turn.input.get("boundary_sample_limit") is not None
@@ -738,8 +796,7 @@ class EditionActivities:
                         raise ValueError("逐项知识提炼缺少单元来源。")
                     base = plans[-1].review + 1
                     catalogs = [
-                        admission.BoundaryCatalog.model_validate(values[base + i])
-                        for i in range(len(plans))
+                        admission.BoundaryCatalog.read(values[base + i]) for i in range(len(plans))
                     ]
                     by_unit = [
                         admission.candidates(
@@ -768,6 +825,7 @@ class EditionActivities:
                         catalogs,
                     )
                     if turn.input.get("task_admission"):
+                        coverage_start = task_start + 2 * len(task_rules.schedule(drafts))
                         task_admission, findings = task_rules.finalize(
                             turn.request_ref,
                             teaching,
@@ -776,10 +834,34 @@ class EditionActivities:
                             node_labels(source.nodes),
                             [
                                 task_rules.TaskJudgments.model_validate(v)
-                                for v in values[task_start:]
+                                for v in values[task_start:coverage_start]
                             ],
                         )
                         reviews.extend(findings)
+                        if turn.input.get("teaching_coverage"):
+                            audits_by_unit = values[coverage_start:]
+                            if len(audits_by_unit) != len(plans):
+                                raise ValueError("单元覆盖复核未完成。")
+                            labels = node_labels(source.nodes)
+                            for plan, draft, data in zip(
+                                plans, drafts, audits_by_unit, strict=True
+                            ):
+                                outline = UnitOutline.model_validate(values[plan.evidence_end])
+                                points = coverage.targets(outline, draft, teaching)
+                                sources = {
+                                    labels[n.node_id]: n.node_id
+                                    for ns in plan.chapters().values()
+                                    for n in ns
+                                }
+                                reviews.extend(
+                                    coverage.reviews(
+                                        turn.request_ref,
+                                        points,
+                                        sources,
+                                        teaching,
+                                        coverage.Audit.model_validate(data),
+                                    )
+                                )
             except RequestError as exc:
                 await self.assistant.finish(
                     run, None, [], f"提炼关系需重新核对：{exc.message}", "needs_input", []

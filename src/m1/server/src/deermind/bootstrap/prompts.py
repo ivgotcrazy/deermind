@@ -14,6 +14,7 @@ from deermind.bootstrap.book_operation import (
     SOURCE_INVENTORY,
     TASK_JUDGE,
     UNIT_AMEND,
+    UNIT_COVERAGE,
     UNIT_DRAFT,
     UNIT_EVIDENCE,
     UNIT_OUTLINE,
@@ -29,42 +30,47 @@ from deermind.bootstrap.supply_operation import CHECK, GENERATE
 from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
 
 
-def configure_prompts() -> PromptLibrary:
+def prompt_sources() -> list[PromptSource]:
     """登记用途允许读取的提示词来源和片段，供固定版本的工作恢复。"""
-    return PromptLibrary(
-        [
-            PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),
-            PromptSource("deermind.product.materials", OUTLINE.prompt_ref),
-            PromptSource("deermind.product.materials", PAGE_REVIEW.prompt_ref),
-            PromptSource("deermind.product.materials", PAGE_PROOF.prompt_ref),
-            PromptSource("deermind.product.materials", SOURCE_INVENTORY.prompt_ref),
-            PromptSource("deermind.product.materials", SOURCE_COMPARE.prompt_ref),
-            PromptSource("deermind.product.materials", SOURCE_CROPS.prompt_ref),
-            PromptSource("deermind.product.materials", BOOK_TEACHING.prompt_ref),
-            PromptSource("deermind.product.materials", UNIT_EVIDENCE.prompt_ref),
-            PromptSource("deermind.product.materials", UNIT_OUTLINE.prompt_ref),
-            PromptSource("deermind.product.materials", UNIT_DRAFT.prompt_ref),
-            PromptSource("deermind.product.materials", UNIT_AMEND.prompt_ref),
-            PromptSource("deermind.product.materials", UNIT_REVIEW.prompt_ref),
-            PromptSource("deermind.product.materials", KC_CATALOG.prompt_ref),
-            PromptSource("deermind.product.materials", KC_JUDGE.prompt_ref),
-            PromptSource("deermind.product.materials", TASK_JUDGE.prompt_ref),
-            PromptSource("deermind.product.materials", ITEM_MATCH.prompt_ref),
-            PromptSource("deermind.product.materials", ITEM_MATCH_CHECK.prompt_ref),
-            PromptSource("deermind.spaces.evaluation", ASSESS.prompt_ref),
-            PromptSource(
-                "deermind.spaces.domain",
-                ANALYSIS.prompt_ref,
-                ("instructions", "extract", "compare"),
-            ),
-            PromptSource("deermind.spaces.domain", GENERATE.prompt_ref),
-            PromptSource("deermind.spaces.domain", CHECK.prompt_ref),
-            PromptSource(
-                "deermind.spaces.interaction",
-                CONVERSATION.prompt_ref,
-                ("instructions", "after_round", "after_evaluation", "summary", "check_teaching"),
-            ),
-            PromptSource("deermind.spaces.evaluation", SUBMISSION.prompt_ref),
-            PromptSource("deermind.spaces.evaluation", TEACHING.prompt_ref),
-        ]
-    )
+    return [
+        PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),
+        PromptSource("deermind.product.materials", OUTLINE.prompt_ref),
+        PromptSource("deermind.product.materials", PAGE_REVIEW.prompt_ref),
+        PromptSource("deermind.product.materials", PAGE_PROOF.prompt_ref),
+        PromptSource("deermind.product.materials", SOURCE_INVENTORY.prompt_ref),
+        PromptSource("deermind.product.materials", SOURCE_COMPARE.prompt_ref),
+        PromptSource("deermind.product.materials", SOURCE_CROPS.prompt_ref),
+        PromptSource("deermind.product.materials", BOOK_TEACHING.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_EVIDENCE.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_OUTLINE.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_DRAFT.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_AMEND.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_REVIEW.prompt_ref),
+        PromptSource("deermind.product.materials", KC_CATALOG.prompt_ref),
+        PromptSource("deermind.product.materials", KC_JUDGE.prompt_ref),
+        PromptSource("deermind.product.materials", TASK_JUDGE.prompt_ref),
+        PromptSource("deermind.product.materials", UNIT_COVERAGE.prompt_ref),
+        PromptSource("deermind.product.materials", ITEM_MATCH.prompt_ref),
+        PromptSource("deermind.product.materials", ITEM_MATCH_CHECK.prompt_ref),
+        PromptSource("deermind.spaces.evaluation", ASSESS.prompt_ref),
+        PromptSource(
+            "deermind.spaces.domain",
+            ANALYSIS.prompt_ref,
+            ("instructions", "extract", "compare"),
+            paragraphs_from=6,
+        ),
+        PromptSource("deermind.spaces.domain", GENERATE.prompt_ref),
+        PromptSource("deermind.spaces.domain", CHECK.prompt_ref),
+        PromptSource(
+            "deermind.spaces.interaction",
+            CONVERSATION.prompt_ref,
+            ("instructions", "after_round", "after_evaluation", "summary", "check_teaching"),
+            paragraphs_from=26,
+        ),
+        PromptSource("deermind.spaces.evaluation", SUBMISSION.prompt_ref),
+        PromptSource("deermind.spaces.evaluation", TEACHING.prompt_ref),
+    ]
+
+
+def configure_prompts() -> PromptLibrary:
+    return PromptLibrary(prompt_sources())

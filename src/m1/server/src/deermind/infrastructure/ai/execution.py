@@ -66,6 +66,7 @@ async def execute_ai_task(
     incoming: CallInput | PromptCallInput,
     *,
     user_content: Sequence[UserContent] | None = None,
+    prior_schemas: Mapping[str, Agent[CallHandle, BaseModel]] | None = None,
 ) -> UUID:
     """供Operation Workflow调用；复用已存候选，不重问模型，也不直接保存业务结果。"""
     if not workflow.in_workflow():
@@ -82,6 +83,9 @@ async def execute_ai_task(
     if handle.candidate_ref is not None:
         # 已有可复用候选，直接返回，不重问模型。
         return handle.candidate_ref
+    # 在途执行仍使用受理时固定的输出工具及其 Temporal Activity 名称。
+    if prior_schemas:
+        agent = prior_schemas.get(handle.binding.schema_ref.model_dump_json(), agent)
     seconds = (
         incoming.run.deadline_at - workflow.now()
     ).total_seconds() - handle.budget.finalize_reserve_seconds

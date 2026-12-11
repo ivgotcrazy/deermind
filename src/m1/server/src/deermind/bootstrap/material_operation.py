@@ -25,6 +25,7 @@ from deermind.bootstrap.book_operation import (
     ITEM_MATCH_CHECK,
     KC_CATALOG,
     KC_JUDGE,
+    LEGACY_KC_CATALOG,
     OUTLINE,
     PAGE_PROOF,
     PAGE_REVIEW,
@@ -34,6 +35,7 @@ from deermind.bootstrap.book_operation import (
     TASK_JUDGE,
     TEACHING,
     UNIT_AMEND,
+    UNIT_COVERAGE,
     UNIT_DRAFT,
     UNIT_EVIDENCE,
     UNIT_OUTLINE,
@@ -79,7 +81,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "material_extraction",
     Ref(owner="product", type="ai_purpose", id="material_extraction", version=1),
-    Ref(owner="product", type="prompt", id="material_extraction", version=6),
+    Ref(owner="product", type="prompt", id="material_extraction", version=7),
     Ref(owner="product", type="ai_schema", id="MaterialProposal", version=1),
     MaterialProposal,
 )
@@ -93,7 +95,7 @@ def material_config() -> ExecutionConfig | None:
         # 未显式启用教材抽取模型，返回空配置关闭该路径。
         return None
     config = ExecutionConfig(
-        revision="material-unit-teaching-2-outline-7-review-9-proof-6-source-check-3-match-3-check-3",
+        revision="material-unit-teaching-3-coverage-1",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -145,6 +147,7 @@ def material_config() -> ExecutionConfig | None:
                         KC_CATALOG,
                         KC_JUDGE,
                         TASK_JUDGE,
+                        UNIT_COVERAGE,
                         ITEM_MATCH,
                         ITEM_MATCH_CHECK,
                         ASSESS,
@@ -192,6 +195,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
 
     agent: ClassVar[Agent[CallHandle, BaseModel]]
     book_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
+    prior_catalog_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
 
     async def match_course_item(self, run: RunInput, body: str) -> None:
         prompts = await workflow.execute_activity(
@@ -387,6 +391,8 @@ class MaterialWorkflow(PydanticAIWorkflow):
                     )
                 mode = EditionInput.model_validate_json(variant) if variant else None
                 if mode is not None:
+                    if mode.finish_only:
+                        break
                     outline_path = mode.outline_path
                 if mode and mode.purpose in {
                     TEACHING.name,
@@ -399,6 +405,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                     KC_CATALOG.name,
                     KC_JUDGE.name,
                     TASK_JUDGE.name,
+                    UNIT_COVERAGE.name,
                 }:
                     candidates.append(
                         await execute_ai_task(
@@ -413,6 +420,9 @@ class MaterialWorkflow(PydanticAIWorkflow):
                                 material_refs=[],
                                 tool_grants=[],
                             ),
+                            prior_schemas=self.prior_catalog_agents
+                            if mode.purpose == KC_CATALOG.name
+                            else None,
                         )
                     )
                     if mode.next_offset is None:
@@ -1006,6 +1016,7 @@ def material_activities(
             calls,
             tools,
             model_credential,
+            agent_name="book_kc_catalog_v3" if p == KC_CATALOG else None,
             request_timeout=160
             if p
             in (
@@ -1018,6 +1029,7 @@ def material_activities(
                 KC_CATALOG,
                 KC_JUDGE,
                 TASK_JUDGE,
+                UNIT_COVERAGE,
                 ITEM_MATCH,
                 ITEM_MATCH_CHECK,
             )
@@ -1049,14 +1061,26 @@ def material_activities(
             KC_CATALOG,
             KC_JUDGE,
             TASK_JUDGE,
+            UNIT_COVERAGE,
             ITEM_MATCH,
             ITEM_MATCH_CHECK,
             ASSESS,
         )
     }
+    MaterialWorkflow.prior_catalog_agents = {
+        LEGACY_KC_CATALOG.schema_ref.model_dump_json(): build_agent(
+            LEGACY_KC_CATALOG,
+            calls,
+            tools,
+            model_credential,
+            request_timeout=160,
+            allow_repeated_closers=True,
+        )
+    }
     MaterialWorkflow.__pydantic_ai_agents__ = [
         MaterialWorkflow.agent,
         *MaterialWorkflow.book_agents.values(),
+        *MaterialWorkflow.prior_catalog_agents.values(),
     ]
     ai = AIActivities(
         calls,
@@ -1079,11 +1103,13 @@ def material_activities(
                 KC_CATALOG,
                 KC_JUDGE,
                 TASK_JUDGE,
+                UNIT_COVERAGE,
                 ITEM_MATCH,
                 ITEM_MATCH_CHECK,
                 ASSESS,
             )
         }
+        | {LEGACY_KC_CATALOG.schema_ref.model_dump_json(): LEGACY_KC_CATALOG.output}
         | dict(schemas),
     )
     editions = EditionActivities(service, calls)

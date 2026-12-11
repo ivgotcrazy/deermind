@@ -391,7 +391,9 @@ class MaterialAssistant:
                     plans = unit_plans(source.nodes, with_outline=True)
                     batches = plans[-1].review + 1 if plans else 1
                     # 预算按原文规模预留；双轮判断只对实际候选分批调用。
-                    batches += len(plans) + max(2, len(source.nodes))
+                    batches += 2 * len(plans) + max(
+                        2, len(source.nodes)
+                    )  # 每单元各一次对读和终审。
                     # 整单元复核同时携带单元初稿，格式修复还会附上一份模型输出。
                     # 底座按 UTF-8 字节预留，两份输出均须有空间。
                     input_limit += 2 * 4 * config.budget.max_output_tokens
@@ -446,6 +448,7 @@ class MaterialAssistant:
                     "unit_outline": bool(job and job.action == "extract"),
                     "knowledge_admission": bool(job and job.action == "extract"),
                     "task_admission": bool(job and job.action == "extract"),
+                    "teaching_coverage": bool(job and job.action == "extract"),
                     "compact_unit_review": bool(job and job.action == "extract"),
                     "boundary_sample_limit": BOUNDARY_SAMPLES
                     if job and job.action == "extract"

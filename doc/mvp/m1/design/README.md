@@ -1,6 +1,6 @@
 # M1 必要产品设计
 
-> **版本**：v0.53<br>
+> **版本**：v0.54<br>
 > **文档性质**：M1产品详细规格的分工、共同输出与维护规则<br>
 > **状态**：课程能力与动态供题规则已确认，本批规格待评审<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
@@ -8,7 +8,7 @@
 > **评审记录**：本批文档待用户评审，历次结论见修订记录及决定登记。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
 > **更新日期**：2026-12-11<br>
-> **修订说明**：明确业务、交互、提炼与历史试点各自的维护位置。<br>
+> **修订说明**：同步内容规格版本及筛选后单元覆盖复核入口。<br>
 
 ---
 
@@ -16,7 +16,7 @@
 
 ## 1. 共同输出及唯一维护位置
 
-[能力与题库专项](Capability_Model_and_Item_Bank.md)记录历史方案、反例和取舍。[教材专题](Material_Content_and_Learning_Map.md)负责教材语义与来源。[审核清单](Domain_Model_Revision_Checklist.md#criteria)维护入选标准。
+[能力与题库专项](Capability_Model_and_Item_Bank.md)记录历史方案、反例和取舍。[教材专题](Material_Content_and_Learning_Map.md)负责教材语义与来源。审核清单维护[逐条入选标准](Domain_Model_Revision_Checklist.md#criteria)和[单元覆盖复核](Domain_Model_Revision_Checklist.md#单元覆盖复核)。
 
 | 输出 | 完整维护的内容 | 引用关系与边界 |
 | --- | --- | --- |
@@ -51,7 +51,7 @@
 | 现行规格 | 作用 |
 | --- | --- |
 | [PRD v0.33](../PRD.md) | 课程和学生学习的产品要求 |
-| [内容与模型 v0.33](Content_and_Model_Reference.md) | 任务、用题资格、实时概率和复测规则 |
+| [内容与模型 v0.34](Content_and_Model_Reference.md) | 教材提炼、任务、用题资格、实时概率和复测规则 |
 | [交互规格 v0.32](Interaction_Design.md) | 课程管理、学生实际作答、评价回看与恢复 |
 | [第一单元重建](../../../../src/m1/deploy/environments/local-wsl/evidence/task-assessment/course-bank-rebuild.md) | 本轮真实入口及样本范围，含两端记录 |
 
@@ -97,3 +97,4 @@
 | v0.51 | 2026-12-03 | 将课程独享领域模型和题库的取舍纳入专项目录 |
 | v0.52 | 2026-12-03 | 登记《分数除法》试点，部署记录见专项 §6 |
 | v0.53 | 2026-12-11 | 明确业务、交互、提炼与历史试点各自的维护位置。 |
+| v0.54 | 2026-12-11 | 同步内容规格版本及筛选后单元覆盖复核入口。 |

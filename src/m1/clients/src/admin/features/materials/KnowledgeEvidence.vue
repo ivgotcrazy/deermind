@@ -12,6 +12,21 @@ const props = defineProps<{
 defineEmits<{ source: [id: string] }>();
 const knowledge = computed(() => ('knowledge' in props.record ? props.record : undefined));
 const task = computed(() => ('task' in props.record ? props.record : undefined));
+const expanded = ref(false);
+const concerns = computed(() =>
+  props.audit.criteria.flatMap((criterion) => {
+    const first = props.record.extraction.find((item) => item.code === criterion.code);
+    const second = props.record.review.find((item) => item.code === criterion.code);
+    if (
+      first &&
+      second &&
+      first.verdict === second.verdict &&
+      ['pass', 'na'].includes(second.verdict)
+    )
+      return [];
+    return [{ criterion, first, second }];
+  }),
+);
 const firstIssue = props.audit.criteria.find((c) => task.value?.disputed_codes.includes(c.code));
 const group = ref<string>(
   firstIssue?.group ??
@@ -55,58 +70,86 @@ const target = computed(() =>
     </header>
     <p v-if="knowledge" class="reason">{{ formatReason(knowledge.reason) }}</p>
     <p v-if="target && 'knowledge' in target">并入《{{ target.knowledge.name }}》</p>
-    <div class="rounds">
-      <span>判定标准 v{{ audit.version }} · {{ audit.criteria.length }} 条</span>
-      <ElRadioGroup v-model="round" size="small" aria-label="判断轮次">
-        <ElRadioButton value="extraction">首轮提炼</ElRadioButton>
-        <ElRadioButton value="review">独立复核</ElRadioButton>
-      </ElRadioGroup>
-    </div>
-    <p
-      v-if="knowledge && roundSummary && !roundSummary.endsWith(knowledge.reason)"
-      class="round-summary"
-    >
-      {{ formatReason(roundSummary) }}
-    </p>
-    <ElTabs v-model="group">
-      <ElTabPane
-        v-for="g in groups"
-        :key="g"
-        :label="g + ' · ' + audit.criteria.filter((c) => c.group === g).length"
-        :name="g"
-      >
-        <article
-          v-for="c in audit.criteria.filter((c) => c.group === g)"
-          :key="c.code"
-          class="criterion"
+    <dl v-if="concerns.length" class="concerns">
+      <template v-for="{ criterion, first, second } in concerns" :key="criterion.code">
+        <dt>{{ criterion.code }} · {{ criterion.title }}</dt>
+        <dd
+          v-for="[label, item] in [
+            ['首轮', first],
+            ['复核', second],
+          ] as const"
+          :key="label"
         >
-          <header>
-            <h4>
-              {{ c.code }} · {{ c.title }}
-              <small v-if="task?.disputed_codes.includes(c.code)" class="difference"
-                >提炼疑点</small
+          <b>{{ label }}</b> · {{ verdicts[item?.verdict ?? 'uncertain'] }} ·
+          {{ formatReason(item?.reason || '缺少依据') }}
+          <ElButton
+            v-for="id in item?.node_ids"
+            :key="id"
+            link
+            type="primary"
+            @click="$emit('source', id)"
+            >{{ sourceName(id) }}</ElButton
+          >
+        </dd>
+      </template>
+    </dl>
+    <ElButton link type="primary" :aria-expanded="expanded" @click="expanded = !expanded">
+      {{ expanded ? '收起' : '查看' }}全部 {{ audit.criteria.length }} 条判据
+    </ElButton>
+    <template v-if="expanded">
+      <div class="rounds">
+        <span>判定标准 v{{ audit.version }} · {{ audit.criteria.length }} 条</span>
+        <ElRadioGroup v-model="round" size="small" aria-label="判断轮次">
+          <ElRadioButton value="extraction">首轮提炼</ElRadioButton>
+          <ElRadioButton value="review">独立复核</ElRadioButton>
+        </ElRadioGroup>
+      </div>
+      <p
+        v-if="knowledge && roundSummary && !roundSummary.endsWith(knowledge.reason)"
+        class="round-summary"
+      >
+        {{ formatReason(roundSummary) }}
+      </p>
+      <ElTabs v-model="group">
+        <ElTabPane
+          v-for="g in groups"
+          :key="g"
+          :label="g + ' · ' + audit.criteria.filter((c) => c.group === g).length"
+          :name="g"
+        >
+          <article
+            v-for="c in audit.criteria.filter((c) => c.group === g)"
+            :key="c.code"
+            class="criterion"
+          >
+            <header>
+              <h4>
+                {{ c.code }} · {{ c.title }}
+                <small v-if="task?.disputed_codes.includes(c.code)" class="difference"
+                  >提炼疑点</small
+                >
+              </h4>
+              <span class="verdict" :data-result="answers.get(c.code)?.verdict">{{
+                verdicts[answers.get(c.code)?.verdict ?? 'uncertain']
+              }}</span>
+            </header>
+            <p class="question">{{ c.question }}</p>
+            <p>{{ formatReason(answers.get(c.code)?.reason || '这一条缺少应答。') }}</p>
+            <div v-if="answers.get(c.code)?.node_ids.length" class="sources">
+              <ElButton
+                v-for="id in answers.get(c.code)?.node_ids"
+                :key="id"
+                link
+                type="primary"
+                :title="sourceName(id)"
+                @click="$emit('source', id)"
+                >{{ sourceName(id) }}</ElButton
               >
-            </h4>
-            <span class="verdict" :data-result="answers.get(c.code)?.verdict">{{
-              verdicts[answers.get(c.code)?.verdict ?? 'uncertain']
-            }}</span>
-          </header>
-          <p class="question">{{ c.question }}</p>
-          <p>{{ formatReason(answers.get(c.code)?.reason || '这一条缺少应答。') }}</p>
-          <div v-if="answers.get(c.code)?.node_ids.length" class="sources">
-            <ElButton
-              v-for="id in answers.get(c.code)?.node_ids"
-              :key="id"
-              link
-              type="primary"
-              :title="sourceName(id)"
-              @click="$emit('source', id)"
-              >{{ sourceName(id) }}</ElButton
-            >
-          </div>
-        </article>
-      </ElTabPane>
-    </ElTabs>
+            </div>
+          </article>
+        </ElTabPane>
+      </ElTabs>
+    </template>
   </section>
 </template>
 <style scoped>
@@ -155,6 +198,14 @@ header,
 .criterion {
   padding: 14px 0;
   border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.concerns dt {
+  font-weight: 600;
+  margin-top: 12px;
+}
+.concerns dd {
+  margin: 4px 0 4px 12px;
+  line-height: 1.6;
 }
 .criterion:first-child {
   padding-top: 2px;

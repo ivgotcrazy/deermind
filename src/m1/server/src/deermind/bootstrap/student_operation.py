@@ -55,7 +55,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=25),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=27),
     Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=11),
     ReplyCandidate,
 )

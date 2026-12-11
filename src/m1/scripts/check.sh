@@ -10,6 +10,7 @@ check_sources() {
   ruff format --check scripts tests quality
   pyright --project pyrightconfig.json
   python3 quality/check_boundaries.py
+  python3 quality/prompt_snapshots.py
 
   if [[ -d server/src ]]; then
     ruff check server/src server/tests server/migrations

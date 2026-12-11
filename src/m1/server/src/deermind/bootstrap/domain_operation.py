@@ -31,7 +31,7 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "domain_intake_analysis",
     Ref(owner="domain", type="ai_purpose", id="domain_intake_analysis", version=1),
-    Ref(owner="domain", type="prompt", id="domain_intake_analysis", version=5),
+    Ref(owner="domain", type="prompt", id="domain_intake_analysis", version=6),
     Ref(owner="domain", type="ai_schema", id="AnalysisOutput", version=1),
     AnalysisOutput,
 )

@@ -28,12 +28,14 @@ import {
 import {
   dependents,
   newTask,
+  formatEvidence,
   forEditing,
   commandModel,
   withoutTask,
   type Model,
   type Selection,
   type Task,
+  type TaskSources as SourceSelection,
 } from './modelEditing';
 import LegacyTeachingView from './LegacyTeachingView.vue';
 import OriginalPage from '../../../shared/book/OriginalPage.vue';
@@ -73,6 +75,7 @@ const globalReviews = computed(() => {
   const keys = new Set(model.value?.tasks.map((t) => t.key));
   return reviews.value.filter((r) => !r.task_keys?.some((k) => keys.has(k)));
 });
+const globalPending = computed(() => globalReviews.value.filter(pending));
 const forTask = (key?: string) => (key ? (reviewsByTask.value.get(key) ?? []) : []);
 const pendingFor = (key?: string) => forTask(key).filter(pending);
 const currentReviews = computed(() => forTask(task.value?.key));
@@ -94,6 +97,8 @@ const sourceIssue = (r: Review) =>
 const reviewProps = computed(() => ({
   edition: props.edition,
   tree: props.tree,
+  sourceName,
+  formatReason,
   busy: !!props.busyReview,
   save: props.saveReview,
 }));
@@ -174,6 +179,8 @@ const knowledge = computed(() =>
     (k) => k.key === selected.value?.key && selected.value.kind === 'knowledge',
   ),
 );
+const supplementing = ref(false);
+const showTaskFields = computed(() => !knowledge.value || (editing.value && supplementing.value));
 const task = computed(() =>
   data.value?.tasks.find((t) =>
     selected.value?.kind === 'tasks'
@@ -271,10 +278,7 @@ const proofLabels = computed(() => {
   return labels;
 });
 function formatReason(text: string) {
-  return text.replace(/[A-Za-z_][A-Za-z_0-9]*/g, (word) => {
-    const label = proofLabels.value.get(word);
-    return label ? '「' + label + '」' : word === 'peers' ? '本版其他候选' : word;
-  });
+  return formatEvidence(text, proofLabels.value);
 }
 const within = (id: string, parent: string) => {
   let node = byNode.value.get(id);
@@ -335,11 +339,12 @@ function begin() {
   if (!model.value) return;
   draft.value = structuredClone(toRaw(model.value));
   fresh.value = false;
+  supplementing.value = false;
   editing.value = true;
   assessing.value = assessmentForm(task.value?.assessment_requirements);
   error.value = '';
 }
-function create(kind: 'knowledge' | 'composite') {
+function create(kind: 'knowledge' | 'composite', sources?: SourceSelection) {
   begin();
   if (!draft.value) return;
   const chapter = filter.value || chapters.value[0]?.node.node_id || '';
@@ -352,6 +357,15 @@ function create(kind: 'knowledge' | 'composite') {
     const t = newTask(chapter);
     draft.value.tasks.push(t);
     selected.value = { kind: 'tasks', key: t.key };
+  }
+  if (sources && task.value) {
+    // 补建只在本地创建草稿，来源保持可编辑，取消不会影响再次打开的核对项。
+    supplementing.value = true;
+    task.value.chapter_id = sources.chapter_id;
+    task.value.source_nodes = [...sources.source_nodes];
+    task.value.reuse_nodes = [...sources.reuse_nodes];
+    task.value.requirements.push({ id: crypto.randomUUID(), text: '' });
+    if (knowledge.value) task.value.name = '';
   }
   fresh.value = true;
   assessing.value = assessmentForm();
@@ -396,9 +410,20 @@ async function persist() {
     error.value = '请填写每一项完成要求，或移除空白条目。';
     return;
   }
+  if (
+    supplementing.value &&
+    (!task.value.description.trim() ||
+      !task.value.requirements.length ||
+      !task.value.source_nodes.length ||
+      (knowledge.value &&
+        (!knowledge.value.meaning.trim() || !knowledge.value.applicability.trim())))
+  ) {
+    error.value = '请补全知识与任务定义，至少保留一项完成要求和一处任务来源。';
+    return;
+  }
   // 修改旧任务的其他字段时保留“未声明”，确认任一方面后才写入成对的明确决定。
   if (
-    !knowledge.value &&
+    showTaskFields.value &&
     (fresh.value || optionalAspects.some(({ key }) => assessing.value[key].enabled !== undefined))
   ) {
     for (const { key, name } of optionalAspects) {
@@ -507,25 +532,23 @@ defineExpose({ firstReview });
             value="composite"
         /></ElSelect>
       </div>
-      <div v-if="tab === 'tasks' && reviews.length" class="review-tools">
-        <ElCheckbox v-model="onlyPending">只看待核对</ElCheckbox>
+      <div v-if="globalReviews.length || (tab === 'tasks' && reviews.length)" class="review-tools">
+        <ElCheckbox v-if="tab === 'tasks'" v-model="onlyPending">只看待核对</ElCheckbox>
         <ElButton
           v-if="globalReviews.length"
           link
+          type="primary"
           :aria-expanded="globalOpen"
           @click="globalOpen = !globalOpen"
         >
           {{
-            globalReviews.some(pending)
-              ? '模型整体待核对 · ' + globalReviews.filter(pending).length
+            globalPending.length
+              ? '模型整体待核对 · ' + globalPending.length
               : '模型整体记录 · ' + globalReviews.length
           }}
         </ElButton>
       </div>
-      <section
-        v-if="tab === 'tasks' && globalOpen && globalReviews.length"
-        aria-label="模型整体事项"
-      >
+      <section v-if="globalOpen && globalReviews.length" aria-label="模型整体事项">
         <TeachingReviewPanel
           v-for="r in globalReviews"
           :key="r.key"
@@ -535,6 +558,7 @@ defineExpose({ firstReview });
           @toggle="toggleReview(r)"
           @source="viewSource"
           @edit="show($event)"
+          @supplement="create"
         />
       </section>
       <div v-if="editable" class="actions">
@@ -601,13 +625,14 @@ defineExpose({ firstReview });
     >
       <section v-if="data && task" class="detail">
         <ElButton v-if="trail.length && !editing" link @click="back">返回上一项</ElButton>
+        <p v-if="editing && supplementing">已带入核对项的教材出处。保存草稿后，核对项仍待处理。</p>
         <p v-if="error" role="alert" class="problem">{{ error }}</p>
         <template v-if="knowledge">
           <template v-if="editing"
             ><label>知识名称<ElInput v-model="knowledge.name" /></label
             ><label>含义<ElInput v-model="knowledge.meaning" type="textarea" /></label>
             <label>适用条件<ElInput v-model="knowledge.applicability" type="textarea" /></label>
-            <template v-if="fresh"
+            <template v-if="fresh && !supplementing"
               ><label>对应的知识任务名称<ElInput v-model="task.name" /></label
               ><label
                 >所属章节<ElSelect v-model="task.chapter_id"
@@ -617,7 +642,7 @@ defineExpose({ firstReview });
                     :value="c.node.node_id"
                     :label="c.title" /></ElSelect></label
             ></template>
-            <template v-else
+            <template v-else-if="!fresh"
               ><label
                 >对应的知识任务<ElSelect :model-value="task.key" @change="pairWith"
                   ><ElOption
@@ -665,7 +690,7 @@ defineExpose({ firstReview });
             </p></template
           >
         </template>
-        <template v-else>
+        <template v-if="showTaskFields">
           <ElTag v-if="editing">{{ label(task) }}</ElTag>
           <template v-if="editing"
             ><label>任务名称<ElInput v-model="task.name" /></label>
@@ -883,7 +908,7 @@ defineExpose({ firstReview });
         <template v-if="editing">
           <h3>前置依赖</h3>
           <template v-for="(dep, i) in task.prerequisites" :key="i">
-            <template v-if="editing && !knowledge">
+            <template v-if="showTaskFields">
               <label
                 >前置任务<ElSelect v-model="dep.task_key" filterable>
                   <ElOption
@@ -912,7 +937,7 @@ defineExpose({ firstReview });
             </p>
           </template>
           <ElButton
-            v-if="editing && !knowledge"
+            v-if="showTaskFields"
             @click="task.prerequisites.push({ task_key: '', reason: '' })"
             >添加先修</ElButton
           >

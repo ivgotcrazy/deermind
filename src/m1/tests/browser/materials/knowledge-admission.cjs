@@ -56,6 +56,9 @@ async function run() {
       .getByRole('button', { name: k.name, exact: true })
       .click();
     const proof = page.getByRole('region', { name: '知识入选依据' });
+    const details = proof.getByRole('button', { name: '查看全部 13 条判据' });
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await details.click();
     for (const round of ['首轮提炼', '独立复核']) {
       await proof.getByText(round, { exact: true }).click();
       for (const [group, count] of [

@@ -15,6 +15,7 @@ class PromptSource:
     package: str
     default: Ref
     parts: tuple[str, ...] = ("instructions",)
+    paragraphs_from: int | None = None
 
 
 class PromptLibrary:
@@ -48,7 +49,7 @@ class PromptLibrary:
         pieces: list[str] = []
         for part in parts:
             try:
-                # 去掉文件末尾的终止换行，各片段之间的空格和换行由正文声明。
+                # 仅去掉文件终止换行，历史版本自带的留白仍属于正文。
                 value = directory.joinpath(f"{part}.md").read_text(encoding="utf-8")
             except (OSError, UnicodeError) as error:
                 raise AIRejected("configuration_unavailable") from error
@@ -57,4 +58,7 @@ class PromptLibrary:
             if not value.strip():
                 raise AIRejected("configuration_unavailable")
             pieces.append(value)
+        # 分隔方式跟随受理时固定的版本，旧调用重放时不能插入额外字符。
+        if source.paragraphs_from is not None and version >= source.paragraphs_from:
+            return "\n\n".join(pieces)
         return "".join(pieces)

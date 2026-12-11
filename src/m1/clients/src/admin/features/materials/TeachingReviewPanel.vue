@@ -3,19 +3,34 @@
 import { computed, ref, watch } from 'vue';
 import { ElButton, ElInput, ElTag } from 'element-plus';
 import { nodeKinds, type BookTypes, type Edition } from '../../../shared/book/editions';
-import { forEditing, withoutTask, type Selection } from './modelEditing';
+import {
+  coverageSources,
+  forEditing,
+  reviewTitle,
+  withoutTask,
+  type Selection,
+  type TaskSources,
+} from './modelEditing';
 
 type Review = BookTypes['TeachingReview'];
 const props = defineProps<{
   edition: Edition;
   tree: Edition;
   review: Review;
+  sourceName: (id: string) => string;
+  formatReason: (text: string) => string;
   ownerKey?: string;
   expanded: boolean;
   busy: boolean;
   save?: (extra: Partial<BookTypes['EditionCommand']>) => Promise<void>;
 }>();
-const emit = defineEmits<{ toggle: []; source: [string]; edit: [Selection]; correct: [] }>();
+const emit = defineEmits<{
+  toggle: [];
+  source: [string];
+  edit: [Selection];
+  correct: [];
+  supplement: [kind: 'knowledge' | 'composite', sources: TaskSources];
+}>();
 const choice = ref<'keep' | 'remove' | 'resolve' | 'reopen'>();
 const reason = ref('');
 const error = ref('');
@@ -29,7 +44,19 @@ const model = computed(() => {
 const tasks = computed(
   () => model.value?.tasks.filter((t) => current.value?.task_keys?.includes(t.key)) ?? [],
 );
+// 只有未挂任务的教学缺口可以就地补建。已关联的合并争议仍从任务本身编辑。
+const supplement = computed(() => {
+  const r = current.value;
+  return r.kind === 'model' && !r.task_keys.length && r.title.startsWith('核对教学覆盖')
+    ? coverageSources(props.tree.nodes, r.node_ids)
+    : undefined;
+});
 const sources = computed(() => new Map(props.tree.nodes.map((n) => [n.node_id, n])));
+const title = computed(() =>
+  reviewTitle(current.value.title, current.value.node_ids, (id) =>
+    sources.value.has(id) ? props.sourceName(id) : undefined,
+  ),
+);
 const printed = computed(
   () =>
     new Map(
@@ -97,7 +124,7 @@ const bankLink = computed(() => {
   <article class="review" :data-review-key="current.key">
     <div class="summary">
       <ElButton class="review-title" link :aria-expanded="expanded" @click="emit('toggle')">{{
-        current.title
+        title
       }}</ElButton>
       <ElTag
         size="small"
@@ -118,7 +145,7 @@ const bankLink = computed(() => {
       <div class="meta">
         {{ sourcePages(current) }}
       </div>
-      <p class="detail">{{ current.detail }}</p>
+      <p class="detail">{{ formatReason(current.detail) }}</p>
       <div v-if="current.node_ids?.length" class="sources">
         <b>教材出处</b>
         <ElButton
@@ -205,6 +232,21 @@ const bankLink = computed(() => {
           <ElButton :disabled="saving" @click="choice = undefined">取消</ElButton>
         </div>
         <div v-else class="actions">
+          <div v-if="supplement" class="supplement">
+            <span>确认有遗漏时，可带入教材出处补建。保存后请另行完成核对。</span>
+            <ElButton
+              type="primary"
+              plain
+              :disabled="saving || busy"
+              @click="emit('supplement', 'knowledge', supplement)"
+              >补建知识任务</ElButton
+            >
+            <ElButton
+              :disabled="saving || busy"
+              @click="emit('supplement', 'composite', supplement)"
+              >补建应用任务</ElButton
+            >
+          </div>
           <ElButton
             v-if="ownerKey && current.kind === 'model'"
             type="primary"
@@ -259,12 +301,25 @@ const bankLink = computed(() => {
   padding: 2px 0;
 }
 .actions,
+.supplement,
 .confirm {
   margin: 14px 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+.supplement {
+  width: 100%;
+  margin: 0 0 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--el-border-color);
+}
+.supplement span {
+  flex-basis: 100%;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 .actions :deep(.el-button),
 .confirm :deep(.el-button) {

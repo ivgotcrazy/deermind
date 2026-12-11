@@ -80,6 +80,9 @@ async function run() {
     await page.getByRole('heading', { name: '任务描述', exact: true }).waitFor();
     await page.getByRole('tab', { name: '提炼依据 · 12' }).click();
     const proof = page.getByRole('region', { name: '任务提炼依据' });
+    const details = proof.getByRole('button', { name: '查看全部 12 条判据' });
+    assert.equal(await details.getAttribute('aria-expanded'), 'false');
+    await details.click();
     const groups = [...new Set(report.criteria.map((c) => c.group))];
     const labels = { pass: '符合', fail: '不符合', uncertain: '待核对', na: '不适用' };
     for (const [round, label] of [

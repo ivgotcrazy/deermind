@@ -24,9 +24,42 @@ from deermind.product.public.material_editions import (
     TeachingModel,
 )
 from deermind.spaces.domain.public import TaskAssessmentRequirements
+from pydantic import JsonValue
 
 
 class KnowledgeAdmissionTests(unittest.TestCase):
+    def test_catalog_checks_teaching_purpose_before_using_a_pair(self) -> None:
+        def pair(key: str) -> dict[str, JsonValue]:
+            return {
+                "representative": "rule",
+                "duplicate": key,
+                "reason": "同一结论",
+                "sources": ["n1"],
+            }
+
+        pairs: list[JsonValue] = [
+            pair(k) for k in ("proof", "equivalent", "missing", "unknown", "repeated")
+        ]
+        legacy = BoundaryCatalog.read({"candidates": [], "comparisons": pairs})
+        self.assertEqual(len(legacy.comparisons), 5)
+        objectives: list[JsonValue] = [
+            {"key": key, "question": "教材教什么？", "focus": focus}
+            for key, focus in [
+                ("rule", "calculation_rule"),
+                ("proof", "justification"),
+                ("equivalent", "calculation_rule"),
+                ("unknown", "other"),
+                ("repeated", "calculation_rule"),
+                ("repeated", "meaning"),
+            ]
+        ]
+        checked = BoundaryCatalog.read(
+            {"candidates": [], "comparisons": pairs, "objectives": objectives}
+        )
+        self.assertEqual([p.duplicate for p in checked.comparisons], ["equivalent"])
+        self.assertFalse(checked.permits_pair("rule", "proof"))
+        self.assertTrue(legacy.permits_pair("rule", "proof"))
+
     def setUp(self) -> None:
         self.kc = ModelKnowledge(
             key="relation",
@@ -45,6 +78,24 @@ class KnowledgeAdmissionTests(unittest.TestCase):
                 for r in CRITERIA
             ],
         )
+
+    def test_explicit_comparison_conflict_blocks_unanimous_inclusion(self) -> None:
+        kc = self.kc.model_copy(
+            update={
+                "name": "被除数为正数时商与除数大小关系",
+                "meaning": "除数大于1，商小于被除数；除数小于1，商大于被除数。",
+            }
+        )
+        result = decide(kc, self.yes, self.yes, self.sources, True)
+        self.assertEqual(result.outcome, "pending")
+        self.assertIn("被除数", result.reason)
+        self.assertTrue(all(row.verdict == "pass" for row in result.review))
+        for name in ("商与被除数的大小关系", "除数变化对商的影响"):
+            with self.subTest(name=name):
+                corrected = kc.model_copy(update={"name": name})
+                self.assertEqual(
+                    decide(corrected, self.yes, self.yes, self.sources, True).outcome, "include"
+                )
 
     def test_every_criterion_has_two_traceable_answers(self) -> None:
         result = decide(self.kc, self.yes, self.yes, self.sources, True)
@@ -209,6 +260,31 @@ class KnowledgeAdmissionTests(unittest.TestCase):
             reason="符号与文字描述同一平均分关系。",
             sources=["n1"],
         )
+        # 对读关系与逐项判断都必须尊重两项的教学目的。
+        focused = BoundaryCatalog.read(
+            {
+                "objectives": [
+                    {"key": self.kc.key, "question": "如何计算？", "focus": "calculation_rule"},
+                    {"key": old.key, "question": "为什么成立？", "focus": "justification"},
+                ],
+                "candidates": [],
+                "comparisons": [pair.model_dump(mode="json")],
+            }
+        )
+        for judgment, expected in ((both_include, "include"), (batch, "pending")):
+            _, _, verified = finalize(
+                uuid4(),
+                TeachingModel(knowledge=[self.kc, old], tasks=[winner, previous]),
+                [],
+                [subjects],
+                [plan],
+                {node_id: "n1"},
+                [judgment, judgment],
+                [focused],
+            )
+            self.assertEqual(verified.decisions[1].outcome, expected)
+            self.assertIsNone(verified.decisions[1].merge_key)
+
         for sources, outcome in ((["n1"], "pending"), (["n2"], "include")):
             catalog = BoundaryCatalog(
                 candidates=[], comparisons=[pair.model_copy(update={"sources": sources})]
@@ -241,3 +317,82 @@ class KnowledgeAdmissionTests(unittest.TestCase):
             [BoundaryCatalog(candidates=[], comparisons=[pair])],
         )
         self.assertEqual([r.outcome for r in unchanged.decisions], ["include", "include"])
+
+    def test_cross_unit_comparison_requires_two_real_sources_and_an_earlier_target(self) -> None:
+        other = self.kc.model_copy(update={"key": "second", "name": "另一种说法"})
+        nodes = [
+            ContentNode(
+                node_id=uuid4(),
+                parent_id=None,
+                node_kind="section",
+                sibling_order=i,
+                content={"text": name},
+                covered_page_ids=[uuid4()],
+            )
+            for i, name in enumerate(("原来关系", "另一种说法"), 1)
+        ]
+        plans = [UnitPlan(i * 3, groups=[{n.node_id: [n]}]) for i, n in enumerate(nodes)]
+        labels = {n.node_id: f"n{i}" for i, n in enumerate(nodes, 1)}
+        kcs = [self.kc, other]
+        tasks = [
+            ModelTask(
+                key=f"t{i}",
+                name=k.name,
+                task_type="knowledge",
+                knowledge_key=k.key,
+                chapter_id=n.node_id,
+                source_nodes=[n.node_id],
+                description=k.meaning,
+            )
+            for i, (k, n) in enumerate(zip(kcs, nodes, strict=True), 1)
+        ]
+        by_unit = [
+            [BoundaryCandidate(knowledge=kc, source_nodes=[f"n{i}"])] for i, kc in enumerate(kcs, 1)
+        ]
+        first = JudgmentBatch(candidates=[self.yes])
+        later = self.yes.model_copy(
+            update={
+                "key": other.key,
+                "checks": [c.model_copy(update={"sources": ["n2"]}) for c in self.yes.checks],
+            }
+        )
+        merge = later.model_copy(
+            update={
+                "outcome": "merge",
+                "merge_key": self.kc.key,
+                "checks": [
+                    c.model_copy(update={"verdict": "fail"}) if c.code == "R2" else c
+                    for c in later.checks
+                ],
+            }
+        )
+        for answer, sources, expected in (
+            (later, ["n1", "n2"], "pending"),
+            (later, ["n2"], "include"),
+            (merge, ["n1", "n2"], "merge"),
+            (merge, ["n2"], "pending"),
+        ):
+            with self.subTest(result=answer.outcome, sources=sources):
+                pair = PeerComparison(
+                    representative=self.kc.key,
+                    duplicate=other.key,
+                    reason="相同条件下重复讲授",
+                    sources=sources,
+                )
+                last = JudgmentBatch(candidates=[answer])
+                result, _, log = finalize(
+                    uuid4(),
+                    TeachingModel(knowledge=kcs, tasks=tasks),
+                    [],
+                    by_unit,
+                    plans,
+                    labels,
+                    [first, first, last, last],
+                    [
+                        BoundaryCatalog(candidates=[]),
+                        BoundaryCatalog(candidates=[], comparisons=[pair]),
+                    ],
+                )
+                self.assertEqual(log.decisions[1].outcome, expected)
+                if expected == "merge":
+                    self.assertEqual(result.tasks[0].reuse_nodes, [nodes[1].node_id])

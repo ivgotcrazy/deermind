@@ -1,5 +1,6 @@
 """用冻结的教材出处逐条评定知识候选；两轮独立判断一致后才自动收录。"""
 
+import re
 from collections import Counter
 from typing import Literal
 from uuid import UUID
@@ -19,7 +20,7 @@ from deermind.product.public.material_editions import (
     TeachingModel,
     TeachingReview,
 )
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, PrivateAttr
 
 
 def criterion(code: str, title: str, question: str) -> AdmissionCriterion:
@@ -32,45 +33,59 @@ def criterion(code: str, title: str, question: str) -> AdmissionCriterion:
 
 
 CRITERIA = [
-    criterion("D1", "知识命题", "具体说明学生要理解的概念、关系、规则或原理是什么。"),
-    criterion("D2", "知识与任务", "指出可解释的知识内容，并与学生要完成的操作或作品区分。"),
-    criterion("D3", "成立条件", "说明对象、成立条件和例外，检查缺少条件是否会产生反例。"),
+    criterion(
+        "D1", "知识命题", "学生要理解什么概念、关系、规则或原理？只有题名、数值或答案不通过。"
+    ),
+    criterion("D2", "知识与任务", "指出可独立说明的知识。只列动作、作品或某题的操作过程不通过。"),
+    criterion(
+        "D3",
+        "成立条件",
+        "核对对象、条件和例外。若原命题允许反例，须指出失效处，不能替它补条件后通过。",
+    ),
     criterion(
         "D4",
         "例题不自动产生知识",
-        "说明何以值得独立讲授。一道题可以只应用已有知识，产出零条新知识。",
+        "指出例题专门教了什么。仅换数字或情境重用已有知识时，不产生新知识。",
     ),
     criterion(
         "S1",
         "本单元新授",
-        "哪段教材通过讲授、示范或引导归纳，专门教这条知识？仅出现或被使用不足以通过。",
+        "定位首次专门讲授、示范或引导归纳的内容。仅被使用不通过，纯深化可记不适用。",
     ),
     criterion(
         "S2",
         "已有知识的深化",
-        "若属于深化，分别指出原有认识、本单元新增认识及教学出处。纯新授可记不适用。",
+        "对照原有认识和新教的范围、关系或原理，指出深化的出处。只换例子不通过，纯新授可记不适用。",
     ),
     criterion(
-        "S3", "前提知识边界", "辨明它在本单元是教学对象还是题目默认使用的背景。仅作前提判不通过。"
+        "S3",
+        "前提知识边界",
+        "区分教学对象和解题前提。纯前提不通过，新旧混合时指明新增认识，无法划清则不确定。",
     ),
     criterion(
         "S4",
         "教学意图的出处",
-        "指出教材具体让学生理解、比较、推导或归纳什么，给出支持该意图的节点。",
+        "指出教材通过何种活动引导学生理解什么。只引用标题、题设或答案不能证明教学意图。",
     ),
-    criterion("R1", "能跨题成立", "给出更换对象或情境后仍成立的简短例子，说明保持的关系。"),
-    criterion("R2", "同义和多种表示", "与其他候选比较，同一命题的不同说法、图示或算式须合并。"),
+    criterion("R1", "能跨题成立", "另举适用范围内的例子，指出不变的关系。只对原题取值成立不通过。"),
     criterion(
-        "R3", "特例与通则", "若是通则的特例，指出教材单独教授的新内容；缺少独立价值时并入通则。"
-    ),
-    criterion(
-        "R4", "与近邻知识的区别", "点明最相近的候选及两者各自教什么；没有近邻须说明检索范围。"
+        "R2", "同义和多种表示", "比较对象、条件和关系。同一命题仅换说法、图示或算式时保留一项。"
     ),
     criterion(
-        "R5", "入选依据充分", "核实范围与独立性争议是否解决；证据不足须明确待核对的具体问题。"
+        "R3",
+        "特例与通则",
+        "通则涵盖此特例时，说明单独讲授的新增认识。没有增量则合并，无包含关系可记不适用。",
+    ),
+    criterion(
+        "R4",
+        "与近邻知识的区别",
+        "写出最近候选及只学其中一项还缺什么。无近邻须说明比较范围，材料不足则不确定。",
+    ),
+    criterion(
+        "R5", "入选依据充分", "核对结论和教材证据是否一致。实质争议未解决时指出要核对的具体问题。"
     ),
 ]
-VERSION = 1
+VERSION = 2
 GROUP_SIZE = 2
 # 附加样本只为检验教学边界。已提名的正式候选始终全部逐项评定。
 BOUNDARY_SAMPLES = 3
@@ -89,6 +104,55 @@ class PeerComparison(FactModel):
 
 
 class BoundaryCatalog(FactModel):
+    candidates: list[BoundaryCandidate]
+    comparisons: list[PeerComparison] = Field(default_factory=list[PeerComparison])
+
+    _focus_by_key: dict[str, str] | None = PrivateAttr(default=None)
+
+    @classmethod
+    def read(cls, data: dict[str, JsonValue]) -> "BoundaryCatalog":
+        """旧执行按原格式回读。新版只传递有唯一且相同教学目的的配对。"""
+        if "objectives" not in data:
+            return cls.model_validate(data)
+        report = FocusedCatalog.model_validate(data)
+        counts = Counter(row.key for row in report.objectives)
+        focuses: dict[str, str] = {
+            row.key: row.focus
+            for row in report.objectives
+            if counts[row.key] == 1 and row.focus != "other" and row.question.strip()
+        }
+        catalog = cls(candidates=report.candidates)
+        catalog._focus_by_key = focuses
+        return catalog.model_copy(
+            update={
+                "comparisons": [
+                    pair
+                    for pair in report.comparisons
+                    if catalog.permits_pair(pair.duplicate, pair.representative)
+                ]
+            }
+        )
+
+    def permits_pair(self, first: str, second: str) -> bool:
+        """旧版没有教学目的记录。新版要求双方各有一种明确且相同的教学目的。"""
+        focuses = self._focus_by_key
+        return focuses is None or (first in focuses and focuses[first] == focuses.get(second))
+
+
+class TeachingObjective(FactModel):
+    """对读前独立记录每个候选的教学问题，供核查归并意见。"""
+
+    key: str
+    question: str = Field(min_length=1)
+    focus: Literal[
+        "calculation_rule", "justification", "meaning", "relationship", "synthesis", "other"
+    ]
+
+
+class FocusedCatalog(FactModel):
+    """先描述各候选的教学目的，再比较能够互相替代的内容。"""
+
+    objectives: list[TeachingObjective]
     candidates: list[BoundaryCandidate]
     comparisons: list[PeerComparison] = Field(default_factory=list[PeerComparison])
 
@@ -164,6 +228,26 @@ def _normalize(row: CandidateResponse | None, available: dict[str, UUID]) -> lis
     return result
 
 
+def _comparison_conflict(kc: ModelKnowledge) -> str:
+    """仅核对显式的二元大小比较；多对象、别称和其他表述仍需语义复核。"""
+    title = re.split(r"[时，：；。]", kc.name)[-1].strip()
+    pair = re.fullmatch(r"([一-龥A-Za-z]+?)[与和]([一-龥A-Za-z]+?)(?:的)?大小关系", title)
+    if not pair:
+        return ""
+    subject, reference = pair.groups()
+    # 只读结论分句，避免把“除数大于 1”等条件当作商的比较对象。
+    comparisons = re.findall(
+        rf"(?:^|[，,；;：:。])\s*{re.escape(subject)}(?:大于|小于|等于)\s*([一-龥A-Za-z]+)(?=\s*[，,；;。.]|\s*$)",
+        kc.meaning,
+    )
+    if len(comparisons) >= 2 and len(set(comparisons)) == 1 and comparisons[0] != reference:
+        return (
+            f"标题比较“{subject}”与“{reference}”，正文多处比较“{subject}”与“{comparisons[0]}”。"
+            "请核对名称与正文指向的对象。"
+        )
+    return ""
+
+
 def decide(
     kc: ModelKnowledge,
     first: CandidateResponse | None,
@@ -180,6 +264,9 @@ def decide(
             notes.append("判断标准未完整对应。")
             continue
         votes = {c.code: c.verdict for c in results}
+        # 新授或深化与“仅作前提”互斥。两轮同意排除或合并也不能掩盖同轮的矛盾。
+        if votes["S3"] == "fail" and "pass" in (votes["S1"], votes["S2"]):
+            notes.append("S1 或 S2 认定本单元有新授或深化，S3 却判为纯前提。请核对新增认识。")
         # 两轮均确认“只作前提”时，是否还有同义表述不影响排除。
         # 正式入选仍要求所有适用项都有可靠证据。
         scope_excludes = (
@@ -212,6 +299,10 @@ def decide(
         notes.append("提炼与复核对是否入选意见不同。")
     if second and second.outcome == "include" and not paired:
         notes.append("复核发现可能漏提的知识，尚缺对应知识任务。")
+    if first and second and first.outcome == second.outcome == "include":
+        conflict = _comparison_conflict(kc)
+        if conflict:
+            notes.append(conflict)
     return KnowledgeDecision(
         knowledge=kc,
         outcome="pending" if notes or not second else second.outcome,
@@ -287,29 +378,55 @@ def finalize(
     # 全单元对读指出同义，而两个单项复核都主张独立收录时，留下实质分歧。
     # 单次对读没有足够权限自动合并，两条同时通过才需暂缓重复项。
     by_key = {r.knowledge.key: r for r in decisions}
+    owners = {r.knowledge.key: i for i, rows in enumerate(by_unit) for r in rows}
+    originals: dict[str, set[str]] = {}
+    verified_pairs: set[tuple[str, str]] = set()
     for i, catalog in enumerate(catalogs or []):
-        originals = {r.knowledge.key: set(r.source_nodes) for r in by_unit[i]}
         unit_sources = {labels[n.node_id] for group in plans[i].chapters().values() for n in group}
+        for row in by_unit[i]:
+            if row.knowledge.key in paired:
+                originals[row.knowledge.key] = set(row.source_nodes) & unit_sources
         for pair in catalog.comparisons:
-            keys = {pair.representative, pair.duplicate}
+            # 跨单元只能由本单元指向前序。两边的引用要分别属于该候选的真实来源。
+            if owners.get(pair.duplicate) != i or pair.duplicate == pair.representative:
+                continue
+            first = originals.get(pair.representative, set())
+            second = originals.get(pair.duplicate, set())
             cited = set(pair.sources)
-            if len(keys) != 2 or not keys <= originals.keys() or not cited <= unit_sources:
+            if not (cited & first and cited & second and cited <= first | second):
                 continue
-            # 同一道题可用多种知识。只引用一方的教材，不能证明另一方也在教同一命题。
-            if any(cited.isdisjoint(originals[key]) for key in keys):
-                continue
+            verified_pairs.add((pair.duplicate, pair.representative))
             kept, other = by_key[pair.representative], by_key[pair.duplicate]
             if kept.outcome == other.outcome == "include":
                 by_key[other.knowledge.key] = other.model_copy(
                     update={
                         "outcome": "pending",
                         "reason": (
-                            f"全单元对读发现可能与《{kept.knowledge.name}》重复：{pair.reason}"
+                            f"对读发现可能与《{kept.knowledge.name}》重复：{pair.reason}"
                             f"（教材出处：{'、'.join(pair.sources)}）。"
                             "两轮单项判断均主张独立入选，需核对教学差异。"
                         ),
                     }
                 )
+    # 即使两轮都建议合并，也不能拿另一单元的名称或单方引用作证。
+    for key, result in by_key.items():
+        target = result.merge_key
+        if target and catalogs and not catalogs[owners[key]].permits_pair(key, target):
+            by_key[key] = result.model_copy(
+                update={
+                    "outcome": "pending",
+                    "merge_key": None,
+                    "reason": "两项缺少相同教学目的的依据，请核对各自要回答的教学问题。",
+                }
+            )
+        elif target and owners.get(target) != owners[key] and (key, target) not in verified_pairs:
+            by_key[key] = result.model_copy(
+                update={
+                    "outcome": "pending",
+                    "merge_key": None,
+                    "reason": "跨单元合并缺少双方的教材依据，请对照前后两处的成立条件和新增认识。",
+                }
+            )
     decisions = list(by_key.values())
     included = {r.knowledge.key for r in decisions if r.outcome == "include"}
     decisions = [

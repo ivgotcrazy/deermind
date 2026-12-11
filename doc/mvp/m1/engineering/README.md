@@ -1,17 +1,17 @@
 # M1 工程设计
 
-> **版本**：v0.119<br>
+> **版本**：v0.121<br>
 > **状态**：课程评价设计已同步，实际覆盖见实施计划，本批待评审<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：校准本轮输入版本、课程业务、历史操作与运行事件目录。<br>
+> **更新日期**：2026-12-12<br>
+> **修订说明**：登记 Prompt 编写与升版规范、AI 底座兼容规则和第一单元对照。<br>
 
 E01-16 的配置、范围及复核见[载荷交付记录](../../../../src/m1/deploy/environments/local-wsl/E01-16-payload-codec.md)，进度见[实施计划](Delivery_Plan.md)。
 
 工程设计把M1产品规则落实为实现方案。[实施计划](Delivery_Plan.md)保留E01—E07里程碑，并逐项列出可验证的小增量；依赖、交付物、场景、预期和进度集中维护。每项验证通过后单独提交用户评审，评审通过才标完成。事件合同、容量候选及源码/OpenAPI设计继续作为输入。目录见[源码组织](Source_Organization.md)，公开字段见[API与消息总册](API_and_Message_Design.md)，物理定义见数据库分册；[模型接线](../../../../src/m1/deploy/environments/local-wsl/E01-15-ai.md)记录受控调用、授权与验证；[执行恢复实施记录](../../../../src/m1/deploy/environments/local-wsl/E01-13-execution.md)记录派发、停止、恢复及真实故障验证；[事件交接](../../../../src/m1/deploy/environments/local-wsl/E01-12-event-delivery.md)记录原子发布安排、订阅收据、失败及重送验证；[收据交付](../../../../src/m1/deploy/environments/local-wsl/E01-11-request-receipts.md)记录原请求补读、统一错误、客户端恢复及验证；[账号交付](../../../../src/m1/deploy/environments/local-wsl/E01-10-account-usage.md)记录管理命令、首次确认及恢复验证；[登录交付](../../../../src/m1/deploy/environments/local-wsl/E01-09-auth.md)记录认证、浏览器隔离及部署验证；[账号重建交付](../../../../src/m1/deploy/environments/local-wsl/E01-08-rebuild.md)记录维护命令、读取与回归；[查询交付](../../../../src/m1/deploy/environments/local-wsl/E01-07-reads.md)记录首版验证；[文件交付](../../../../src/m1/deploy/environments/local-wsl/E01-06-files.md)记录字节保存、附件及引用校验；[原子保存交付](../../../../src/m1/deploy/environments/local-wsl/E01-05-facts.md)记录首个事实、投影、收据闭环；[迁移交付](../../../../src/m1/deploy/environments/local-wsl/E01-04-database.md)记录首批结构、命令和验证；[应用交付说明](../../../../src/m1/deploy/environments/local-wsl/E01-03-application.md)记录骨架、构建、测试和限制，业务功能仍按后续增量实现。
 
-§5 记录原有 AI Operation 及其兼容职责，§7 给出普通操作。课程版以模块实际入口和[接口分册](API_and_Message_Design.md)为准。原页独立核对、KC 与 Task 逐项判断均是教材处理步骤。结果查询、学习目标整选检查和到期概率计算由程序执行。
+§5 记录原有 AI Operation 及其兼容职责，§7 给出普通操作。课程版以模块实际入口和[接口分册](API_and_Message_Design.md)为准。教材处理依次核对原页、逐项判断 KC 与 Task，最后对照原文和单元提纲复核教学覆盖。结果查询、学习目标整选检查和到期概率计算由程序执行。
 
 正式前端采用 Vue 3、TypeScript 和 Vite。学生端使用 shadcn-vue 和 Tailwind CSS，管理端使用 Element Plus。两个入口共享生成的 HTTP 合同。
 
@@ -29,6 +29,7 @@ E01-16 的配置、范围及复核见[载荷交付记录](../../../../src/m1/dep
 
 | 文档 | 职责与独立成文的理由 |
 | --- | --- |
+| [Prompt 编写与升版规范](Prompt_Standard.md) | 用途、共享规则、固定版本、组合与对照回归 |
 | [编程规范](Coding_Standard.md) | 通用、前后端、脚本、配置、日志及测试写法；维护检查与例外门槛，不重复模块设计 |
 | [后端注释规范](Comment_Conventions.md) | 后端新增与修改代码的注释判断、实例及验收，另列存量排查安排 |
 | [系统总体设计](System_Design.md) | 给出系统分层、模块与进程关系、跨模块协作和技术选择；为详细设计提供共同结构 |
@@ -54,9 +55,9 @@ AI 底座和公共运行机制同属共用底座。各 Space 分别描述自己�
 | 当前产品输入 | 版本与作用 |
 | --- | --- |
 | [PRD](../PRD.md) | v0.33 · M1 业务需求及验收范围 |
-| [内容与模型规格](../design/Content_and_Model_Reference.md) | v0.33 · 课程版本、单题评价、实时概率及保持 |
+| [内容与模型规格](../design/Content_and_Model_Reference.md) | v0.34 · 课程版本、单题评价、实时概率及保持 |
 | [交互规格](../design/Interaction_Design.md)及[原型](../prototype/README.md) | 交互 v0.32 · 两端课程流程。原型按历史试验查阅 |
-| [验证计划](../validation/Validation_Plan.md) | v0.11 · 逐项验收、样本边界和效果验证 |
+| [验证计划](../validation/Validation_Plan.md) | v0.12 · 逐项验收、样本边界和效果验证 |
 
 教材内容、领域模型、评估标准及目标的发布链见[工作台专题](../design/Material_Content_and_Learning_Map.md)。旧方法字段、实例归类、静态配题和独立保持判据仅按历史适用范围解读。技术标识可继续出现于接口或迁移。当前业务是否接受某种写入须看服务端规则。
 
@@ -367,3 +368,5 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.117 | 2026-11-29 | 登记聊天暂停与恢复检测轮、结束未完成题单的事件 |
 | v0.118 | 2026-11-30 | 更新后端注释规范的适用范围与索引 |
 | v0.119 | 2026-12-11 | 校准本轮输入版本、课程业务、历史操作与运行事件目录。 |
+| v0.120 | 2026-12-11 | 同步教材提炼、单元覆盖复核和验证计划的版本与职责。 |
+| v0.121 | 2026-12-12 | 登记 Prompt 编写与升版规范、AI 底座兼容规则和第一单元对照。 |

@@ -38,14 +38,14 @@ from temporalio.exceptions import ActivityError, ApplicationError
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=5),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=6),
     Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=3),
     GeneratedQuestions,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=4),
+    Ref(owner="domain", type="prompt", id="check_supply", version=5),
     Ref(owner="domain", type="ai_schema", id="QualityChecks", version=3),
     QualityChecks,
 )
