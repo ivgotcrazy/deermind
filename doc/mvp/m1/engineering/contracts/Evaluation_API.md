@@ -1,11 +1,11 @@
 # M1 Evaluation API
 
-> **版本**：v0.10<br>
+> **版本**：v0.11<br>
 > **状态**：Claim 定义及评价追溯接口见 OpenAPI，验收进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：明确评估标准、Task 级 Claim 及按方面取证，区分现行查询和历史接口草案。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步 M1 目录调整后的文档引用。<br>
 
 评估标准和 Claim 由管理员维护。个人 Evidence、Belief 和目标结果只由已登记的评价流程产生。读取[空间目标](Product_API.md#p25)时按查询时刻计算当前值，读取本身不写入观测。共同认证、回执和错误见[总册](../API_and_Message_Design.md)。
 
@@ -18,14 +18,14 @@
 | ClaimView | claim_ref、definition、gaps | 每个 Task 使用标准内的 Claim 修订。任务级 definition.methods 为空，判据引用在 aspect_rules 中解析 |
 | GoalEvaluation | goal_evaluation_id、scope_id、trigger_event_id、input_ref、target_basis_ref、result、previous_current_ref、current_state_applied、created_at | P25 返回 current，result.items 为逐 Task 结果，各方面保存证据引用及实时时点计算值 |
 | AspectDecision | aspect_code、readiness、attainment、p_obs、current_probability、last_observed_at、retest_due、reasons、evidence_refs | 观测、当前估计和到期状态分别展示。保持不单列概率 |
-| EvidenceView | 正式EvidenceItem及授权来源，见[Evaluation§2.4](../Evaluation_Space_Design.md#24-ai候选与程序接受) | qualification=eligible/ineligible/unknown；verdict=positive/negative/null，条件不足不是negative |
+| EvidenceView | 正式EvidenceItem及授权来源，见[Evaluation§2.4](../modules/Evaluation_Space_Design.md#24-ai候选与程序接受) | qualification=eligible/ineligible/unknown；verdict=positive/negative/null，条件不足不是negative |
 
 ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gaps:Issue[]，四项必填。Evidence 摘要见 E06 的响应表。原文沿授权引用读取。
 
 <a id="e01"></a>
 ## E01 Claim列表
 
-`GET /evaluation/claims` → `evaluation.query_basis/definitions`。权限：管理员。处理规则：[Evaluation处理规则](../Evaluation_Space_Design.md#15-定义存储与http)。
+`GET /evaluation/claims` → `evaluation.query_basis/definitions`。权限：管理员。处理规则：[Evaluation处理规则](../modules/Evaluation_Space_Design.md#15-定义存储与http)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -60,7 +60,7 @@ ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gap
 <a id="e02"></a>
 ## E02 Claim详情
 
-`GET /evaluation/claims/{claim_id}` → `evaluation.query_basis/definitions`。权限：管理员；内部读定义走授权端口。处理规则：[Evaluation处理规则](../Evaluation_Space_Design.md#15-定义存储与http)。
+`GET /evaluation/claims/{claim_id}` → `evaluation.query_basis/definitions`。权限：管理员；内部读定义走授权端口。处理规则：[Evaluation处理规则](../modules/Evaluation_Space_Design.md#15-定义存储与http)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -91,7 +91,7 @@ ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gap
 
 新课程使用[整套标准命令](#assessment-models)编辑和发布。E03 的方法维护动作限于早期定义，公共 DTO 的枚举不能用于给新学习目标加选方法。
 
-`POST /evaluation/claim-commands` → `evaluation.manage_claim`。权限：管理员。处理规则：[Evaluation处理规则](../Evaluation_Space_Design.md#14-保存与删除判据)。
+`POST /evaluation/claim-commands` → `evaluation.manage_claim`。权限：管理员。处理规则：[Evaluation处理规则](../modules/Evaluation_Space_Design.md#14-保存与删除判据)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -164,7 +164,7 @@ ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gap
 <a id="e06"></a>
 ## E06 评价依据与Evidence列表
 
-`GET /evaluation/spaces/{scope_id}/basis` → `evaluation.query_basis`。权限：本人/管理员/本次教学授权；补齐既有query_basis查询投影。处理规则：[Evaluation处理规则](../Evaluation_Space_Design.md#54-query_basis查询处理情况与判断依据)。
+`GET /evaluation/spaces/{scope_id}/basis` → `evaluation.query_basis`。权限：本人/管理员/本次教学授权；补齐既有query_basis查询投影。处理规则：[Evaluation处理规则](../modules/Evaluation_Space_Design.md#54-query_basis查询处理情况与判断依据)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -217,10 +217,10 @@ ClaimRow只含claim_ref:ClaimRef、task_ref:ObjectRef(task)、title:string、gap
 
 | 入口 | 调用与字段合同 | 边界 |
 | --- | --- | --- |
-| read_claim_contract | Product及获授权取材 | [Evaluation§1.2](../Evaluation_Space_Design.md#12-课程检查的定义读取)为唯一字段定义 |
-| read_publication | Runtime委托Evaluation；scope_id、publication_type、publication_ref? → available/not_found及MasterySnapshot | 完整载荷沿[§5.1](../Evaluation_Space_Design.md#51-学习者掌握状态的发布视图)；只读快照 |
+| read_claim_contract | Product及获授权取材 | [Evaluation§1.2](../modules/Evaluation_Space_Design.md#12-课程检查的定义读取)为唯一字段定义 |
+| read_publication | Runtime委托Evaluation；scope_id、publication_type、publication_ref? → available/not_found及MasterySnapshot | 完整载荷沿[§5.1](../modules/Evaluation_Space_Design.md#51-学习者掌握状态的发布视图)；只读快照 |
 | query_basis | Product/Interaction/管理员查询适配；E06参数及access_context | 不允许读取Evaluation私有表或修改Evidence |
-| evaluate_submission / apply_learning_opportunity | 已登记原事件 → 固定输入、解释、数值处理、发布结果 | AI与程序分工沿[§2—3](../Evaluation_Space_Design.md#2-原始事实到evidence)；不是HTTP重算入口 |
+| evaluate_submission / apply_learning_opportunity | 已登记原事件 → 固定输入、解释、数值处理、发布结果 | AI与程序分工沿[§2—3](../modules/Evaluation_Space_Design.md#2-原始事实到evidence)；不是HTTP重算入口 |
 
 字段含义仍以Evaluation业务载荷为准，数据库分册只决定如何保存。跨Space有加工任务的触发统一走事件，以上只读或同库保护端口不绕过异步处理边界。
 
@@ -319,3 +319,4 @@ processing=pending/failed时，已有合法结果可继续展示并注明处理�
 | v0.8 | 2026-11-29 | 明确来源事件反查及目标分项的证据范围。 |
 | v0.9 | 2026-11-29 | 证据详情携带评价输入固定的来源活动和发生时间 |
 | v0.10 | 2026-12-11 | 明确评估标准、Task 级 Claim 及按方面取证，区分现行查询和历史接口草案。 |
+| v0.11 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |

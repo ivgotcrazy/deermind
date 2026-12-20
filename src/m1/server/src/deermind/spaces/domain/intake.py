@@ -476,8 +476,7 @@ class DomainIntake:
         deleted = await connection.scalar(
             text(
                 "SELECT v.is_deleted FROM domain.object_identity d "
-                "JOIN domain.object_version v "
-                "ON v.object_id=d.object_id AND v.version=d.head_version "
+                "JOIN domain.directory v ON v.object_id=d.object_id "
                 "WHERE d.object_id=:id AND d.kind='domain' FOR UPDATE OF d"
             ),
             {"id": request.domain_id},

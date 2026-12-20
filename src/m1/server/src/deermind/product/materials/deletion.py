@@ -12,8 +12,6 @@ from deermind.abstractions.events import (
 )
 from deermind.abstractions.material_intake import DELETED
 from deermind.foundation.system.events.store import lock_scope_sequence
-from deermind.foundation.system.executions import commands, store
-from deermind.foundation.system.executions.contracts import Caller
 from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.materials.assistant import MaterialAssistant
@@ -24,7 +22,7 @@ from deermind.product.materials.facts import (
     project_removal,
     record,
 )
-from deermind.product.materials.receiving import import_ref
+from deermind.product.materials.receiving import deletion_block, import_ref
 from deermind.product.persistence.receipts import claim_request, complete_request
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.materials import (
@@ -189,24 +187,6 @@ class MaterialDeletion:
                     request_ref=receipt.request_ref,
                     result=MaterialDeletionResult(import_id=import_id, deleted=True),
                 )
-            observed = await self.materials.read_import(connection, import_id)
-            active = observed["active_request_ref"]
-            work = None
-            if active is not None:
-                # 导入被一轮助手占用，先定位其运行工作。
-                work = await connection.scalar(
-                    text(
-                        "SELECT runtime_ref FROM product.material_turn "
-                        "WHERE request_ref=:turn AND import_id=:id"
-                    ),
-                    {"turn": active, "id": import_id},
-                )
-                if work is None:
-                    # 占用请求缺少持久化运行身份，属内部一致性错误。
-                    raise ValueError("Active material work lacks its durable identity")
-                # 正常结束和失败收尾都先锁运行工作，再写教材。
-                await store.lock_owned(connection, self.assistant.registry, work)
-
             imported = await self.materials.read_import(connection, import_id, lock=True)
             expected = Ref(
                 owner="product",
@@ -217,23 +197,14 @@ class MaterialDeletion:
             if (
                 command.expected_revision != imported["revision"]
                 or command.confirmed_scope_ref != expected
-                or active != imported["active_request_ref"]
             ):
                 # 基线版本、删除范围引用或占用状态任一不符即冲突。
                 raise RequestError(409, "revision_conflict", "教材已更新，请重新确认删除范围。")
-            applied = await connection.scalar(
-                text(
-                    "SELECT 1 FROM product.learning_space WHERE textbook_id=:book "
-                    "UNION ALL SELECT 1 FROM product.material_edition "
-                    "WHERE textbook_id=:book AND kind='tree' AND status='published' LIMIT 1"
-                ),
-                {"book": imported["textbook_id"]},
+            reason = await deletion_block(
+                connection, imported["textbook_id"], imported["active_request_ref"] is not None
             )
-            if applied is not None:
-                # 教材已被课程应用，导入不可删除。
-                raise RequestError(
-                    409, "already_applied", "教材已有已发布教材内容或关联学习空间，无法删除。"
-                )
+            if reason:
+                raise RequestError(409, "already_applied", reason)
             sources = (
                 await connection.scalars(
                     text(
@@ -252,16 +223,6 @@ class MaterialDeletion:
                     {"id": import_id},
                 )
             ).all()
-            if work is not None:
-                # 先取消占用的助手运行，再删除教材。
-                await commands.cancel(
-                    connection,
-                    self.assistant.registry,
-                    Caller(actor, "product", frozenset({scope}), frozenset({"cancel"})),
-                    work,
-                    request_id=command.request_id,
-                )
-                imported = await self.materials.read_import(connection, import_id)
             version = MaterialImportFact(
                 import_id=import_id,
                 textbook_id=imported["textbook_id"],

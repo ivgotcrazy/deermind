@@ -5,8 +5,13 @@ from uuid import uuid4
 
 from deermind.product.materials import teaching_coverage as coverage
 from deermind.product.materials.unit_teaching import TeachingAim, UnitDraft, UnitOutline, UnitTask
-from deermind.product.public.material_editions import ModelKnowledge, ModelTask, TeachingModel
-from deermind.spaces.domain.public import TaskAssessmentRequirements
+from deermind.product.public.material_editions import (
+    DraftAssessment,
+    ModelKnowledge,
+    ModelTask,
+    TeachingModel,
+)
+from deermind.spaces.domain.public import CompletionRequirement, UnderstandingRequirements
 
 
 class CoverageTests(TestCase):
@@ -48,8 +53,8 @@ class CoverageTests(TestCase):
                 completion_conditions="说出每半张为一份",
                 insufficient_example="只有数字",
                 prerequisites=[],
-                assessment_requirements=TaskAssessmentRequirements(
-                    understanding=None, transfer=None
+                assessment_requirements=DraftAssessment(
+                    understanding=None, transfer_constraint=None
                 ),
             )
         )
@@ -85,14 +90,21 @@ class CoverageTests(TestCase):
         task = self.draft.tasks[0]
         self.draft.tasks[0] = task.model_copy(
             update={
-                "assessment_requirements": TaskAssessmentRequirements(
-                    understanding="说明商为什么表示份数",
-                    transfer="按图推断每份量，并求出份数",
+                "assessment_requirements": DraftAssessment(
+                    understanding=UnderstandingRequirements(
+                        goal="说明商为什么表示份数",
+                        requirements=[
+                            CompletionRequirement(id="understanding.1", text="指出除数表示每份量")
+                        ],
+                    ),
+                    transfer_constraint="按图推断每份量，并求出份数",
                 )
             }
         )
         targets = coverage.targets(self.outline, self.draft, self.model)
-        self.assertEqual(targets["r1.understanding"].observable, "说明商为什么表示份数")
+        self.assertEqual(
+            targets["r1.understanding"].observable, "说明商为什么表示份数；指出除数表示每份量"
+        )
         self.assertEqual(targets["r1.transfer"].observable, "按图推断每份量，并求出份数")
         claimed = coverage.Audit(checks=[rows[0].model_copy(update={"target": k}) for k in targets])
         problems = coverage.reviews(self.edition, targets, self.sources, self.model, claimed)

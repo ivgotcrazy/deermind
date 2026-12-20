@@ -271,9 +271,9 @@ async def model_save(
     expected: ExpectedSession = None,
     csrf: CsrfToken = None,
 ) -> AssessmentModel:
-    session = await admin_session(request, response, expected, csrf, writing=True)
-    return await request.app.state.assessments.save(
-        session.account.account_id, book, extraction, model, body
+    await admin_session(request, response, expected, csrf, writing=True)
+    raise RequestError(
+        409, "derived_assessment", "判据随领域模型发布，请在领域模型草稿中修改任务。"
     )
 
 

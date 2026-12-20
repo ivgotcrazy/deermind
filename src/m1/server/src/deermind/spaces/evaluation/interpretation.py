@@ -102,6 +102,7 @@ class Choice:
     aspect: str
     criterion_ids: tuple[UUID, ...]
     definition: dict[str, JsonValue]
+    derived: bool = False
 
 
 def choices(bundle: EvaluationMaterials) -> list[Choice]:
@@ -130,6 +131,7 @@ def choices(bundle: EvaluationMaterials) -> list[Choice]:
                                 criteria[cid].model_dump(mode="json") for cid in criterion_ids
                             ],
                         },
+                        derived=definition.derivation_version == 1,
                     )
                 )
         allowed = {
@@ -214,12 +216,16 @@ def _contains(value: JsonValue, quote: str) -> bool:
     return False
 
 
+class InvalidCitation(ValueError):
+    """引文未命中本次材料，只能重新取证，不能据此评价。"""
+
+
 def _span(
     materials: list[EvaluationMaterial], quoted: QuotedSource, source_kind: str
 ) -> EvidenceSpan:
     # 材料编号超出固定清单范围，判引用越界。
     if quoted.material > len(materials):
-        raise ValueError("Evaluation citation is outside the fixed material list")
+        raise InvalidCitation("Evaluation citation is outside the fixed material list")
     material = materials[quoted.material - 1]
     expected = "answer" if source_kind == "answer" else "teaching"
     content = material.content
@@ -234,7 +240,7 @@ def _span(
         or not quoted.quote.strip()
         or not _contains(content, quoted.quote)
     ):
-        raise ValueError("Cited words do not occur in the student or provided teaching text")
+        raise InvalidCitation("Cited words do not occur in the student or provided teaching text")
     return EvidenceSpan(ref=material.ref, quote=quoted.quote)
 
 
@@ -342,6 +348,13 @@ def check(
             # 给出明确判定结论时必须附带来源引文。
             if criterion.judgement != "unknown" and not criterion.sources:
                 raise ValueError("An explicit criterion judgement requires a source")
+        if choice.derived and kind == "answer":
+            ids = [check.criterion_id for check in checks]
+            complete = len(ids) == len(set(ids)) and set(ids) == set(choice.criterion_ids)
+            result = (
+                overall_judgement([check.judgement for check in checks]) if complete else "unknown"
+            )
+            candidate = candidate.model_copy(update={"aspect_judgement": result})
         verified = (historical or {}).get(_history_key(choice))
         qualification, reason = _qualification(
             bundle, interpretation, candidate, choice, fragment, verified
@@ -473,6 +486,15 @@ def _help_conditions(
     ]
 
 
+def overall_judgement(results: list[Judgement]) -> Judgement:
+    """只汇总同一方面完整且无重复的逐条判断。"""
+    if "not_met" in results:
+        return "not_met"
+    if results and all(value == "met" for value in results):
+        return "met"
+    return "unknown"
+
+
 def _qualification(
     bundle: EvaluationMaterials,
     interpretation: Interpretation,
@@ -492,6 +514,8 @@ def _qualification(
         if candidate.aspect_judgement != "met":
             return "ineligible", "teaching_incomplete"
         return "eligible", "qualified_teaching"
+    if choice.derived and "use_check_missing" in bundle.record.input.missing_reasons:
+        return "unknown", "fixed_reference_missing"
     # 作答场景缺原题，无法核对范围。
     if not any(item.role == "question" for item in bundle.source.materials):
         return "unknown", "original_question_missing"

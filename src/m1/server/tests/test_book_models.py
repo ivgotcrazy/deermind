@@ -4,12 +4,16 @@ import unittest
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from deermind.bootstrap.book_operation import ClaimCheck, bind_completion
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.materials.retrieval import adopted, chapter_nodes, documents
 from deermind.product.materials.teaching_copy import editable_copy, legacy_review
 from deermind.product.materials.teaching_model import build_teaching
 from deermind.product.public.material_editions import (
     CapabilityModel,
     ContentNode,
+    DraftAssessment,
+    Edition,
     ModelKnowledge,
     ModelMethod,
     ModelTask,
@@ -19,15 +23,19 @@ from deermind.product.public.material_editions import (
     TeachingTask,
 )
 from deermind.spaces.domain.public import (
+    CompletionRequirement,
     SolutionRef,
     TaskAssessmentRequirements,
     TaskDefinition,
     TaskRef,
+    TransferRequirements,
+    UnderstandingRequirements,
 )
 from deermind.spaces.evaluation.assessment_models import definitions, task_standards
 from deermind.spaces.evaluation.conditions import resolve_conditions
 from deermind.spaces.evaluation.public import (
     STANDARD_ASPECTS,
+    AssessmentBatch,
     AssessmentModel,
     EvidenceRule,
     MethodStandard,
@@ -65,8 +73,17 @@ class BookModelTests(unittest.TestCase):
             description="说明单位量",
             expected_output="说明分率",
             completion_conditions="写明部分与整体的关系",
-            assessment_requirements=TaskAssessmentRequirements(
-                understanding="解释单位量改变后，同一部分为什么有不同分率。", transfer=None
+            assessment_requirements=DraftAssessment(
+                understanding=UnderstandingRequirements(
+                    goal="解释单位量改变后，同一部分为什么有不同分率。",
+                    requirements=[
+                        CompletionRequirement(
+                            id="understanding.1",
+                            text="解释单位量改变后，同一部分为什么有不同分率。",
+                        )
+                    ],
+                ),
+                transfer_constraint=None,
             ),
             source_nodes=[self.source.node_id],
         )
@@ -82,16 +99,76 @@ class BookModelTests(unittest.TestCase):
             tasks=[self.task],
         )
 
+    def test_draft_is_not_a_transfer_decision(self) -> None:
+        nodes = [self.chapter, self.source]
+        entries, _, _ = build_teaching(uuid4(), self.model, nodes)
+        self.assertIsNone(entries[0].assessment_requirements)
+        with self.assertRaises(RequestError):
+            build_teaching(uuid4(), self.model, nodes, transfer_decisions={})
+        entries, _, _ = build_teaching(
+            uuid4(), self.model, nodes, transfer_decisions={self.task.key: True}
+        )
+        profile = entries[0].assessment_requirements
+        assert profile and isinstance(profile.transfer, TransferRequirements)
+        self.assertTrue(profile.transfer.enabled)
+        self.assertIsNone(profile.transfer.constraint)
+
+    def test_adopted_chapter_excludes_other_sections_and_unpublished_editions(self) -> None:
+        other = self.chapter.model_copy(update={"node_id": uuid4()})
+        tree = Edition(
+            edition_id=uuid4(),
+            textbook_id=uuid4(),
+            kind="tree",
+            number=1,
+            tree_id=None,
+            status="published",
+            revision=2,
+            created_at=datetime.now(UTC),
+            pages=[],
+            nodes=[self.chapter, self.source, other],
+            entries=[],
+        )
+        model = tree.model_copy(
+            update={
+                "edition_id": uuid4(),
+                "kind": "extraction",
+                "tree_id": tree.edition_id,
+                "nodes": [],
+                "teaching": self.model,
+            }
+        )
+        self.assertEqual(
+            chapter_nodes(tree, self.chapter.node_id), {self.chapter.node_id, self.source.node_id}
+        )
+        result = adopted(tree, model, self.chapter.node_id)
+        self.assertEqual({s.kind for s in result}, {"kc", "task", "material"})
+        self.assertNotIn(str(other.node_id), {s.key for s in result})
+        with self.assertRaises(ValueError):
+            adopted(tree, model.model_copy(update={"tree_id": uuid4()}))
+        with self.assertRaises(ValueError):
+            adopted(tree, model, uuid4())
+        self.assertEqual(documents(tree.model_copy(update={"status": "draft"})), {})
+
     def test_claim_uses_exactly_the_aspects_enabled_for_its_task(self) -> None:
-        entries, members, _ = build_teaching(uuid4(), self.model, [self.chapter, self.source])
+        entries, members, _ = build_teaching(
+            uuid4(),
+            self.model,
+            [self.chapter, self.source],
+            transfer_decisions={self.task.key: False},
+        )
         entry = entries[0]
         basis = entry.assessment_requirements
         self.assertIsNotNone(basis)
-        self.assertEqual(basis, self.task.assessment_requirements)
+        assert basis and self.task.assessment_requirements
+        self.assertEqual(basis.understanding, self.task.assessment_requirements.understanding)
         task = dict(members)[entry.task_ref]
         assert isinstance(task, TaskDefinition)
         self.assertEqual(task.assessment_requirements, basis)
-        expected = dict.fromkeys([entry.task_ref], basis)
+        # 以下校验仍针对原有自由文本 Claim 合同，草稿不能替代正式判据。
+        expected = dict.fromkeys(
+            [entry.task_ref],
+            TaskAssessmentRequirements(understanding=basis.understanding_text(), transfer=None),
+        )
         independent = EvidenceRule(aspect="independent", evidence="独立说明部分与整体的关系")
         understanding = EvidenceRule(aspect="understanding", evidence="解释单位量改变的影响")
         performance = PerformanceStandard(
@@ -107,6 +184,34 @@ class BookModelTests(unittest.TestCase):
             performance=performance,
         )
         self.assertEqual(task_standards([standard], expected), {standard.task_id: standard})
+        # 模型把原理专问混入了计算结果的通过条件，发布任务定义须优先。
+        fixed = bind_completion(standard, self.task)
+        assert fixed.performance is not None
+        self.assertEqual(fixed.performance.pass_description, self.task.completion_conditions)
+        self.assertNotIn("解释", fixed.performance.aspects[0].evidence)
+        self.assertEqual(fixed.performance.aspects[1], understanding)
+        self.assertEqual(standard.performance, performance)
+        assert isinstance(basis, TaskAssessmentRequirements)
+        check = ClaimCheck(task=entry.task_ref, requirements=basis)
+        batch = AssessmentBatch(claims=[standard]).model_dump_json()
+        self.assertTrue(check.accepts(batch))
+        transfer = ClaimCheck(
+            task=entry.task_ref,
+            requirements=TaskAssessmentRequirements(understanding=None, transfer="改变表征"),
+        )
+        missing = performance.model_copy(update={"aspects": [independent]})
+        unknown = standard.model_copy(update={"task_id": uuid4()})
+        self.assertFalse(
+            transfer.accepts(
+                AssessmentBatch(
+                    claims=[standard.model_copy(update={"performance": missing})]
+                ).model_dump_json()
+            )
+        )
+        self.assertFalse(check.accepts(AssessmentBatch(claims=[unknown]).model_dump_json()))
+        self.assertFalse(
+            check.accepts(AssessmentBatch(claims=[standard, standard]).model_dump_json())
+        )
         model = AssessmentModel(
             claims=[standard],
             model_id=uuid4(),
@@ -146,7 +251,12 @@ class BookModelTests(unittest.TestCase):
         self.assertNotEqual(ident(first), ident(second))
 
     def test_course_capability_is_published_without_a_solution(self) -> None:
-        entries, members, paths = build_teaching(uuid4(), self.model, [self.chapter, self.source])
+        entries, members, paths = build_teaching(
+            uuid4(),
+            self.model,
+            [self.chapter, self.source],
+            transfer_decisions={self.task.key: False},
+        )
         self.assertEqual(entries[0].assessment_basis, "task_requirements")
         self.assertEqual([ref.kind for ref, _ in members], ["kc", "task"])
         self.assertEqual(entries[0].method_refs, [])

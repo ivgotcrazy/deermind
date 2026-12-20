@@ -1,0 +1,24 @@
+{
+  "id": "kc-understanding",
+  "version": 1,
+  "question": "能否只用 KC、来源教学意图和教材节点生成最小且充分的理解要求，无法生成时能否指出具体问题？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-v4-pro",
+    "thinking": "high"
+  },
+  "limits": {
+    "max_requests": 1,
+    "max_output_tokens": 65536
+  },
+  "references": [
+    {
+      "input": "knowledge[].id",
+      "output": "items[].kc_id"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "items[].capability_requirements[].source_nodes[]"
+    }
+  ]
+}

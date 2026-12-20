@@ -4,7 +4,7 @@
 > **日期**：2026-11-17<br>
 > **进度**：[实施计划](../../../../../doc/mvp/m1/engineering/Delivery_Plan.md)是唯一状态来源
 
-[环境目录](README.md) · [源码组织](../../../../../doc/mvp/m1/engineering/Source_Organization.md#4-模块依赖与装配)
+[环境目录](README.md) · [源码组织](../../../../../doc/mvp/m1/engineering/architecture/Source_Organization.md#4-模块依赖与装配)
 
 ## 1. 范围与迁移
 

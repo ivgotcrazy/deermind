@@ -5,6 +5,7 @@ const STORAGE_KEY = 'deermind-domain-create-pending-v1';
 export type CreateDraft = Readonly<{
   request_id: string;
   name: string;
+  remark?: string;
   coverage?: string;
   description?: string;
 }>;
@@ -24,13 +25,15 @@ export function readCreateDraft(accountId: string): CreateDraft | null {
     'name' in value &&
     typeof value.name === 'string'
   ) {
+    const remark = 'remark' in value ? value.remark : undefined;
     const coverage = 'coverage' in value ? value.coverage : undefined;
     const description = 'description' in value ? value.description : undefined;
     if (
+      (remark === undefined || typeof remark === 'string') &&
       (coverage === undefined || typeof coverage === 'string') &&
       (description === undefined || typeof description === 'string')
     ) {
-      return { request_id: value.request_id, name: value.name, coverage, description };
+      return { request_id: value.request_id, name: value.name, remark, coverage, description };
     }
   }
   clearCreateDraft();

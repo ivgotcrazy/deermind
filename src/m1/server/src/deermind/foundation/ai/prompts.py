@@ -1,5 +1,6 @@
 """按 Operation 固定的身份与版本加载不可变提示词资源。"""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.resources import files
@@ -46,11 +47,23 @@ class PromptLibrary:
         ):
             raise AIRejected("configuration_unavailable")
         directory = files(source.package).joinpath("prompts", source.default.id, f"v{version}")
+
+        def shared(match: re.Match[str]) -> str:
+            # 仅展开包内模板明确锁定的公共片段，不解析模型输入，也不递归加载。
+            path = files(source.package).joinpath(
+                "prompts", "_shared", *match.groups(), "instructions.md"
+            )
+            body = path.read_text(encoding="utf-8").removesuffix("\n")
+            if not body.strip():
+                raise AIRejected("configuration_unavailable")
+            return body
+
         pieces: list[str] = []
         for part in parts:
             try:
                 # 仅去掉文件终止换行，历史版本自带的留白仍属于正文。
                 value = directory.joinpath(f"{part}.md").read_text(encoding="utf-8")
+                value = re.sub(r"(?m)^<!-- shared:([a-z_]+)/([v][0-9]+) -->$", shared, value)
             except (OSError, UnicodeError) as error:
                 raise AIRejected("configuration_unavailable") from error
             value = value.removesuffix("\n")

@@ -1,0 +1,36 @@
+{
+  "id": "section-task",
+  "version": 8,
+  "question": "本节教学意图支持哪些知识运用任务？学生须自主完成什么，哪些表现足以判定达标？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-v4-pro",
+    "thinking": "high"
+  },
+  "limits": {
+    "max_requests": 1,
+    "max_output_tokens": 65536
+  },
+  "references": [
+    {
+      "input": "nodes[].id",
+      "output": "items[].source_nodes[]"
+    },
+    {
+      "input": "intents[].id",
+      "output": "items[].intent_ids[]"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "reservations[].source_nodes[]"
+    },
+    {
+      "input": "intents[].id",
+      "output": "reservations[].intent_ids[]"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "items[].capability_requirements[].source_nodes[]"
+    }
+  ]
+}

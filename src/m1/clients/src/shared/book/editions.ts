@@ -85,6 +85,9 @@ export async function fixedChapters(session: BookSession, book: string, id: stri
         .map((t) => ({
           active: true,
           assessment_requirements: t.assessment_requirements,
+          knowledge: t.knowledge,
+          knowledge_names: t.knowledge_names,
+          assessment_basis: t.assessment_basis,
           task_ref: t.task_ref,
           name: t.name,
           method_names: t.method_names,

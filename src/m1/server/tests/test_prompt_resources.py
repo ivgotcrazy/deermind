@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from deermind.abstractions.ai.calls import AIRejected
 from deermind.abstractions.events import Ref
@@ -13,6 +13,7 @@ from deermind.bootstrap.book_operation import KC_JUDGE, TASK_JUDGE
 from deermind.bootstrap.domain_operation import PURPOSE as INTAKE
 from deermind.bootstrap.evaluation_operation import PURPOSE, TEACHING
 from deermind.bootstrap.material_operation import PURPOSE as MATERIAL
+from deermind.bootstrap.material_operation import MaterialWorkflow, material_activities
 from deermind.bootstrap.prompts import configure_prompts, prompt_sources
 from deermind.bootstrap.student_operation import PURPOSE as STUDENT
 from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
@@ -24,6 +25,19 @@ from pydantic import TypeAdapter
 
 
 class PromptResourceTests(TestCase):
+    def test_material_agents_have_distinct_worker_names(self) -> None:
+        with patch.multiple(
+            MaterialWorkflow,
+            agent=None,
+            book_agents={},
+            prior_book_agents={},
+            __pydantic_ai_agents__=[],
+            create=True,
+        ):
+            material_activities(Mock(), Mock(), {})
+            names = [agent.name for agent in MaterialWorkflow.__pydantic_ai_agents__]
+            self.assertEqual(len(names), len(set(names)))
+
     def test_registered_versions_have_complete_readable_snapshots(self) -> None:
         prompts = configure_prompts()
         for source in prompt_sources():
@@ -48,6 +62,29 @@ class PromptResourceTests(TestCase):
                     self.assertEqual(text.count("\x60\x60\x60") % 2, 0)
                     for example in re.findall(r"\x60{3}json\n(.*?)\n\x60{3}", text, re.DOTALL):
                         json.loads(example)
+
+    def test_figure_rules_are_pinned_and_shared(self) -> None:
+        prompts = configure_prompts()
+        for source in prompt_sources():
+            ref = source.default
+            if ref.id not in {
+                "book_outline",
+                "book_page_review",
+                "book_page_proof",
+                "book_source_inventory",
+                "book_source_compare",
+            }:
+                continue
+            assert ref.version is not None
+            before = {"book_source_compare": 4, "book_source_inventory": 5}.get(
+                ref.id, ref.version - 1
+            )
+            old = ref.model_copy(update={"version": before})
+            self.assertNotIn("图像范围按教学信息确定", prompts.read(old, ["instructions"]))
+            text = prompts.read(ref, ["instructions"])
+            self.assertNotIn("<!-- shared:", text)
+            for i in range(1, 6):
+                self.assertEqual(text.count(f"- I{i} "), 1)
 
     def test_material_examples_validate_as_the_types_sent_to_the_model(self) -> None:
         # 示例也随正式合同校验，避免教给模型的公式或图形无法保存。

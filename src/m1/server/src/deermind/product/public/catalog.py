@@ -1,5 +1,6 @@
 """课程身份和学习目标所引用的版本化教学指引。"""
 
+from datetime import datetime
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -13,10 +14,12 @@ class CourseRecord(FactModel):
     course_id: JsonUUID
     domain_id: JsonUUID
     name: Name
+    remark: str = Field(default="", max_length=500)
     deleted: bool = False
 
 
 class CourseRow(CourseRecord):
+    created_at: datetime
     textbook_id: JsonUUID | None
     textbook_title: str | None
 

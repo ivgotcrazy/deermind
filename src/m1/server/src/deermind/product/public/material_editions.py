@@ -15,6 +15,7 @@ from deermind.spaces.domain.public import (
     SolutionRef,
     TaskAssessmentRequirements,
     TaskRef,
+    UnderstandingRequirements,
 )
 from pydantic import Field, JsonValue, model_validator
 
@@ -76,6 +77,7 @@ class MapTask(ChapterTask):
     method_names: list[str]
     method_knowledge: list[list[KnowledgeRef]]
     knowledge: list[KnowledgeRef]
+    related_knowledge: list[KnowledgeRef] = Field(default_factory=list[KnowledgeRef])
     knowledge_names: list[str]
     prerequisites: list[Prerequisite]
 
@@ -114,6 +116,15 @@ class TeachingTask(FactModel):
 class TeachingDependency(FactModel):
     task_key: Name
     reason: Name
+    source_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
+
+
+class TeachingKnowledge(FactModel):
+    """教学关联需要独立的教学理由和原文，不能成为第二个核心知识。"""
+
+    knowledge_key: Name
+    reason: Name
+    source_nodes: list[JsonUUID] = Field(min_length=1)
 
 
 class ModelMethod(FactModel):
@@ -166,18 +177,51 @@ class KnowledgeAdmission(FactModel):
     decisions: list[KnowledgeDecision]
 
 
+def normalize_requirements(value: object) -> object:
+    """结构化要求是编辑入口；兼容读者仍可获得完整的文字要求。"""
+    if not isinstance(value, dict):
+        return value
+    data = cast(dict[str, object], value)
+    rows = data.get("requirements")
+    if not isinstance(rows, list) or not rows:
+        return data
+    combined = "；".join(
+        CompletionRequirement.model_validate(row).text for row in cast(list[object], rows)
+    )
+    return {
+        **data,
+        "completion_conditions": combined,
+        "expected_output": data.get("expected_output") or combined,
+    }
+
+
+class DraftAssessment(FactModel):
+    """草稿只表达教学要求。迁移是否启用须由后续基准题裁决决定。"""
+
+    understanding: UnderstandingRequirements | None
+    transfer_constraint: Annotated[str, Field(min_length=1, max_length=4096, pattern=r"\S")] | None
+
+    def understanding_text(self) -> str | None:
+        if self.understanding is None:
+            return None
+        return "；".join(
+            [self.understanding.goal, *(r.text for r in self.understanding.requirements)]
+        )
+
+
 class CapabilityTask(FactModel):
     key: Name
     name: Name
     task_type: Literal["knowledge", "composite"]
     knowledge_key: Name | None
+    related_knowledge: list[TeachingKnowledge] = Field(default_factory=list[TeachingKnowledge])
     chapter_id: JsonUUID
     source_nodes: list[JsonUUID]
     description: str
     expected_output: str = ""
     completion_conditions: str = ""
     requirements: list[CompletionRequirement] = Field(default_factory=list[CompletionRequirement])
-    assessment_requirements: TaskAssessmentRequirements | None = None
+    assessment_requirements: DraftAssessment | None = None
     insufficient_example: str = ""
     prerequisites: list[TeachingDependency] = Field(default_factory=list[TeachingDependency])
     reuse_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
@@ -185,21 +229,7 @@ class CapabilityTask(FactModel):
     @model_validator(mode="before")
     @classmethod
     def numbered_conditions(cls, value: object) -> object:
-        """结构化要求是编辑入口；兼容读者仍可获得完整的文字要求。"""
-        if not isinstance(value, dict):
-            return value
-        data = cast(dict[str, object], value)
-        rows = data.get("requirements")
-        if not isinstance(rows, list) or not rows:
-            return data
-        combined = "；".join(
-            CompletionRequirement.model_validate(row).text for row in cast(list[object], rows)
-        )
-        return {
-            **data,
-            "completion_conditions": combined,
-            "expected_output": data.get("expected_output") or combined,
-        }
+        return normalize_requirements(value)
 
 
 # 历史快照仍能读出原有方法，新命令与生成合同只接收 CapabilityTask。

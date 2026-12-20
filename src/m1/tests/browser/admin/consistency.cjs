@@ -30,9 +30,8 @@ async function run() {
         spaces: '学习空间',
       })) {
         await menu.getByRole('button', { name, exact: true }).click();
-        const title = page
-          .getByRole('navigation', { name: '面包屑' })
-          .getByText(name, { exact: true });
+        const title = page.locator('#admin-path').getByText(name, { exact: true });
+        assert.equal(await page.locator('main .admin-crumb:visible').count(), 0);
         await title.waitFor();
         assert.equal(await page.locator('main h1').count(), 0);
         await page.locator('main [aria-busy="true"]').first().waitFor({ state: 'hidden' });

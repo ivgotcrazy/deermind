@@ -15,7 +15,7 @@ const pageId = defineModel<string>({ required: true });
 const image = ref(''),
   error = ref('');
 watch(
-  () => [pageId.value, props.url, props.session.session_id],
+  [pageId, () => props.url, () => props.session.session_id],
   async (_, __, cleanup) => {
     const controller = new AbortController();
     let objectUrl = '';
@@ -50,13 +50,32 @@ const options = computed(() =>
     label: (page.printed ? '书页 ' + page.printed : '原页 ' + (index + 1)) + ' · ' + page.name,
   })),
 );
+// 对照时只滚动原页窗格，给顶部吸附的翻页栏和图例留出空间。
+const pane = ref<HTMLElement>();
+function reveal() {
+  const el = pane.value;
+  if (!el) return;
+  const marks = Array.from(el.querySelectorAll('.source-mark, .reference-mark'), (mark) =>
+    mark.getBoundingClientRect(),
+  );
+  if (!marks.length) return;
+  const bounds = el.getBoundingClientRect();
+  const top = el.querySelector('.paging')!.getBoundingClientRect().bottom;
+  const left = Math.min(...marks.map((m) => m.left));
+  const y = Math.min(...marks.map((m) => m.top));
+  const width = Math.max(...marks.map((m) => m.right)) - left;
+  const height = Math.max(...marks.map((m) => m.bottom)) - y;
+  el.scrollTop += y - top - Math.max(8, (bounds.bottom - top - height) / 2);
+  el.scrollLeft += left - bounds.left - Math.max(8, (el.clientWidth - width) / 2);
+}
+defineExpose({ reveal });
 function move(by: number) {
   const next = props.pages[props.pages.findIndex((p) => p.page_id === pageId.value) + by];
   if (next) pageId.value = next.page_id;
 }
 </script>
 <template>
-  <section class="original-view">
+  <section ref="pane" class="original-view">
     <div class="paging">
       <Action
         class="page-step"
@@ -82,9 +101,11 @@ function move(by: number) {
       >
         <ChevronRight :size="16" aria-hidden="true" />
       </Action>
+      <slot name="legend" />
     </div>
     <a v-if="image" :href="image" target="_blank" rel="noopener" title="打开原图"
-      ><img :src="image" alt="所选教材原页" />
+      ><img :src="image" alt="所选教材原页" @load="reveal" />
+      <slot name="reference" />
       <span
         v-if="highlight"
         aria-label="所选节点的原图位置"
@@ -126,6 +147,7 @@ function move(by: number) {
 }
 .original-view a {
   display: block;
+  padding: 0;
   position: relative;
 }
 .source-mark {

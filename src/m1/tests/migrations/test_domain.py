@@ -47,7 +47,7 @@ def _body(request_id: UUID, name: str) -> dict[str, JsonValue]:
         "request_id": str(request_id),
         "object_kind": "domain",
         "action": "create",
-        "definition": {"name": name, "coverage": None, "description": None},
+        "definition": {"name": name, "remark": "领域备注", "coverage": None, "description": None},
         "change_note": "首次登记领域",
     }
 
@@ -145,12 +145,14 @@ class DomainTests(DatabaseTestCase):
             row = connection.execute(
                 text(
                     "SELECT (SELECT count(*) FROM domain.object_identity),"
-                    " (SELECT count(*) FROM domain.object_version),"
+                    " (SELECT count(*) FROM domain.object_version)+"
+                    "(SELECT count(*) FROM domain.directory),"
                     " (SELECT count(*) FROM domain.command_receipt),"
                     " (SELECT count(*) FROM runtime.events"
-                    " WHERE event_type='DomainDefinitionSaved'),"
+                    " WHERE event_type IN ('DomainDefinitionSaved','DomainDirectorySaved')),"
                     " (SELECT count(*) FROM runtime.projection_receipts p JOIN runtime.events e"
-                    " USING (event_id) WHERE e.event_type='DomainDefinitionSaved'),"
+                    " USING (event_id) WHERE e.event_type "
+                    "IN ('DomainDefinitionSaved','DomainDirectorySaved')),"
                     " (SELECT count(*) FROM runtime.scope_event_heads WHERE scope_kind='domain')"
                 )
             ).one()
@@ -181,10 +183,19 @@ class DomainTests(DatabaseTestCase):
                 )
                 db.execute(
                     text(
+                        "INSERT INTO product.course"
+                        "(course_id,domain_id,name,deleted,source_event_id) "
+                        "SELECT :book,:domain,'测试课程',false,source_event_id "
+                        "FROM domain.directory WHERE object_id=:domain"
+                    ),
+                    keys,
+                )
+                db.execute(
+                    text(
                         "INSERT INTO product.textbook "
-                        "(textbook_id,domain_id,import_id,metadata,metadata_revision,"
+                        "(textbook_id,course_id,domain_id,import_id,metadata,metadata_revision,"
                         "created_at,source_event_id) "
-                        "VALUES (:book,:domain,:import,'{}',1,now(),:fact)"
+                        "VALUES (:book,:book,:domain,:import,'{}',1,now(),:fact)"
                     ),
                     keys,
                 )
@@ -368,10 +379,19 @@ class DomainTests(DatabaseTestCase):
                 )
                 db.execute(
                     text(
+                        "INSERT INTO product.course"
+                        "(course_id,domain_id,name,deleted,source_event_id) "
+                        "SELECT :book,:domain,'测试课程',false,source_event_id "
+                        "FROM domain.directory WHERE object_id=:domain"
+                    ),
+                    values,
+                )
+                db.execute(
+                    text(
                         "INSERT INTO product.textbook "
-                        "(textbook_id,domain_id,import_id,metadata,metadata_revision,"
+                        "(textbook_id,course_id,domain_id,import_id,metadata,metadata_revision,"
                         "created_at,source_event_id) "
-                        "VALUES (:book,:domain,:import,"
+                        "VALUES (:book,:book,:domain,:import,"
                         "jsonb_build_object('title','M1 test'),1,now(),:fact)"
                     ),
                     values,
@@ -1910,14 +1930,16 @@ class DomainTests(DatabaseTestCase):
                 {str(first_id): "小学数学", str(second_id): "基础物理"},
             )
             for row in listing:
-                self.assertEqual(row["object_ref"]["version"], 1)
+                self.assertNotIn("version", row["object_ref"])
+                self.assertEqual(row["remark"], "领域备注")
+                self.assertTrue(row["created_at"])
                 self.assertFalse(row["is_deleted"])
 
             for reply, root, request_id, body in (
                 (first, first_id, first_request, first_body),
                 (second, second_id, second_request, second_body),
             ):
-                ref = {"kind": "domain", "object_id": str(root), "version": 1}
+                ref = {"kind": "domain", "object_id": str(root)}
                 self.assertEqual(reply["result"]["object_ref"], ref)
                 self.assertEqual(
                     reply["result"]["content_ref"],
@@ -1927,10 +1949,7 @@ class DomainTests(DatabaseTestCase):
                 path = f"{_LIST}/{root}/objects/{root}"
                 detail = client.get(path, headers=headers).raise_for_status().json()["object"]
                 history = client.get(path, headers=headers, params={"version": 1})
-                self.assertEqual(history.raise_for_status().json()["object"], detail)
-                self.assertEqual(
-                    client.get(path, headers=headers, params={"version": 2}).status_code, 404
-                )
+                self.assertEqual(history.status_code, 400)
                 self.assertEqual(detail["object_ref"], ref)
                 self.assertEqual(detail["content"], body["definition"])
                 self.assertEqual(detail["content_ref"], reply["result"]["content_ref"])
@@ -1973,18 +1992,18 @@ class DomainTests(DatabaseTestCase):
         body: dict[str, JsonValue],
         creator: SessionView,
     ) -> None:
-        """用数据库中的事件、身份、版本、投影及收据核对接口返回。"""
+        """用数据库中的事件、身份、目录、投影及收据核对接口返回。"""
         with self.engine.connect() as connection:
             row = (
                 connection.execute(
                     text(
                         "SELECT i.object_id,i.kind,i.domain_id,i.head_version,i.catalog_revision,"
-                        " v.version,v.content,v.content_schema_version,v.is_deleted,v.created_at,"
-                        " v.created_by,v.change_note,v.source_event_id,"
+                        " v.content,v.is_deleted,v.created_at,"
+                        " e.actor_ref,v.source_event_id,"
                         " e.event_type,e.producer,e.scope_kind,e.scope_id,e.correlation_id,"
                         " e.source_request_id,e.scope_event_seq,e.payload,"
                         " p.projector_id,p.generation"
-                        " FROM domain.object_identity i JOIN domain.object_version v"
+                        " FROM domain.object_identity i JOIN domain.directory v"
                         " ON v.object_id=i.object_id"
                         " JOIN runtime.events e ON v.source_event_id=e.event_id"
                         " JOIN runtime.projection_receipts p ON p.event_id=e.event_id"
@@ -2012,14 +2031,12 @@ class DomainTests(DatabaseTestCase):
             row["domain_id"],
             row["head_version"],
             row["catalog_revision"],
-            row["version"],
-            row["content_schema_version"],
             row["is_deleted"],
         )
-        self.assertEqual(values, (root, "domain", None, 1, 1, 1, 1, False))
+        self.assertEqual(values, (root, "domain", None, None, 1, False))
         self.assertEqual(row["content"], body["definition"])
         self.assertEqual(row["source_event_id"], event_id)
-        self.assertEqual(row["event_type"], "DomainDefinitionSaved")
+        self.assertEqual(row["event_type"], "DomainDirectorySaved")
         self.assertEqual(
             (row["producer"], row["scope_kind"], row["scope_id"]), ("domain", "domain", root)
         )
@@ -2027,33 +2044,21 @@ class DomainTests(DatabaseTestCase):
             (row["correlation_id"], row["source_request_id"]), (receipt_ref, str(request_id))
         )
         self.assertEqual(row["scope_event_seq"], 1)
-        self.assertEqual(row["projector_id"], "domain.definitions.v1")
+        self.assertEqual(row["projector_id"], "domain.directory")
         self.assertEqual(row["generation"], 1)
 
         payload = row["payload"]
-        self.assertEqual(
-            payload["object_ref"], {"kind": "domain", "object_id": str(root), "version": 1}
-        )
-        self.assertIsNone(payload["previous_ref"])
-        self.assertEqual(payload["request_ref"], str(receipt_ref))
-        self.assertEqual(payload["action"], "create")
         self.assertEqual(len(payload["records"]), 1)
         record = payload["records"][0]
-        self.assertEqual(record["record_type"], "domain.object_version")
+        self.assertEqual(record["record_type"], "domain.directory")
         self.assertEqual(record["schema_version"], 1)
         self.assertEqual(record["content"]["storage"], "inline")
         value = record["content"]["value"]
-        self.assertEqual(value["object_id"], str(root))
-        for field in (
-            "version",
-            "content_schema_version",
-            "content",
-            "is_deleted",
-            "change_note",
-        ):
-            self.assertEqual(value[field], row[field])
-        actor = Ref.model_validate(value["created_by"])
-        self.assertEqual(actor, Ref.model_validate(row["created_by"]))
+        self.assertNotIn("version", value)
+        self.assertEqual(value["domain_id"], str(root))
+        self.assertEqual(value["definition"], row["content"])
+        self.assertFalse(value["deleted"])
+        actor = Ref.model_validate(row["actor_ref"])
         self.assertEqual(actor.id, str(creator.account.account_id))
         self.assertEqual(value["change_note"], body["change_note"])
         self.assertEqual(datetime.fromisoformat(value["created_at"]), row["created_at"])

@@ -49,8 +49,8 @@ def targets(outline: UnitOutline, draft: UnitDraft, model: TeachingModel) -> dic
             # 合并计算类任务，不能连带取消原任务单独要求的原理解释或情境迁移。
             assessment = task.assessment_requirements
             for aspect, title, requirement in (
-                ("understanding", "理解", assessment.understanding),
-                ("transfer", "迁移", assessment.transfer),
+                ("understanding", "理解", assessment.understanding_text()),
+                ("transfer", "迁移约束", assessment.transfer_constraint),
             ):
                 if requirement:
                     result[f"r{i}.{aspect}"] = TeachingAim(
@@ -67,6 +67,8 @@ def payload(
     model: TeachingModel,
     plan: UnitPlan,
     labels: dict[UUID, str],
+    *,
+    keyed: bool = False,
 ) -> dict[str, JsonValue]:
     """本单元的主教学和复用任务均可承接，避免把整册所有细节送入每一个请求。"""
     chapters = plan.chapters()
@@ -75,6 +77,8 @@ def payload(
         t for t in model.tasks if t.chapter_id in chapters or not nodes.isdisjoint(t.reuse_nodes)
     ]
     knowledge = {t.knowledge_key for t in tasks}
+    if keyed:
+        knowledge.update(k.knowledge_key for t in tasks for k in t.related_knowledge)
     return {
         "source_text": unit_text(plan, labels),
         "targets": {k: p.model_dump(mode="json") for k, p in points.items()},
@@ -91,6 +95,7 @@ def payload(
                     "description",
                     "completion_conditions",
                     "assessment_requirements",
+                    *({"related_knowledge", "prerequisites"} if keyed else set()),
                 },
             )
             for t in tasks
@@ -154,7 +159,11 @@ def reviews(
             valid = valid and row.task_key in kept
             if valid and row.target and "." in row.target and row.task_key:
                 aspect = row.target.split(".", 1)[1]
-                valid = bool(getattr(kept[row.task_key], aspect, None))
+                profile = kept[row.task_key]
+                valid = profile is not None and (
+                    (aspect == "understanding" and profile.understanding is not None)
+                    or (aspect == "transfer" and profile.transfer_constraint is not None)
+                )
         if row.outcome == "excluded":
             valid = valid and row.task_key is None
         if not valid:

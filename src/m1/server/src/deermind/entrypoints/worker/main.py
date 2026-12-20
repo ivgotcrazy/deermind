@@ -6,7 +6,7 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from deermind.bootstrap import runtime
+from deermind.bootstrap import retrieval, runtime
 from deermind.bootstrap.courses import (
     configure_conversation,
     configure_courses,
@@ -44,7 +44,7 @@ from deermind.bootstrap.services import create_worker
 from deermind.bootstrap.settings import Settings
 from deermind.bootstrap.student_operation import PURPOSE as STUDENT_PURPOSE
 from deermind.bootstrap.student_operation import StudentActivities, configure_detection
-from deermind.bootstrap.supply_operation import CHECK, GENERATE, SupplyActivities
+from deermind.bootstrap.supply_operation import CHECK, GENERATE, SOLVE, SupplyActivities
 from deermind.bootstrap.temporal import connect_temporal
 from deermind.bootstrap.waits import waits
 from deermind.foundation.ai.execution import Calls
@@ -181,6 +181,7 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                         PURPOSE.schema_ref.model_dump_json(): PURPOSE.output,
                         STUDENT_PURPOSE.schema_ref.model_dump_json(): STUDENT_PURPOSE.output,
                         GENERATE.schema_ref.model_dump_json(): GENERATE.output,
+                        SOLVE.schema_ref.model_dump_json(): SOLVE.output,
                         CHECK.schema_ref.model_dump_json(): CHECK.output,
                         EVALUATION_PURPOSE.schema_ref.model_dump_json(): EVALUATION_PURPOSE.output,
                     },
@@ -223,6 +224,7 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                     extra={"action": "worker_started", "outcome": "success"},
                 )
                 async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(retrieval.run(engine, stopped))
                     tasks.create_task(run_bridge(engine, transport, subscribers, stopped))
                     tasks.create_task(
                         evaluation.reconcile(stopped, execution_limits.reconcile_seconds)

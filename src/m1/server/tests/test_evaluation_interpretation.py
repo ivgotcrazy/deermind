@@ -288,6 +288,26 @@ class InterpretationTests(TestCase):
             with self.subTest(candidate=item), self.assertRaises(ValueError):
                 assess(bundle(), item)
 
+    def test_recheck_keeps_teaching_number_without_activity_title(self) -> None:
+        from deermind.bootstrap.evaluation_operation import teaching_recheck
+
+        payload = (
+            '{"materials":[{"role":"closure","content":"历史标题"},'
+            '{"role":"teaching","content":"原句"}]}'
+        )
+        prompt = teaching_recheck(payload)
+        self.assertNotIn("历史标题", prompt)
+        self.assertIn('[{"role":"closure"},{"content":"原句","role":"teaching"}]', prompt)
+
+    def test_rewritten_quote_requires_new_interpretation(self) -> None:
+        quote = interpretation.QuotedSource(material=1, quote="非原文的转述")
+        altered = candidate(1).model_copy(update={"source_spans": [quote]})
+        with self.assertRaises(interpretation.InvalidCitation):
+            assess(bundle(), altered)
+        with self.assertRaises(ValueError) as err:
+            assess(bundle(), candidate(3))
+        self.assertNotIsInstance(err.exception, interpretation.InvalidCitation)
+
     def test_source_only_once_and_conflict_is_unknown(self) -> None:
         selected = candidate(1)
         (single,) = assess(bundle(), selected, selected)

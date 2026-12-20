@@ -1,5 +1,8 @@
 """把评价解释接到共享 Temporal Worker 和受控模型。"""
 
+import json
+import re
+from base64 import b64decode
 from typing import ClassVar
 from uuid import UUID
 
@@ -15,12 +18,14 @@ from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_profile
+from deermind.bootstrap.question_images import card_images
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.events.query import EventReader
 from deermind.infrastructure.ai.agent import Purpose, build_agent
 from deermind.infrastructure.ai.execution import execute_ai_task
 from deermind.infrastructure.ai.models import SecretReader
+from deermind.spaces.domain.public import QuestionCard
 from deermind.spaces.evaluation import interpretation
 from deermind.spaces.evaluation.inputs import INTERPRETATION_REF, EvaluationInputs
 from deermind.spaces.evaluation.mastery import Mastery
@@ -28,20 +33,21 @@ from deermind.spaces.evaluation.operations import TEACHING_WORKFLOW, WORKFLOW, E
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
+from pydantic_ai.messages import BinaryContent, UserContent
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
 PURPOSE = Purpose(
     "interpret_submission",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_submission", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=3),
+    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=6),
     Ref(owner="evaluation", type="ai_schema", id=INTERPRETATION_REF, version=1),
     interpretation.Interpretation,
 )
 TEACHING = Purpose(
     "interpret_teaching",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_teaching", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=3),
+    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=4),
     PURPOSE.schema_ref,
     interpretation.Interpretation,
 )
@@ -53,7 +59,7 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
     requests = 8 * count
     profile = model_profile("evaluation")
     config = ExecutionConfig(
-        revision="evaluation-2",
+        revision="evaluation-3",
         purpose_bindings={
             purpose.name: PurposeBinding(
                 contract_ref=purpose.contract_ref,
@@ -91,7 +97,56 @@ class ModelMaterial(FactModel):
     input_ref: Ref
     material_refs: list[Ref]
     prompt: str | None
+    pictures: list[tuple[str, str]] = []
     interpretation_ref: Ref | None = None
+
+
+def question_images(prompt: str) -> tuple[str, list[tuple[str, str]]]:
+    """只解析本次出题快照。移除文本中的图像编码，按原序附上原图和作答。"""
+    if '"question_card"' not in prompt:
+        return prompt, []
+    data = json.loads(prompt)
+    pictures: list[tuple[str, str]] = []
+    answer = ""
+    for number, material in enumerate(data["materials"], 1):
+        material["material_number"] = number
+        if material["role"] != "answer":
+            continue
+        content: dict[str, str] | str | None = material["content"]
+        if isinstance(content, dict):
+            answer = content.get("text") or ""
+        elif isinstance(content, str):
+            answer = content
+        if "\n【作图】" in answer:
+            # 固定原件保留坐标。模型只能引用本次作答文字及原有的作图标记。
+            visible = re.sub(r"(\n【作图】[0-9]+):[0-9, ;]+(?=\n|$)", r"\1", answer)
+            if isinstance(content, dict):
+                content["text"] = visible
+            else:
+                material["content"] = visible
+    for item in data["materials"]:
+        if item["role"] != "question" or not isinstance(item["content"], dict):
+            continue
+        raw = item["content"].get("method_conditions", {}).get("question_card")
+        if not raw:
+            continue
+        card = QuestionCard.model_validate(raw)
+        pictures.extend(card_images(card, answer))
+    prompt = canonical_json(data)
+    return re.sub(r'"jpeg":"[^"]+"', '"jpeg":"附图"', prompt), pictures
+
+
+def teaching_recheck(prompt: str) -> str:
+    """重新取证时只开放实际讲解文字，保留判据与原始材料序号。"""
+    data = json.loads(prompt)
+    for i, item in enumerate(data["materials"]):
+        if item["role"] != "teaching":
+            data["materials"][i] = {"role": item["role"]}
+    return (
+        "只能引用 role 为 teaching 的正文。没有实际讲解的候选不输出。只布置题目让学生回答"
+        "而未讲解时，candidates 和 unattributed 都返回空列表，declared_external_help 返回 null。\n"
+        + canonical_json(data)
+    )
 
 
 async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purpose) -> str:
@@ -115,29 +170,63 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
                 **STEP_OPTIONS,
             )
             return material.input_ref.id
-        candidate = await execute_ai_task(
-            agent,
-            PromptCallInput(
-                run=run,
-                step_key=purpose.name,
-                call_key="interpret",
-                purpose=purpose.name,
-                prompt_parts=["instructions"],
-                prompt=material.prompt,
-                material_refs=material.material_refs,
-                tool_grants=[],
-            ),
+        key = (
+            "interpret-card"
+            if material.pictures and workflow.patched("interpret-card-materials")
+            else "interpret"
         )
-        # 旧历史中的 Activity 只有两个参数，重放时须保留原调用形状。
-        arguments = (
-            [raw, str(candidate), publish_mastery] if publish_mastery else [raw, str(candidate)]
-        )
-        interpretation_id = await workflow.execute_activity(
-            "evaluation.save_interpretation",
-            args=arguments,
-            result_type=str,
-            **STEP_OPTIONS,
-        )
+        prompt = material.prompt
+        repairable = workflow.patched("evaluation-recite-once")
+        while True:
+            inputs: list[UserContent] = [prompt]
+            for label, image in material.pictures:
+                inputs.extend(
+                    [label, BinaryContent(data=b64decode(image), media_type="image/jpeg")]
+                )
+            candidate = await execute_ai_task(
+                agent,
+                PromptCallInput(
+                    run=run,
+                    step_key=purpose.name,
+                    call_key=key,
+                    purpose=purpose.name,
+                    prompt_parts=["instructions"],
+                    prompt=prompt,
+                    material_refs=material.material_refs,
+                    tool_grants=[],
+                ),
+                user_content=inputs if material.pictures else None,
+            )
+            # 旧历史中的 Activity 只有两个参数，重放时须保留原调用形状。
+            arguments = (
+                [raw, str(candidate), publish_mastery] if publish_mastery else [raw, str(candidate)]
+            )
+            try:
+                interpretation_id = await workflow.execute_activity(
+                    "evaluation.save_interpretation",
+                    args=arguments,
+                    result_type=str,
+                    **STEP_OPTIONS,
+                )
+                break
+            except ActivityError as exc:
+                # 同一个候选重试保存仍会失败。只对引文错误重新取证一次，所有校验照常执行。
+                if (
+                    not repairable
+                    or not isinstance(exc.cause, ApplicationError)
+                    or exc.cause.type != "InvalidCitation"
+                ):
+                    raise
+                repairable = False
+                key += "-recite"
+                if purpose.name == TEACHING.name and workflow.patched("recite-teaching-materials"):
+                    # 保持材料编号，避免模型把活动名或结束原因误引作讲解内容。
+                    key += "-" + str(run.attempt_id)
+                    prompt = teaching_recheck(prompt)
+                prompt = (
+                    "上次引文未命中原文。请重新核对材料编号，逐字引用简短连续的原句，保留标点，不拼接或转述。没有原文支持就标为未知。\n"
+                    + prompt
+                )
         if not publish_mastery:
             return interpretation_id
         return await _publish(
@@ -217,10 +306,12 @@ class EvaluationActivities:
             # 先按当前输入判断是否有解释选项，确需解释时再查询可比较的历史。
             historical = await self.service.history(bundle)
             prompt = interpretation.prompt(bundle, historical.checks, list(historical.comparison))
+        prompt, pictures = question_images(prompt) if prompt else (None, [])
         return ModelMaterial(
             input_ref=input_ref,
             material_refs=[input_ref, *bundle.domain.keys()],
             prompt=prompt,
+            pictures=pictures,
             interpretation_ref=checkpoint,
         ).model_dump_json()
 
@@ -231,7 +322,10 @@ class EvaluationActivities:
         candidate_id = UUID(candidate)
         content = await self.calls.candidate_content(run, candidate_id)
         decoded = interpretation.Interpretation.model_validate_json(canonical_json(content))
-        result = await self.service.save(run, candidate_id, decoded, publish_mastery)
+        try:
+            result = await self.service.save(run, candidate_id, decoded, publish_mastery)
+        except interpretation.InvalidCitation as exc:
+            raise ApplicationError(str(exc), type="InvalidCitation", non_retryable=True) from exc
         return result.id
 
     @activity.defn(name="evaluation.publish_mastery")

@@ -119,10 +119,19 @@ class AIContractTests(unittest.TestCase):
                 evaluation_config(1)[0],
             ):
                 assert config
-                for binding in config.purpose_bindings.values():
+                for name, binding in config.purpose_bindings.items():
                     profile = binding.profile
                     self.assertEqual(profile.connection_ref.id, "deepseek")
-                    self.assertEqual(profile.model, "deepseek-flash")
+                    if name.startswith(("book_unit_", "book_kc_")) or name in {
+                        "book_task_judge",
+                        "book_teaching",
+                    }:
+                        self.assertEqual(profile.model, "deepseek-v4-pro")
+                        self.assertEqual(profile.thinking, "high")
+                        self.assertIsNone(profile.temperature)
+                    else:
+                        self.assertEqual(profile.model, "deepseek-flash")
+                        self.assertEqual(profile.thinking, "disabled")
                     self.assertEqual(profile.adapter, "openai_chat")
                     self.assertEqual(profile.base_url, "https://api.deepseek.com")
                     self.assertEqual(model_credential(profile.credential_ref), "deepseek-test")
@@ -203,7 +212,12 @@ class AIContractTests(unittest.TestCase):
             max_result_bytes=1024,
             finalize_reserve_seconds=10,
         )
-        for change in ({"max_model_requests": 0}, {"max_total_tokens": 100}, {"max_repairs": 2}):
+        for change in (
+            {"max_model_requests": 0},
+            {"max_total_tokens": 100},
+            {"max_repairs": 2},
+            {"max_output_tokens": 65_537, "max_total_tokens": 100_000},
+        ):
             with self.subTest(change=change), self.assertRaises(ValidationError):
                 Budget.model_validate({**budget.model_dump(), **change})
 

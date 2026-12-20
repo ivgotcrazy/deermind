@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 编辑活动蓝图、节点与教学规则绑定，按所读配置修订提交变更。
+import PagedTable from '../PagedTable.vue';
 import {
   ElButton,
   ElCheckbox,
@@ -7,7 +8,6 @@ import {
   ElInput,
   ElOption,
   ElSelect,
-  ElTable,
   ElTableColumn,
 } from 'element-plus';
 import { computed, ref, watch } from 'vue';
@@ -280,7 +280,6 @@ const actions = {
 
 <template>
   <section class="admin-editor activity-workspace" aria-label="交互活动">
-    <nav class="admin-crumb" aria-label="面包屑"><span aria-current="page">交互活动</span></nav>
     <nav class="editor-tabs" aria-label="活动类型">
       <ElButton
         v-for="(label, type) in labels"
@@ -418,7 +417,7 @@ const actions = {
             <h3>教学规则</h3>
             <ElButton type="primary" :disabled="busy" @click="editRule()"> 新建规则 </ElButton>
           </header>
-          <ElTable
+          <PagedTable
             v-if="view.definition.rules.length"
             class="admin-list-table config-table"
             :data="view.definition.rules"
@@ -435,7 +434,7 @@ const actions = {
               ><template #default="{ row: entry }">{{
                 entry.definition.enabled ? '启用' : '停用'
               }}</template></ElTableColumn
-            ></ElTable
+            ></PagedTable
           >
           <p v-else>尚未创建规则。</p>
           <form
@@ -455,7 +454,7 @@ const actions = {
             <h3>推荐策略</h3>
             <ElButton type="primary" :disabled="busy" @click="editStrategy()"> 新建策略 </ElButton>
           </header>
-          <ElTable
+          <PagedTable
             v-if="view.definition.strategies.length"
             class="admin-list-table config-table"
             :data="view.definition.strategies"
@@ -476,7 +475,7 @@ const actions = {
               ><template #default="{ row: entry }">{{
                 entry.definition.enabled ? '启用' : '停用'
               }}</template></ElTableColumn
-            ></ElTable
+            ></PagedTable
           >
           <p v-else>尚未创建策略。</p>
           <form

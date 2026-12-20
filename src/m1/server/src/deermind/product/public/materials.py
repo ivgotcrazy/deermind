@@ -20,7 +20,6 @@ type Revision = Annotated[int, Field(ge=1, le=2**63 - 1)]
 class MaterialDomainRef(FactModel):
     kind: Literal["domain"]
     object_id: JsonUUID
-    version: Revision
 
 
 # 上传收据用于随后登记原件，新教材与已有导入补件分别核对领域归属。
@@ -119,6 +118,10 @@ class MaterialSourceView(FactModel):
 
 # 元数据、来源和内容独立修订。删除操作须交回所见删除范围和修订。
 class MaterialView(FactModel):
+    imported_at: datetime | None
+    source_count: int
+    total_pages: int
+    deletion_block: str | None
     textbook: TextbookRow
     revision: Revision
     source_revision: Revision

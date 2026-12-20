@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 显示结构化题目与作答草稿，提交事件交由学习工作区处理。
 import type { components } from '../../../../../contracts/generated/http/schema';
+import DeliveredQuestion from '../../../shared/DeliveredQuestion.vue';
 import RichContent from '../../../shared/content/RichContent.vue';
 import ReadingDisclosure from '../../components/ui/ReadingDisclosure.vue';
 import Textarea from '../../components/ui/Textarea.vue';
@@ -20,7 +21,17 @@ const emit = defineEmits<{ submit: [] }>();
 <template>
   <section class="question-card" :aria-label="question.title">
     <h4>{{ question.title }}</h4>
-    <RichContent :content="question.statement" />
+    <DeliveredQuestion
+      v-if="question.card && (canAnswer || !question.submitted_answers?.length)"
+      v-model:answer="answer"
+      :readonly="!canAnswer"
+      :card="question.card"
+      :button="Button"
+      :field="Textarea"
+      :busy="busy"
+      @submit="emit('submit')"
+    />
+    <RichContent v-else-if="!question.card" :content="question.statement" />
     <section
       v-if="question.submitted_answers?.length"
       class="submitted-answers"
@@ -32,13 +43,22 @@ const emit = defineEmits<{ submit: [] }>();
           <template v-if="question.submitted_answers.length > 1">第 {{ index + 1 }} 次 · </template>
           {{ activityClock.format(new Date(entry.submitted_at)) }}
         </time>
-        <p>{{ entry.text }}</p>
+        <DeliveredQuestion
+          v-if="question.card"
+          readonly
+          :card="question.card"
+          :button="Button"
+          :field="Textarea"
+          :submitted="entry.text"
+          :response-only="canAnswer || index > 0"
+        />
+        <p v-else>{{ entry.text }}</p>
       </div>
     </section>
     <ReadingDisclosure v-if="question.worked_solution" title="查看解法">
       <RichContent :content="question.worked_solution" />
     </ReadingDisclosure>
-    <form v-if="canAnswer" @submit.prevent="emit('submit')">
+    <form v-if="canAnswer && !question.card" @submit.prevent="emit('submit')">
       <label :for="`answer-${question.task_use_ref.id}`">你的作答</label>
       <Textarea
         :id="`answer-${question.task_use_ref.id}`"

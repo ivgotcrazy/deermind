@@ -12,7 +12,13 @@ from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.product.public.courses import AdoptionView, CourseSnapshot
 from deermind.product.public.learning_targets import GoalItem
-from deermind.spaces.domain.public import SolutionRef, TaskInstance, TaskRef
+from deermind.spaces.domain.public import (
+    SolutionRef,
+    TaskDefinition,
+    TaskInstance,
+    TaskRef,
+    UnderstandingRequirements,
+)
 from deermind.spaces.evaluation import belief, input_facts
 from deermind.spaces.evaluation.public import ClaimDetail, ClaimRef, ClaimView
 from deermind.spaces.interaction.public import EvaluationMaterial, EvaluationSource
@@ -140,6 +146,62 @@ async def find_prepared(
     return input_facts.InputRecord.model_validate_json(canonical_json(row))
 
 
+def matches_review(
+    payload: dict[str, JsonValue],
+    question: dict[str, JsonValue],
+    fixed: Ref,
+    target: input_facts.CandidateTask,
+    task: TaskDefinition,
+) -> bool:
+    """审核通过的内容、实际出题与所评任务必须逐项吻合。"""
+    if len(target.aspect_codes) != 1 or not fixed.path:
+        return False
+    aspect = target.aspect_codes[0]
+    claim = Ref(
+        owner="evaluation",
+        type="claim",
+        id=str(target.claim_ref.claim_id),
+        revision=target.claim_ref.revision,
+        path=aspect,
+    )
+    check = Ref(owner="domain", type="use_check", id=fixed.path.removeprefix("/supply/"))
+    conditions = question.get("method_conditions")
+    original = payload.get("question")
+    review = payload.get("review")
+    if (
+        not isinstance(conditions, dict)
+        or not isinstance(original, dict)
+        or not isinstance(review, dict)
+    ):
+        return False
+    required = {r.id for r in task.requirements}
+    if aspect == "understanding":
+        spec = task.assessment_requirements.understanding if task.assessment_requirements else None
+        if not isinstance(spec, UnderstandingRequirements):
+            return False
+        required = {r.id for r in spec.requirements}
+    if aspect == "transfer":
+        required.add("transfer")
+    lines = review.get("coverage_line_ids")
+    return (
+        payload.get("result") == "passed"
+        and payload.get("can_assess") is True
+        and bool(payload.get("review_candidate_ref"))
+        and review.get("judgment") == "pass"
+        and isinstance(lines, dict)
+        and bool(required)
+        and set(lines) == required
+        and all(isinstance(v, list) and v for v in lines.values())
+        and payload.get("claim_aspects") == [claim.model_dump(mode="json")]
+        and conditions.get("verified_aspect") == aspect
+        and conditions.get("use_check_ref") == check.model_dump(mode="json")
+        and original.get("task_ref") == target.task_ref.model_dump(mode="json")
+        and original.get("statement") == question.get("statement")
+        and original.get("card") == conditions.get("question_card")
+        and original.get("answer_basis") == conditions.get("answer_basis")
+    )
+
+
 class EvaluationInputs:
     """从学习空间的触发事实和采用记录准备有界输入，供同次评价重复读取。"""
 
@@ -153,10 +215,13 @@ class EvaluationInputs:
         claims: ReadClaim,
         domain: ReadDomain,
         prior_questions: ReadPriorQuestions | None = None,
+        use_payload: Callable[[AsyncConnection, Ref], Awaitable[dict[str, JsonValue] | None]]
+        | None = None,
     ) -> None:
         self.engine, self.events, self.attachments = engine, events, attachments
         self.sources, self.adoptions, self.claims, self.domain = sources, adoptions, claims, domain
         self.prior_questions = prior_questions
+        self.use_payload = use_payload
 
     async def prepare(self, scope: UUID, trigger: UUID) -> EvaluationMaterials:
         """从作答或教学源事实固定当时的采用、Claim 和材料范围，相同触发复用同一输入。"""
@@ -275,6 +340,29 @@ class EvaluationInputs:
                         sha256=digest(contents[reference]),
                     )
                 )
+            if source.source_kind == "answer" and any(
+                claims[c.claim_ref].definition.derivation_version for c in candidates
+            ):
+                fixed = source.task_instance_ref
+                current = next((m.content for m in source.materials if m.role == "question"), None)
+                payload = await self.use_payload(db, fixed) if fixed and self.use_payload else None
+                task_data = contents.get(_domain_ref(candidates[0].task_ref))
+                if not (
+                    fixed
+                    and payload
+                    and isinstance(current, dict)
+                    and task_data
+                    and len(candidates) == 1
+                    and len(source.assessment_targets or []) == 1
+                    and matches_review(
+                        payload,
+                        current,
+                        fixed,
+                        candidates[0],
+                        TaskDefinition.model_validate_json(canonical_json(task_data)),
+                    )
+                ):
+                    gaps.append("use_check_missing")
         return contents, locators, gaps
 
     async def _save(

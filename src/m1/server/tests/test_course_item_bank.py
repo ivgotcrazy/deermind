@@ -194,7 +194,7 @@ class BankRules(TestCase):
                 {**CONTENT.model_dump(), "units": [item.units[0], item.units[0]]}
             )
 
-    def test_revise_preserves_selected_version_and_rejects_stale_directory_revision(self) -> None:
+    def test_revise_pauses_supply_and_rejects_stale_directory_revision(self) -> None:
         cmd = BankCommand(
             request_id="revision",
             action="revise",
@@ -203,8 +203,14 @@ class BankRules(TestCase):
             content=CONTENT,
             change_note="补一问",
         )
-        new = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, APPROVED)
-        self.assertEqual((new.version, new.revision, new.selected_version), (2, 3, 1))
+        upgraded = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, APPROVED)
+        self.assertIsNone(upgraded.selected_version)
+        structured = APPROVED.model_copy(
+            update={"content": CONTENT.model_copy(update={"structured": True})}
+        )
+        new = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, structured)
+        self.assertEqual((new.version, new.revision), (2, 3))
+        self.assertEqual((new.status, new.selected_version), ("draft", None))
         with self.assertRaisesRegex(RequestError, "已更新"):
             plan_change(
                 COURSE,
@@ -253,18 +259,25 @@ class BankRules(TestCase):
         pending = APPROVED.model_copy(
             update={"status": "draft", "selected_version": None, "content": extracted}
         )
-        with self.assertRaisesRegex(RequestError, "完整展示"):
+        with self.assertRaisesRegex(RequestError, "修订旧题"):
             plan_change(COURSE, DOMAIN, ITEM, ACTOR, review, pending)
 
-        text_unit = unit.model_copy(update={"requires_source_image": False})
+        text_unit = unit.model_copy(
+            update={"requires_source_image": False, "prompt": "计算这些算式。"}
+        )
         picture_unit = BankUnit(
             key="graph", prompt="结合给出的面积模型算一算。", requires_source_image=True
         )
         confirmed = extracted.model_copy(update={"units": [text_unit, picture_unit]})
-        decision = plan_change(
-            COURSE, DOMAIN, ITEM, ACTOR, review, pending.model_copy(update={"content": confirmed})
-        )
-        self.assertEqual(decision.selected_version, 1)
+        with self.assertRaisesRegex(RequestError, "修订旧题"):
+            plan_change(
+                COURSE,
+                DOMAIN,
+                ITEM,
+                ACTOR,
+                review,
+                pending.model_copy(update={"content": confirmed}),
+            )
         self.assertTrue(confirmed.text_presentable(unit.key))
         self.assertFalse(confirmed.text_presentable("graph"))
         self.assertEqual(confirmed.source, extracted.source)
@@ -520,6 +533,20 @@ class PublicationTests(IsolatedAsyncioTestCase):
                 generated_from=None,
             ),
         ]
+        practice = await select_bank_units(
+            db, COURSE, can_assess=False, excluded_ids=set(), query="计算"
+        )
+        self.assertEqual(practice, [])  # 旧版待重新拆问，不能凭文字自动恢复供选。
+        item = item.model_copy(
+            update={
+                "structured": True,
+                "units": [
+                    item.units[0],
+                    item.units[1].model_copy(update={"requires_source_image": True}),
+                ],
+            }
+        )
+        db.execute.return_value[0].content = item.model_dump(mode="json")
         practice = await select_bank_units(
             db, COURSE, can_assess=False, excluded_ids=set(), query="计算"
         )

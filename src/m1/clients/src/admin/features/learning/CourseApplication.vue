@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 检查学习目标的章节与课程依据，使用本次检查引用确认发布。
-import { ElAlert, ElButton, ElDialog, ElTable, ElTableColumn, ElTag } from 'element-plus';
+import PagedTable from '../PagedTable.vue';
+import { ElAlert, ElButton, ElDialog, ElTableColumn, ElTag } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { ApiError, get, post } from '../../../shared/api/http';
@@ -268,7 +269,7 @@ async function readReceipt() {
           {{ target.published ? '已发布' : check?.can_apply ? '可发布' : '暂不能发布' }}
         </ElTag>
       </header>
-      <ElTable :data="readiness" aria-label="课程检查结果">
+      <PagedTable :data="readiness" aria-label="课程检查结果">
         <ElTableColumn label="学生可做什么" min-width="184">
           <template #default="{ row }">
             <strong>{{ row.purpose }}</strong>
@@ -281,7 +282,7 @@ async function readReceipt() {
           >
         </ElTableColumn>
         <ElTableColumn prop="issues" label="依据与缺项" min-width="460" />
-      </ElTable>
+      </PagedTable>
     </section>
 
     <footer class="course-actions">

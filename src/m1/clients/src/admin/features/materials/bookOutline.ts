@@ -17,6 +17,12 @@ export type BookRow = {
 };
 export type PageClip = { page_id: string; box: [number, number, number, number] };
 
+// 独立核对提供的是参照，不能用它初始化或覆盖节点截图。
+export function referenceClip(check?: SourceCheck): PageClip | undefined {
+  if (!check?.figure_box || check.figure_box.length !== 4) return;
+  return { page_id: check.page_id, box: check.figure_box as PageClip['box'] };
+}
+
 export function sourceClip(node: Node): PageClip | undefined {
   const clip = node.content?.source_clip;
   if (!clip || typeof clip !== 'object' || Array.isArray(clip)) return;

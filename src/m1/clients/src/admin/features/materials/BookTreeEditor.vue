@@ -24,6 +24,7 @@ import {
 import {
   bookOutline,
   reviewOutline,
+  referenceClip,
   sourceClip,
   type SourceCheck,
   type ReviewRow,
@@ -50,6 +51,7 @@ const emit = defineEmits<{
 }>();
 const outlineData = computed(() => bookOutline(props.edition.nodes));
 const records = ref(false);
+const onlyPending = ref(false);
 const pageNames = computed(
   () =>
     new Map(
@@ -79,9 +81,22 @@ function directoryNote(row: BookRow) {
     return row.children.length + ' 题';
   return '';
 }
-const rows = computed(() =>
-  reviewOutline(outlineData.value.roots, props.edition, records.value, props.activeCheck),
-);
+// 筛选只裁剪展示树，保留待核对项的整个祖先路径，不改动草稿节点。
+function pendingBranches(items: ReviewRow[]): ReviewRow[] {
+  return items
+    .filter((item) => item.pending.length)
+    .map((item) => ({ ...item, children: pendingBranches(item.children) }));
+}
+const rows = computed(() => {
+  const all = reviewOutline(
+    outlineData.value.roots,
+    props.edition,
+    records.value,
+    props.activeCheck,
+  );
+  return onlyPending.value ? pendingBranches(all) : all;
+});
+const currentRow = computed(() => outlineData.value.byId.get(props.selected));
 function reviewNodeName(id?: string | null) {
   const byId = outlineData.value.byId;
   const row = id ? byId.get(id) : undefined;
@@ -192,13 +207,24 @@ watch(
     open.value = false;
     detailId.value = '';
     records.value = false;
+    onlyPending.value = false;
   },
 );
 const correcting = ref('');
+const reference = computed(() =>
+  referenceClip(props.edition.source_checks?.find((c) => c.key === correcting.value)),
+);
+const adjustClip = ref(false);
+
+function adjust(id: string) {
+  start('edit', id);
+  adjustClip.value = true;
+}
 function start(type: 'edit' | 'add', id = props.selected, pageId = '', reviewKey = '') {
   const node = outlineData.value.byId.get(id)?.node;
   if (!node) return;
   correcting.value = reviewKey;
+  adjustClip.value = !!reference.value;
   mode.value = type;
   base.value = node;
   detailId.value = '';
@@ -301,17 +327,38 @@ async function remove(id = props.selected) {
     error.value = (e as Error).message;
   }
 }
+function focusClip() {
+  if (adjustClip.value)
+    document.querySelector('.clip-editor .clip-tools')?.scrollIntoView({ block: 'start' });
+}
 defineExpose({ start });
 </script>
 <template>
   <div v-if="edition.source_checks?.length" class="record-control">
-    <ElButton link :aria-pressed="records" @click="records = !records">{{
-      records ? '收起已核对记录' : '显示已核对记录'
-    }}</ElButton>
+    <ElButton
+      link
+      type="primary"
+      :aria-pressed="onlyPending"
+      @click="
+        onlyPending = !onlyPending;
+        records = false;
+      "
+      >{{ onlyPending ? '显示全部节点' : '只看待核对' }}</ElButton
+    >
+    <ElButton
+      link
+      :aria-pressed="records"
+      @click="
+        records = !records;
+        onlyPending = false;
+      "
+      >{{ records ? '收起已核对记录' : '显示已核对记录' }}</ElButton
+    >
   </div>
   <ElTree
     ref="treeControl"
     aria-label="教材内容"
+    :empty-text="onlyPending ? '当前没有待核对项' : '暂无内容'"
     :data="rows"
     node-key="id"
     :current-node-key="visibleSelection"
@@ -376,6 +423,23 @@ defineExpose({ start });
       </template>
     </template>
   </ElTree>
+  <section v-if="currentRow && !activeCheck" class="node-preview">
+    <strong>{{ currentRow.kind }} · {{ currentRow.label }}</strong>
+    <div>
+      <ElButton v-if="!currentRow.directory" link type="primary" @click="detailId = currentRow.id"
+        >查看详情</ElButton
+      >
+      <ElButton v-if="editable" :disabled="busy" @click="start('edit', currentRow.id)"
+        >编辑内容</ElButton
+      >
+      <ElButton
+        v-if="editable && sourceClip(currentRow.node)"
+        :disabled="busy"
+        @click="adjust(currentRow.id)"
+        >调整选区</ElButton
+      >
+    </div>
+  </section>
   <BookNodeDetail
     v-if="detail"
     :row="detail"
@@ -400,6 +464,7 @@ defineExpose({ start });
     width="min(560px,92vw)"
     :close-on-click-modal="false"
     destroy-on-close
+    @opened="focusClip"
   >
     <ElForm v-if="draft" label-position="top">
       <ElFormItem v-if="mode === 'add'" label="添加位置"
@@ -454,6 +519,8 @@ defineExpose({ start });
       <ElFormItem label="原图选区"
         ><BookClipEditor
           v-model="clip"
+          :adjust="adjustClip"
+          :reference="reference"
           :edition="edition"
           :session="session"
           :pages="draft.covered_page_ids"
@@ -469,7 +536,25 @@ defineExpose({ start });
   >
 </template>
 <style scoped>
+.node-preview {
+  padding: 14px 18px;
+  border-top: 1px solid var(--color-line);
+  max-height: 30%;
+  overflow: auto;
+}
+.node-preview div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.node-preview .el-button {
+  margin: 0;
+}
 .record-control {
+  position: absolute;
+  right: 12px;
+  top: 14px;
   display: flex;
   justify-content: flex-end;
   margin-bottom: 3px;
@@ -487,6 +572,11 @@ defineExpose({ start });
   margin-left: auto;
   padding-left: 6px;
 }
+.el-tree :deep(.el-tree-node.is-current > .el-tree-node__content) {
+  border-radius: 6px;
+  background: var(--admin-selected);
+  color: var(--el-color-primary);
+}
 .node-label {
   min-width: 0;
   overflow: hidden;
@@ -503,7 +593,8 @@ defineExpose({ start });
   padding: 0 4px;
   line-height: 18px;
   border-radius: 3px;
-  background: var(--el-fill-color-light);
+  background: #edf3fc;
+  color: #416094;
   margin-right: 6px;
 }
 .open-detail {
@@ -540,5 +631,18 @@ defineExpose({ start });
 }
 .el-tree :deep(.el-tree-node__content:has(> .tree-check.opened) > .el-tree-node__expand-icon) {
   display: none;
+}
+@media (max-width: 520px) {
+  .record-control {
+    position: static;
+    padding: 0 12px;
+    flex-wrap: wrap;
+  }
+  .node-actions {
+    gap: 2px;
+  }
+  .node-actions .el-button {
+    margin: 0;
+  }
 }
 </style>

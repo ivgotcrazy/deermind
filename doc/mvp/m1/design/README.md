@@ -1,60 +1,43 @@
-# M1 必要产品设计
+# M1 产品设计目录
 
-> **版本**：v0.54<br>
-> **文档性质**：M1产品详细规格的分工、共同输出与维护规则<br>
-> **状态**：课程能力与动态供题规则已确认，本批规格待评审<br>
+> **版本**：v0.60<br>
+> **文档性质**：产品总册、主题分册与历史资产导航<br>
+> **状态**：第一单元领域模型合稿已评审，供题和判读抽样待评审。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
-> **评审记录**：本批文档待用户评审，历次结论见修订记录及决定登记。<br>
+> **评审记录**：各阶段评审范围见[实施计划](../engineering/Delivery_Plan.md#m1-roadmap)。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：同步内容规格版本及筛选后单元覆盖复核入口。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：按领域模型、题库、交互和跨主题检索划分职责，补充归档与交接路径。<br>
 
 ---
 
-本目录按[决定 §140](../../DECISIONS.md#m1-course-assessment)维护当前课程产品设计。需核查实现时，先看[实施计划](../engineering/Delivery_Plan.md#112-课程能力题库与评价)和[差异清单](../validation/Design_Implementation_Gaps.md)。
+从[产品总体设计](Content_and_Model_Reference.md)看业务全貌。需求范围和验收场景由 [PRD](../PRD.md) 维护。跨产品、工程和验证的查阅路径见 [M1 入口](../README.md)，当前进度见[交付计划](../engineering/Delivery_Plan.md#m1-roadmap)。
 
 ## 1. 共同输出及唯一维护位置
 
-[能力与题库专项](Capability_Model_and_Item_Bank.md)记录历史方案、反例和取舍。[教材专题](Material_Content_and_Learning_Map.md)负责教材语义与来源。审核清单维护[逐条入选标准](Domain_Model_Revision_Checklist.md#criteria)和[单元覆盖复核](Domain_Model_Revision_Checklist.md#单元覆盖复核)。
-
-| 输出 | 完整维护的内容 | 引用关系与边界 |
+| 主题 | 查哪份文档 | 由它决定什么 |
 | --- | --- | --- |
-| [PRD](../PRD.md) | 目标、范围、场景、端到端业务、核心规则、对象的产品含义、权限、AI责任、验收 | 给出完整产品图景并指向详规；通用Space语义引用上位设计；重要业务改变回到此处确认 |
-| [Interaction_Design.md](Interaction_Design.md) | 每步入口、可见内容、输入、操作、输出及状态，必要分支、活动树、检测轮、设计理由、原型截图和定位 | 展开PRD需求；业务规则引用其唯一位置。页面变化、文字变化或内容变化时检查相互影响并同步修订 |
-| [内容与模型规格](Content_and_Model_Reference.md) | 课程、任务、题目、评估标准、学习目标及实时掌握度 | 先读 §1 的对象图，按 §3–4 核对边界 |
-| 原型及`assets/` | 可操作的流程、mock状态、截图／图示与来源 | 可复用V2布局和对话。截图说明已展示什么，不能替代隐藏业务规则或证明模型效果 |
-
-三份文字文件共同构成产品规格，原型用来呈现和检验。概率语义、试用公式与参数在内容规格§4.16–4.21；技术机制交给[工程目录](../engineering/README.md)。新目录按[系统设计写作规范](../../../top/DeerMind_System_Design_Writing_Standard.md)组织：总体与跨模块流程见[总体设计](../engineering/System_Design.md)，业务编排见[产品应用设计](../engineering/Product_Application_Design.md)，Domain、Interaction、Evaluation及基础底座分别在所属设计中维护数据、接口与实现机制，客户端和部署单独设计，完整分工见[工程入口§1](../engineering/README.md#1-文档分工)。总体设计已维护架构问题清单，总体边界已基本确认；模块详细设计及共用执行合同继续审阅，旧稿已归档；内容质量与语义效果的实测方法及结果在validation。产品侧仍要定义可观察行为和可接受结果，不能把这些推给工程。
+| 领域模型 · 教材 | [教材内容与学习地图](model/Material_Content_and_Learning_Map.md) | 原件、内容树、范围、位置和引用依据 |
+| 领域模型 · 提炼 | [领域模型提炼](model/Domain_Model_Extraction.md#overview) | 按节识别教学意图，提炼、归并、生成知识理解任务、关联并整体检查。旧标准分工见[附录 C](model/Domain_Model_Extraction.md#kc)、[附录 D](model/Domain_Model_Extraction.md#task) |
+| 领域模型 · 关系 | [知识与任务](model/KC_Task_Relationships.md) | 两类任务、直接考查、教学运用、前置依赖及学习目标如何选用任务 |
+| 领域模型 · 评价 | [任务、Claim 与评价](model/Task_Claim_Assessment.md) | 能力要求、评估要求、发布派生、证据资格、掌握度与保持 |
+| 题库 · 供题 | [题库与供题设计](items/Item_Bank_and_Supply.md) | 课程收录、建题、当次选用、学生接触与评价的交接 |
+| 题库 · 发布 | [基准题](items/Independent_Anchor_Items.md) · [迁移类型库](items/Transfer_Type_Library.md) | 前者管发布和替换，后者管 A、B、C 的适用性和判断。[增补研究](items/Transfer_Type_Extensions.md)只供查证来源与取舍 |
+| 交互 | [交互活动](interaction/Interaction_Activities.md) · [主流程交互](interaction/Interaction_Design.md) | 本轮教学、检测、自由交谈和学生端以活动专项为准。前批管理端流程和原型定位查主流程交互 |
+| 跨主题检索 | [检索场景](Retrieval_Scenarios.md) | 各场景找什么、限定什么范围、怎样核实候选和处理缺失。索引及一致性归[检索底座](../engineering/foundations/Retrieval_Foundation_Design.md) |
 
 ## 2. 用一个功能说明分工
 
-| 同一功能：检测中求助 | 应写清什么 |
-| --- | --- |
-| PRD | 实质求助先结束当前检测轮，再由检测活动建立讲解／答疑子活动；已提交表现和实际帮助保留，未做题不判错 |
-| 交互规格及原型 | 求助入口、轮结束告知、如何在同一对话建立子活动、哪里查看已提交题及本次结果；正常完成、轮后答疑与提前结束如何不同 |
-| 内容与模型规格 | 本例题面、解法、参考答案、受助与无当题帮助的判据；检测活动、检测轮和帮助后新题如何影响Evidence，哪些结论不能推断 |
-| 工程设计 | 请求、记录、串行、中断和模型调用如何实现，怎样保证规定的帮助与评价顺序 |
-
-求助时的学生体验见交互规格，证据资格及实时概率见内容规格 §4，服务边界见[工程设计](../engineering/README.md)。判据变更要核查两端反馈、接口和验收样例。
+以「学生做过一道题，能否再拿来检测」为例。先查[题库与供题](items/Item_Bank_and_Supply.md)确认用途，再查[检索场景 §11](Retrieval_Scenarios.md#question-retrieval)核对个人接触、排重和缺题处理。是否有资格更新掌握度由[评价设计](model/Task_Claim_Assessment.md)决定。工程交接见[联合实施 §5–6](../engineering/implementation/Joint_Implementation_Design.md#5-检索与供题)，实际反例见[第一单元供题与判读](../validation/Unit1_Runtime_Sample.md)。
 
 ## 3. 同步推进与接收
 
-先有场景和范围草稿，再同时展开规则、实际内容和交互；原型暴露的输入、反馈或状态缺口可以修改PRD，内容例子暴露的模型缺口可以修改详细规格及上位合同。这里的同步指交替核对和共同完成，不要求每次编辑都改动所有文件。
-
-每包沿现有文档补充，不额外建立一份PRD。步骤应有编号、原型位置与对应截图；同一画面支撑多步时明确关联。数据使用mock，保持教学与评价逻辑一致；不要求接LLM或实现所有菜单之间的数据持久化。
-
-共同完成条件、状态与评审记录位置统一见[M1工作计划](../README.md#4-每包的推进与完成判断)。原型方案已有授权的继续执行；新业务决定或尚未确认的界面调整先形成具体方案再请用户确认。后续正文、页面或mock变化时，同批检查截图，不将旧截图冒充新状态。
+规则改动先在上表对应的分册完成，再核对受影响的交互、工程交接与验证场景。涉及产品范围的决定回到 PRD。实验中的例子保留在对应验证记录中，原型截图标明版本和模拟范围。阶段进度只更新[交付计划](../engineering/Delivery_Plan.md#m1-roadmap)。
 
 ## 4. 当前资产状态
 
-| 现行规格 | 作用 |
-| --- | --- |
-| [PRD v0.33](../PRD.md) | 课程和学生学习的产品要求 |
-| [内容与模型 v0.34](Content_and_Model_Reference.md) | 教材提炼、任务、用题资格、实时概率和复测规则 |
-| [交互规格 v0.32](Interaction_Design.md) | 课程管理、学生实际作答、评价回看与恢复 |
-| [第一单元重建](../../../../src/m1/deploy/environments/local-wsl/evidence/task-assessment/course-bank-rebuild.md) | 本轮真实入口及样本范围，含两端记录 |
-
+[本轮设计基线审查](../validation/Design_Baseline_Review.md)记录审查当时的版本及差异。[前批课程重建](../../../../src/m1/deploy/environments/local-wsl/evidence/task-assessment/course-bank-rebuild.md)保留当时两端的走查记录。追溯早期题库方案、七项能力试案、迁移初稿和旧清单，请查[归档对照](../../archive/2026-12-20-m1-design/README.md)。
 **历史资产**　下表是早期原型证据，其中按方法选择、旧截图和固定时间数据仅表示对应批次。
 
 | 原型记录 | 演示范围 |
@@ -67,19 +50,19 @@
 | [四类活动截图与复核](assets/activities-v0.1/review.json) | 18张前批截图；四类配置保留，旧学生画面由下方SF系列替代；该批13项检查通过 |
 | [Evaluation追溯截图及复核](assets/evaluation-trace-v0.1/review.json) | 12张浏览器截图、目标侧Evidence及来源、事件侧概率更新；图中错误评价纠正已后置M2，保留历史mock |
 | [学生活动森林截图及复核](assets/student-forest-v0.1/review.json) | 13张既有截图；原有记录与示例隔离、九节点定位、书页独立浏览；该批29项检查通过 |
-| [有限真实提取试验](../validation/Content_Representation_Trial.md) | 原报告保持不变；当前mock不改变真实试验结果 |
+| [有限真实提取试验](../validation/Content_Representation_Trial.md) | 原报告保持不变；对应原型只供交互对照 |
 
-[独立原型](../prototype/README.md)保留旧菜单、方法判据及流程截图，只用于查阅当时的交互方案。当前页面按[交互规格](Interaction_Design.md)与[课程交付记录](../engineering/Delivery_Plan.md#112-课程能力题库与评价)核对。
+[独立原型](../prototype/README.md)保留旧菜单、方法判据及流程截图，只用于查阅当时的交互方案。前批页面按[交互规格](interaction/Interaction_Design.md)与[课程交付记录](../engineering/Delivery_Plan.md#112-课程能力题库与评价)核对。
 
-课程中的知识任务直接对应同版知识，解法随题保存。用题时才把实际题面、任务、判据与作答关联。详见[内容规格 §3.2](Content_and_Model_Reference.md#32-领域对象与字段)与[评价计算](Content_and_Model_Reference.md#418-概率计算学习转移与共享参数)。[早期领域概念设计](../../../concept-design/DeerMind_Domain_Space_Design_v1.8.md)仅供追溯。
+本轮学生端以[交互活动 §9–10](interaction/Interaction_Activities.md)和[学生交互实施](../engineering/implementation/student_interaction/Student_Interaction_Implementation.md)为准。两端的变更范围见[联合实施 §8](../engineering/implementation/Joint_Implementation_Design.md#8-页面入口和操作验收)。[早期领域概念设计](../../../concept-design/DeerMind_Domain_Space_Design_v1.8.md)仅供追溯。
 
-此前领域模型批次的截图、逐文件版本和检查结果见[交付记录](assets/domain-model-v0.1/review.json)及[登记§68](../../DECISIONS.md#68-domain模型修订与m1原型同步)。教材助手的持续对话、活动森林及学生聊天布局不变；原有历史截图保留，其中涉及旧领域结构的画面由该批截图替代。
+此前领域模型批次的截图、逐文件版本和检查结果见[交付记录](assets/domain-model-v0.1/review.json)及[登记§68](../../DECISIONS.md#68-domain模型修订与m1原型同步)。旧截图按采集时的版本读取。
 
 早期[闭环检查](../README.md#6-主流程闭环检查2026-11-09)按原批次保留。当前用[验证计划](../validation/Validation_Plan.md)对照课程发布、用题、评价及复测，单独报告原型、试点和真实学习效果。
 
 按年度和批次查阅[决定登记](../../DECISIONS.md)。§140 标识课程方案的替代关系。技术契约按[工程写作规范](../../../top/DeerMind_System_Design_Writing_Standard.md)展开。
 
-[历史登记 §69](../../DECISIONS.md#69-评价候选范围与kc直接检验路径补齐)用于追溯早期 KC 路径方案。当前知识任务按[领域设计 §4](../engineering/Domain_Space_Design.md#4-知识任务与前置依赖)配对，单次作答的评价归属见[内容规格 §4.17](Content_and_Model_Reference.md#417-从空间事件到评价证据)。
+[历史登记 §69](../../DECISIONS.md#69-评价候选范围与kc直接检验路径补齐)和[原领域设计 §4](../engineering/modules/Domain_Space_Design.md#4-知识任务与前置依赖)用于追溯旧方案。本轮对每个保留的 KC 生成一个知识理解任务，按来源绑定。知识运用任务的表现不计入 KC 掌握情况。
 
 ## 修订记录
 
@@ -98,3 +81,9 @@
 | v0.52 | 2026-12-03 | 登记《分数除法》试点，部署记录见专项 §6 |
 | v0.53 | 2026-12-11 | 明确业务、交互、提炼与历史试点各自的维护位置。 |
 | v0.54 | 2026-12-11 | 同步内容规格版本及筛选后单元覆盖复核入口。 |
+| v0.55 | 2026-12-12 | 增加 KC 与 Task 关系调整专项入口。 |
+| v0.56 | 2026-12-16 | 登记基准题专项及迁移、检索的维护分工。 |
+| v0.57 | 2026-12-16 | 登记检索底座及交互、基准题与检索专项的职责和版本。 |
+| v0.58 | 2026-12-18 | 增加领域模型提炼流程优化专项入口。 |
+| v0.59 | 2026-12-20 | 按本轮主线更新提炼、关联、评价及发布规则的维护位置，区分历史清单。 |
+| v0.60 | 2026-12-20 | 按领域模型、题库、交互和跨主题检索划分职责，补充归档与交接路径。 |

@@ -20,8 +20,8 @@ from deermind.spaces.domain.public import (
     DomainDefinition,
     DomainRef,
     KnowledgeComponent,
+    MemberRef,
     NonBlank,
-    ObjectRef,
     SolutionDefinition,
     TaskDefinition,
     Version,
@@ -54,15 +54,24 @@ class DomainVersion(FactModel):
         return value
 
 
+class LegacyDomainRef(DomainRef):
+    """仅用于读取早期领域根的历史事件。"""
+
+    version: Version
+
+
+type StoredRef = LegacyDomainRef | MemberRef
+
+
 class DomainSaved(EventPayload):
     source_edition_id: UUID | None = None
-    object_ref: ObjectRef
-    previous_ref: ObjectRef | None
+    object_ref: StoredRef
+    previous_ref: StoredRef | None
     action: Literal["create", "update", "soft_delete"]
     request_ref: UUID
 
 
-def version_ref(object_ref: ObjectRef) -> Ref:
+def version_ref(object_ref: StoredRef) -> Ref:
     """保留对象种类、身份与版本，构造指向领域固定修订的跨模块引用。"""
     return Ref(
         owner="domain",
@@ -147,4 +156,41 @@ DOMAIN_SAVED = EventRegistration(
     payload_model=DomainSaved,
     validate=validate_saved,
     record_models={(RECORD_TYPE, 1): DomainVersion},
+)
+
+
+class DirectoryEntry(FactModel):
+    """目录事实只记录创建与移除，领域成员继续使用固定版本。"""
+
+    domain_id: UUID
+    definition: DomainDefinition
+    created_at: datetime
+    deleted: bool
+    change_note: NonBlank
+
+
+def directory_record(payload: EventPayload) -> DirectoryEntry:
+    if len(payload.records) != 1 or not isinstance(payload.records[0].content, InlineContent):
+        raise ValueError("Missing directory record")
+    return DirectoryEntry.model_validate_json(canonical_json(payload.records[0].content.value))
+
+
+def validate_directory(draft: EventDraft, payload: EventPayload) -> None:
+    entry = directory_record(payload)
+    if (
+        entry.domain_id != draft.scope_id
+        or payload.records[0].record_id != str(entry.domain_id)
+        or draft.owner_ref != Ref(owner="domain", type="domain", id=str(entry.domain_id))
+    ):
+        raise ValueError("Invalid directory identity")
+
+
+DIRECTORY_SAVED = EventRegistration(
+    "DomainDirectorySaved",
+    1,
+    "domain",
+    "domain",
+    EventPayload,
+    validate_directory,
+    {("domain.directory", 1): DirectoryEntry},
 )

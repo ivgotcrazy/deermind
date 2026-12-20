@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // 维护学习目标草稿及其教材、评价和活动依据，导航前先保存当前修改。
+import PagedTable from '../PagedTable.vue';
 import {
   ElButton,
+  ElDialog,
   ElInput,
   ElSelect,
   ElOption,
@@ -9,7 +11,6 @@ import {
   ElMessageBox,
   ElCheckbox,
   ElTag,
-  ElTable,
   ElTableColumn,
 } from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -81,8 +82,69 @@ const selectableClaims = computed(() => {
 });
 let editionRead = 0,
   modelRead = 0;
+const taskSearch = ref(''),
+  chapterFilter = ref(''),
+  preview = ref(false),
+  selecting = ref(false);
+const filteredClaims = computed(() =>
+  selectableClaims.value.filter((c) => {
+    const query = taskSearch.value.trim().toLowerCase();
+    return chapters.value.some(
+      (ch) =>
+        (!chapterFilter.value || chapterFilter.value === ch.id) &&
+        ch.tasks.some(
+          (t) =>
+            compare(t.task_ref, c.task_ref) &&
+            [t.name, ...t.knowledge_names].some((name) => name.toLowerCase().includes(query)),
+        ),
+    );
+  }),
+);
+const selectedGroups = computed(() => {
+  const groups = new Map<string, { name: string; items: Item[] }>();
+  for (const item of draftItems.value) {
+    const task = options(item)[0]?.tasks.find((t) =>
+      compare(t.task_ref, item.claim.definition.task_ref),
+    );
+    const core = task?.knowledge[0];
+    const key =
+      task?.assessment_basis !== 'task_requirements'
+        ? 'legacy'
+        : core
+          ? core.object_id + ':' + core.version
+          : 'composite';
+    if (!groups.has(key))
+      groups.set(key, {
+        name: key === 'legacy' ? '按原目标要求评价' : (task?.knowledge_names[0] ?? '综合任务'),
+        items: [],
+      });
+    groups.get(key)!.items.push(item);
+  }
+  return [...groups.values()];
+});
+async function selectFiltered(checked: boolean) {
+  if (selecting.value || published.value) return;
+  const basis = modelRead;
+  selecting.value = true;
+  try {
+    for (const row of filteredClaims.value) {
+      if (modelRead !== basis) break;
+      if (
+        draftItems.value.some((i) => i.draft.claim_ref.claim_id === row.claim_ref.claim_id) !==
+        checked
+      )
+        await toggleTask(row.claim_ref.claim_id, checked);
+    }
+  } finally {
+    selecting.value = false;
+  }
+}
 async function chooseModel(id: string) {
   const attempt = ++modelRead;
+  taskSearch.value = '';
+  chapterFilter.value = '';
+  preview.value = false;
+  selectedItem.value = '';
   modelId.value = id;
   claims.value = [];
   draftItems.value = [];
@@ -98,7 +160,7 @@ async function chooseModel(id: string) {
     }
   }
 }
-async function chooseEdition(id: string) {
+async function chooseEdition(id: string, pinned?: string) {
   const book = activeBook.value,
     attempt = ++editionRead;
   extractionId.value = id;
@@ -121,7 +183,12 @@ async function chooseEdition(id: string) {
         ),
       );
       chapters.value = fixed;
-      standards.value = models.filter((m) => m.status === 'published');
+      standards.value = models.filter(
+        (m) =>
+          m.status === 'published' && (pinned ? m.model_id === pinned : m.derivation_version === 1),
+      );
+      if (standards.value.length === 1 && standards.value[0])
+        await chooseModel(standards.value[0].model_id);
     }
   } catch (e) {
     if (attempt === editionRead) error.value = (e as Error).message;
@@ -191,9 +258,17 @@ function requirement(item: Item) {
 function visibleRules(item: Item) {
   const rules = item.claim.definition.aspect_rules ?? [];
   const selected = item.draft.aspects.map((a) => a.aspect_ref.aspect_code);
-  return rules.filter(
-    (r) => !published.value || !selected.length || selected.includes(r.aspect_code),
-  );
+  const order = ['independent', 'understanding', 'transfer', 'retention'];
+  return rules
+    .filter((r) => !published.value || !selected.length || selected.includes(r.aspect_code))
+    .sort((a, b) => order.indexOf(a.aspect_code) - order.indexOf(b.aspect_code));
+}
+function criteriaFor(item: Item, aspect: string) {
+  const { criteria, aspect_rules } = item.claim.definition;
+  const rule = aspect_rules?.find((r) => r.aspect_code === aspect);
+  return criteria
+    .filter((c) => rule?.criterion_ids?.includes(c.criterion_id))
+    .map((c) => c.pass_description);
 }
 const path = '/api/m1/learning-targets';
 const compare = (a: { object_id: string; version: number }, b: typeof a) =>
@@ -299,7 +374,7 @@ async function changeBook(id: string) {
   if (id === bookId.value) return;
   if (draftItems.value.length) {
     try {
-      await ElMessageBox.confirm('更换课程会清空已选任务与评估标准。', '更换课程', {
+      await ElMessageBox.confirm('更换课程会清空已选任务。', '更换课程', {
         confirmButtonText: '更换',
         cancelButtonText: '保留当前课程',
       });
@@ -359,10 +434,12 @@ async function toggleTask(id: string, checked: boolean) {
     )
       return;
     if (
+      !compare(claim.definition.task_ref, row.task_ref) ||
+      claim.claim_ref.revision !== row.claim_ref.revision ||
       !claim.definition.aspect_rules?.length ||
       claim.definition.aspect_rules.some((r) => r.aspect_code === 'retention')
     ) {
-      error.value = '这个旧版评估标准按方法评价。请选用按任务制定的评估标准。';
+      error.value = '旧版按方法评价，请选择按任务评价的领域模型。';
       return;
     }
     const item: Item = {
@@ -383,7 +460,7 @@ async function toggleTask(id: string, checked: boolean) {
     draftItems.value.push(item);
     selectedItem.value = item.key;
   } catch (caught) {
-    error.value = (caught as Error).message;
+    if (basis === modelRead) error.value = (caught as Error).message;
   }
 }
 
@@ -395,8 +472,7 @@ async function open(target: Target) {
     domainId.value = target.domain_id ?? '';
     bookId.value = target.textbook_id ?? '';
     if (activeBook.value) await loadBook(activeBook.value);
-    await chooseEdition(target.extraction_id ?? '');
-    await chooseModel(target.assessment_id ?? '');
+    await chooseEdition(target.extraction_id ?? '', target.assessment_id ?? undefined);
     draftItems.value = await Promise.all(
       target.items.map(async (draft) => ({
         key: draft.item_id,
@@ -593,10 +669,7 @@ function markPublished() {
     <p v-if="error" role="alert">{{ error }}</p>
 
     <template v-if="!creating && !editing">
-      <nav class="admin-crumb" aria-label="面包屑">
-        <span aria-current="page">学习目标</span
-        ><span v-if="status" class="draft-state" role="status">{{ status }}</span>
-      </nav>
+      <span v-if="status" class="draft-state" role="status">{{ status }}</span>
       <div class="admin-list-toolbar">
         <label for="filter-domain">所属领域</label>
         <ElSelect id="filter-domain" v-model="filterDomain" clearable placeholder="全部领域">
@@ -623,9 +696,10 @@ function markPublished() {
       </div>
       <section>
         <p v-if="busy" role="status">正在读取学习目标…</p>
-        <ElTable
+        <PagedTable
           v-else-if="visibleTargets.length"
           class="admin-list-table"
+          :filter-key="JSON.stringify([search, filterDomain, filterCourse])"
           :data="visibleTargets"
           row-key="target_ref.target_id"
         >
@@ -664,7 +738,7 @@ function markPublished() {
               ></template
             ></ElTableColumn
           >
-        </ElTable>
+        </PagedTable>
         <ElEmpty
           v-else
           :description="
@@ -764,19 +838,6 @@ function markPublished() {
                     :value="v.edition_id"
                     :label="'领域模型 v' + v.number" /></ElSelect
               ></label>
-              <label class="field"
-                >评估标准<ElSelect
-                  :model-value="modelId"
-                  aria-label="评估标准"
-                  :disabled="published || !extractionId"
-                  placeholder="选择评估标准版本"
-                  @change="changeBasis($event, 'model')"
-                  ><ElOption
-                    v-for="m in standards"
-                    :key="m.model_id"
-                    :value="m.model_id"
-                    :label="m.name + ' · v' + m.number" /></ElSelect
-              ></label>
             </div>
             <p
               v-if="
@@ -789,18 +850,55 @@ function markPublished() {
               >
             </p>
             <p v-else-if="extractionId && !standards.length">
-              尚无已发布的评估标准。<a href="#evaluation">前往评估管理</a>
+              此版缺少任务判据，请核对领域模型发布状态。
             </p>
             <p v-if="modelId && !selectableClaims.length">
-              此标准没有可选任务。请选用已明确任务评估要求的领域模型和对应评估标准。
+              此版本暂无可选任务，请检查任务的评估要求。
             </p>
             <div v-if="modelId && selectableClaims.length" class="tasks">
               <aside>
                 <h3>
                   目标任务 <small>{{ draftItems.length }}</small>
                 </h3>
+                <div class="task-filters">
+                  <ElInput
+                    v-model="taskSearch"
+                    aria-label="搜索任务或知识"
+                    placeholder="搜索任务或知识"
+                    clearable
+                  />
+                  <ElSelect
+                    v-model="chapterFilter"
+                    aria-label="按章筛选"
+                    placeholder="全部章节"
+                    clearable
+                  >
+                    <ElOption
+                      v-for="ch in chapters.filter((c) => c.tasks.length)"
+                      :key="ch.id"
+                      :value="ch.id"
+                      :label="ch.title"
+                    />
+                  </ElSelect>
+                  <div v-if="!published">
+                    <ElButton
+                      link
+                      type="primary"
+                      :disabled="selecting || !filteredClaims.length"
+                      @click="selectFiltered(true)"
+                      >全选筛选结果（{{ filteredClaims.length }}）</ElButton
+                    >
+                    <ElButton
+                      link
+                      :disabled="selecting || !filteredClaims.length"
+                      @click="selectFiltered(false)"
+                      >清空筛选结果</ElButton
+                    >
+                  </div>
+                  <p v-if="!filteredClaims.length">没有符合条件的任务。</p>
+                </div>
                 <div
-                  v-for="c in selectableClaims"
+                  v-for="c in filteredClaims"
                   :key="c.claim_ref.claim_id"
                   class="task-option"
                   :class="{
@@ -809,7 +907,7 @@ function markPublished() {
                 >
                   <ElCheckbox
                     :aria-label="'纳入目标：' + taskName(c.task_ref, c.title)"
-                    :disabled="published"
+                    :disabled="published || selecting"
                     :model-value="
                       draftItems.some((i) => i.draft.claim_ref.claim_id === c.claim_ref.claim_id)
                     "
@@ -830,12 +928,58 @@ function markPublished() {
                 </div>
               </aside>
               <div class="rules">
+                <ElButton :disabled="!draftItems.length" @click="preview = true"
+                  >预览学生端</ElButton
+                >
+                <p class="hint">按完整任务评价，前置任务不会自动加入。综合任务单独评价。</p>
+                <section
+                  v-for="group in selectedGroups"
+                  :key="group.items[0]!.key"
+                  class="selected-group"
+                >
+                  <strong>{{ group.name }} · {{ group.items.length }} 项</strong>
+                  <ElButton
+                    v-for="i in group.items"
+                    :key="i.key"
+                    link
+                    :aria-pressed="activeItem?.key === i.key"
+                    @click="selectedItem = i.key"
+                  >
+                    {{ i.draft.title }}
+                  </ElButton>
+                </section>
+                <ElDialog v-model="preview" title="学生端预览 · 当前目标" width="min(540px,94vw)">
+                  <h3>{{ title }}</h3>
+                  <section
+                    v-for="group in selectedGroups"
+                    :key="group.items[0]!.key"
+                    class="selected-group"
+                  >
+                    <strong>{{ group.name }}</strong>
+                    <p v-for="i in group.items" :key="i.key">
+                      {{ i.draft.title }} · {{ requirement(i) }}
+                    </p>
+                  </section>
+                  <template #footer
+                    ><ElButton @click="preview = false">返回目标</ElButton></template
+                  >
+                </ElDialog>
                 <p v-if="!activeItem">勾选一个任务后，可查看它采用的评估要求。</p>
                 <section v-for="item in activeItem ? [activeItem] : []" :key="item.key">
                   <h3>
                     {{ taskName(item.claim.definition.task_ref, item.claim.definition.title) }}
                   </h3>
                   <dl v-if="item.claim.definition.aspect_rules?.length" class="aspect-summary">
+                    <template v-if="criteriaFor(item, 'independent').length">
+                      <dt>完成要求</dt>
+                      <dd>
+                        <ol>
+                          <li v-for="(row, index) in criteriaFor(item, 'independent')" :key="index">
+                            {{ row }}
+                          </li>
+                        </ol>
+                      </dd>
+                    </template>
                     <template v-for="rule in visibleRules(item)" :key="rule.aspect_code">
                       <dt>
                         {{
@@ -843,7 +987,22 @@ function markPublished() {
                             ?.label ?? rule.aspect_code
                         }}
                       </dt>
-                      <dd>{{ rule.evidence_requirements.join('；') }}</dd>
+                      <dd>
+                        {{ rule.evidence_requirements.join('；') }}
+                        <ol
+                          v-if="
+                            rule.aspect_code === 'understanding' &&
+                            item.claim.definition.derivation_version === 1
+                          "
+                        >
+                          <li
+                            v-for="(row, index) in criteriaFor(item, 'understanding')"
+                            :key="index"
+                          >
+                            {{ row }}
+                          </li>
+                        </ol>
+                      </dd>
                     </template>
                     <template
                       v-if="
@@ -867,12 +1026,8 @@ function markPublished() {
             <dl>
               <dt>课程</dt>
               <dd>{{ activeCourse?.name }}</dd>
-              <dt>评估标准</dt>
-              <dd>
-                {{ standards.find((s) => s.model_id === modelId)?.name }} · v{{
-                  standards.find((s) => s.model_id === modelId)?.number
-                }}
-              </dd>
+              <dt>领域模型</dt>
+              <dd>v{{ editionOptions.find((v) => v.edition_id === extractionId)?.number }}</dd>
               <dt>活动配置</dt>
               <dd>
                 <span v-for="(g, i) in selections" :key="i" class="chip"
@@ -889,7 +1044,7 @@ function markPublished() {
               <li v-for="gap in editing.gaps" :key="gap.path + gap.code">{{ gap.message }}</li>
             </ul>
             <CourseApplication
-              v-if="editing && activeBook"
+              v-if="editing && activeBook && draftItems.length"
               :key="editing.target_ref.revision"
               :target="editing"
               :session="session"
@@ -906,7 +1061,7 @@ function markPublished() {
           ><ElButton
             v-if="step < 3"
             type="primary"
-            :disabled="busy || (!published && !ready[step])"
+            :disabled="busy || selecting || (!published && !ready[step])"
             @click="navigate(step + 1)"
             >下一步</ElButton
           >
@@ -916,6 +1071,46 @@ function markPublished() {
   </section>
 </template>
 <style scoped>
+.task-filters {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.task-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.task-option :deep(.el-button) {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.5;
+}
+.selected-group {
+  margin-block: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--el-border-color-light);
+  overflow-wrap: anywhere;
+}
+.selected-group button {
+  margin: 0;
+  white-space: normal;
+  height: auto;
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 40px;
+  padding: 6px 10px;
+}
+.selected-group button[aria-pressed='true'] {
+  background: var(--admin-selected);
+  color: var(--el-color-primary);
+}
 .draft-state {
   margin-inline-start: auto;
   font-size: 12px;

@@ -1,21 +1,26 @@
 <script setup lang="ts">
-// 题库目录区分最新修订和实际供选版。修订与审核使用打开题目时的版本。
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+// 题库只展示当前题目。修订与核验携带打开时的修订号，防止覆盖其他人的修改。
+import { pageSize } from '../tablePage';
+import PagedTable from '../PagedTable.vue';
+import { ChevronLeft, ChevronRight, FileText, Shapes, Plus, Search, Ellipsis } from '@lucide/vue';
+import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 import {
   ElButton,
+  ElCollapse,
+  ElCollapseItem,
   ElInput,
-  ElPagination,
+  ElDropdown,
+  ElDropdownMenu,
+  ElDropdownItem,
   ElDialog,
   ElMessage,
   ElMessageBox,
   ElOption,
   ElSelect,
-  ElTable,
   ElTableColumn,
   ElTabs,
   ElTabPane,
   ElTag,
-  vLoading,
 } from 'element-plus';
 import { get, post } from '../../../shared/api/http';
 import {
@@ -32,35 +37,128 @@ import BankItemEditor from './BankItemEditor.vue';
 import BankSourceClips from './BankSourceClips.vue';
 import BankText from './BankText.vue';
 import BankPreview from './BankPreview.vue';
-import { assessmentGap, approvalGap, imageStatus, hasQuestionClip } from './modelEditing';
+import { approvalGaps, hasQuestionClip } from './modelEditing';
 
 type Item = BookTypes['BankItemView'];
 type Content = Item['content'];
 type Command = BookTypes['BankCommand'];
 const props = defineProps<{ courseId: string; bookId?: string | null; session: BookSession }>();
 const listPath = '/api/m1/courses/{course_id}/items';
-const rowPath = '/api/m1/courses/{course_id}/items/{item_id}';
 const cmdPath = '/api/m1/courses/{course_id}/items/commands';
-const statusName = { draft: '待核验', approved: '已核验', retired: '已停用' };
+const statusName = { draft: '待核验', incomplete: '待完善', approved: '已核验', retired: '已停用' };
+const statusTone = {
+  draft: 'warning',
+  incomplete: 'danger',
+  approved: 'success',
+  retired: 'info',
+} as const;
+const reviewFocus = {
+  textbook: '请对照教材原页，核对题干、各问和配图是否完整、对应。',
+  generated: '请独立试做，核对条件是否充分、各问是否清楚，是否符合生成目的。',
+  manual: '请核对录入的数字、单位、设问和小问之间的依赖关系。',
+};
+const traceLabels: Record<string, string> = {
+  independent: '独立',
+  understanding: '理解',
+  transfer: '迁移',
+  retention: '保持',
+  example: '讲解示例',
+  practice: '练习',
+  assessment: '检测',
+};
 const originName = { manual: '人工编写', textbook: '教材原题', generated: '系统生成' };
 const solutionName = { teacher: '教师编写', textbook: '教材原解', system: '系统补充' };
 const commandResult = {
-  create: '题目已保存，等待核验。',
-  revise: '新版本已保存，等待核验。',
+  create: '题目已保存。',
+  revise: '修订已保存，核验通过前暂停供题。',
   approve: '核验通过，后续学习活动可选用此题。',
   retire: '题目已停用。',
 };
+
+const sort = ref(0);
 const rows = ref<Item[]>([]),
-  selected = ref<Item>(),
-  head = ref<Item>();
+  selected = ref<Item>();
 const detailOpen = ref(false);
+const parsing = ref(false);
+const parsePath = '/api/m1/courses/{course_id}/items/{item_id}/parse';
+const previewItem = computed(() => selected.value?.content);
+let poll: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(poll));
+function observe(item: Item, opts = options()) {
+  const params = { ...opts.params, item_id: item.item_id };
+  const refresh = async () => {
+    const state = await get(parsePath, { ...opts, params });
+    if (opts.signal.aborted || !detailOpen.value || selected.value?.item_id !== item.item_id)
+      return;
+    if (['ready', 'running', 'waiting'].includes(state)) {
+      parsing.value = true;
+      poll = setTimeout(
+        () =>
+          void refresh().catch(() => {
+            parsing.value = false;
+            error.value = '无法查询解析进度，请重新打开题目。';
+          }),
+        4000,
+      );
+    } else {
+      if (state === 'failed' || state === 'cancelled')
+        error.value = '本次解析未完成，原题保留。请核对原件后重试。';
+      if (state === 'completed' && parsing.value) {
+        await load();
+        const v = rows.value.find((r) => r.item_id === item.item_id);
+        if (v && detailOpen.value && selected.value?.item_id === item.item_id) choose(v);
+      }
+      parsing.value = false;
+    }
+  };
+  void refresh().catch(() => {
+    parsing.value = false;
+  });
+}
+watch([() => selected.value?.item_id, detailOpen], () => {
+  clearTimeout(poll);
+  parsing.value = false;
+  if (detailOpen.value && selected.value?.content.source.kind === 'textbook')
+    observe(selected.value);
+});
+async function reparse() {
+  const item = selected.value;
+  if (!item) return;
+  await ElMessageBox.confirm(
+    '从教材原页重新提取题干、设问、配图与解法。将调用模型，解析成功后暂停供题，需重新核验。解析失败则原题不变。',
+    '重新解析本题',
+  );
+  const opts = options();
+  await post(parsePath, undefined as never, {
+    ...opts,
+    params: { ...opts.params, item_id: item.item_id },
+    query: { revision: item.revision },
+  });
+  if (!opts.signal.aborted) {
+    parsing.value = true;
+    clearTimeout(poll);
+    observe(item, opts);
+  }
+}
+function dependencies(item: Content, n: number) {
+  const keys = item.units?.[n]?.depends_on ?? [];
+  return keys.length
+    ? '依赖第 ' +
+        keys.map((k) => (item.units?.findIndex((v) => v.key === k) ?? 0) + 1).join('、') +
+        ' 问'
+    : (item.units?.length ?? 0) > 1
+      ? '可单独出题'
+      : '整题作答';
+}
+
 const detailTab = ref('overview');
 let opener: HTMLElement | null = null;
-const blocksApproval = computed(() => (selected.value ? approvalGap(selected.value.content) : ''));
+const gaps = computed(() => (selected.value ? approvalGaps(selected.value.content) : []));
+const currentState = computed(() => selected.value && state(selected.value));
 const sourceFilter = ref<string[]>([]);
 const sourceTree = ref('');
 const origin = ref<Content['source']['kind']>(),
-  status = ref<Item['status']>();
+  status = ref<keyof typeof statusName | ''>('');
 const datum = ref<Content>(),
   editing = ref<Item>();
 const busy = ref(false),
@@ -70,18 +168,13 @@ const pageId = ref(''),
   pages = ref<BookTypes['BookPage'][]>([]),
   originalOpen = ref(false);
 let controller = new AbortController(),
-  reading = 0,
-  browsing = 0;
+  reading = 0;
 let attempt: { input: string; id: string } | undefined;
 const options = () => ({
   session: props.session,
   signal: controller.signal,
   params: { course_id: props.courseId },
 });
-const isSelected = computed(
-  () => !!selected.value && selected.value.version === selected.value.selected_version,
-);
-const newest = computed(() => selected.value?.version === head.value?.version);
 const closeEdit = () => {
   datum.value = undefined;
   editing.value = undefined;
@@ -135,14 +228,17 @@ function locationOf(c: Content) {
     .map((p) => (p.printed ? '第 ' + p.printed + ' 页' : p.name));
   return {
     section,
-    text: [chapters.value.find((o) => o.key === section)?.title, ...pages]
-      .filter(Boolean)
-      .join(' · '),
+    title: chapters.value.find((o) => o.key === section)?.title,
+    text: pages.join('、'),
   };
 }
-const state = (i: Item) =>
-  i.status === 'retired' ? 'retired' : i.version === i.selected_version ? 'approved' : 'draft';
-const filtered = computed(() =>
+// 待完善和待核验都尚不可供题，区别在于是否有必须先补齐的材料。
+function state(item: Item): keyof typeof statusName {
+  if (item.status === 'retired') return 'retired';
+  if (item.status === 'approved' && item.version === item.selected_version) return 'approved';
+  return approvalGaps(item.content).length ? 'incomplete' : 'draft';
+}
+const matches = computed(() =>
   rows.value.flatMap((i) => {
     const c = i.content,
       loc = locationOf(c);
@@ -153,7 +249,6 @@ const filtered = computed(() =>
           (sourceFilter.value.length &&
             !c.source.node_ids.some((n) => sourceFilter.value.includes(n)) &&
             !sourceFilter.value.includes(c.source.question_node_id ?? '')))) ||
-      (status.value && state(i) !== status.value) ||
       (origin.value && c.source.kind !== origin.value) ||
       (chapter.value && !chapterSections.value.has(loc.section)) ||
       ![c.title, c.statement, ...(c.units ?? []).map((u) => u.prompt)]
@@ -166,32 +261,48 @@ const filtered = computed(() =>
       {
         ...i,
         loc,
-        gap: c.missing_materials?.length
-          ? '材料待补齐'
-          : c.units?.every((unit) => imageStatus(c, unit.key) !== 'text')
-            ? c.units.some((unit) => imageStatus(c, unit.key) === 'unverified')
-              ? '原图用途待确认'
-              : '学生题卡缺少图表'
-            : approvalGap(c)
-              ? '缺少判定依据'
-              : '',
+        hasClip: c.units?.some((u) => hasQuestionClip(c, u.key)),
       },
     ];
   }),
 );
+// 状态计数基于同一组搜索条件，不随选中页签缩小。
+const filtered = computed(() => {
+  const result = matches.value.filter((i) => !status.value || state(i) === status.value);
+  if (sort.value)
+    result.sort((a, b) => {
+      if (!a.loc.text || !b.loc.text) return Number(!a.loc.text) - Number(!b.loc.text);
+      return sort.value * a.loc.text.localeCompare(b.loc.text, 'zh-CN', { numeric: true });
+    });
+  return result;
+});
+const position = computed(() =>
+  filtered.value.findIndex((i) => i.item_id === selected.value?.item_id),
+);
+function adjacent(step: number) {
+  const index = position.value + step;
+  const row = filtered.value[index];
+  if (!row || busy.value || position.value < 0) return;
+  page.value = Math.floor(index / pageSize.value) + 1;
+  choose(row);
+  detailTab.value = 'overview';
+  error.value = '';
+  void nextTick(() => {
+    document.querySelector('.bank-review-dialog .el-dialog__body')?.scrollTo(0, 0);
+    opener = document.querySelector<HTMLButtonElement>('.bank-title[data-index="' + index + '"]');
+  });
+}
 function reset() {
+  sort.value = 0;
+  page.value = 1;
   search.value = '';
   chapter.value = '';
   origin.value = undefined;
-  status.value = undefined;
+  status.value = '';
   sourceFilter.value = [];
   sourceTree.value = '';
 }
-watch([search, chapter, origin, status], () => (page.value = 1));
-watch(
-  filtered,
-  (list) => (page.value = Math.min(page.value, Math.max(1, Math.ceil(list.length / 50)))),
-);
+watch([search, chapter, origin, status, sort], () => (page.value = 1));
 async function load() {
   const order = ++reading,
     opts = options(),
@@ -225,20 +336,18 @@ async function loadTrees() {
   if (!opts.signal.aborted) trees.value = loaded;
 }
 watch(
-  () => [props.courseId, props.bookId, props.session.session_id],
+  [() => props.courseId, () => props.bookId, () => props.session.session_id],
   () => {
     controller.abort();
     controller = new AbortController();
     reading++;
-    browsing++;
     rows.value = [];
     detailOpen.value = false;
     opener = null;
     selected.value = undefined;
-    head.value = undefined;
     closeEdit();
     originalOpen.value = false;
-    status.value = undefined;
+    status.value = '';
     origin.value = undefined;
     reset();
     trees.value = [];
@@ -264,13 +373,11 @@ watch(
 onBeforeUnmount(() => controller.abort());
 
 function choose(row: Item) {
-  browsing++;
   if (!detailOpen.value) {
     detailTab.value = 'overview';
     error.value = '';
     if (!opener && document.activeElement instanceof HTMLElement) opener = document.activeElement;
   }
-  head.value = row;
   selected.value = row;
   detailOpen.value = true;
 }
@@ -281,42 +388,23 @@ function openRow(row: Item, event: Event) {
 }
 function leaveDetail() {
   if (detailOpen.value) return;
-  browsing++;
   opener?.focus({ preventScroll: true });
   opener = null;
-}
-async function showVersion(version: number) {
-  const item = head.value;
-  if (!item) return;
-  const order = ++browsing,
-    opts = options();
-  const loaded = await get(rowPath, {
-    ...opts,
-    params: { ...opts.params, item_id: item.item_id },
-    query: { version },
-  });
-  if (order === browsing && !opts.signal.aborted) {
-    selected.value = loaded;
-    if (head.value)
-      head.value = {
-        ...head.value,
-        revision: loaded.revision,
-        status: loaded.status,
-        selected_version: loaded.selected_version,
-      };
-  }
 }
 function edit(content?: Content, row?: Item) {
   error.value = '';
   editing.value = row;
-  datum.value = content ?? {
-    title: '',
-    statement: '',
-    source: { kind: 'manual' },
-    units: [{ key: 'whole', prompt: '', answer_basis: null }],
-    solutions: [],
-    missing_materials: [],
-  };
+  datum.value = content
+    ? { ...toRaw(content), structured: true }
+    : {
+        title: '',
+        structured: true,
+        statement: '',
+        source: { kind: 'manual' },
+        units: [{ key: 'whole', draw: false, prompt: '', answer_basis: null }],
+        solutions: [],
+        missing_materials: [],
+      };
 }
 async function send(
   body: Omit<Command, 'request_id' | 'action'> & { action: keyof typeof commandResult },
@@ -332,6 +420,7 @@ async function send(
   detailTab.value = 'overview';
   closeEdit();
   await load();
+  if (body.action === 'approve' || body.action === 'retire') detailOpen.value = false;
 }
 function save(content: Content, note: string) {
   const base = editing.value;
@@ -345,14 +434,13 @@ function save(content: Content, note: string) {
     }),
   );
 }
-async function change(action: 'approve' | 'retire') {
-  const item = head.value;
+async function change(action: 'approve' | 'retire', item = selected.value) {
   if (!item) return;
-  const note = action === 'retire' ? '停用课程题目' : '核验通过题目 v' + item.version;
+  const note = action === 'retire' ? '停用课程题目' : '确认通过核验？';
   await ElMessageBox.confirm(
     action === 'retire'
       ? '停用后，新活动将无法选用这道题。历史作答仍可回看。'
-      : '通过核验后，后续学习活动可按任务要求选用 v' + item.version + '。',
+      : '请确认题面、答案与解法和学生预览均已核对。通过后，后续学习活动可选用此题。',
     note,
     { confirmButtonText: '确认', cancelButtonText: '取消' },
   );
@@ -360,7 +448,7 @@ async function change(action: 'approve' | 'retire') {
     action,
     item_id: item.item_id,
     expected_revision: item.revision,
-    change_note: note,
+    change_note: action === 'approve' ? '核验通过' : note,
   });
 }
 async function original(content: Content, targetPage?: string) {
@@ -375,120 +463,178 @@ async function original(content: Content, targetPage?: string) {
     pages.value.find((p) => p.page_id === targetPage)?.page_id ?? pages.value[0]?.page_id ?? '';
   originalOpen.value = true;
 }
+// 教材发布会收录新原题，更新列表时保留用户当前筛选。
+defineExpose({
+  refresh: () =>
+    run(async () => {
+      await Promise.all([load(), loadTrees()]);
+    }),
+});
 </script>
 <template>
   <section class="bank">
-    <header>
-      <h2>课程题库</h2>
-      <div class="actions">
-        <ElButton type="primary" :disabled="busy" @click="edit()">手工录题</ElButton>
-      </div>
-    </header>
     <p v-if="error && !detailOpen && !datum" class="error" role="alert">
       {{ error }}
     </p>
-    <div class="filters">
-      <ElInput
-        v-model="search"
-        clearable
-        placeholder="搜索题名或题干"
-        aria-label="搜索题名或题干"
-      />
-      <ElSelect v-model="chapter" clearable filterable placeholder="全部章节" aria-label="教材章节"
-        ><ElOption
-          v-for="c in chapters"
-          :key="c.key"
-          :label="c.title + (trees.length > 1 ? ' · v' + c.version : '')"
-          :value="c.key"
-      /></ElSelect>
-      <ElSelect v-model="status" clearable placeholder="全部状态" aria-label="题目状态"
-        ><ElOption v-for="(label, key) in statusName" :key="key" :label="label" :value="key"
-      /></ElSelect>
-      <ElSelect v-model="origin" clearable placeholder="全部来源" aria-label="题目来源"
-        ><ElOption v-for="(label, key) in originName" :key="key" :label="label" :value="key"
-      /></ElSelect>
-      <ElButton link type="primary" @click="reset">重置</ElButton>
+    <div class="bank-sheet">
+      <div class="states" aria-label="题目状态">
+        <ElButton link :aria-pressed="!status" @click="status = ''">
+          全部题目 <small>{{ matches.length }}</small>
+        </ElButton>
+        <ElButton
+          v-for="(label, key) in statusName"
+          :key="key"
+          link
+          :aria-pressed="status === key"
+          @click="status = key"
+        >
+          {{ label }} <small>{{ matches.filter((i) => state(i) === key).length }}</small>
+        </ElButton>
+      </div>
+      <div class="filters">
+        <ElInput
+          v-model="search"
+          :prefix-icon="Search"
+          clearable
+          placeholder="搜索题名或题干"
+          aria-label="搜索题名或题干"
+        />
+        <ElSelect
+          v-model="chapter"
+          clearable
+          filterable
+          placeholder="全部章节"
+          aria-label="教材章节"
+          ><ElOption
+            v-for="c in chapters"
+            :key="c.key"
+            :label="c.title + (trees.length > 1 ? ' · v' + c.version : '')"
+            :value="c.key"
+        /></ElSelect>
+        <ElSelect v-model="origin" clearable placeholder="全部来源" aria-label="题目来源"
+          ><ElOption v-for="(label, key) in originName" :key="key" :label="label" :value="key"
+        /></ElSelect>
+        <ElSelect v-model="status" placeholder="全部状态" aria-label="题目状态筛选">
+          <ElOption label="全部状态" value="" />
+          <ElOption v-for="(label, key) in statusName" :key="key" :label="label" :value="key" />
+        </ElSelect>
+        <ElButton link type="primary" @click="reset">重置</ElButton>
+        <ElButton type="primary" :disabled="busy" @click="edit()"
+          ><Plus :size="16" />手工录题</ElButton
+        >
+      </div>
+      <p v-if="sourceTree || loading" class="caption">
+        {{ loading ? '正在读取课程题库…' : '共 ' + filtered.length + ' 题' }}
+        <template v-if="sourceTree">
+          · 已按教材出处筛选
+          <ElButton link type="primary" @click="reset">查看全课程题目</ElButton></template
+        >
+      </p>
+      <div class="table-inset">
+        <PagedTable
+          v-model:page="page"
+          :loading="loading"
+          :data="filtered"
+          row-key="item_id"
+          highlight-current-row
+          :empty-text="
+            loading
+              ? '正在读取题目…'
+              : sourceTree
+                ? '此处暂无已收录的原题，可手工录题。'
+                : '暂无符合条件的题目'
+          "
+          @row-click="(row: Item, _column: unknown, event: Event) => openRow(row, event)"
+        >
+          <ElTableColumn label="题目名称" min-width="192"
+            ><template #default="{ row, $index }">
+              <div class="question-line">
+                <span class="q-icon" :class="{ figure: row.hasClip }"
+                  ><component :is="row.hasClip ? Shapes : FileText" :size="17"
+                /></span>
+                <div>
+                  <ElButton
+                    class="bank-title"
+                    :data-index="(page - 1) * pageSize + $index"
+                    link
+                    aria-haspopup="dialog"
+                    @click.stop="openRow(row as Item, $event)"
+                    >{{ row.content.title }}</ElButton
+                  >
+                  <div class="caption">
+                    {{
+                      (row.content.units?.length ?? 0) > 1
+                        ? (row.content.units?.length ?? 0) + ' 个小问'
+                        : '整题'
+                    }}{{ row.hasClip ? ' · 含原图' : '' }}
+                  </div>
+                </div>
+              </div>
+            </template></ElTableColumn
+          >
+          <ElTableColumn label="所属章节" min-width="124"
+            ><template #default="{ row }">{{ row.loc.title || '—' }}</template></ElTableColumn
+          >
+          <ElTableColumn label="来源" width="96"
+            ><template #default="{ row }">{{
+              originName[(row as Item).content.source.kind]
+            }}</template></ElTableColumn
+          >
+          <ElTableColumn width="92"
+            ><template #header
+              ><ElButton link @click="sort = sort === 1 ? -1 : sort === -1 ? 0 : 1"
+                >页码 {{ sort === 1 ? '↑' : sort === -1 ? '↓' : '↕' }}</ElButton
+              ></template
+            >
+            <template #default="{ row }"
+              ><ElButton v-if="row.loc.text" link @click.stop="run(() => original(row.content))">{{
+                row.loc.text
+              }}</ElButton
+              ><span v-else>—</span></template
+            ></ElTableColumn
+          >
+          <ElTableColumn label="状态" width="94">
+            <template #default="{ row }">
+              <ElTag effect="light" size="small" :type="statusTone[state(row as Item)]">{{
+                statusName[state(row as Item)]
+              }}</ElTag>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" width="106" fixed="right">
+            <template #default="{ row }">
+              <ElButton
+                link
+                type="primary"
+                aria-haspopup="dialog"
+                @click.stop="openRow(row as Item, $event)"
+                >{{
+                  state(row as Item) === 'incomplete'
+                    ? '完善'
+                    : state(row as Item) === 'draft'
+                      ? '核验'
+                      : '查看'
+                }}</ElButton
+              >
+              <ElDropdown trigger="click" :disabled="busy"
+                ><ElButton link aria-label="更多操作" @click.stop><Ellipsis :size="16" /></ElButton>
+                <template #dropdown
+                  ><ElDropdownMenu>
+                    <ElDropdownItem @click="edit(row.content, row as Item)"
+                      >修订题目</ElDropdownItem
+                    >
+                    <ElDropdownItem
+                      v-if="state(row as Item) !== 'retired'"
+                      @click="run(() => change('retire', row as Item))"
+                      >停用</ElDropdownItem
+                    >
+                  </ElDropdownMenu></template
+                ></ElDropdown
+              >
+            </template>
+          </ElTableColumn>
+        </PagedTable>
+      </div>
     </div>
-    <p class="caption">
-      {{ loading ? '正在读取课程题库…' : '共 ' + filtered.length + ' 题' }}
-      <template v-if="sourceTree">
-        · 已按教材出处筛选
-        <ElButton link type="primary" @click="reset">查看全课程题目</ElButton></template
-      >
-    </p>
-    <ElTable
-      v-loading="loading"
-      :data="filtered.slice((page - 1) * 50, page * 50)"
-      row-key="item_id"
-      highlight-current-row
-      :empty-text="
-        loading
-          ? '正在读取题目…'
-          : sourceTree
-            ? '此处暂无已收录的原题，可手工录题。'
-            : '暂无符合条件的题目'
-      "
-      @row-click="(row: Item, _column: unknown, event: Event) => openRow(row, event)"
-    >
-      <ElTableColumn label="题目" min-width="240"
-        ><template #default="{ row }">
-          <ElButton
-            link
-            type="primary"
-            aria-haspopup="dialog"
-            @click.stop="openRow(row as Item, $event)"
-            >{{ row.content.title }}</ElButton
-          >
-          <div class="caption">
-            {{ originName[(row as Item).content.source.kind] }} {{ row.loc.text }} ·
-            {{ row.content.units.length }} 问
-          </div>
-        </template></ElTableColumn
-      >
-      <ElTableColumn label="版本" width="120">
-        <template #default="{ row }"
-          >v{{ row.version }}
-          <div v-if="row.selected_version && row.version !== row.selected_version" class="caption">
-            供选 v{{ row.selected_version }}
-          </div>
-        </template>
-      </ElTableColumn>
-      <ElTableColumn label="状态" min-width="145">
-        <template #default="{ row }">
-          <ElTag
-            effect="light"
-            size="small"
-            :type="
-              state(row as Item) === 'draft'
-                ? 'warning'
-                : state(row as Item) === 'approved'
-                  ? 'success'
-                  : 'info'
-            "
-            >{{ statusName[state(row as Item)] }}</ElTag
-          >
-          <div v-if="state(row as Item) === 'draft' && row.gap" class="caption">{{ row.gap }}</div>
-        </template>
-      </ElTableColumn>
-      <ElTableColumn label="操作" width="88" fixed="right">
-        <template #default="{ row }">
-          <ElButton
-            link
-            type="primary"
-            aria-haspopup="dialog"
-            @click.stop="openRow(row as Item, $event)"
-            >{{ state(row as Item) === 'draft' ? '核验' : '查看' }}</ElButton
-          >
-        </template>
-      </ElTableColumn>
-    </ElTable>
-    <ElPagination
-      v-if="filtered.length > 50"
-      v-model:current-page="page"
-      :page-size="50"
-      :total="filtered.length"
-      layout="prev,pager,next"
-    />
     <ElDialog
       v-if="!datum"
       v-model="detailOpen"
@@ -496,138 +642,151 @@ async function original(content: Content, targetPage?: string) {
       destroy-on-close
       align-center
       class="bank-review-dialog"
-      width="min(980px, calc(100vw - 24px))"
+      width="min(1200px, calc(100vw - 24px))"
       :title="selected?.content.title"
       @closed="leaveDetail"
     >
-      <template v-if="selected && head" #header="{ titleId }">
+      <template v-if="selected" #header="{ titleId }">
         <div class="review-meta">
-          <ElTag
-            size="small"
-            effect="plain"
-            :type="
-              isSelected ? 'success' : newest && selected.status !== 'retired' ? 'warning' : 'info'
-            "
-            >{{
-              isSelected
-                ? '已核验'
-                : !newest
-                  ? '历史版本'
-                  : selected.status === 'retired'
-                    ? '已停用'
-                    : '待核验'
-            }}</ElTag
-          >
+          <ElTag v-if="currentState" size="small" effect="plain" :type="statusTone[currentState]">{{
+            statusName[currentState]
+          }}</ElTag>
           <span>{{ originName[selected.content.source.kind] }}</span>
-          <span v-if="head.version === 1">v{{ selected.version }}</span>
-          <ElSelect
-            v-else
-            size="small"
-            :model-value="selected.version"
-            aria-label="查看题目修订"
-            @change="(v: number) => run(() => showVersion(v))"
-          >
-            <ElOption
-              v-for="v in head.version"
-              :key="v"
-              :value="v"
-              :label="'v' + v + (v === head.selected_version ? ' · 供选中' : '')"
-            />
-          </ElSelect>
         </div>
-        <p
-          v-if="head.selected_version && head.selected_version !== selected.version"
-          class="caption"
-        >
-          当前供选 v{{ head.selected_version }} · 最新修订 v{{ head.version }}
-        </p>
         <h2 :id="titleId" class="review-title">{{ selected.content.title }}</h2>
       </template>
-      <template v-if="selected && head">
+      <template v-if="selected">
         <p v-if="error && !datum" role="alert">{{ error }}</p>
+        <section
+          v-if="currentState !== 'approved' && gaps.length"
+          class="review-notice"
+          aria-label="待补内容"
+        >
+          <div class="rline">
+            <strong>请先补齐以下内容，再通过核验</strong>
+            <ElButton
+              link
+              type="primary"
+              :disabled="busy || parsing"
+              @click="edit(selected.content, selected)"
+              >去完善</ElButton
+            >
+          </div>
+          <ul>
+            <li v-for="(gap, index) in gaps" :key="index">{{ gap }}</li>
+          </ul>
+        </section>
+        <section
+          v-else-if="currentState === 'draft' || currentState === 'retired'"
+          class="review-notice ready"
+          aria-label="人工核验"
+        >
+          <strong>系统检查未发现缺项，请人工核验</strong>
+          <p>{{ reviewFocus[selected.content.source.kind] }}</p>
+          <p>逐问检查答案、解法和判定依据，再预览学生看到的题目。核验通过后才可供题。</p>
+        </section>
         <ElTabs v-model="detailTab" class="review-tabs">
-          <ElTabPane name="overview" label="核验内容">
-            <section
-              v-if="newest && !isSelected && (selected.status !== 'retired' || blocksApproval)"
-              class="review-notice"
-            >
-              <strong>{{ blocksApproval ? '核验前需要补充' : '待人工核验' }}</strong>
-              <p>
-                {{
-                  blocksApproval ||
-                  '请对照学生题卡、作答要求和判定依据。通过核验后，后续活动可选用本题。'
-                }}
-              </p>
-              <ul v-if="selected.content.missing_materials?.length">
-                <li v-for="gap in selected.content.missing_materials" :key="gap">{{ gap }}</li>
-              </ul>
-            </section>
-            <p
-              v-if="
-                selected.content.source.kind === 'generated' &&
-                newest &&
-                !isSelected &&
-                selected.status === 'draft'
-              "
-              class="caption"
-            >
-              本题已用于生成时的学习活动，等待核验期间不会再次供题。
-            </p>
-            <div
-              class="review-grid"
-              :class="{ 'with-source': selected.content.source.kind === 'textbook' && bookId }"
-            >
-              <section class="review-question">
-                <h3>题面与作答要求</h3>
-                <p class="caption">{{ locationOf(selected.content).text }}</p>
-                <p class="review-statement"><BankText :text="selected.content.statement" /></p>
-                <template v-for="(u, i) in selected.content.units" :key="u.key"
-                  ><section class="review-unit">
-                    <h4>
-                      {{
-                        (selected.content.units?.length ?? 0) > 1 ? '小问 ' + (i + 1) : '整题作答'
-                      }}
-                    </h4>
-                    <p v-if="u.prompt"><BankText :text="u.prompt" /></p>
-                    <p v-if="hasQuestionClip(selected.content, u.key)">
-                      <strong>教材原图</strong>&emsp;{{
-                        imageStatus(selected.content, u.key) === 'required'
-                          ? '作答需要原图'
-                          : u.requires_source_image === false
-                            ? '仅供对照原文'
-                            : '用途待确认'
-                      }}
-                    </p>
-                    <p>
-                      <strong>判定依据</strong>&emsp;{{ u.answer_basis || '未填写，不能用于评价' }}
-                    </p>
-                    <p class="caption">
-                      {{
-                        assessmentGap(selected, u.key) ||
-                        '已具备判分条件，评价还需完整覆盖任务要求。'
-                      }}
-                    </p>
-                  </section>
-                </template>
-                <section v-if="selected.content.solutions?.length" class="review-unit">
-                  <h4>题内解法</h4>
-                  <div v-for="(s, i) in selected.content.solutions" :key="i">
-                    <ElTag>{{ solutionName[s.origin] }}</ElTag>
-                    <p class="text"><BankText :text="s.content" /></p>
+          <ElTabPane name="overview" label="题目内容">
+            <div class="review08" :class="{ single: selected.content.source.kind !== 'textbook' }">
+              <section>
+                <div class="rline">
+                  <h3>
+                    {{
+                      selected.content.statement
+                        ? selected.content.structured
+                          ? '公共题干'
+                          : '原始题面'
+                        : '设问与作答要求'
+                    }}
+                  </h3>
+                  <ElButton link type="primary" @click="edit(selected.content, selected)"
+                    >编辑</ElButton
+                  >
+                </div>
+                <BankText v-if="selected.content.statement" :text="selected.content.statement" />
+                <template v-if="selected.content.structured">
+                  <div v-if="selected.content.statement" class="rline separator">
+                    <h3>{{ (selected.content.units?.length ?? 0) > 1 ? '小问' : '作答要求' }}</h3>
+                    <ElTag v-if="(selected.content.units?.length ?? 0) > 1">{{
+                      selected.content.units?.some((u) => u.depends_on?.length)
+                        ? '依次作答'
+                        : '相互独立'
+                    }}</ElTag>
                   </div>
-                </section>
+                  <article v-for="(u, n) in selected.content.units" :key="u.key" class="reviewq">
+                    <b>{{ n + 1 }}</b>
+                    <div>
+                      <strong>第 {{ n + 1 }} 问</strong>
+                      <ElTag size="small" :type="u.depends_on?.length ? 'warning' : 'info'">{{
+                        dependencies(selected.content, n)
+                      }}</ElTag>
+                      <ElTag v-if="u.draw" size="small">需画图</ElTag>
+                      <p><BankText :text="u.prompt || '待补充设问'" /></p>
+                    </div>
+                  </article>
+                </template>
+                <ElCollapse
+                  v-if="selected.trace && selected.content.source.kind !== 'textbook'"
+                  :key="selected.item_id"
+                  class="source-trace"
+                >
+                  <ElCollapseItem
+                    :title="
+                      selected.content.source.kind === 'generated' ? '查看生成依据' : '查看录入信息'
+                    "
+                  >
+                    <dl>
+                      <dt>
+                        {{ selected.content.source.kind === 'generated' ? '生成时间' : '录入时间' }}
+                      </dt>
+                      <dd>
+                        {{
+                          new Date(selected.trace.created_at).toLocaleString('zh-CN', {
+                            hour12: false,
+                          })
+                        }}
+                      </dd>
+                      <template v-if="selected.content.source.kind === 'generated'">
+                        <dt>出题任务</dt>
+                        <dd>{{ selected.trace.task || '原记录未注明' }}</dd>
+                        <dt>出题目的</dt>
+                        <dd>
+                          {{ traceLabels[selected.trace.purpose ?? ''] || '原记录未注明'
+                          }}<span v-if="selected.trace.aspect">
+                            ·
+                            {{ traceLabels[selected.trace.aspect] || selected.trace.aspect }}</span
+                          >
+                        </dd>
+                        <dt>首次核验</dt>
+                        <dd>
+                          <span v-if="selected.version > 1"
+                            >以下是首次出题时的记录，修订后需重新核验。</span
+                          >
+                          <BankText :text="selected.trace.review || '原记录未注明'" />
+                        </dd>
+                      </template>
+                      <template v-else
+                        ><dt>录入人 ID</dt>
+                        <dd>{{ selected.trace.author || '原记录未注明' }}</dd>
+                        <dt>录入备注</dt>
+                        <dd>{{ selected.trace.note }}</dd></template
+                      >
+                    </dl>
+                  </ElCollapseItem></ElCollapse
+                >
+                <p v-if="selected.content.units?.some((u) => u.depends_on?.length)" class="tip08">
+                  选择后问时会同时出示它依赖的前问，不提供前问答案。
+                </p>
               </section>
-              <aside
-                v-if="selected.content.source.kind === 'textbook' && bookId"
-                class="review-source"
-              >
-                <h3>教材原文对照</h3>
+              <aside v-if="selected.content.source.kind === 'textbook' && bookId">
+                <div class="rline">
+                  <h3>教材原题</h3>
+                  <ElButton type="primary" link @click="run(() => original(selected!.content))"
+                    >查看原页</ElButton
+                  >
+                </div>
                 <BankSourceClips
-                  v-if="
-                    bookId &&
-                    selected.content.source.kind === 'textbook' &&
-                    selected.content.source.clips?.length
-                  "
+                  v-if="selected.content.source.clips?.length"
                   :source="selected.content.source"
                   :units="selected.content.units ?? []"
                   :solutions="selected.content.solutions ?? []"
@@ -635,69 +794,147 @@ async function original(content: Content, targetPage?: string) {
                   :session="session"
                   @page="(id) => run(() => original(selected!.content, id))"
                 />
-
-                <ElButton v-else link type="primary" @click="run(() => original(selected!.content))"
-                  >查看教材原页</ElButton
-                >
+                <div class="rline separator">
+                  <h3>学生可见的配图</h3>
+                  <ElButton link type="primary" @click="detailTab = 'preview'">查看题卡 ›</ElButton>
+                </div>
+                <p v-if="!selected.content.pictures?.length">本题未配学生用图。</p>
+                <div v-for="(pic, k) in selected.content.pictures" :key="k" class="material08">
+                  <img :src="'data:image/jpeg;base64,' + pic.jpeg" alt="学生配图" />
+                  <div>
+                    <ElTag :type="pic.usage === 'optional' ? 'success' : 'warning'">{{
+                      pic.usage === 'optional'
+                        ? '辅助素材'
+                        : pic.usage === 'canvas'
+                          ? '作答底图'
+                          : '必要素材'
+                    }}</ElTag>
+                    {{
+                      pic.unit_key
+                        ? '第 ' +
+                          ((selected.content.units?.findIndex((u) => u.key === pic.unit_key) ?? 0) +
+                            1) +
+                          ' 问'
+                        : '共用'
+                    }}
+                    <p>{{ pic.description }}</p>
+                  </div>
+                </div>
               </aside>
             </div>
           </ElTabPane>
-          <ElTabPane label="学生题卡预览" name="preview"
-            ><BankPreview :content="selected.content"
+          <ElTabPane name="answers" label="答案与解法">
+            <section class="answers08">
+              <div class="rline">
+                <h3>逐问判定</h3>
+                <ElButton link type="primary" @click="edit(selected.content, selected)"
+                  >修订答案与依据</ElButton
+                >
+              </div>
+              <p class="tip08">按题目实际要求判定，允许其他符合题意的正确解法。</p>
+              <article v-for="(u, n) in selected.content.units" :key="u.key">
+                <header>
+                  <b>第 {{ n + 1 }} 问</b
+                  ><BankText :text="u.prompt || selected.content.statement" /><ElTag
+                    v-if="u.answer_origin"
+                    size="small"
+                    >{{ solutionName[u.answer_origin] }}</ElTag
+                  >
+                </header>
+                <dl>
+                  <template v-if="u.answer || selected.content.structured"
+                    ><dt>参考答案</dt>
+                    <dd class="result08"><BankText :text="u.answer || '待补充'" /></dd
+                  ></template>
+                  <dt>判定依据</dt>
+                  <dd><BankText :text="u.answer_basis || '尚缺判定依据'" /></dd>
+                  <dt>参考解法</dt>
+                  <dd>
+                    <p
+                      v-for="(s, j) in selected.content.solutions?.filter(
+                        (sol) => !sol.unit_keys?.length || sol.unit_keys.includes(u.key),
+                      )"
+                      :key="j"
+                    >
+                      <BankText :text="s.content" /> <small>{{ solutionName[s.origin] }}</small>
+                    </p>
+                    <span
+                      v-if="
+                        !selected.content.solutions?.some(
+                          (s) => !s.unit_keys?.length || s.unit_keys.includes(u.key),
+                        )
+                      "
+                      >尚未补充</span
+                    >
+                  </dd>
+                </dl>
+              </article>
+            </section>
+          </ElTabPane>
+          <ElTabPane label="学生预览" name="preview"
+            ><BankPreview
+              v-if="previewItem && detailTab === 'preview'"
+              :key="selected.item_id + selected.version"
+              :content="previewItem"
           /></ElTabPane>
-          <ElTabPane v-if="head.version > 1" label="版本对照" name="history">
-            <p>
-              当前供选版 {{ head.selected_version ? 'v' + head.selected_version : '无' }} · 最新版
-              v{{ head.version }}。通过上方版本选择器切换要对照的历史版本。
-            </p>
-            <p v-if="newest">请先在上方选择历史版本。</p>
-            <template v-else
-              ><section v-for="v in [selected, head]" :key="v.version" class="review-unit">
-                <h3>v{{ v.version }} {{ v.content.title }}</h3>
-                <p>{{ v.content.statement }}</p>
-                <p v-for="(u, i) in v.content.units" :key="u.key">
-                  第 {{ i + 1 }} 问 {{ u.prompt }} 判定依据 {{ u.answer_basis || '未填写' }}
-                </p>
-                <p v-for="(s, i) in v.content.solutions" :key="i">
-                  解法 {{ i + 1 }} {{ s.content }}
-                </p>
-                <p>{{ v.content.missing_materials?.join('、') }}</p>
-              </section></template
-            ></ElTabPane
-          >
         </ElTabs>
       </template>
-      <template v-if="selected && head" #footer>
+      <template v-if="selected" #footer>
         <div class="review-actions">
+          <template v-if="position >= 0">
+            <ElButton aria-label="上一题" :disabled="busy || position === 0" @click="adjacent(-1)"
+              ><ChevronLeft :size="14"
+            /></ElButton>
+            <span>{{ position + 1 }} / {{ filtered.length }}</span>
+            <ElButton
+              aria-label="下一题"
+              :disabled="busy || position + 1 === filtered.length"
+              @click="adjacent(1)"
+              ><ChevronRight :size="14"
+            /></ElButton>
+          </template>
           <ElButton
-            v-if="head.status !== 'retired' && newest"
+            v-if="selected.status !== 'retired'"
             link
             type="danger"
             :disabled="busy"
             @click="run(() => change('retire'))"
             >停用</ElButton
           >
+          <ElButton
+            v-if="selected.content.source.kind === 'textbook' && selected.status !== 'retired'"
+            link
+            type="primary"
+            :loading="parsing"
+            :disabled="busy"
+            @click="run(reparse)"
+            >{{ parsing ? '解析中' : '重新解析' }}</ElButton
+          >
           <span class="spacer"></span>
           <ElButton
-            v-if="newest"
-            :type="blocksApproval && !isSelected ? 'primary' : undefined"
+            :type="gaps.length && currentState !== 'approved' ? 'primary' : undefined"
             :disabled="busy"
-            @click="edit(selected.content, head)"
+            @click="edit(selected.content, selected)"
             >修订题目</ElButton
           >
           <ElButton
-            v-if="newest && (!isSelected || selected.status === 'retired')"
-            :type="!blocksApproval ? 'primary' : undefined"
-            :disabled="busy || !!blocksApproval"
+            v-if="currentState !== 'approved'"
+            :type="!gaps.length ? 'primary' : undefined"
+            :disabled="busy || parsing || gaps.length > 0"
             @click="run(() => change('approve'))"
             >{{ selected.status === 'retired' ? '重新核验启用' : '通过核验' }}</ElButton
           >
-          <ElButton v-if="!newest" @click="detailOpen = false">关闭</ElButton>
         </div>
       </template>
     </ElDialog>
     <BankItemEditor
       v-if="datum"
+      :course-id="courseId"
+      :edition="
+        trees.find(
+          (t) => datum?.source.kind === 'textbook' && t.edition_id === datum.source.tree_id,
+        )
+      "
       :content="datum"
       :book="bookId"
       :session="session"
@@ -720,6 +957,27 @@ async function original(content: Content, targetPage?: string) {
   </section>
 </template>
 <style scoped>
+.source-trace {
+  margin-top: 18px;
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
+}
+.source-trace dl {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 10px 16px;
+  line-height: 1.7;
+  padding: 16px;
+  background: #f6f8fb;
+  border-radius: 8px;
+}
+.source-trace dt {
+  color: var(--el-text-color-secondary);
+}
+.source-trace dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .bank {
   min-width: 0;
 }
@@ -738,21 +996,126 @@ header h2,
 header h3 {
   margin: 0;
 }
+.table-inset {
+  padding-inline: 22px;
+}
+.bank-sheet {
+  border-radius: 12px;
+  background: white;
+  border: 1px solid var(--el-border-color);
+  overflow: hidden;
+}
+.states,
+.question-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.states {
+  gap: 24px;
+  border-bottom: 1px solid var(--color-line);
+  padding: 0 22px;
+  overflow: auto;
+}
+.bank .states .el-button {
+  white-space: nowrap;
+  border: 0;
+  background: white;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: 13px;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+  margin: 0;
+  height: 52px;
+  border-radius: 0;
+  padding: 16px 0 12px;
+}
+.bank .states .el-button[aria-pressed='true'] {
+  color: var(--el-color-primary);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.states small {
+  margin-left: 6px;
+}
+.states small,
+.bank h2 small {
+  border-radius: 5px;
+  background: #eef2f8;
+  padding: 2px 6px;
+  font-weight: 500;
+}
 .filters {
   display: grid;
-  grid-template-columns: minmax(165px, 1.5fr) repeat(3, minmax(100px, 1fr)) auto;
-  margin: 14px 0;
-  background: var(--el-bg-color);
-  padding: 14px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 6px;
+  grid-template-columns: minmax(165px, 2fr) repeat(3, minmax(115px, 1fr)) auto auto;
+  gap: 12px;
+  padding: 16px 22px;
 }
 .filters .el-button {
-  justify-self: start;
+  margin: 0;
 }
-@media (max-width: 960px) {
+.question-line .bank-title {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.q-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 9px;
+  background: #e6f6f3;
+  color: #098577;
+  flex-shrink: 0;
+}
+.figure {
+  background: #f2edff;
+  color: #7556c8;
+}
+.question-line .caption {
+  margin: 1px 0 0;
+  font-size: 12px;
+}
+.bank :deep(.el-table th.el-table__cell) {
+  background: #f6f8fc;
+  font-weight: 500;
+}
+.bank :deep(.el-table td.el-table__cell) {
+  padding: 10px 0;
+  font-size: 13px;
+}
+.bank :deep(.el-dropdown) {
+  margin-left: 10px;
+}
+.bank :deep(.el-tag) {
+  border: none;
+}
+.review-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 1050px) {
+  .q-icon {
+    display: none;
+  }
   .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
+  }
+  .filters .el-input {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 620px) {
+  .table-inset {
+    padding-inline: 12px;
+  }
+  .filters {
+    grid-template-columns: 1fr 1fr;
+    padding: 12px;
+  }
+  .states {
+    padding: 0 12px;
+    gap: 14px;
   }
 }
 .filters .el-input,
@@ -786,9 +1149,6 @@ header h3 {
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
-.review-meta .el-select {
-  width: 130px;
-}
 .review-title {
   font-size: 21px;
   line-height: 1.45;
@@ -821,14 +1181,7 @@ header h3 {
 .review-statement {
   font-size: 16px;
 }
-.review-unit {
-  line-height: 1.8;
-}
-.review-unit .caption {
-  color: #586b81;
-}
 .review-statement,
-.review-unit p,
 .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -840,11 +1193,14 @@ header h3 {
   border-left: 1px solid var(--el-border-color-lighter);
 }
 .review-notice {
-  margin: 0 0 18px;
+  margin: 8px 0;
   padding: 12px 16px;
   background: var(--el-color-warning-light-9);
   border-left: 3px solid var(--el-color-warning);
   border-radius: 4px;
+}
+.review-notice .rline {
+  margin-bottom: 0;
 }
 .review-notice strong {
   color: var(--el-text-color-primary);
@@ -854,10 +1210,13 @@ header h3 {
   margin: 4px 0 0;
   line-height: 1.65;
 }
-.review-unit {
-  margin-top: 16px;
-  border-top: 1px solid var(--el-border-color-lighter);
-  padding-top: 12px;
+.review-notice.ready {
+  background: var(--el-color-primary-light-9);
+  border-left-color: var(--el-color-primary);
+}
+.review-notice ul {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
 }
 :global(.el-dialog.bank-review-dialog) {
   display: flex;
@@ -912,5 +1271,154 @@ header h3 {
 .error,
 [role='alert'] {
   color: var(--el-color-danger);
+}
+.bank :deep(.el-table .caption) {
+  line-height: 1.25;
+  margin: 3px 0 0;
+  font-size: 12px;
+}
+.bank :deep(.el-table .el-tag) {
+  font-weight: 500;
+}
+.bank .filters :deep(.el-input__wrapper),
+.bank .filters :deep(.el-select__wrapper) {
+  min-height: 36px;
+}
+@media (max-width: 620px) {
+  .review-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .review-actions .el-button {
+    padding: 6px;
+  }
+  .review-actions .spacer {
+    display: none;
+  }
+}
+
+.review08 {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  line-height: 1.85;
+  font-size: 15px;
+  color: #192c48;
+  overflow-wrap: anywhere;
+}
+.review08.single {
+  grid-template-columns: 1fr;
+}
+.review08 > section,
+.review08 > aside,
+.answers08 {
+  padding: 21px 26px;
+  min-width: 0;
+}
+.review08 > aside {
+  background: #f6f9fe;
+  border-left: 1px solid #dfe7f3;
+}
+.rline,
+.reviewq,
+.material08,
+.answers08 header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.rline {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.rline h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.separator {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #dbe4f1;
+}
+.reviewq {
+  margin: 20px 0;
+  align-items: flex-start;
+}
+.reviewq b {
+  color: #2852c8;
+  background: #edf3ff;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.reviewq p,
+.material08 p {
+  margin: 6px 0;
+}
+.tip08 {
+  color: #385675;
+  background: #f2f6ff;
+  padding: 13px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.material08,
+.answers08 article {
+  border-radius: 10px;
+  background: white;
+  border: 1px solid #dae4f2;
+  margin: 14px 0;
+  overflow: hidden;
+}
+.material08 {
+  padding: 12px;
+  font-size: 13px;
+}
+.material08 img {
+  width: 32%;
+  max-height: 160px;
+  object-fit: contain;
+}
+.answers08 header {
+  padding: 12px 16px;
+  background: #f5f8fd;
+  flex-wrap: wrap;
+}
+.answers08 header span:last-child {
+  margin-left: auto;
+}
+.answers08 dl {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  padding: 6px 18px;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.answers08 dt,
+.answers08 small {
+  color: #63748a;
+}
+.answers08 dd,
+.answers08 p {
+  margin: 0;
+}
+.result08 {
+  color: #056c57;
+  font-size: 17px;
+  font-weight: 600;
+}
+@media (max-width: 740px) {
+  .review08 {
+    grid-template-columns: 100%;
+  }
+  .review08 > section,
+  .review08 > aside,
+  .answers08 {
+    padding: 12px;
+  }
+  .answers08 dl {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
 }
 </style>

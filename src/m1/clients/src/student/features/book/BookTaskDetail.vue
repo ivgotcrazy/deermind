@@ -19,6 +19,7 @@ const props = defineProps<{
   session: BookSession;
   space: string;
   current?: BookTypes['GoalEvaluation'];
+  goal?: BookTypes['SpaceGoalView'];
   section: string;
   pageLabel: string;
   related: MapTask[];
@@ -39,6 +40,22 @@ const model = computed(() => {
   return teaching.tasks.find((task) => task.key === key);
 });
 const evaluatesTask = computed(() => props.task.assessment_basis === 'task_requirements');
+const knowledge = computed(() =>
+  [...props.task.knowledge, ...(props.task.related_knowledge ?? [])].map((ref, index) => {
+    const source = props.related.find((t) => t.knowledge.some((k) => sameVersion(k, ref)));
+    const name = source?.knowledge_names[source.knowledge.findIndex((k) => sameVersion(k, ref))];
+    const goal = props.goal;
+    return {
+      ref,
+      name,
+      direct: index < props.task.knowledge.length,
+      excluded:
+        goal?.knowledge_groups &&
+        !goal.incomplete_item_ids.length &&
+        !goal.knowledge_groups.some((g) => sameVersion(g.knowledge_ref, ref)),
+    };
+  }),
+);
 const answerNote = computed(() => {
   const task = model.value;
   const output = task?.expected_output?.trim();
@@ -51,11 +68,24 @@ const answerNote = computed(() => {
   return defined.some((text) => text?.includes(output)) ? '' : output;
 });
 const showMethods = computed(() => !evaluatesTask.value && props.task.method_refs.length > 0);
-const aspectDescriptions = computed<Record<string, string | null | undefined>>(() => ({
-  independent: '自己完成这项任务的全部要求。',
-  understanding: props.task.assessment_requirements?.understanding,
-  transfer: props.task.assessment_requirements?.transfer,
-}));
+const understandingRows = computed(() => {
+  const u = props.task.assessment_requirements?.understanding;
+  return u && typeof u !== 'string' ? u.requirements : [];
+});
+const aspectDescriptions = computed<Record<string, string | null | undefined>>(() => {
+  const u = props.task.assessment_requirements?.understanding;
+  const t = props.task.assessment_requirements?.transfer;
+  return {
+    independent: '自己完成这项任务的全部要求。',
+    understanding: u && typeof u !== 'string' ? u.goal : u,
+    transfer:
+      t && typeof t !== 'string'
+        ? t.enabled
+          ? t.constraint || '条件变化后，仍能自己完成全部要求。'
+          : null
+        : t,
+  };
+});
 const method = computed(
   () =>
     props.task.method_refs.find((r) => r.object_id === methodId.value) ?? props.task.method_refs[0],
@@ -96,7 +126,18 @@ const requirements = computed(() =>
           a.aspect_ref.claim_ref.revision === item.claim_ref.revision,
       ),
     }));
-    return [{ item, aspects, decision, probability: result?.current_probability }];
+    return [
+      {
+        item,
+        aspects,
+        decision,
+        probability:
+          result?.attainment === 'unknown' ||
+          props.goal?.incomplete_item_ids?.includes(item.item_id)
+            ? null
+            : result?.current_probability,
+      },
+    ];
   }),
 );
 const modes = {
@@ -118,6 +159,13 @@ const modes = {
       <span class="state" :data-state="progress.state">{{ states[progress.state] }}</span>
     </header>
     <p v-if="model?.description">{{ model.description }}</p>
+    <template v-if="evaluatesTask">
+      <p v-for="k in knowledge" :key="k.ref.object_id">
+        <strong>{{ k.direct ? '直接考查' : '关联知识' }}</strong> {{ k.name || '知识名称暂缺' }}
+        <small v-if="k.excluded"> · 本目标不评价这项知识</small>
+      </p>
+      <small v-if="dependencies.length">前置任务可按需要复习，你可以直接学习本任务。</small>
+    </template>
     <section v-if="evaluatesTask && (model?.requirements?.length || model?.completion_conditions)">
       <h4>完成要求</h4>
       <ul v-if="model.requirements?.length" class="completion-list" aria-label="完成要求">
@@ -190,9 +238,9 @@ const modes = {
         >
         <p v-if="probability != null">
           <strong>当前综合掌握度</strong> {{ (Number(probability) * 100).toFixed(1) }}%
-          <small v-if="aspects.length && aspects.every((a) => a.outcome?.p_obs == null)">
-            初始估计，尚无作答证据
-          </small>
+          <small v-if="aspects.some((a) => a.outcome?.attainment === 'unknown')"
+            >含尚未测得方面的初始估计</small
+          >
         </p>
         <p v-if="item.task_conditions.description">{{ item.task_conditions.description }}</p>
         <ul class="aspect-list" aria-label="要掌握的方面与我的达标情况">
@@ -221,12 +269,15 @@ const modes = {
                   : ''
               }}</span
             >
-            <small
+            <div
               v-if="evaluatesTask && aspectDescriptions[a.aspect_ref.aspect_code]"
               class="aspect-description"
             >
               {{ aspectDescriptions[a.aspect_ref.aspect_code] }}
-            </small>
+              <ol v-if="a.aspect_ref.aspect_code === 'understanding' && understandingRows.length">
+                <li v-for="r in understandingRows" :key="r.id">{{ r.text }}</li>
+              </ol>
+            </div>
             <AspectEvidence
               v-if="outcome?.evidence_refs.length"
               :space="space"
@@ -237,6 +288,14 @@ const modes = {
             />
           </li>
         </ul>
+        <small
+          v-if="
+            evaluatesTask &&
+            !aspects.some((a) => a.requirement.aspect_ref.aspect_code === 'retention')
+          "
+          class="condition"
+          >保持通过延时复测检查，结果计入相应方面。</small
+        >
       </div>
     </section>
     <section>
@@ -369,6 +428,10 @@ h5 {
 .aspect-description {
   grid-column: 1 / -1;
   grid-row: 2;
+}
+.aspect-description ol {
+  margin-block: 0.4rem 0;
+  padding-inline-start: 1.4rem;
 }
 .aspect-row > :deep(button) {
   grid-column: 3;

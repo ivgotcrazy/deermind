@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="404" height="60" viewBox="0 0 404 60" role="img">
+  <title>校合唱团成员分布</title>
+  <rect x="2" y="2" width="400" height="56" fill="#f5f9ff"/>
+  <rect x="2" y="2" width="240" height="56" fill="#315ead"/>
+  <path d="M82 2v56 M162 2v56" stroke="#fff" stroke-width="2"/>
+  <path d="M242 2v56 M322 2v56 M2 2h400v56H2Z" fill="none" stroke="#193866" stroke-width="2"/>
+</svg>

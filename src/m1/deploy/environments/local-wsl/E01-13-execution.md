@@ -28,7 +28,7 @@
 | `infrastructure/temporal/executions.py`、`relay.py` | 固定ID启动、取消、生命周期Activity和结束核对 |
 | `bootstrap/executions.py`、既有Worker入口 | 统一限额及共享进程装配；业务流程仍归各模块 |
 
-用户确认的限额：启动/取消单次5秒、最多5次、总限90秒、租约30秒；每30秒核对执行结束，每次收尾最多30秒。参数唯一维护于[基础设施§4.2](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。
+用户确认的限额：启动/取消单次5秒、最多5次、总限90秒、租约30秒；每30秒核对执行结束，每次收尾最多30秒。参数唯一维护于[基础设施§4.2](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。
 
 ## 3. 验证与证据
 

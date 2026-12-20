@@ -12,6 +12,13 @@ coverage/
 .env.*
 !.env.example
 *.local
+*.kubeconfig
+/kubeconfig
+/.kube/
+*.key
+*.pem
+*.p12
+*.pfx
 
 # ================= 日志与临时文件 =================
 *.log
@@ -22,6 +29,19 @@ pnpm-debug.log*
 *.tmp
 *.temp
 .tmp/
+
+# 本机运行结果、评审输出与备份（正式设计资产保留在 doc/）
+/.artifacts/
+/output/
+/backup/
+
+# 仅在同一工作区交换消息，保留通信协议和使用说明
+/.discussion/topics/
+
+# 教材原件及拆页保留在本机，来源说明可提交
+/validation-materials/textbooks/**
+!/validation-materials/textbooks/**/
+!/validation-materials/textbooks/**/README.md
 
 # ================= 操作系统文件 =================
 .DS_Store
@@ -35,9 +55,15 @@ Thumbs.db
 *.iml
 .vscode-server/
 
-# ================= Python（ui-ux-pro-max 脚本）=================
+# ================= Python =================
 __pycache__/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+.coverage.*
+htmlcov/
 *.py[cod]
 .venv/
 venv/
@@ -50,6 +76,8 @@ env/
 .cache/
 .eslintcache
 .playwright-cli/
+/playwright-report/
+/test-results/
 
 # ================= 其他 =================
 *.orig

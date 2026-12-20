@@ -304,6 +304,63 @@ class SourceChecksTest(unittest.TestCase):
         self.assertIsNone(values[3].node_id)
         self.assertTrue(all(v.page_id == self.page_id for v in values))
 
+    def test_decoration_requires_independent_visible_evidence(self) -> None:
+        # 第 5 页：原页清单连同展示者一起框选，实际节点仅保留板书。
+        board = "4÷2=4×1/2"
+        obs = SourceObservation(
+            subject="板书和男孩",
+            location="左下",
+            fact=board,
+            form="figure",
+            literals=[board],
+            figure_box=[170, 760, 530, 930],
+        )
+        page = PageOutline(
+            nodes=[self.node.model_copy(update={"source_box": [249, 748, 535, 927]})]
+        )
+        adjustment = dict(
+            item=1,
+            node="n1",
+            box=[248, 760, 529, 927],
+            omitted="左侧展示者",
+            reason="遮住展示者不影响板书推导",
+            quote=board,
+        )
+
+        def check(
+            fixes: list[object], visible: str = board, cut: str = ""
+        ) -> tuple[str, list[int] | None]:
+            report = PageComparison.model_validate(
+                dict(
+                    matches=[dict(item=1, node="n1", state="figure", evidence="板书完整")],
+                    adjustments=fixes,
+                )
+            )
+            readings = CropReadings.model_validate(
+                dict(items=[dict(node="n1", visible=visible, cut_off=cut)])
+            )
+            row = compare_page(
+                uuid4(), 1, self.page_id, page, PageInventory(items=[obs]), report, readings
+            )[0]
+            return row.state, row.figure_box
+
+        pending = ("unchecked", obs.figure_box)
+        self.assertEqual(check([]), pending)
+        self.assertEqual(check([adjustment]), ("figure", [248, 760, 529, 927]))
+        self.assertEqual(check([adjustment], cut="气泡被截断"), pending)
+        self.assertEqual(check([adjustment], visible="空白"), pending)
+        self.assertEqual(check([adjustment, adjustment]), pending)
+        for change in [
+            dict(node="n2"),
+            dict(box=[180, 760, 530, 927]),
+            dict(box=[400, 760, 390, 927]),
+            dict(box=[249, 760, 540, 927]),
+            dict(reason=" "),
+        ]:
+            self.assertEqual(check([{**adjustment, **change}])[0], "unchecked")
+        obs.literals.append("5.2 km")
+        self.assertEqual(check([adjustment]), pending)
+
     def test_right_hand_fragment_cannot_confirm_a_whole_series(self) -> None:
         inventory = PageInventory(
             items=[

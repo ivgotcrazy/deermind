@@ -364,7 +364,7 @@ class GoalResults:
 
     @staticmethod
     async def current(
-        db: AsyncConnection, scope: UUID, target_basis: UUID
+        db: AsyncConnection, scope: UUID, target_basis: UUID, as_of: datetime | None = None
     ) -> GoalEvaluation | None:
         """读取该空间与所选目标依据对应的当前判断，尚未发布时返回空。"""
         raw: JsonValue = await db.scalar(
@@ -379,7 +379,7 @@ class GoalResults:
             return None
         stored = GoalEvaluation.model_validate_json(canonical_json(raw))
         return stored.model_copy(
-            update={"result": current_mastery(stored.result, datetime.now(UTC))}
+            update={"result": current_mastery(stored.result, as_of or datetime.now(UTC))}
         )
 
     @staticmethod

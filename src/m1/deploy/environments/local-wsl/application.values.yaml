@@ -1,6 +1,6 @@
 images:
-  server: deermind/server:admission-fixed-1212-3
-  client: deermind/client:admission-fixed-1212-1
+  server: deermind/server:unit-high-1217a
+  client: deermind/client:anchor-1217a
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 filesClaim: deermind-files

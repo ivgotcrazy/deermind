@@ -9,6 +9,7 @@ from typing import Any, ClassVar, TypedDict
 from uuid import UUID
 
 from deermind.abstractions.ai.contracts import (
+    HIGH_REQUEST_SECONDS,
     Budget,
     CallHandle,
     ExecutionConfig,
@@ -20,15 +21,20 @@ from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.abstractions.file_records import FileObject
 from deermind.bootstrap.book_operation import (
-    ASSESS,
+    ANCHORS,
+    ASSESS_V8,
+    CHECK_QUESTION,
     ITEM_MATCH,
     ITEM_MATCH_CHECK,
     KC_CATALOG,
     KC_JUDGE,
     LEGACY_KC_CATALOG,
+    LEGACY_SOURCE_COMPARE,
+    LEGACY_UNIT_PURPOSES,
     OUTLINE,
     PAGE_PROOF,
     PAGE_REVIEW,
+    READ_QUESTION,
     SOURCE_COMPARE,
     SOURCE_CROPS,
     SOURCE_INVENTORY,
@@ -46,6 +52,7 @@ from deermind.bootstrap.book_operation import (
     read_source_page,
 )
 from deermind.bootstrap.model_config import model_credential, model_profile
+from deermind.bootstrap.question_operation import QuestionActivities
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.files.uploads import MAX_BYTES
@@ -87,6 +94,19 @@ PURPOSE = Purpose(
 )
 _PAGE_BATCH = 4
 _CONTEXT_PAGES = 2
+# 这些用途只读已发布的教材内容。原页图像和学生交互沿用支持图像的模型。
+_UNIT_PURPOSES = (
+    TEACHING,
+    UNIT_EVIDENCE,
+    UNIT_OUTLINE,
+    UNIT_DRAFT,
+    UNIT_AMEND,
+    UNIT_REVIEW,
+    KC_CATALOG,
+    KC_JUDGE,
+    TASK_JUDGE,
+    UNIT_COVERAGE,
+)
 
 
 def material_config() -> ExecutionConfig | None:
@@ -95,7 +115,7 @@ def material_config() -> ExecutionConfig | None:
         # 未显式启用教材抽取模型，返回空配置关闭该路径。
         return None
     config = ExecutionConfig(
-        revision="material-unit-teaching-3-coverage-1",
+        revision="material-unit-teaching-4-coverage-1",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -119,6 +139,7 @@ def material_config() -> ExecutionConfig | None:
     )
 
     original = config.purpose_bindings[PURPOSE.name]
+    teaching = model_profile("unit_teaching")
     return config.model_copy(
         update={
             "purpose_bindings": {
@@ -129,6 +150,7 @@ def material_config() -> ExecutionConfig | None:
                             "contract_ref": p.contract_ref,
                             "prompt_ref": p.prompt_ref,
                             "schema_ref": p.schema_ref,
+                            "profile": teaching if p in _UNIT_PURPOSES else original.profile,
                         }
                     )
                     for p in (
@@ -138,19 +160,13 @@ def material_config() -> ExecutionConfig | None:
                         SOURCE_INVENTORY,
                         SOURCE_COMPARE,
                         SOURCE_CROPS,
-                        TEACHING,
-                        UNIT_EVIDENCE,
-                        UNIT_OUTLINE,
-                        UNIT_DRAFT,
-                        UNIT_AMEND,
-                        UNIT_REVIEW,
-                        KC_CATALOG,
-                        KC_JUDGE,
-                        TASK_JUDGE,
-                        UNIT_COVERAGE,
+                        *_UNIT_PURPOSES,
+                        *ANCHORS,
                         ITEM_MATCH,
                         ITEM_MATCH_CHECK,
-                        ASSESS,
+                        READ_QUESTION,
+                        CHECK_QUESTION,
+                        ASSESS_V8,
                     )
                 },
             }
@@ -195,7 +211,40 @@ class MaterialWorkflow(PydanticAIWorkflow):
 
     agent: ClassVar[Agent[CallHandle, BaseModel]]
     book_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
-    prior_catalog_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
+    prior_book_agents: ClassVar[dict[str, Agent[CallHandle, BaseModel]]]
+
+    async def parse_question(self, run: RunInput, body: str) -> None:
+        key = ""
+        for purpose in (READ_QUESTION, CHECK_QUESTION):
+            parts = await workflow.execute_activity(
+                "material.question_input", args=[body, key], result_type=list[str], **STEP_OPTIONS
+            )
+            call = PromptCallInput(
+                run=run,
+                step_key=purpose.name,
+                call_key=purpose.name,
+                purpose=purpose.name,
+                prompt_parts=["instructions"],
+                prompt=parts[0],
+                material_refs=[run.input_ref],
+                tool_grants=[],
+            )
+            key = str(
+                await execute_ai_task(
+                    self.book_agents[purpose.name],
+                    call,
+                    user_content=[
+                        parts[0],
+                        *(
+                            BinaryContent(data=base64.b64decode(data), media_type="image/jpeg")
+                            for data in parts[1:]
+                        ),
+                    ],
+                )
+            )
+        await workflow.execute_activity(
+            "material.question_finish", args=[body, key], **STEP_OPTIONS
+        )
 
     async def match_course_item(self, run: RunInput, body: str) -> None:
         prompts = await workflow.execute_activity(
@@ -284,6 +333,34 @@ class MaterialWorkflow(PydanticAIWorkflow):
         outline_path: dict[str, str] | None = None
         try:
             await workflow.execute_activity("runtime.execution_started", body, **STEP_OPTIONS)
+            if run.implementation_ref.id == "product.build_anchors":
+                key = ""
+                while True:
+                    todo = await workflow.execute_activity(
+                        "material.anchor_next",
+                        args=[body, key],
+                        result_type=list[str],
+                        **STEP_OPTIONS,
+                    )
+                    if not todo:
+                        return run.input_ref.id
+                    purpose, role, prompt, seq = todo
+                    request = PromptCallInput(
+                        run=run,
+                        step_key="anchor",
+                        call_key=f"anchor-{seq}",
+                        purpose=purpose,
+                        prompt_parts=["instructions", role]
+                        if purpose == "anchor_review"
+                        else ["instructions"],
+                        prompt=prompt,
+                        material_refs=[],
+                        tool_grants=[],
+                    )
+                    key = str(await execute_ai_task(self.book_agents[purpose], request))
+            if run.implementation_ref.id == "product.parse_textbook_item":
+                await self.parse_question(run, body)
+                return run.input_ref.id
             if (
                 run.implementation_ref.id == "product.match_course_item"
                 and run.implementation_ref.version == 3
@@ -396,7 +473,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                     outline_path = mode.outline_path
                 if mode and mode.purpose in {
                     TEACHING.name,
-                    ASSESS.name,
+                    ASSESS_V8.name,
                     UNIT_EVIDENCE.name,
                     UNIT_OUTLINE.name,
                     UNIT_DRAFT.name,
@@ -407,24 +484,40 @@ class MaterialWorkflow(PydanticAIWorkflow):
                     TASK_JUDGE.name,
                     UNIT_COVERAGE.name,
                 }:
-                    candidates.append(
-                        await execute_ai_task(
-                            self.book_agents[mode.purpose],
-                            PromptCallInput(
-                                run=run,
-                                step_key="parse",
-                                call_key=f"section-{offset}",
-                                purpose=mode.purpose,
-                                prompt_parts=["instructions"],
-                                prompt=mode.prompt,
-                                material_refs=[],
-                                tool_grants=[],
-                            ),
-                            prior_schemas=self.prior_catalog_agents
-                            if mode.purpose == KC_CATALOG.name
-                            else None,
-                        )
+                    request = PromptCallInput(
+                        run=run,
+                        step_key="parse",
+                        call_key=f"section-{offset}",
+                        purpose=mode.purpose,
+                        prompt_parts=["instructions"],
+                        prompt=mode.prompt,
+                        material_refs=[],
+                        tool_grants=[],
                     )
+                    agent = self.book_agents[mode.purpose]
+                    candidate = await execute_ai_task(
+                        agent, request, prior_schemas=self.prior_book_agents
+                    )
+                    # 新请求附带当前任务的判据合同。旧历史无此内容，沿用原调用序列。
+                    if mode.claim_check:
+                        first = await workflow.execute_activity(
+                            "material.outline_candidate",
+                            args=[body, str(candidate)],
+                            result_type=str,
+                            **STEP_OPTIONS,
+                        )
+                        if not mode.claim_check.accepts(first):
+                            # 只补问一次，沿用执行预算。最终仍须逐条通过整批发布校验。
+                            retry = request.model_copy(
+                                update={
+                                    "call_key": f"section-{offset}-claim-repair",
+                                    "prompt": mode.prompt
+                                    + "\n上次输出的任务或评价方面不符。"
+                                    + mode.claim_check.instruction(),
+                                }
+                            )
+                            candidate = await execute_ai_task(agent, retry)
+                    candidates.append(candidate)
                     if mode.next_offset is None:
                         break
                     offset = mode.next_offset
@@ -650,6 +743,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                                             "prompt": compare_prompt,
                                         }
                                     ),
+                                    prior_schemas=self.prior_book_agents,
                                     user_content=[
                                         compare_prompt,
                                         *contents[1:],
@@ -719,6 +813,12 @@ class MaterialActivities:
     def __init__(self, service: MaterialAssistant, calls: Calls) -> None:
         self.service = service
         self.calls = calls
+
+    @activity.defn(name="material.anchor_next")
+    async def anchor_next(self, body: str, key: str) -> list[str]:
+        run = RunInput.model_validate_json(body)
+        raw = canonical_json(await self.calls.candidate_content(run, UUID(key))) if key else ""
+        return await self.service.anchors.advance(run, key, raw)
 
     @activity.defn(name="material.proof_sheet")
     async def proof_sheet(
@@ -1016,23 +1116,13 @@ def material_activities(
             calls,
             tools,
             model_credential,
-            agent_name="book_kc_catalog_v3" if p == KC_CATALOG else None,
-            request_timeout=160
-            if p
-            in (
-                TEACHING,
-                UNIT_EVIDENCE,
-                UNIT_OUTLINE,
-                UNIT_DRAFT,
-                UNIT_AMEND,
-                UNIT_REVIEW,
-                KC_CATALOG,
-                KC_JUDGE,
-                TASK_JUDGE,
-                UNIT_COVERAGE,
-                ITEM_MATCH,
-                ITEM_MATCH_CHECK,
-            )
+            agent_name=f"{p.name}_v3"
+            if p in (SOURCE_COMPARE, KC_CATALOG, UNIT_DRAFT, UNIT_REVIEW, UNIT_AMEND)
+            else None,
+            request_timeout=HIGH_REQUEST_SECONDS
+            if p in _UNIT_PURPOSES
+            else 160
+            if p in (*ANCHORS, ITEM_MATCH, ITEM_MATCH_CHECK, READ_QUESTION, CHECK_QUESTION)
             else 90,
             allow_repeated_closers=p
             in (
@@ -1052,35 +1142,31 @@ def material_activities(
             SOURCE_INVENTORY,
             SOURCE_COMPARE,
             SOURCE_CROPS,
-            TEACHING,
-            UNIT_EVIDENCE,
-            UNIT_OUTLINE,
-            UNIT_DRAFT,
-            UNIT_AMEND,
-            UNIT_REVIEW,
-            KC_CATALOG,
-            KC_JUDGE,
-            TASK_JUDGE,
-            UNIT_COVERAGE,
+            *_UNIT_PURPOSES,
+            *ANCHORS,
             ITEM_MATCH,
             ITEM_MATCH_CHECK,
-            ASSESS,
+            READ_QUESTION,
+            CHECK_QUESTION,
+            ASSESS_V8,
         )
     }
-    MaterialWorkflow.prior_catalog_agents = {
-        LEGACY_KC_CATALOG.schema_ref.model_dump_json(): build_agent(
-            LEGACY_KC_CATALOG,
+    prior = (LEGACY_SOURCE_COMPARE, LEGACY_KC_CATALOG, *LEGACY_UNIT_PURPOSES)
+    MaterialWorkflow.prior_book_agents = {
+        p.schema_ref.model_dump_json(): build_agent(
+            p,
             calls,
             tools,
             model_credential,
             request_timeout=160,
-            allow_repeated_closers=True,
+            allow_repeated_closers=p in (LEGACY_SOURCE_COMPARE, LEGACY_KC_CATALOG),
         )
+        for p in prior
     }
     MaterialWorkflow.__pydantic_ai_agents__ = [
         MaterialWorkflow.agent,
         *MaterialWorkflow.book_agents.values(),
-        *MaterialWorkflow.prior_catalog_agents.values(),
+        *MaterialWorkflow.prior_book_agents.values(),
     ]
     ai = AIActivities(
         calls,
@@ -1094,31 +1180,29 @@ def material_activities(
                 SOURCE_INVENTORY,
                 SOURCE_COMPARE,
                 SOURCE_CROPS,
-                TEACHING,
-                UNIT_EVIDENCE,
-                UNIT_OUTLINE,
-                UNIT_DRAFT,
-                UNIT_AMEND,
-                UNIT_REVIEW,
-                KC_CATALOG,
-                KC_JUDGE,
-                TASK_JUDGE,
-                UNIT_COVERAGE,
+                *_UNIT_PURPOSES,
+                *ANCHORS,
                 ITEM_MATCH,
                 ITEM_MATCH_CHECK,
-                ASSESS,
+                READ_QUESTION,
+                CHECK_QUESTION,
+                ASSESS_V8,
+                *prior,
             )
         }
-        | {LEGACY_KC_CATALOG.schema_ref.model_dump_json(): LEGACY_KC_CATALOG.output}
         | dict(schemas),
     )
+    questions = QuestionActivities(service, calls)
     editions = EditionActivities(service, calls)
     activity_service = MaterialActivities(service, calls)
     return [
         ai.prepare,
         ai.save,
         ai.fail,
+        questions.prepare,
+        questions.finish,
         activity_service.render,
+        activity_service.anchor_next,
         activity_service.proof_sheet,
         activity_service.finish,
         editions.prepare,

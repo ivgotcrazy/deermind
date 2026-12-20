@@ -1,12 +1,13 @@
 """管理整本教材的草稿、发布版本及其引用关系。"""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from deermind.abstractions.events import EventDraft, EventPayload, ProducerAccess, Ref
 from deermind.foundation.system.events.store import lock_scope_sequence
 from deermind.foundation.system.public.errors import RequestError
-from deermind.product.materials import edition_facts
+from deermind.product.materials import anchor_release, edition_facts
 from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.facts import record
 from deermind.product.materials.receiving import MaterialReceiving
@@ -36,6 +37,7 @@ from deermind.product.public.material_editions import (
     StudentBook,
     TeachingModel,
 )
+from deermind.spaces.domain.public import TaskDefinition, TaskRef
 from pydantic_core import to_json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -139,6 +141,8 @@ async def read_edition(
 
 class MaterialEditions:
     """按教材读写内容树与提炼版，已发布内容通过复制建立下一份草稿。"""
+
+    queue_question: Callable[[AsyncConnection, UUID, UUID, int, Ref], Awaitable[UUID]] | None = None
 
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
@@ -355,12 +359,22 @@ class MaterialEditions:
             # 同一本教材的命令锁住导入行后再读修订，复制草稿也在此锁内分配版号。
             await self.materials.read_import(db, imported.import_id, lock=True)
             value = await read_edition(db, book, identity)
+            if value.kind == "extraction" and cmd.action != "copy":
+                state = await db.scalar(
+                    text("SELECT state FROM product.anchor_batch WHERE edition_id=:id FOR UPDATE"),
+                    {"id": identity},
+                )
+                if state in {"running", "stopping"}:
+                    raise RequestError(
+                        409, "anchor_work_active", "请等待本轮基准题处理完成或停止后再修改。"
+                    )
             if value.revision != cmd.revision:
                 raise RequestError(409, "revision_conflict", "版本已变化，请刷新后重试。")
             if value.status == "processing":
                 raise RequestError(409, "generation_pending", "版本解析中，请等待本次解析结束。")
             if value.status == "failed" and cmd.action != "discard":
                 raise RequestError(409, "generation_failed", "解析失败的版本只能删除。")
+            tasks: dict[TaskRef, TaskDefinition] = {}
             if cmd.action == "copy" and value.status == "published":
                 if value.kind == "extraction" and value.teaching is None:
                     raise RequestError(
@@ -380,7 +394,8 @@ class MaterialEditions:
                     used = await db.scalar(
                         text(
                             "SELECT '评估标准《' || name || '》' FROM evaluation.assessment_model "
-                            "WHERE extraction_id=:id UNION ALL SELECT '目标《' || title || '》' "
+                            "WHERE extraction_id=:id AND derivation_version IS NULL "
+                            "UNION ALL SELECT '目标《' || title || '》' "
                             "FROM product.learning_target_version WHERE extraction_id=:id LIMIT 1"
                         ),
                         {"id": identity},
@@ -410,16 +425,34 @@ class MaterialEditions:
                                 raise RequestError(
                                     409,
                                     "incomplete",
-                                    f"请在《{task.name}》的评估要求中明确是否单独评价理解和迁移。",
+                                    f"请在《{task.name}》的评估要求中填写理解要求及可选的迁移约束。",
                                 )
                         tree = await read_edition(db, book, value.tree_id)
                         if tree.kind != "tree" or tree.status != "published":
                             raise RequestError(
                                 409, "invalid_reference", "模型来源须为本课程已发布的教材内容。"
                             )
-                        entries, members, paths = build_teaching(
-                            value.edition_id, value.teaching, tree.nodes
+                        cards = await anchor_release.load_cards(
+                            db, identity, value.teaching, tree.nodes
                         )
+                        verdicts = anchor_release.verify(value.teaching, cards)
+                        entries, members, paths = build_teaching(
+                            value.edition_id,
+                            value.teaching,
+                            tree.nodes,
+                            transfer_decisions=verdicts,
+                        )
+                        if any(entry.assessment_requirements is None for entry in entries):
+                            raise RequestError(
+                                409,
+                                "anchors_required",
+                                "请先完成基准题核验和迁移裁决，再发布领域模型。",
+                            )
+                        tasks = {
+                            ref: content
+                            for ref, content in members
+                            if isinstance(ref, TaskRef) and isinstance(content, TaskDefinition)
+                        }
                         await self.materials.domain.publish_members(
                             db,
                             imported.domain_id,
@@ -428,6 +461,15 @@ class MaterialEditions:
                             value.edition_id,
                             members,
                             paths,
+                        )
+                        await anchor_release.bind(
+                            db,
+                            self.materials.domain.bank,
+                            identity,
+                            imported.course_id,
+                            actor,
+                            receipt.request_ref,
+                            cards,
                         )
                         value = value.model_copy(update={"entries": entries, "related_tasks": []})
                     else:
@@ -510,10 +552,30 @@ class MaterialEditions:
                             )
                         value = value.model_copy(update={"teaching": model, "entries": []})
             await self.persist(db, actor, value, receipt.request_ref)
+            if cmd.action == "publish" and value.kind == "extraction":
+                if (
+                    not self.materials.publish_assessment
+                    or not tasks
+                    or set(tasks) != set(entry.task_ref for entry in value.entries)
+                ):
+                    raise RequestError(422, "incomplete", "领域任务与评价定义不完整。")
+                await self.materials.publish_assessment(
+                    db,
+                    self.materials.events,
+                    self.materials.attachments,
+                    actor,
+                    receipt.request_ref,
+                    imported.domain_id,
+                    value.edition_id,
+                    tasks,
+                )
             if cmd.action == "publish" and value.kind == "tree":
-                await self.materials.domain.collect_textbook_items(
+                created = await self.materials.domain.collect_textbook_items(
                     db, imported.course_id, actor, receipt.request_ref, value.edition_id
                 )
+                if self.queue_question:
+                    for item in created:
+                        await self.queue_question(db, imported.course_id, item, 1, actor)
             await complete_request(
                 db,
                 receipt,

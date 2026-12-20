@@ -14,9 +14,11 @@ from uuid import uuid4
 
 import psycopg
 from alembic import op
+from deermind.abstractions.retrieval import Documents, Fragment, Source
 from deermind.entrypoints.api.app import create_app
 from deermind.entrypoints.maintenance.database import MIGRATION_LOCK, upgrade
 from deermind.entrypoints.worker.main import run
+from deermind.foundation.retrieval.index import rebuild, search
 from deermind.infrastructure.database.connection import (
     EXPECTED_REVISION,
     SCHEMAS,
@@ -51,6 +53,15 @@ class DatabaseTestCase(unittest.TestCase):
             sql.SQL("CREATE DATABASE {} OWNER deermind_migrator").format(sql.Identifier(self.name))
         )
         self.addCleanup(self.drop_test_database)
+        with psycopg.connect(
+            host=os.environ["M1_DB_HOST"],
+            port=int(os.environ["M1_DB_PORT"]),
+            dbname=self.name,
+            user="postgres",
+            password=os.environ["M1_TEST_ADMIN_PASSWORD"],
+            connect_timeout=5,
+        ) as owner:
+            owner.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
         self.admin.execute(
             sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(self.name))
         )
@@ -94,6 +105,43 @@ class DatabaseTestCase(unittest.TestCase):
 
 class MigrationTests(DatabaseTestCase):
     """验证真实DDL、断连回滚、权限和两类应用启动检查。"""
+
+    def test_retrieval_manifest_and_rebuild(self) -> None:
+        """重建失败保留可用片段。答案、非采用版本和其他课程不参与公开题面排序。"""
+        upgrade(self.migrator)
+
+        async def verify() -> None:
+            engine = application_engine(self.app)
+            course = uuid4()
+            source = Source("item", "a", "2", 2)
+            old = Source("item", "a", "1", 1)
+            docs: Documents = {
+                source: [
+                    Fragment("unit", "question", "分纸"),
+                    Fragment("answer", "answer", "隐藏依据", encode=False),
+                ]
+            }
+            try:
+                async with engine.begin() as db:
+                    await rebuild(
+                        db, course, docs | {old: [Fragment("unit", "question", "旧版")]}, "m"
+                    )
+                    with self.assertRaises(ValueError):
+                        await rebuild(db, course, {source: []}, "m")
+                    result = await search(db, course, docs, "question", "分纸", "m")
+                    self.assertEqual(result.status, "partial")
+                    self.assertEqual([h.source for h in result.hits], [source])
+                    for q in ("隐藏依据", "旧版"):
+                        self.assertFalse((await search(db, course, docs, "question", q, "m")).hits)
+                    wrong = await search(db, uuid4(), docs, "question", "分纸", "m")
+                    self.assertFalse(wrong.hits)
+                    self.assertIn("missing_or_stale", wrong.reasons)
+                    await rebuild(db, course, {}, "m")
+                    self.assertFalse((await search(db, course, docs, "question", "分纸", "m")).hits)
+            finally:
+                await engine.dispose()
+
+        asyncio.run(verify())
 
     def test_empty_upgrade_and_repeat(self) -> None:
         """空库升级及重复升级得到同一版本、字段与所有者。"""
@@ -253,7 +301,7 @@ class MigrationTests(DatabaseTestCase):
         with self.assertLogs("runtime", level="ERROR"), self.assertRaises(RuntimeError):
             async with app.router.lifespan_context(app):
                 self.fail("API started with incompatible schema")
-        with patch("deermind.entrypoints.worker.main.Client.connect") as connect:
+        with patch("deermind.entrypoints.worker.main.connect_temporal") as connect:
             with self.assertRaises((DBAPIError, DatabaseNotReady)):
                 await run()
             connect.assert_not_called()

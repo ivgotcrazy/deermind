@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 在选定教材版本下生成、编辑和发布任务的评价主张。
+import PagedTable from '../PagedTable.vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   ElButton,
@@ -9,7 +10,6 @@ import {
   ElFormItem,
   ElInput,
   ElMessageBox,
-  ElTable,
   ElTableColumn,
   ElTag,
 } from 'element-plus';
@@ -44,8 +44,25 @@ const generation = ref(false),
 const stop = new AbortController();
 let revision = 0;
 const tasks = computed(() =>
-  Array.from(new Map(source.value?.entries.map((t) => [t.task_ref.object_id, t])).values()),
+  Array.from(
+    new Map(
+      source.value?.entries.map((t) => [t.task_ref.object_id + ':' + t.task_ref.version, t]),
+    ).values(),
+  ).sort((a, b) =>
+    (a.knowledge[0]?.object_id ?? '~').localeCompare(b.knowledge[0]?.object_id ?? '~'),
+  ),
 );
+function assessmentState(t: BookTypes['MapTask']) {
+  const c = selected.value?.claims.find((c) => c.task_id === t.task_ref.object_id);
+  if (t.assessment_basis !== 'task_requirements') return '历史方法判据';
+  if (!t.assessment_requirements) return '缺少评估要求';
+  if (!c?.performance) return '待补充判据';
+  const expected = performanceAspects(t).map((a) => a.aspect);
+  return c.performance.aspects.length === expected.length &&
+    expected.every((a) => c.performance?.aspects.some((r) => r.aspect === a && r.evidence.trim()))
+    ? '已准备'
+    : '方面不一致';
+}
 const missingAssessment = computed(() =>
   tasks.value.filter(
     (t) => t.assessment_basis !== 'task_requirements' || !t.assessment_requirements,
@@ -74,7 +91,7 @@ function aspectSummary(taskId: string) {
 }
 function performanceAspects(t: BookTypes['MapTask'], existing?: Claim) {
   const prior = existing?.performance?.aspects ?? [];
-  if (selected.value?.status === 'published') return prior.map((a) => ({ ...a }));
+  if (existing && selected.value?.status === 'published') return prior.map((a) => ({ ...a }));
   const enabled: ('independent' | 'understanding' | 'transfer')[] = ['independent'];
   if (t.assessment_requirements?.understanding) enabled.push('understanding');
   if (t.assessment_requirements?.transfer) enabled.push('transfer');
@@ -90,6 +107,9 @@ async function scope(b?: Book, edition?: BookTypes['EditionInfo']) {
   models.value = [];
   source.value = undefined;
   selected.value = undefined;
+  editOpen.value = false;
+  draft.value = undefined;
+  generation.value = false;
   error.value = '';
   notice.value = '';
   if (!b || !edition) return;
@@ -248,11 +268,9 @@ async function save(action: 'save' | 'publish') {
 </script>
 <template>
   <section class="admin-editor">
-    <nav class="admin-crumb" aria-label="面包屑">
-      <template v-if="selected"
-        ><ElButton link type="primary" @click="selected = undefined">评估管理</ElButton> /
-        <span aria-current="page">{{ selected.name }}</span></template
-      ><span v-else aria-current="page">评估管理</span>
+    <nav v-if="selected" class="admin-crumb" aria-label="面包屑">
+      <ElButton link type="primary" @click="selected = undefined">评估管理</ElButton> /
+      <span aria-current="page">{{ selected.name }}</span>
     </nav>
     <BookModelScope :session="session" @change="scope" />
     <p v-if="notice" role="status">{{ notice }}</p>
@@ -296,7 +314,7 @@ async function save(action: 'save' | 'publish') {
         项任务尚未定义评估要求。请复制此领域模型，在任务详情中确认理解、迁移要求并发布，再生成评估标准。
       </p>
       <ElEmpty v-if="!source" description="先选择领域、课程和已发布的领域模型" :image-size="72" />
-      <ElTable v-else-if="!selected" :data="models" empty-text="这版领域模型尚无评估标准"
+      <PagedTable v-else-if="!selected" :data="models" empty-text="这版领域模型尚无评估标准"
         ><ElTableColumn prop="name" label="评估标准" min-width="150" /><ElTableColumn
           label="版本"
           width="80"
@@ -317,10 +335,27 @@ async function save(action: 'save' | 'publish') {
               row.status === 'published' ? '查看' : '编辑'
             }}</ElButton></template
           ></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
-      <ElTable v-else :data="tasks" row-key="task_ref.object_id"
-        ><ElTableColumn prop="name" label="任务" /><ElTableColumn label="评估方面"
+      <PagedTable v-else :data="tasks"
+        ><ElTableColumn label="直接考查" min-width="125"
+          ><template #default="{ row }">{{
+            row.assessment_basis === 'task_requirements'
+              ? row.knowledge_names[0] || '综合任务'
+              : '按方法评价'
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="任务" min-width="150"
+          ><template #default="{ row }"
+            >{{ row.name }} · v{{ row.task_ref.version }}</template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="准备状态" min-width="120"
+          ><template #default="{ row }">{{
+            assessmentState(row as Edition['entries'][number])
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="评估方面" min-width="120"
           ><template #default="{ row }">{{
             aspectSummary(row.task_ref.object_id)
           }}</template></ElTableColumn
@@ -330,7 +365,7 @@ async function save(action: 'save' | 'publish') {
               selected?.status === 'draft' ? '编辑判据' : '查看判据'
             }}</ElButton></template
           ></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
     </section>
     <ElDialog
@@ -361,6 +396,16 @@ async function save(action: 'save' | 'publish') {
       :close-on-click-modal="false"
       destroy-on-close
     >
+      <template v-if="current?.assessment_basis === 'task_requirements'">
+        <p>
+          {{ current.knowledge_names[0] || '综合任务' }} · 任务 v{{ current.task_ref.version }} ·
+          保持通过延时复测体现。
+        </p>
+        <p v-if="!current.assessment_requirements?.understanding">本任务未要求单独评价理解。</p>
+        <p v-if="!current.assessment_requirements?.transfer">
+          本任务未要求在变化情境中单独评价迁移。
+        </p>
+      </template>
       <article
         v-if="draft && selected?.status === 'published'"
         class="criteria-body criteria-reading"

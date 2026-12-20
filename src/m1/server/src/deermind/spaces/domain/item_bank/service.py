@@ -21,6 +21,7 @@ from deermind.spaces.domain.item_bank.candidates import generated_items, textboo
 from deermind.spaces.domain.item_bank.facts import BankChange, change_event, project
 from deermind.spaces.domain.item_bank.public import (
     MANAGE_BANK,
+    AnchorBinding,
     BankCandidates,
     BankCommand,
     BankItemContent,
@@ -73,13 +74,30 @@ def plan_change(
         raise RequestError(409, "version_conflict", "题目目录已更新，请重新读取。")
     if cmd.action == "revise":
         version += 1
-        if selected is None:
-            status = "draft"
+        # 撤回后续供题资格。已出示的题目和判据由当次出题快照保留。
+        status, selected = "draft", None
     elif cmd.action == "approve":
         assert previous is not None
+        if not previous.content.structured or any(
+            not u.prompt.strip() for u in previous.content.units
+        ):
+            raise RequestError(422, "missing_prompt", "请先修订旧题，分开填写题干和各问。")
         if previous.content.missing_materials:
             raise RequestError(422, "item_material_missing", "请先补齐题目注明的缺失材料。")
         visible = [u for u in previous.content.units if previous.content.text_presentable(u.key)]
+        if previous.content.structured and (
+            len(visible) != len(previous.content.units)
+            or any(
+                not u.answer_basis
+                or not u.answer
+                or not any(
+                    not sol.unit_keys or u.key in sol.unit_keys
+                    for sol in previous.content.solutions
+                )
+                for u in visible
+            )
+        ):
+            raise RequestError(422, "item_incomplete", "请逐问补齐题图、答案、判据和参考解法。")
         if not visible:
             raise RequestError(
                 422, "item_material_missing", "当前没有可完整展示给学生的设问，请先修订题面或材料。"
@@ -125,6 +143,32 @@ class CourseItemBank:
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             await self.sources.domain(db, course)
             return await read_item(db, course, item, version)
+
+    async def read_for_parse(self, db: AsyncConnection, course: UUID, item: UUID) -> BankItemView:
+        return await read_item(db, course, item)
+
+    async def save_parsed(
+        self,
+        db: AsyncConnection,
+        item: BankItemView,
+        actor: Ref,
+        request: UUID,
+        content: BankItemContent,
+    ) -> None:
+        """重解析成功后暂停供题，等待核验。与解析任务完成共用事务。"""
+        domain = await self.sources.domain(db, item.course_id, lock=True)
+        await self.check_content(db, item.course_id, content, item)
+        cmd = BankCommand(
+            request_id=str(request),
+            action="revise",
+            item_id=item.item_id,
+            expected_revision=item.revision,
+            content=content,
+            change_note="教材原题结构化解析与独立复核",
+        )
+        await self.append(
+            db, request, plan_change(item.course_id, domain, item.item_id, actor, cmd, item)
+        )
 
     async def list_items(
         self,
@@ -306,6 +350,100 @@ class CourseItemBank:
         async with self.engine.begin() as db:
             return await self.collect_textbook_items(db, course, actor, uuid4(), tree)
 
+    async def current_anchors(
+        self, db: AsyncConnection, edition: UUID
+    ) -> dict[tuple[str, str], tuple[UUID, int, int, bool]]:
+        rows = await db.execute(
+            text("""
+            SELECT DISTINCT ON (r.task_key,r.role) r.task_key,r.role,r.item_id,
+            r.item_version,r.revision,
+              e.status='approved' AND e.selected_version=r.item_version AS usable
+            FROM domain.anchor_reference r JOIN domain.bank_entry e USING(item_id)
+            WHERE r.edition_id=:id ORDER BY r.task_key,r.role,r.revision DESC
+        """),
+            {"id": edition},
+        )
+        return {
+            (r.task_key, r.role): (r.item_id, r.item_version, r.revision, bool(r.usable))
+            for r in rows
+        }
+
+    async def bind_anchor(
+        self, db: AsyncConnection, course: UUID, actor: Ref, request: UUID, binding: AnchorBinding
+    ) -> tuple[UUID, int]:
+        """课程写锁内按完整题版复用。基准身份只由正式引用表达。"""
+        domain = await self.sources.domain(db, course, lock=True)
+        rows = await db.execute(
+            text("""
+            SELECT e.item_id,e.status,e.selected_version,v.version,v.content
+            FROM domain.bank_entry e JOIN domain.object_version v ON v.object_id=e.item_id
+            WHERE e.course_id=:course AND v.content->>'statement'=:stem
+            AND v.version=(SELECT max(u.version) FROM domain.object_version u WHERE
+            u.object_id=e.item_id)
+            ORDER BY e.item_id
+        """),
+            {"course": course, "stem": binding.content.statement},
+        )
+        target = binding.content.model_dump(mode="json", exclude={"title", "source"})
+        item = None
+        version = 1
+        for row in rows:
+            old = BankItemContent.model_validate(row.content)
+            if old.model_dump(mode="json", exclude={"title", "source"}) != target:
+                continue
+            if row.status != "approved" or row.selected_version != row.version:
+                raise RequestError(
+                    409,
+                    "anchor_unavailable",
+                    f"{binding.task_key} · {binding.role} 命中待核验或停用题，请重新出题。",
+                )
+            item, version = row.item_id, row.version
+        if item is None:
+            item = uuid4()
+            create = BankCommand(
+                request_id=str(request),
+                action="create",
+                content=binding.content,
+                change_note="基准题通过盲解和逐项复核",
+            )
+            await self.append(db, request, plan_change(course, domain, item, actor, create, None))
+            previous = await self.read_for_parse(db, course, item)
+            approve = BankCommand(
+                request_id=str(request),
+                action="approve",
+                item_id=item,
+                expected_revision=previous.revision,
+                change_note="领域模型基准题核验入库",
+            )
+            await self.append(
+                db, request, plan_change(course, domain, item, actor, approve, previous)
+            )
+        current = (await self.current_anchors(db, binding.edition)).get(
+            (binding.task_key, binding.role)
+        )
+        if binding.revision != (current[2] if current else 0):
+            raise RequestError(409, "anchor_changed", "基准引用已更新，请刷新。")
+        await db.execute(
+            text("""
+            INSERT INTO domain.anchor_reference(edition_id,task_key,role,revision,task_id,
+            task_version,item_id,item_version,proof,request_id)
+            VALUES (:id,:key,:role,:rev,:task,:version,:item,:iv,CAST(:proof AS jsonb),:request)
+        """),
+            {
+                "id": binding.edition,
+                "key": binding.task_key,
+                "role": binding.role,
+                "rev": binding.revision + 1,
+                "task": binding.task.object_id,
+                "version": binding.task.version,
+                "item": item,
+                "iv": version,
+                "proof": binding.proof,
+                "request": request,
+            },
+        )
+        return item, version
+
     async def collect_textbook_items(
         self, db: AsyncConnection, course: UUID, actor: Ref, request: UUID, tree: UUID
     ) -> TextbookIntakeResult:
@@ -379,6 +517,8 @@ class CourseItemBank:
         previous: BankItemView | None,
     ) -> None:
         source = content.source
+        if not content.structured or any(not u.prompt.strip() for u in content.units):
+            raise RequestError(422, "missing_prompt", "请将设问从公共题干中分离，逐问填写。")
         if previous and source != previous.content.source:
             raise RequestError(422, "source_changed", "同题修订须保留原始出处。")
         if isinstance(source, GeneratedOrigin) and previous is None:

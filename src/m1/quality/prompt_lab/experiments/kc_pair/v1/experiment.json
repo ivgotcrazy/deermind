@@ -1,0 +1,28 @@
+{
+  "id": "kc-pair",
+  "version": 1,
+  "question": "逐对比较知识的适用范围、核心内涵与窄方新增认识，能否区分等价、纯特例和需要分别保留的知识？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-v4-pro",
+    "thinking": "high"
+  },
+  "limits": {
+    "max_requests": 1,
+    "max_output_tokens": 65536
+  },
+  "references": [
+    {
+      "input": "pairs[].id",
+      "output": "results[].pair_id"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "results[].a_nodes[]"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "results[].b_nodes[]"
+    }
+  ]
+}

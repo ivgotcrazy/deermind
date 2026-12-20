@@ -1,14 +1,14 @@
 # MVP 决定承接与工作记录
 
-> **版本**：v0.140<br>
+> **版本**：v0.141<br>
 > **文档性质**：新MVP目录的决定、待决和变更登记<br>
 > **状态**：M1 业务决定已确认，本批登记待审阅<br>
 > **上游依据与基线**：M1 课程试点、任务评价讨论及本轮用户决定<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：本批文档待用户评审，历次结论见修订记录及决定登记。<br>
 > **写作规范**：[设计文档规范 v1.1](../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：登记 §140，统一课程模型、供题、评价及旧规则适用范围。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步文档目录调整后的引用。决定编号和历史结论不变。<br>
 
 ---
 
@@ -43,7 +43,7 @@
 | 运行与部署选型 | Temporal持久执行；Pydantic AI智能体执行；NATS JetStream业务事件；PostgreSQL持久化；生产部署于Kubernetes | M1-DEC-037；本文件§44、总体设计§5.2／§6.1；不另设选型PoC，正常实现验收保留 |
 | 跨空间协作 | Interaction负责当题判题反馈；Evaluation从原始作答及关联事实形成Evidence、掌握与目标结果；公共运行底座提供授权查询、投递、调度与唤醒 | M1-DEC-028／034／035；本文件§35／41／42，结果合同、异常恢复及技术实现待审 |
 | 教材 | 使用此前北师大六上数学电子链接，版权页后补；M1最终完成整册建模，可分章推进 | 旧DEC-040、041；PRD§1、3 |
-| 管理员 | 在课程下管理教材、领域模型与题库，另行编制评估标准、活动配置及学习目标 | §140、[管理端交互](m1/design/Interaction_Design.md) |
+| 管理员 | 在课程下管理教材、领域模型与题库，另行编制评估标准、活动配置及学习目标 | §140、[管理端交互](m1/design/interaction/Interaction_Design.md) |
 | 学生与课程 | 学生选用已发布的学习目标创建个人空间，按采用版本继续学习 | §139、§140 |
 | 客户端交付 | MVP学生端与管理员端均为Web应用，通过电脑浏览器验收；不承担原生安装包和专门平板适配 | M1-DEC-027；本文件§34、PRD§1.2 |
 | 核心学习 | 必须有讲解、提问、测验、反馈评价和系统主动安排任务；不能只接自由LLM聊天 | 旧DEC-039；PRD§4、6 |
@@ -354,8 +354,8 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 | 决定 | 已确认内容 | 完整规则位置 |
 | --- | --- | --- |
 | M1-DEC-007：先有独立领域维护，模板与实例分开 | Domain、TaskTemplate、SolutionTemplate、KC和具体题目可手动管理；SI连TI及ST，教材原有与系统生成分开；Task不直接关联KC；递归方法选定子任务和子方法 | [PRD§3.4](m1/PRD.md#34-维护领域处理入库并关联章节m1-r04)、[内容§3.2](m1/design/Content_and_Model_Reference.md#32-领域对象与字段) |
-| M1-DEC-008：教材负责解析，领域负责入库 | 必选Domain；语义提取KC、题目及教材解法；图表在所属元素中；用纠正说明重新解析并采用；题目与解法分开选择；待办按行添加／提取／关联／删除，提取模板不自动关联实例，无额外审批和总处理层 | [PRD§3.2–3.4](m1/PRD.md#32-批量导入教材m1-r02)、[交互§1](m1/design/Interaction_Design.md#1-管理员准备教材与课程) |
-| M1-DEC-009：章节关联独立保存 | 教材章节直接引用TT及其选定ST，KC计算汇总；添加弹框、只读方法列、编辑弹框、取消关联，各操作单独保存，无总保存和页面任务下拉框 | [交互§1.4](m1/design/Interaction_Design.md#14-领域入库与章节关联) |
+| M1-DEC-008：教材负责解析，领域负责入库 | 必选Domain；语义提取KC、题目及教材解法；图表在所属元素中；用纠正说明重新解析并采用；题目与解法分开选择；待办按行添加／提取／关联／删除，提取模板不自动关联实例，无额外审批和总处理层 | [PRD§3.2–3.4](m1/PRD.md#32-批量导入教材m1-r02)、[交互§1](m1/design/interaction/Interaction_Design.md#1-管理员准备教材与课程) |
+| M1-DEC-009：章节关联独立保存 | 教材章节直接引用TT及其选定ST，KC计算汇总；添加弹框、只读方法列、编辑弹框、取消关联，各操作单独保存，无总保存和页面任务下拉框 | [交互§1.4](m1/design/interaction/Interaction_Design.md#14-领域入库与章节关联) |
 
 这些决定替代旧的逐块手工修正、教材内一次配置全部依赖、总处理入库对话框和整页保存章节关联。旧记录第12–13节及截图保留其当时含义，不继续作为当前操作要求。原件、语义完整性、来源与全册建模责任继续保留；教学、评价、30分钟提醒和主动任务决定不变。
 
@@ -387,7 +387,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 | 本轮决定 | 产品含义 | 维护位置 |
 | --- | --- | --- |
 | M1-DEC-010：Task Claim 的方法与判据 | 每个 Claim 绑定一个领域 Task 版本，展示其全部直接方法。每个方法分别维护本层执行判据和各方面的评价规则。子判据沿已有调用展开并在来源维护 | [PRD§3.5](m1/PRD.md#35-定义-task-claim目标与学习要求m1-r05)、[双解示例](m1/design/Content_and_Model_Reference.md#412-同一任务两种方法怎样解释表现) |
-| M1-DEC-011：由目标要求选择方法覆盖 | 教材章节决定候选任务和方法，学习要求引用 Claim 版本并确定子范围、方法和达标条件。允许任选与要求分别达标得到不同覆盖判断；修订目标不改学生原始表现 | [实际操作与截图](m1/design/Interaction_Design.md#15-评估管理与目标管理) |
+| M1-DEC-011：由目标要求选择方法覆盖 | 教材章节决定候选任务和方法，学习要求引用 Claim 版本并确定子范围、方法和达标条件。允许任选与要求分别达标得到不同覆盖判断；修订目标不改学生原始表现 | [实际操作与截图](m1/design/interaction/Interaction_Design.md#15-评估管理与目标管理) |
 
 **与上位模型的对照。** [Evaluation Space v1.5](../concept-design/DeerMind_Evaluation_Space_Design_v1.5.md) §3.1 将方法可选性、分别覆盖和工具边界列在 Claim 定义中，其双解示例把 ANY 改 ALL 解释为变更评价定义。M1 采用以下具体分工：
 
@@ -416,7 +416,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 
 **M1-DEC-012。** Interaction 的**讲解活动蓝图**规定讲解阶段和合法转移，教学规则约束动作，系统只读约束由程序执行。阶段关联的策略仅供推荐。没有推荐命中时仍可继续合法讲解；缺必要材料、合法连接或规则相冲突时，停止受影响的动作。本决定修订§10早期记录中对可用策略的限制。它不再被解释为覆盖答疑、检测及活动树的完整 Interaction 模型；完整分工见§17和[PRD§3.6](m1/PRD.md#36-管理-interaction-活动模型m1-r06)。
 
-**走查与边界。** 三种情境保留固定 v1 路径。四分之一样例从加法解释倍数并创建单轮检测，求助后先结束当前轮，再展示提示。删除直测连接后，新走查不能直接开测。画面、步骤和复采信息见[交互规格§1.6](m1/design/Interaction_Design.md#16-四类活动蓝图与规则策略管理)及[14张截图清单](m1/design/assets/teaching-v0.1/capture-manifest.json)。这些结果来自实际原型及 mock 数据，真实策略选择、自由文本判断和能力评价待验证。
+**走查与边界。** 三种情境保留固定 v1 路径。四分之一样例从加法解释倍数并创建单轮检测，求助后先结束当前轮，再展示提示。删除直测连接后，新走查不能直接开测。画面、步骤和复采信息见[交互规格§1.6](m1/design/interaction/Interaction_Design.md#16-四类活动蓝图与规则策略管理)及[14张截图清单](m1/design/assets/teaching-v0.1/capture-manifest.json)。这些结果来自实际原型及 mock 数据，真实策略选择、自由文本判断和能力评价待验证。
 
 **本批基线与修订。** 文档改前提交为 `04ffaa2`。截图构建包含工作区最新的策略筛选卡片、教学规则命名及相应回归用例。构建及51项浏览器回归通过。原始实验、历史归档和页面实现本批未改动。
 
@@ -469,7 +469,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 - 答疑可以调用讲解／子答疑或检测，结束后回到回应问题；检测轮结束后才可进入轮后帮助，帮助后使用新题新轮；自由交谈明确学习意图后转交，不产生能力证据。
 - 管理页面保留核心配置，不恢复修改记录、情境推演入口或全部连接表格。旧脚本保留历史，不能冒充新配置的通用运行验证。
 
-**文档归属。** [PRD§3.6](m1/PRD.md#36-管理-interaction-活动模型m1-r06)维护业务规则；[交互设计§1.6](m1/design/Interaction_Design.md#16-四类活动蓝图与规则策略管理)维护实际操作和截图；[内容规格§4.14](m1/design/Content_and_Model_Reference.md#414-活动配置与四分之一使用对照)说明配置、活动实例、检测轮及既有模型怎样对应。Observation、Evidence、Belief 的正式处理合同继续单独展开，本批不新增其类型或算法。
+**文档归属。** [PRD§3.6](m1/PRD.md#36-管理-interaction-活动模型m1-r06)维护业务规则；[交互设计§1.6](m1/design/interaction/Interaction_Design.md#16-四类活动蓝图与规则策略管理)维护实际操作和截图；[内容规格§4.14](m1/design/Content_and_Model_Reference.md#414-活动配置与四分之一使用对照)说明配置、活动实例、检测轮及既有模型怎样对应。Observation、Evidence、Belief 的正式处理合同继续单独展开，本批不新增其类型或算法。
 
 **基线与检查。** 改前提交为 `215b582`，包含之前已确认、尚未提交的活动原型修改。改前8份文档及哈希保留在[输入快照](../../src/mvp_foundation/m1/design-reviews/20261108-activity-blueprints/baseline.json)。本批不修改页面实现；新增截图采集脚本、18张截图及[复核记录](m1/design/assets/activities-v0.1/review.json)。当前构建与13项相关浏览器检查通过，固定 mock 覆盖配置保存、节点不重复展示继承、子活动返回、求助先结束检测轮及新轮。它不证明真实 LLM 执行、规则语义自动验证、教学效果或正式评价已经完成。
 
@@ -558,7 +558,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 - 被替代Evidence默认不计入当前依据，历史可展开；纠正区分实际更新前后值和重算基线，不把同一作答的正负解释重复计数。
 - 查询原型是固定mock，参数校准、真实归因、子Task更新及学习预测仍按既有验证责任推进；管理员不手工改学生能力或目标结果。
 
-**交付与复核。** 详细操作见[交互§3](m1/design/Interaction_Design.md#3-后续任务和管理员追溯)，记录语义及后台算例见[内容§4.22](m1/design/Content_and_Model_Reference.md#422-evaluation处理留痕与只读证据投影)。12张新截图、源码／图片哈希和采集脚本在[采集清单](m1/design/assets/evaluation-trace-v0.1/capture-manifest.json)登记，构建及12项相关检查通过；链接与截图复核见[检查记录](m1/design/assets/evaluation-trace-v0.1/review.json)。本轮未修改原型代码，修改前工作副本见[本批快照](../../src/mvp_foundation/m1/design-reviews/20261109-evaluation-trace/baseline.json)，不覆盖此前未提交成果。
+**交付与复核。** 详细操作见[交互§3](m1/design/interaction/Interaction_Design.md#3-后续任务和管理员追溯)，记录语义及后台算例见[内容§4.22](m1/design/Content_and_Model_Reference.md#422-evaluation处理留痕与只读证据投影)。12张新截图、源码／图片哈希和采集脚本在[采集清单](m1/design/assets/evaluation-trace-v0.1/capture-manifest.json)登记，构建及12项相关检查通过；链接与截图复核见[检查记录](m1/design/assets/evaluation-trace-v0.1/review.json)。本轮未修改原型代码，修改前工作副本见[本批快照](../../src/mvp_foundation/m1/design-reviews/20261109-evaluation-trace/baseline.json)，不覆盖此前未提交成果。
 
 **主流程结论。** 逻辑检查见[M1工作表§6](m1/README.md#6-主流程闭环检查2026-11-09)：领域角色约束待适配；保存到课程应用缺可达交接；学生目标反馈及主动任务回应缺最小场景。记录为LC-01–04，不以mock数据不同或缺数据库连接冒充产品问题。下一步先收束课程应用方案，随后补结果／主动任务交接；这些是待实施的设计工作，不以本次记录视为界面修改授权或工程Gate通过。
 
@@ -582,7 +582,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 - 原型默认预置四棵活动树、九个节点和十四轮交流，示例与原有记录分开保存并可切换。它是审阅辅助，不把预置内容当真实历史、Evidence或目标达成，也不改变正常首次使用行为。
 - 当前继续使用mock；文档补产品行为和记录含义，不在原型中实现完整不可变事件、LLM执行或Evaluation服务。工程前的主流程问题仅在M1工作表§6维护，不把不同菜单mock数据不一致视为业务断层。
 
-**交付位置。** PRD§4.1／4.7与A10／A15定义行为和验收；[交互§2](m1/design/Interaction_Design.md#2-学生选用并完成一次学习)按13张SF截图逐步说明；[内容§4.23](m1/design/Content_and_Model_Reference.md#423-持续对话活动目录与教材上下文)区分运行、回看、消息、书页及事实引用。当前原型入口与隔离记录见[原型说明](m1/prototype/README.md)。
+**交付位置。** PRD§4.1／4.7与A10／A15定义行为和验收；[交互§2](m1/design/interaction/Interaction_Design.md#2-学生选用并完成一次学习)按13张SF截图逐步说明；[内容§4.23](m1/design/Content_and_Model_Reference.md#423-持续对话活动目录与教材上下文)区分运行、回看、消息、书页及事实引用。当前原型入口与隔离记录见[原型说明](m1/prototype/README.md)。
 
 **检查与限制。** 本批在独立浏览器采集13张截图，学生相关29项回归通过；源码不变、文件升版、链接、图片哈希和图文核对见[复核记录](m1/design/assets/student-forest-v0.1/review.json)。此前未提交文档先保存[本批基线](../../src/mvp_foundation/m1/design-reviews/20261109-student-forest/baseline.json)，没有以Git旧提交替代当前工作副本。固定样例不能证明真实教学、推断质量、整册建模或Gate通过。
 
@@ -603,7 +603,7 @@ D01原件补页、目录及漏识别内容、逐页处理状态三项具体补�
 
 2026-11-09，用户要求继续推进主流程闭环检查。本轮细化LC-02，沿用此前明确应用、全部试用学生可选、同课程引用自动更新及历史依据保留的规则，不新增审批角色、课程实体、学生长期选章或算法。这里是作者对既有决定的规格展开与自检记录，不另称用户已批准新的产品决定。
 
-**交付。** [PRD§3.8](m1/PRD.md#38-检查应用与更新m1-r08)定义操作和可接受结果；[内容§3.7](m1/design/Content_and_Model_Reference.md#37-课程应用结果与学生选用交接)定义应用记录及保存未应用、首次应用、同组合普通更新三例；[交互§1.7](m1/design/Interaction_Design.md#17-应用到学生选用的交接规格)列明操作输入和返回。目标标准及Belief算法未改，待迁移评价定义与未到保持时间分别处理；生成题检查在使用前执行，不以题库为空直接阻止检测。
+**交付。** [PRD§3.8](m1/PRD.md#38-检查应用与更新m1-r08)定义操作和可接受结果；[内容§3.7](m1/design/Content_and_Model_Reference.md#37-课程应用结果与学生选用交接)定义应用记录及保存未应用、首次应用、同组合普通更新三例；[交互§1.7](m1/design/interaction/Interaction_Design.md#17-应用到学生选用的交接规格)列明操作输入和返回。目标标准及Belief算法未改，待迁移评价定义与未到保持时间分别处理；生成题检查在使用前执行，不以题库为空直接阻止检测。
 
 **检查与限制。** 修改前提交为`9d4de87319eee6e0a6f59fb0cb3d2b6d855ea71a`，工作副本另存[本批基线](../../src/mvp_foundation/m1/design-reviews/20261109-course-application/baseline.json)，不以HEAD替代未提交内容。逐文件版本、引用、原型未改及作者情形走查见[复核记录](../../src/mvp_foundation/m1/design-reviews/20261109-course-application/review.json)。本轮没有运行应用服务、更新学生引用或采集新截图；现行原型仍缺可达的完整应用操作，SF01只展示预置选择。LC-02完成的是产品语义交接，不是D03原型验收、完整M1工程接收或全册建模通过。后续继续LC-03／04，不扩展UI。
 
@@ -1170,7 +1170,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 - 评价使用作答当时的事实或可追溯快照。答后提示不倒灌为答前帮助；记录完整性不能确认时保留未知，不把缺记录当成独立完成，也不读取Interaction私有记忆。
 - 当题反馈及根据当前错误调整讲解不必等待Evaluation；需要本次更新后的掌握状态或目标结论时才等待。反馈仍受检测活动的展示时机约束。
 
-总体正文及图见[总体§4.3](m1/engineering/System_Design.md#43-学习检测与评价接续)，取材口径见[Evaluation§2.1](m1/engineering/Evaluation_Space_Design.md#21-evaluate_submission评价一次实际作答)，教学与等待边界见[Interaction§6](m1/engineering/Interaction_Space_Design.md#6-事实记录与评价协作)。原有Evaluation发布当题反馈的草案据此纠正；其他评价来源（教学机会、目标采用）沿用原讨论范围，不改算法参数。
+总体正文及图见[总体§4.3](m1/engineering/System_Design.md#43-学习检测与评价接续)，取材口径见[Evaluation§2.1](m1/engineering/modules/Evaluation_Space_Design.md#21-evaluate_submission评价一次实际作答)，教学与等待边界见[Interaction§6](m1/engineering/modules/Interaction_Space_Design.md#6-事实记录与评价协作)。原有Evaluation发布当题反馈的草案据此纠正；其他评价来源（教学机会、目标采用）沿用原讨论范围，不改算法参数。
 
 本批只同步确认边界和撤除冲突描述，不新增Operation、接口字段或技术选型。公共查询的具体Schema、结果如何精确对应、记录迟到或缺失时的运行处理仍待讨论；不宣告工程实现或总体架构验收通过。
 
@@ -1198,7 +1198,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 - 取消选型PoC及候选对比试验前置。正常实现测试、主流程验收和故障恢复检查继续纳入交付，不以本次确认冒充验证通过。
 - Kubernetes方向已定，具体版本、部署单元、副本、资源和持久化配置仍待讨论；业务数据库、文件存储和Agent框架不因本次确认一并选定。
 
-取舍依据是用户认为Temporal及RabbitMQ对当前M1偏重，希望使用统一的Dapr运行体系并结合Kubernetes控制维护负担。本次记录该选择，不把维护成本视为已经测量的事实。总体方案见[总体§6.1](m1/engineering/System_Design.md#61-已定技术与待选方案)，运行及存储边界见[基础设施设计](m1/engineering/Infrastructure_and_Deployment_Design.md)，实施安排见[实施计划§2](m1/engineering/Delivery_Plan.md#4-验证与证据)。
+取舍依据是用户认为Temporal及RabbitMQ对当前M1偏重，希望使用统一的Dapr运行体系并结合Kubernetes控制维护负担。本次记录该选择，不把维护成本视为已经测量的事实。总体方案见[总体§6.1](m1/engineering/System_Design.md#61-已定技术与待选方案)，运行及存储边界见[基础设施设计](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md)，实施安排见[实施计划§2](m1/engineering/Delivery_Plan.md#4-验证与证据)。
 
 | 文件（相对doc/mvp） | 版本变化 | 本批修改 |
 | --- | --- | --- |
@@ -1224,7 +1224,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 | NATS JetStream | 跨进程、跨服务的业务事件持久发布订阅 | 事件到执行／Signal的可靠交接、业务去重与故障处理 |
 | PostgreSQL | 业务数据和只追加正式事件；Temporal内部持久化 | 数据所有权、事务、备份与恢复；业务存储和Temporal存储的物理布局待定 |
 
-选择考虑了Pydantic AI已有Temporal集成，以及NATS和Temporal开发服务可简化本地启动。该取舍不证明生产维护成本最低，也不表示RabbitMQ不适用。组件职责与依据的现行正文见[总体§5.2／6.1](m1/engineering/System_Design.md#61-已定技术与待选方案)；开发／生产与存储边界见[基础设施§1–2](m1/engineering/Infrastructure_and_Deployment_Design.md#1-运行环境与部署单元)。
+选择考虑了Pydantic AI已有Temporal集成，以及NATS和Temporal开发服务可简化本地启动。该取舍不证明生产维护成本最低，也不表示RabbitMQ不适用。组件职责与依据的现行正文见[总体§5.2／6.1](m1/engineering/System_Design.md#61-已定技术与待选方案)；开发／生产与存储边界见[基础设施§1–2](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#1-运行环境与部署单元)。
 
 - 事件发布订阅与执行恢复分别设计。公共运行适配启动执行或发送Signal；消息受理不等于业务完成，各Space不直接同步调用彼此。
 - PostgreSQL正式事件、NATS消息记录和Temporal内部历史用途不同；保留业务事务与通知的可靠交接及重复处理责任。
@@ -1259,7 +1259,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 - M1只保留预置账号与统一发放、简单登录、固定学生／管理员角色、本人空间隔离及后台受限执行；必要使用确认保留。完整账号权限平台、复杂找回、完整亲子关系、自定义权限和单点登录后置，认证组件未定。
 - M1保持检测等到学生再次进入学习空间时检查，离线时不做后台保持检查或提醒；暂缓后仍以再次进入为前提。执行超时和重试计时保留，已受理的后台工作可继续。
 
-职责与求助时序见[总体§3.5／4.5](m1/engineering/System_Design.md#45-从求助请求到前端回显)，机制归属见[公共运行§7.2](m1/engineering/System_Foundation_Design.md#72-尚待落实的技术设计)。规则、向量、决策模型、LLM及澄清是可选路由手段，未确认M1组合；示意求助Operation名、传输字段、回调协议、Workflow／Activity映射、事务／待发记录及重连方案都不得据时序图擅自定案。
+职责与求助时序见[总体§3.5／4.5](m1/engineering/System_Design.md#45-从求助请求到前端回显)，机制归属见[公共运行§7.2](m1/engineering/foundations/System_Foundation_Design.md#72-尚待落实的技术设计)。规则、向量、决策模型、LLM及澄清是可选路由手段，未确认M1组合；示意求助Operation名、传输字段、回调协议、Workflow／Activity映射、事务／待发记录及重连方案都不得据时序图擅自定案。
 
 本决定收窄旧产品输入中的账号管理和离线时间触发范围；本批不改PRD、产品详规或原型，工程README标明解释优先级。旧决定与资产保留，不改写历史记录。未授权编码或宣布工程方案验证通过。
 
@@ -1629,7 +1629,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 ## 62. M1初期文件存储与同节点部署
 
-**M1-DEC-055（2026-11-13）：** 用户确认M1初期API与Worker在同一节点运行，共用local-path＋PVC；保留文件存储隔离层，后续可切换共享存储或对象存储。总体边界见[总体§5.3](m1/engineering/System_Design.md#53-文件存储与初期部署)，部署承接见[基础设施§2.1](m1/engineering/Infrastructure_and_Deployment_Design.md#21-文件存储隔离与切换)。
+**M1-DEC-055（2026-11-13）：** 用户确认M1初期API与Worker在同一节点运行，共用local-path＋PVC；保留文件存储隔离层，后续可切换共享存储或对象存储。总体边界见[总体§5.3](m1/engineering/System_Design.md#53-文件存储与初期部署)，部署承接见[基础设施§2.1](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#21-文件存储隔离与切换)。
 
 - **隔离与复用：** 业务通过文件标识读写，文件系统适配同时覆盖本地目录与PVC挂载目录。PVC不作为第三种业务存储实现；对象存储保留适配位置，初期不要求同时建设。
 - **部署限制：** API和Worker分别运行、共用同一卷，不要求跨节点共享；同节点约束不扩展到PostgreSQL、Temporal及NATS。Space所有权、异步协作和授权读取边界不变。
@@ -1650,7 +1650,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 ## 63. M1模型API统一接入与Agent配置
 
-**M1-DEC-056（2026-11-14）：** 用户确认M1使用现成模型API，由AI底座统一接入，各类Agent可以分别配置模型。总体边界见[总体§6.1.1](m1/engineering/System_Design.md#611-模型api接入边界)，技术适配见[AI底座§2](m1/engineering/AI_Foundation_Design.md#2-模型连接与能力适配)，运行配置见[基础设施§3](m1/engineering/Infrastructure_and_Deployment_Design.md#3-模型识别及其他外部连接)。
+**M1-DEC-056（2026-11-14）：** 用户确认M1使用现成模型API，由AI底座统一接入，各类Agent可以分别配置模型。总体边界见[总体§6.1.1](m1/engineering/System_Design.md#611-模型api接入边界)，技术适配见[AI底座§2](m1/engineering/foundations/AI_Foundation_Design.md#2-模型连接与能力适配)，运行配置见[基础设施§3](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#3-模型识别及其他外部连接)。
 
 - **接入与配置：** 不在DeerMind内部建设模型推理平台。教材助手、学习助手、证据解释可各自配置模型，也可共用；统一调用机制不合并各自上下文、工具权限、执行记录与输出合同。
 - **责任保持：** Operation决定取材及业务提交，AI底座执行通用模型调用，基础设施装配服务连接与凭据；学生输入或模型输出不能自行新增连接或更改服务端模型配置。
@@ -1672,7 +1672,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 ## 64. M1教材Agent解析与对话修正
 
-**M1-DEC-057（2026-11-14）：** 用户确认M1不单独引入OCR，教材Agent须能根据管理员提示修改解析内容。接入边界见[总体§6.1.2](m1/engineering/System_Design.md#612-教材agent解析与对话修正)，教材业务见[产品业务§3](m1/engineering/Product_Application_Design.md#3-教材助手与内容准备)。本决定关闭§63所列OCR接入待讨论项。
+**M1-DEC-057（2026-11-14）：** 用户确认M1不单独引入OCR，教材Agent须能根据管理员提示修改解析内容。接入边界见[总体§6.1.2](m1/engineering/System_Design.md#612-教材agent解析与对话修正)，教材业务见[产品业务§3](m1/engineering/modules/Product_Application_Design.md#3-教材助手与内容准备)。本决定关闭§63所列OCR接入待讨论项。
 
 - **处理路径：** 教材Agent经AI底座调用多模态模型API，读取原页、当前内容和相关对话，理解修正要求并形成候选。程序核对结构、引用和范围，管理员核对后采用；不增加手工内容编辑器。
 - **提交边界：** Agent只修正教材候选；领域入库与章节关联保持现有流程，不因采用候选自动改写正式领域对象。原件和来源继续保存。
@@ -1784,7 +1784,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 ## 68. Domain模型修订与M1原型同步
 
-**M1-DEC-061（2026-11-14）：** 用户确认[变更清单](m1/design/Domain_Model_Revision_Checklist.md)后授权完整实施，中间不另设审批。按DM01—11与Q01—04同步概念模型、M1产品规格、原型及工程合同。本轮不实现真实Agent、评价引擎或后端接口；不改变九项AI Operation边界。
+**M1-DEC-061（2026-11-14）：** 用户确认[变更清单](archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md)后授权完整实施，中间不另设审批。按DM01—11与Q01—04同步概念模型、M1产品规格、原型及工程合同。本轮不实现真实Agent、评价引擎或后端接口；不改变九项AI Operation边界。
 
 ### 68.1 确认的模型与替代关系
 
@@ -1905,7 +1905,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 4. **AI与保存分工。** AI返回符合、不符合或无法确认，以及可定位依据；程序核对权限、来源、版本、结构、引用和并发后提交。归类、入库和检测可用分开；不以相似分数替代语义理由，不新增审核流程或AI Operation。
 5. **工作方式。** 详细设计先说明对象、流程、输入输出、错误和提交边界，形成文稿交用户review。本阶段不做代码验证；实现阶段验证并允许返回修订非架构细节。影响架构的风险须先提出。本批不修改原型或历史实验。
 
-本批具体字段名、最小内容语法和归类输入输出是待审详细设计，完整维护在[Domain v0.9](m1/engineering/Domain_Space_Design.md)，不在本记录复制Schema。技术选型、9项AI Operation、事件目录和Evaluation算法均未改变。旧接口草案字段与当前设计名称的对应见[变更清单§9](m1/design/Domain_Model_Revision_Checklist.md#9-评审修订与待迁移名称)。
+本批具体字段名、最小内容语法和归类输入输出是待审详细设计，完整维护在[Domain v0.9](m1/engineering/modules/Domain_Space_Design.md)，不在本记录复制Schema。技术选型、9项AI Operation、事件目录和Evaluation算法均未改变。旧接口草案字段与当前设计名称的对应见[变更清单§9](archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md#9-评审修订与待迁移名称)。
 
 ### 70.2 本批修改清单
 
@@ -1926,7 +1926,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 正文走查覆盖：复用不修改对象、精确引用不自动跟新、解法归题、AI未决不提交、保存与检测可用分离、题面不带参考、失败不撤销此前成功入库内容，以及教材来源失效的处理边界。已清理“输入输出仍待设计”及“仍停在总体审阅”的过期表述；设计阶段完成的是逻辑和文档检查，不借用历史原型测试结论。
 
-本批不运行Schema、业务测试、浏览器交互或真实LLM试验。Mermaid渲染属于文档图示检查，既有四例的代码和报告保持原样。尚待用户review；下一批在本稿基础上补Domain物理存储、接口序列化及与教材来源校验的并发交接，具体责任与时点见[Domain§6.3](m1/engineering/Domain_Space_Design.md#63-设计范围与后续承接)。
+本批不运行Schema、业务测试、浏览器交互或真实LLM试验。Mermaid渲染属于文档图示检查，既有四例的代码和报告保持原样。尚待用户review；下一批在本稿基础上补Domain物理存储、接口序列化及与教材来源校验的并发交接，具体责任与时点见[Domain§6.3](m1/engineering/modules/Domain_Space_Design.md#63-设计范围与后续承接)。
 
 ## 71. Domain存储接口与同库短事务
 
@@ -1936,7 +1936,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 **用户已确认：** 教材、Domain及正式事件共用一个业务PostgreSQL数据库、按模块分schema。最后保存共用短事务，教材模块检查并锁定来源，Domain保存对象，底座登记事件；各自只操作自己的表，AI调用在事务外。NATS／Temporal不参加数据库事务，已有异步事件协作和数据所有权不变。
 
-**本批待审细则：** [Domain v0.10 §6](m1/engineering/Domain_Space_Design.md#6-持久化公开接口与并发修改)给出九类表、不可变内容与关系索引、命令收据、待办状态、领域短写锁、来源保护、版本分配、HTTP和模块端口。具体字段、路径、锁序及状态以正文为准；用户允许直接编写不等于这些细节已经逐项获准。
+**本批待审细则：** [Domain v0.10 §6](m1/engineering/modules/Domain_Space_Design.md#6-持久化公开接口与并发修改)给出九类表、不可变内容与关系索引、命令收据、待办状态、领域短写锁、来源保护、版本分配、HTTP和模块端口。具体字段、路径、锁序及状态以正文为准；用户允许直接编写不等于这些细节已经逐项获准。
 
 跨模块配合：
 
@@ -1979,7 +1979,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 1. **同教材助手忙时不受理新消息。** 当前处理完成、失败或需要补充后才可发送下一条；客户端保留草稿，不建立消息队列。查看教材和已有候选不受影响，不同教材可以并行。原请求重发返回既有受理，不能按新消息拒绝。
 2. **采用只检查本次内容及依赖。** 本章核对期间，无关章节变化不阻止采用；同题、父题或相关依据变化时交回助手重新核对，不自动合并。依据快照不是“必须等于整本最新修订”。
 
-完整设计在[Product v0.16 §3—4.1](m1/engineering/Product_Application_Design.md#3-教材助手与内容准备)：固定请求取材、工具权限、候选输出及程序分配引用、全册分段处理、工作记忆与恢复、采用事务、领域受理与超时、章节关联、数据表与HTTP。具体字段、表名、锁和路径为待审详细稿，不能将本次授权编写等同于逐项批准。
+完整设计在[Product v0.16 §3—4.1](m1/engineering/modules/Product_Application_Design.md#3-教材助手与内容准备)：固定请求取材、工具权限、候选输出及程序分配引用、全册分段处理、工作记忆与恢复、采用事务、领域受理与超时、章节关联、数据表与HTTP。具体字段、表名、锁和路径为待审详细稿，不能将本次授权编写等同于逐项批准。
 
 三个提交边界保持：候选未采用不能提交入库；采用修正不改变已入库Domain对象；保存章节关联不等于应用给学生。题目及参考分别选择，参考须有明确父题；题面修正后旧参考不能自动改绑。章节只关联精确Task／Solution，KC由方法汇总。
 
@@ -2013,7 +2013,7 @@ A01仅完成规模部分。质量优先级、可接受等待、费用与实际�
 
 ### 73.1 确认与设计落点
 
-空间唯一性按学生、教材、目标的稳定身份判断，不按应用版本另建。具体数据、接口和锁序属于待审详细稿，集中在[Product§4—5](m1/engineering/Product_Application_Design.md#4-章节关联目标定义与课程应用)：
+空间唯一性按学生、教材、目标的稳定身份判断，不按应用版本另建。具体数据、接口和锁序属于待审详细稿，集中在[Product§4—5](m1/engineering/modules/Product_Application_Design.md#4-章节关联目标定义与课程应用)：
 
 - 目标保存固定Claim、章节方法来源及方面条件；保存不等于应用。
 - 应用分检查和确认。确认以短事务共同保存应用、同组合空间采用及事件；不等待Evaluation，不修改旧活动依据。
@@ -2054,7 +2054,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 
 **用户确认：** 学习空间可以采用新的目标版本。保存评价结果时，短暂保护当前引用：依据仍匹配才可作为当前结果；已有新目标则旧结果只留历史，新目标另算。保护不跨AI调用。正式定义、已应用记录和历史结果不覆盖、不删除。
 
-实现稿在[Evaluation§1](m1/engineering/Evaluation_Space_Design.md#1-claim方法判据与评价方面)、[§4](m1/engineering/Evaluation_Space_Design.md#4-学习目标达成计算)、[§6.4](m1/engineering/Evaluation_Space_Design.md#64-目标结果存储与原子提交)：
+实现稿在[Evaluation§1](m1/engineering/modules/Evaluation_Space_Design.md#1-claim方法判据与评价方面)、[§4](m1/engineering/modules/Evaluation_Space_Design.md#4-学习目标达成计算)、[§6.4](m1/engineering/modules/Evaluation_Space_Design.md#64-目标结果存储与原子提交)：
 
 - Claim固定Task版本，判据在本Task内复用，修改追加定义快照；不改已应用引用和个人概率。
 - 目标按方法／方面核对Evidence及0.90阈值，区分课程缺口、未知、不足和达标；不拼接不同方法。
@@ -2094,7 +2094,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 
 ### 75.1 设计范围与已确认决定
 
-[Evaluation§2.3—2.4](m1/engineering/Evaluation_Space_Design.md#23-固定本次材料)定义固定取材、有限候选、AI输出及程序资格核对；[§3.3](m1/engineering/Evaluation_Space_Design.md#33-数值配置与记录)落实既定参数和数值记录；[§5.6](m1/engineering/Evaluation_Space_Design.md#56-evidence与belief存储)、[§6.6](m1/engineering/Evaluation_Space_Design.md#66-evidence与belief的共同提交)给出保存及共同提交。
+[Evaluation§2.3—2.4](m1/engineering/modules/Evaluation_Space_Design.md#23-固定本次材料)定义固定取材、有限候选、AI输出及程序资格核对；[§3.3](m1/engineering/modules/Evaluation_Space_Design.md#33-数值配置与记录)落实既定参数和数值记录；[§5.6](m1/engineering/modules/Evaluation_Space_Design.md#56-evidence与belief存储)、[§6.6](m1/engineering/modules/Evaluation_Space_Design.md#66-evidence与belief的共同提交)给出保存及共同提交。
 
 - 原文由Interaction按来源授权提供；AI只解释实际表现，不读取旧概率或沿先导推导掌握。
 - Evidence分别保留表现结论与资格；未知、受助及技术失败不混写为反证。
@@ -2104,7 +2104,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 
 表、字段、内部端口及数值实现约定为待审细则。9项AI Operation、31项普通处理不变；内部取材适配器不新增业务能力。沿用p0／S／G／L及0.90目标阈值，未宣称算法已校准。
 
-**用户确认：** 同空间按作答、教学机会的记录顺序评价，前序技术失败时暂停后续能力更新，恢复原任务后继续；学生仍可学习。保持按服务端确认时间计算，UTC保存、北京时间展示，客户端时间仅作参考，未知不猜。设计见[Evaluation§6.7](m1/engineering/Evaluation_Space_Design.md#67-按空间顺序评价)、[§6.8](m1/engineering/Evaluation_Space_Design.md#68-保持及资格时间)及[公共运行§2.2—2.3](m1/engineering/System_Foundation_Design.md#22-空间事件顺序与有界读取)。Belief已提交但目标步骤失败，只恢复目标，不暂停后续概率更新。
+**用户确认：** 同空间按作答、教学机会的记录顺序评价，前序技术失败时暂停后续能力更新，恢复原任务后继续；学生仍可学习。保持按服务端确认时间计算，UTC保存、北京时间展示，客户端时间仅作参考，未知不猜。设计见[Evaluation§6.7](m1/engineering/modules/Evaluation_Space_Design.md#67-按空间顺序评价)、[§6.8](m1/engineering/modules/Evaluation_Space_Design.md#68-保持及资格时间)及[公共运行§2.2—2.3](m1/engineering/foundations/System_Foundation_Design.md#22-空间事件顺序与有界读取)。Belief已提交但目标步骤失败，只恢复目标，不暂停后续概率更新。
 
 ### 75.2 修改清单
 
@@ -2143,7 +2143,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 
 第四项替代先前“须核实浏览器呈现才计教学机会”的M1限制；此前提出的“迟到回执后特判跳过L”未获确认，本批未采用。已确认参数、0.90阈值、来源去重和顺序评价保持。相关当前规则已回写PRD、内容、交互规格及验证计划，历史决定不改写。
 
-本批交付[Interaction§2—4](m1/engineering/Interaction_Space_Design.md#24-输入消息与活动引用)的输入、活动、帮助及检测合同，[§6.5—7](m1/engineering/Interaction_Space_Design.md#65-本space的事件载荷)的事件、存储、提交和路由；Evaluation读取正式内容和提交时固定条件。Interaction参与既有业务库短事务，业务表与runtime事件分别归属；不增加AI Operation或算法配置。
+本批交付[Interaction§2—4](m1/engineering/modules/Interaction_Space_Design.md#24-输入消息与活动引用)的输入、活动、帮助及检测合同，[§6.5—7](m1/engineering/modules/Interaction_Space_Design.md#65-本space的事件载荷)的事件、存储、提交和路由；Evaluation读取正式内容和提交时固定条件。Interaction参与既有业务库短事务，业务表与runtime事件分别归属；不增加AI Operation或算法配置。
 
 ### 76.2 修改清单
 
@@ -2181,7 +2181,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 1. 权限、轮状态、允许动作等硬条件由程序执行；教学语义由LLM给出判断和原文依据，程序核对来源及约束后采用。未知先澄清，不能强行跳转；后台文字规则不自动成为程序代码。
 2. 主动建议只在进入空间、当前交流处理结束或活动结束时提示；检测轮中不插入。建议先保存，适时核对再显示，不自动开始活动。
 
-[Interaction§1.3—1.5](m1/engineering/Interaction_Space_Design.md#13-配置对象与采用快照)定义配置快照、节点判断、动作及四类活动衔接；[§3.8—3.10](m1/engineering/Interaction_Space_Design.md#38-三项operation的上下文)定义取材、工作记忆、按需摘要和受控工具；[§5.3—5.4](m1/engineering/Interaction_Space_Design.md#53-主动任务的依据和生命周期)定义建议依据、状态、提示及接受。配置包及记忆结构、提示提交方式均待用户审阅，不把本文结构选择标成已确认产品决定。
+[Interaction§1.3—1.5](m1/engineering/modules/Interaction_Space_Design.md#13-配置对象与采用快照)定义配置快照、节点判断、动作及四类活动衔接；[§3.8—3.10](m1/engineering/modules/Interaction_Space_Design.md#38-三项operation的上下文)定义取材、工作记忆、按需摘要和受控工具；[§5.3—5.4](m1/engineering/modules/Interaction_Space_Design.md#53-主动任务的依据和生命周期)定义建议依据、状态、提示及接受。配置包及记忆结构、提示提交方式均待用户审阅，不把本文结构选择标成已确认产品决定。
 
 继承规则保持：节点只维护本层规则／策略，运行合并活动层；子活动使用自己的配置。策略未命中不阻止合法回应。记忆不能更改正式活动或掌握状态；摘要仍是Operation内部步骤。AI底座提供通用材料、模型与容量能力，不解释教学状态。保持仅在实际进入时检查，暂缓／拒绝及服务端评价口径不变。
 
@@ -2222,7 +2222,7 @@ Domain、Evaluation和Interaction各自提供授权读取；Product不写其私�
 2. 底座可靠保存事件受理及后续执行安排后，向消息队列确认收到，不等AI全部完成。之后由Temporal执行和重试，业务最终失败由所属模块收尾，不靠消息反复投递重做。
 3. 等待到期先查一次结果；已有可用结果就接续，否则按超时处理。超时已处理后到达的结果仍保留，不自动重启原活动。
 
-交付[公共运行§2.4—4.5](m1/engineering/System_Foundation_Design.md#24-事件信封与订阅登记)及[AI底座§1.2](m1/engineering/AI_Foundation_Design.md#12-与temporal的执行接线)：事件信封、订阅受理、执行与步骤身份、登记后补查、停止及失败收尾。配置值、SDK版本、部署迁移、运行数据保留及客户端协议仍待确认。新结构不代表三项之外的机制已经获批。
+交付[公共运行§2.4—4.5](m1/engineering/foundations/System_Foundation_Design.md#24-事件信封与订阅登记)及[AI底座§1.2](m1/engineering/foundations/AI_Foundation_Design.md#12-与temporal的执行接线)：事件信封、订阅受理、执行与步骤身份、登记后补查、停止及失败收尾。配置值、SDK版本、部署迁移、运行数据保留及客户端协议仍待确认。新结构不代表三项之外的机制已经获批。
 
 Evaluation通知只安排普通顺序扫描，选中源后才受理AI评价；概率提交成功而目标失败，只补目标步骤。Interaction和教材助手的忙闲及提交资格仍由各自所有者控制。AI Operation仍9项，普通业务入口仍31项，技术适配不另列业务能力。
 
@@ -2259,7 +2259,7 @@ Evaluation通知只安排普通顺序扫描，选中源后才受理AI评价；�
 
 用户确认两项：模型故障在有限次数内重试，仍失败则明确报错，M1不自动切换备用模型；模型配置修改只影响新受理工作，正在执行和恢复的工作沿用受理时配置，旧模型不可用明确失败。密钥仍取当前有效值，不保存旧密钥。
 
-本批[AI底座§2—6](m1/engineering/AI_Foundation_Design.md#2-模型连接与能力适配)给出配置快照、用途接线、工具授权与执行、累计预算、结果分类、候选保存和记录结构。公共运行承接受理时固定配置；基础设施承接凭据及大载荷装载责任。Operation负责业务取材和正式提交，底座不增加领域或教学判断。
+本批[AI底座§2—6](m1/engineering/foundations/AI_Foundation_Design.md#2-模型连接与能力适配)给出配置快照、用途接线、工具授权与执行、累计预算、结果分类、候选保存和记录结构。公共运行承接受理时固定配置；基础设施承接凭据及大载荷装载责任。Operation负责业务取材和正式提交，底座不增加领域或教学判断。
 
 供应商／型号、SDK锁定版本、用途数值限额及多模态载荷存放机制仍待确认。大载荷问题已定位为教材执行接线的前置事项，不据官方预览接口直接定技术方案。9项AI Operation、31项普通入口及既定产品规则保持。
 
@@ -2449,11 +2449,11 @@ AI底座补SDK登记、配置装载、图文材料、模型可见出处及恢复
 
 | 内容 | 维护位置与状态 |
 | --- | --- |
-| 模型用途、DeepSeek适配及结构输出 | [AI底座§2.4](m1/engineering/AI_Foundation_Design.md#24-首轮模型与接线候选)；模型已确认，协议、thinking、修正次数和输出限额是候选 |
-| 本机条件 | [基础设施§1.1](m1/engineering/Infrastructure_and_Deployment_Design.md#11-本机wsl测试与适用范围)；8逻辑CPU、约16GiB主机内存，当前WSL约8GiB，D盘约72GiB可用。虚拟盘容量不代替物理容量 |
-| 组件及SDK版本 | [基础设施§5.5](m1/engineering/Infrastructure_and_Deployment_Design.md#55-依赖版本候选)；已核对发布资料，未批准依赖锁，未做安装或兼容测试 |
-| 部署入口与载荷限额 | [基础设施§5.6](m1/engineering/Infrastructure_and_Deployment_Design.md#56-可切换集群的部署入口)；部署方式已确认，Codec阈值、Chart、资源及容量待审 |
-| 调用与连接参数 | [公共运行§3.5](m1/engineering/System_Foundation_Design.md#35-首轮调用与连接参数建议)；有限候选值，不是已批准SLA或Operation总预算 |
+| 模型用途、DeepSeek适配及结构输出 | [AI底座§2.4](m1/engineering/foundations/AI_Foundation_Design.md#24-首轮模型与接线候选)；模型已确认，协议、thinking、修正次数和输出限额是候选 |
+| 本机条件 | [基础设施§1.1](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#11-本机wsl测试与适用范围)；8逻辑CPU、约16GiB主机内存，当前WSL约8GiB，D盘约72GiB可用。虚拟盘容量不代替物理容量 |
+| 组件及SDK版本 | [基础设施§5.5](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#55-依赖版本候选)；已核对发布资料，未批准依赖锁，未做安装或兼容测试 |
+| 部署入口与载荷限额 | [基础设施§5.6](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#56-可切换集群的部署入口)；部署方式已确认，Codec阈值、Chart、资源及容量待审 |
+| 调用与连接参数 | [公共运行§3.5](m1/engineering/foundations/System_Foundation_Design.md#35-首轮调用与连接参数建议)；有限候选值，不是已批准SLA或Operation总预算 |
 | 审阅与实施顺序 | 当时的实施计划§2.5；先审候选，再补资源及总预算，真实验证留实施阶段 |
 
 基础设施原有重复§2.5已整理：PVC装配仍为§2.5，Temporal载荷外置改为§2.6并保留旧锚点；当前引用同步，历史决定不改。9项AI Operation和31项普通入口不变。
@@ -2486,7 +2486,7 @@ AI底座补SDK登记、配置装载、图文材料、模型可见出处及恢复
 
 ### 85.1 本批交付与状态
 
-[基础设施§5.7](m1/engineering/Infrastructure_and_Deployment_Design.md#57-本机部署配置草案)给出Helm／Chart组合、启用项、CPU／内存、连接池和磁盘预算。方案适用本机低并发功能接线，均待用户审阅，不作为已批准容量或性能指标。
+[基础设施§5.7](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#57-本机部署配置草案)给出Helm／Chart组合、启用项、CPU／内存、连接池和磁盘预算。方案适用本机低并发功能接线，均待用户审阅，不作为已批准容量或性能指标。
 
 - 核对Temporal Chart 1.8.0与Server 1.32.2、NATS Chart 2.15.2；候选采用Helm 4.3.2。PG候选由17.11改为11月12日发布的17.12；未更改已安装环境或锁文件。
 - 9个常驻容器的内存request合计1952Mi、limit合计4928Mi；另列系统、临时Job和构建消耗。连接总量和宿主磁盘分别计算，不用PVC声明或WSL虚拟上限代替物理容量。
@@ -2528,9 +2528,9 @@ AI底座补SDK登记、配置装载、图文材料、模型可见出处及恢复
 
 ### 86.2 本批交付与待审范围
 
-- [AI底座§3.4](m1/engineering/AI_Foundation_Design.md#34-九项工作预算草案)：9项工作的计量范围、次数及执行时限建议。教材按授权页数、供题按题量和方法、评价按获准Task与方法组合核算；内部流程共享额度。
-- [公共运行§3.7](m1/engineering/System_Foundation_Design.md#37-工作时限与消费方等待)：区分工作期限、供题／评价等待、顺序评价及人工确认；提出消费方最多300秒的待审建议。
-- [基础设施§4.2](m1/engineering/Infrastructure_and_Deployment_Design.md#42-消息交接参数)：提出承接、确认、重投、租约和技术核对参数。AI失败不靠MQ重投事实；投递耗尽通知的持久采集及缺失核对仍须确认。
+- [AI底座§3.4](m1/engineering/foundations/AI_Foundation_Design.md#34-九项工作预算草案)：9项工作的计量范围、次数及执行时限建议。教材按授权页数、供题按题量和方法、评价按获准Task与方法组合核算；内部流程共享额度。
+- [公共运行§3.7](m1/engineering/foundations/System_Foundation_Design.md#37-工作时限与消费方等待)：区分工作期限、供题／评价等待、顺序评价及人工确认；提出消费方最多300秒的待审建议。
+- [基础设施§4.2](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#42-消息交接参数)：提出承接、确认、重投、租约和技术核对参数。AI失败不靠MQ重投事实；投递耗尽通知的持久采集及缺失核对仍须确认。
 
 本批数值是配置候选，不是已批准默认值或性能承诺。单次输入token、附件容量、消息流保留与部署配置尚未全部确定。本轮没有新增Operation、事件类型或页面。
 
@@ -2568,11 +2568,11 @@ AI底座补SDK登记、配置装载、图文材料、模型可见出处及恢复
 
 ### 87.2 本批交付及待审范围
 
-[AI§4.4](m1/engineering/AI_Foundation_Design.md#44-单次输入与结果容量草案)提出单次输入32768 tokens、4张图／16MiB、序列化请求32MiB等候选；整册按覆盖清单拆批，不能删图或截断公式凑容量。[基础设施§2.3.1](m1/engineering/Infrastructure_and_Deployment_Design.md#231-上传容量建议)另列原件上传范围，不混成单次模型限制。所有新增容量数字仍待用户审阅。
+[AI§4.4](m1/engineering/foundations/AI_Foundation_Design.md#44-单次输入与结果容量草案)提出单次输入32768 tokens、4张图／16MiB、序列化请求32MiB等候选；整册按覆盖清单拆批，不能删图或截断公式凑容量。[基础设施§2.3.1](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#231-上传容量建议)另列原件上传范围，不混成单次模型限制。所有新增容量数字仍待用户审阅。
 
-[公共运行§4.6](m1/engineering/System_Foundation_Design.md#46-投递保留失败发现与重送)定义订阅快照、接收记录核对和授权重送；[基础设施§4.3](m1/engineering/Infrastructure_and_Deployment_Design.md#43-消息流与接收方装配)用InterestPolicy、DiscardNew及无自动过期落实保留边界。命名、容量及具体账号装配仍待审，失败通知不作为唯一账本；故障恢复不新增业务事实、不重做已受理工作。
+[公共运行§4.6](m1/engineering/foundations/System_Foundation_Design.md#46-投递保留失败发现与重送)定义订阅快照、接收记录核对和授权重送；[基础设施§4.3](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#43-消息流与接收方装配)用InterestPolicy、DiscardNew及无自动过期落实保留边界。命名、容量及具体账号装配仍待审，失败通知不作为唯一账本；故障恢复不新增业务事实、不重做已受理工作。
 
-[历史保留](m1/engineering/Infrastructure_and_Deployment_Design.md#64-保留增长与时间)明确30天仅针对Temporal关闭执行；旧历史不存在不证明业务没执行。正式收据和Step是恢复依据，未能确定旧状态时保留故障，不能擅自重跑。
+[历史保留](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#64-保留增长与时间)明确30天仅针对Temporal关闭执行；旧历史不存在不证明业务没执行。正式收据和Step是恢复依据，未能确定旧状态时保留故障，不能擅自重跑。
 
 ### 87.3 修改清单
 
@@ -2608,7 +2608,7 @@ AI底座补SDK登记、配置装载、图文材料、模型可见出处及恢复
 
 ### 88.2 交付与后续范围
 
-[总体§6.7](m1/engineering/System_Design.md#67-已确认的日志与事件记录)、[公共运行§6.1](m1/engineering/System_Foundation_Design.md#61-必记日志与存储)与[基础设施§6.1／6.4](m1/engineering/Infrastructure_and_Deployment_Design.md#61-日志事件及运行检查)统一日志边界，移除集中采集作为M1前置的要求。基础设施说明节点轮转及Pod生命周期的限制，不增加采集器、日志卷或清理任务。
+[总体§6.7](m1/engineering/System_Design.md#67-已确认的日志与事件记录)、[公共运行§6.1](m1/engineering/foundations/System_Foundation_Design.md#61-必记日志与存储)与[基础设施§6.1／6.4](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#61-日志事件及运行检查)统一日志边界，移除集中采集作为M1前置的要求。基础设施说明节点轮转及Pod生命周期的限制，不增加采集器、日志卷或清理任务。
 
 后续按当时的实施计划§2.6补Worker与队列接线、入口限额，随后做主流程合同检查并集中审阅已有配置候选。保留规则之外，本批没有批准新的参数，也不进入安装或编码。
 
@@ -2645,9 +2645,9 @@ M1先用一个应用Worker进程和一条共享Temporal逻辑执行队列，承�
 
 ### 89.2 本批交付与待审范围
 
-- [公共运行§3.3.1](m1/engineering/System_Foundation_Design.md#331-入口与worker注册对应)：列明9项AI能力、2项普通后台handler及原Workflow接续；其他普通入口不逐个包装Workflow。
-- [AI底座§2.3.1](m1/engineering/AI_Foundation_Design.md#231-共享worker的ai注册)：注册Agent、工具和内部用途，聊天内检测沿原工作；每次调用的上下文和授权分开。
-- [基础设施§4.4](m1/engineering/Infrastructure_and_Deployment_Design.md#44-共享worker与temporal队列)：namespace／队列、API／Relay／Worker装配图、启动检查及兼容恢复；按既有维护流程升级。
+- [公共运行§3.3.1](m1/engineering/foundations/System_Foundation_Design.md#331-入口与worker注册对应)：列明9项AI能力、2项普通后台handler及原Workflow接续；其他普通入口不逐个包装Workflow。
+- [AI底座§2.3.1](m1/engineering/foundations/AI_Foundation_Design.md#231-共享worker的ai注册)：注册Agent、工具和内部用途，聊天内检测沿原工作；每次调用的上下文和授权分开。
+- [基础设施§4.4](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#44-共享worker与temporal队列)：namespace／队列、API／Relay／Worker装配图、启动检查及兼容恢复；按既有维护流程升级。
 
 业务Workflow沿entry_ref命名、namespace／队列物理名称为本批接线建议，待用户审阅；并发及其他有限参数未因共享Worker获准而自动确定。SDK实际注册及重放验证留实现阶段，不新建Agent服务、额外日志组件或产品入口。
 
@@ -2679,9 +2679,9 @@ M1先用一个应用Worker进程和一条共享Temporal逻辑执行队列，承�
 
 ### 90.1 本批交付
 
-[基础设施§4.5](m1/engineering/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)集中Worker并发、登录、WS、普通API、业务PG及上传参数；Product、公共运行和Client引用同一份表。建议包括Activity并发4、登录固定24小时、普通请求30秒及单次上传20分钟等，全部待用户审阅，不作为实现默认值。
+[基础设施§4.5](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)集中Worker并发、登录、WS、普通API、业务PG及上传参数；Product、公共运行和Client引用同一份表。建议包括Activity并发4、登录固定24小时、普通请求30秒及单次上传20分钟等，全部待用户审阅，不作为实现默认值。
 
-[§4.6](m1/engineering/Infrastructure_and_Deployment_Design.md#46-参数组合检查)核对执行器、连接池、SQL与上层期限、心跳与代理、上传租约及恢复身份。内存与运行效果留实现阶段测量，不以数值有限宣称容量已验证。普通请求超时不套到上传；浏览器断线不取消已受理工作；确认状态与候选明确分开。
+[§4.6](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#46-参数组合检查)核对执行器、连接池、SQL与上层期限、心跳与代理、上传租约及恢复身份。内存与运行效果留实现阶段测量，不以数值有限宣称容量已验证。普通请求超时不套到上传；浏览器断线不取消已受理工作；确认状态与候选明确分开。
 
 ### 90.2 边界与后续
 
@@ -2899,7 +2899,7 @@ M1-DEC-086：用户确认M1继续用schema划分模块数据，数据库拆分�
 - **事件管理**：公共运行内统一管理追加、正文及附件读取、范围顺序、授权查询、订阅和投影进度；不新增Space、部署服务或AI Operation。PG、NATS JetStream、Temporal分工不变。
 - **重建边界**：只重建白名单查询投影；使用已记录的AI/算法结果，不重新调用模型、评价旧作答、推送通知或创建任务。运行控制、凭据和Temporal按原执行恢复与整批备份处理。M1首次登记/变更订阅、重建在维护窗口进行；具体接线为本轮待审设计。
 - **覆盖**：正文合同登记73类业务快照及其产生事件；原47类事件补全正文，新登记27类已存在行为的事实，共74类。数据库新增2张投影收据/游标表及反向来源字段，业务库共112张表、1042个字段（含Alembic）。不新增产品行为或页面。
-- **交付位置**：[总体](m1/engineering/System_Design.md#321-事件事实源与业务查询数据)、[公共运行§2](m1/engineering/System_Foundation_Design.md#2-全局事件的追加与查询)、[事件消息](m1/engineering/contracts/Event_Messages.md)、[正文与投影](m1/engineering/contracts/Event_Facts.md)、[数据库](m1/engineering/Database_Design.md)。各模块、接口与产品规格同步引用。
+- **交付位置**：[总体](m1/engineering/System_Design.md#321-事件事实源与业务查询数据)、[公共运行§2](m1/engineering/foundations/System_Foundation_Design.md#2-全局事件的追加与查询)、[事件消息](m1/engineering/contracts/Event_Messages.md)、[正文与投影](m1/engineering/contracts/Event_Facts.md)、[数据库](m1/engineering/Database_Design.md)。各模块、接口与产品规格同步引用。
 
 ### 96.1 升版
 
@@ -2958,7 +2958,7 @@ M1-DEC-086：用户确认M1继续用schema划分模块数据，数据库拆分�
 - **合同与数据**：HTTP采用OpenAPI，Pydantic DTO与FastAPI路由生成；WS和内部事件各自有版本Schema。表映射归模块、业务迁移单链，事件管理及同步投影边界不变。
 - **工程资产**：补齐安装包、镜像、Helm、环境、发布清单、薄脚本和CI目录；分开单元、合同、接线、恢复、浏览器与语义测试。现有技术选型、业务流程、表字段、接口路径及Operation目录不变。
 - **未决边界**：Python锁定工具、路由/状态库、生成器、测试工具版本、CI平台及原有参数候选仍按接线评审确认；详细文件组织为本轮待审稿，不以目录出现名称替代工具批准。
-- **交付**：[源码分册](m1/engineering/Source_Organization.md)、[客户端§2](m1/engineering/Client_Design.md#2-页面组件与状态组织)、[API§7](m1/engineering/API_and_Message_Design.md#7-openapi与可执行合同)。总体、模块、数据库、部署、计划与导航同步引用唯一维护位置。
+- **交付**：[源码分册](m1/engineering/architecture/Source_Organization.md)、[客户端§2](m1/engineering/modules/Client_Design.md#2-页面组件与状态组织)、[API§7](m1/engineering/API_and_Message_Design.md#7-openapi与可执行合同)。总体、模块、数据库、部署、计划与导航同步引用唯一维护位置。
 
 ### 97.1 升版
 
@@ -3000,7 +3000,7 @@ M1-DEC-086：用户确认M1继续用schema划分模块数据，数据库拆分�
 - **执行与权限**：教材turn不另存running，查询组合Execution；正式业务结果和运行控制分别恢复。用途由登记处理器提供，按身份、资源、记录和字段校验；浏览器读取授权视图，不透传完整内部信封。
 - **草案调整**：已有ExecutionStateChanged补progress_saved以记录Step保存，DeliveryStateChanged区分accepted/rejected/ignored；未增加事件类型、表、AI Operation或API路径。草案尚未部署，本批不声称进行了历史Schema迁移。
 - **待确认**：32KiB正文外置、1MiB单事件上限、30日试用预算均为候选；不更改既有环境默认值。M1不自动删除继续有效，长期保留与停止试用后的处置需用户确认；不自动物理删除。
-- **阅读顺序**：[正文与矩阵](m1/engineering/contracts/Event_Facts.md) → [公开事件视图](m1/engineering/contracts/Runtime_Protocols.md#r05) → [容量与保留](m1/engineering/Infrastructure_and_Deployment_Design.md#641-事实载荷与保留候选)。实现接收见[计划§2.9](m1/engineering/Delivery_Plan.md#42-各增量必须覆盖的场景)。
+- **阅读顺序**：[正文与矩阵](m1/engineering/contracts/Event_Facts.md) → [公开事件视图](m1/engineering/contracts/Runtime_Protocols.md#r05) → [容量与保留](m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#641-事实载荷与保留候选)。实现接收见[计划§2.9](m1/engineering/Delivery_Plan.md#42-各增量必须覆盖的场景)。
 
 ### 98.1 升版
 
@@ -3218,7 +3218,7 @@ M1-DEC-086：用户确认M1继续用schema划分模块数据，数据库拆分�
 - 本轮用正反样例证明检查有效；正式模块/客户端不存在的检查明确标为待接入。E01-03须接入实际源码，不能用规则样例代替产品实现验证。
 - 既有脚本、测试和普通配置按规范整改；业务行为、组件版本和资源配置保持。自有Chart增加values字段类型校验，不修改官方Chart或数据库数据。
 
-规范见[编程规范](m1/engineering/Coding_Standard.md)，工具、复核与证据见[检查说明](../../src/m1/quality/README.md)。进度归实施计划；检查通过后仍待用户评审。
+规范见[编程规范](m1/engineering/standards/Coding_Standard.md)，工具、复核与证据见[检查说明](../../src/m1/quality/README.md)。进度归实施计划；检查通过后仍待用户评审。
 
 | 文档 | 版本 |
 | :--- | :--- |
@@ -3435,7 +3435,7 @@ Signal交接沿用单次5秒、最多5次、总限90秒、租约30秒；每30秒
 
 用户确认：抽象合同独立于Foundation和Infrastructure，统一放`deermind/abstractions/`；两层实现互不导入，由Bootstrap装配。抽象只含接口、必要数据和格式约束，不能承载流程、SQL或SDK接线。技术适配需要回调底座时，同样通过独立接口。
 
-整改包括合同提取、文件登记归位、消息/执行/等待流程分离、AI窄接口及依赖检查。业务所有权、事实Schema、原子提交、幂等和运行身份保持原合同。目录与矩阵唯一维护于[源码组织§4](m1/engineering/Source_Organization.md#4-模块依赖与装配)，进度见[实施计划](m1/engineering/Delivery_Plan.md)。E01-16不在本轮范围。
+整改包括合同提取、文件登记归位、消息/执行/等待流程分离、AI窄接口及依赖检查。业务所有权、事实Schema、原子提交、幂等和运行身份保持原合同。目录与矩阵唯一维护于[源码组织§4](m1/engineering/architecture/Source_Organization.md#4-模块依赖与装配)，进度见[实施计划](m1/engineering/Delivery_Plan.md)。E01-16不在本轮范围。
 
 
 | 版本 | 日期 | 修改 |
@@ -3497,7 +3497,7 @@ Signal交接沿用单次5秒、最多5次、总限90秒、租约30秒；每30秒
 
 ## 129. M1 记忆方案及 E02-01 领域管理
 
-M1 沿用[AI 底座§5](m1/engineering/AI_Foundation_Design.md#5-记忆摘要与恢复刷新)。所属模块保存记忆，Operation 决定取用和保存。后续按实际召回需求评估语义检索，Mem0 留作候选。
+M1 沿用[AI 底座§5](m1/engineering/foundations/AI_Foundation_Design.md#5-记忆摘要与恢复刷新)。所属模块保存记忆，Operation 决定取用和保存。后续按实际召回需求评估语义检索，Mem0 留作候选。
 
 用户确认实施 E02-01。正式管理端支持查找、创建空领域和按领域读取详情。名称必填，覆盖范围和说明随内容结构接入。创建结果经原管理员账号、原请求编号和 R04 补读。进度见[实施计划](m1/engineering/Delivery_Plan.md#14-e02内容与建模)。
 
@@ -3602,8 +3602,9 @@ Task 的变量、单位、取值和变化范围写进适用条件或边界，教
 | 4. 评价 | 独立必评，理解与迁移在 Task 上明确启用或不单独评。一次观测只指向一个任务的一个方面。按启用方面实时概率的均值判断 Task。保持驱动衰减和复测 | 按方法计分、拼多道题取证、保持单列概率、各方面逐项过线 |
 | 5. 责任分工 | 模型提供有出处的提炼、选题与判定意见。程序检查版本、资格和提交，计算结果并防重。管理员处理内容疑点、发布与题库复用 | 将题解中的步骤直接认作题面要求或学生表现 |
 
-[内容与模型规格](m1/design/Content_and_Model_Reference.md)维护业务定义和示例。[专项记录](m1/design/Capability_Model_and_Item_Bank.md)保留选择理由和反例。[交付计划](m1/engineering/Delivery_Plan.md#112-课程能力题库与评价)登记实际验证范围。[差异清单](m1/validation/Design_Implementation_Gaps.md)记录本批对照结果。产品决定、试点参数、实现覆盖和用户验收分别登记。
+[内容与模型规格](m1/design/Content_and_Model_Reference.md)维护业务定义和示例。[专项记录](archive/2026-12-20-m1-design/Capability_Model_and_Item_Bank.md)保留选择理由和反例。[交付计划](m1/engineering/Delivery_Plan.md#112-课程能力题库与评价)登记实际验证范围。[差异清单](m1/validation/Design_Implementation_Gaps.md)记录本批对照结果。产品决定、试点参数、实现覆盖和用户验收分别登记。
 
 | 版本 | 日期 | 修改 |
 | :--- | :--- | :--- |
 | v0.140 | 2026-12-11 | 登记 §140，统一课程模型、供题、评价及旧规则适用范围。 |
+| v0.141 | 2026-12-20 | 同步文档目录调整后的引用。决定编号和历史结论不变。 |

@@ -198,13 +198,13 @@ class PairedTeachingBatch(TeachingModelBatch):
         concepts = {k.key for k in self.knowledge}
         paired = [t.knowledge_key for t in self.tasks if t.task_type == "knowledge"]
         missing = sorted(concepts.difference(paired))
-        if missing or set(paired) != concepts or len(paired) != len(concepts):
+        if missing or set(paired) != concepts or len(self.knowledge) != len(concepts):
             raise ValueError(
-                f"本批知识与直接知识任务须一一对应。缺少任务的知识键：{missing}。"
-                "若已有任务直接检验该知识，请校正其类型和知识键；逐项核对重复或多余的配对。"
+                f"每项知识至少需要一个直接考查任务。缺少任务的知识键：{missing}。"
+                "请核对缺失、重复定义或不属于本批的知识键。"
             )
         if any(t.assessment_requirements is None for t in self.tasks):
-            raise ValueError("每项任务须明确理解和迁移的评估要求；不启用的方面填 null。")
+            raise ValueError("请填写每项任务的理解要求和可选迁移约束。")
         return self
 
 
@@ -335,6 +335,9 @@ def assemble_teaching_draft(
             if name:
                 by_name.setdefault(name, []).append(task)
         for name, matches in by_name.items():
+            # 同一知识被多个任务考查，只比较不同知识的名称。
+            if label == "知识" and len({t.knowledge_key for t in matches}) == 1:
+                continue
             if len(matches) > 1:
                 problem(
                     f"核对同名{label}《{name}》",

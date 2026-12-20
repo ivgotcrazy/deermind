@@ -1,0 +1,28 @@
+{
+  "id": "task-kc-use",
+  "version": 2,
+  "question": "补入直属解答并核对操作对象、条件和实际运用的关系后，能否纠正教学关联中的误选与漏选，保留已有正确关联？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-flash",
+    "thinking": "disabled"
+  },
+  "limits": {
+    "max_requests": 4,
+    "max_output_tokens": 4096
+  },
+  "references": [
+    {
+      "input": "candidates[].id",
+      "output": "decisions[].kc_id"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "actions[].source_nodes[]"
+    },
+    {
+      "input": "task.capability_requirements[].id",
+      "output": "actions[].requirement_ids[]"
+    }
+  ]
+}

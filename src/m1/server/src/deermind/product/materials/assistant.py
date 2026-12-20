@@ -5,7 +5,11 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4, uuid5
 
-from deermind.abstractions.ai.contracts import ExecutionConfig
+from deermind.abstractions.ai.contracts import (
+    HIGH_OUTPUT_TOKENS,
+    HIGH_REQUEST_SECONDS,
+    ExecutionConfig,
+)
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventFilter, EventPartRef
 from deermind.abstractions.events import EventDraft, EventPayload, FactRecord, ProducerAccess, Ref
@@ -20,11 +24,13 @@ from deermind.foundation.system.executions.contracts import Caller, Entry, Regis
 from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.materials import assistant_facts as facts
+from deermind.product.materials.anchor_jobs import AnchorJobs, anchor_entry
 from deermind.product.materials.editions import MaterialEditions, new_draft, pages_of, read_edition
 from deermind.product.materials.facts import IMPORT, MaterialImportFact, record
 from deermind.product.materials.focused_revision import revise_item
 from deermind.product.materials.knowledge_admission import BOUNDARY_SAMPLES
 from deermind.product.materials.proposals import MaterialProposal
+from deermind.product.materials.question_jobs import enqueue, parsing_entry
 from deermind.product.materials.receiving import MaterialReceiving, import_ref
 from deermind.product.materials.unit_teaching import unit_plans
 from deermind.product.public.authentication import SessionView
@@ -96,6 +102,8 @@ class MaterialAssistant:
         self.config = config
         self.registry = Registry(
             [
+                anchor_entry(WORKFLOW, queue),
+                parsing_entry(WORKFLOW, queue),
                 Entry(
                     "product",
                     CONVERSE,
@@ -106,8 +114,40 @@ class MaterialAssistant:
                     self._lock,
                     self._check,
                     self._finalize,
-                )
+                ),
             ]
+        )
+
+        self.anchors = AnchorJobs(self)
+
+    async def question_status(self, course: UUID, item: UUID) -> str:
+        async with self.engine.connect() as db:
+            await self.materials.domain.bank.read_for_parse(db, course, item)
+            return str(
+                await db.scalar(
+                    text(
+                        "SELECT state FROM runtime.executions "
+                        "WHERE entry_ref='product.parse_textbook_item' "
+                        "AND scope_id=:course AND input_ref->>'id'=:item "
+                        "ORDER BY created_at DESC LIMIT 1"
+                    ),
+                    {"course": course, "item": str(item)},
+                )
+                or "idle"
+            )
+
+    async def queue_question(
+        self, db: AsyncConnection, course: UUID, item: UUID, revision: int, actor: Ref
+    ) -> UUID:
+        return await enqueue(
+            db,
+            self.materials.domain.bank,
+            self.registry,
+            self.config,
+            course,
+            item,
+            revision,
+            actor,
         )
 
     async def _lock(self, connection: AsyncConnection, kind: str, identity: UUID) -> None:
@@ -337,6 +377,10 @@ class MaterialAssistant:
             source: Edition | None = None
             job = command.edition_job
             edition_context: dict[str, JsonValue] = {}
+            if job and job.action == "assess":
+                raise RequestError(
+                    409, "derived_assessment", "评估已随领域模型自动发布，请刷新页面。"
+                )
             if job:
                 if command.selection or prior_batch or command.focus_candidate:
                     raise RequestError(422, "invalid_reference", "整本版本任务使用固定的原页范围。")
@@ -386,8 +430,15 @@ class MaterialAssistant:
                     units = len(source.entries) * 4
                 batches = max(1, (units + page_batch_size - 1) // page_batch_size)
                 input_limit = config.budget.max_input_tokens
+                output_limit = config.budget.max_output_tokens
+                batch_seconds = 250
                 if job.action == "extract":
                     assert source is not None
+                    draft = config.purpose_bindings.get("book_unit_draft")
+                    if draft and draft.profile.thinking == "high":
+                        # 推理与正文共用输出额度。推理不会写入后续请求的上下文。
+                        output_limit = HIGH_OUTPUT_TOKENS
+                        batch_seconds = 2 * (HIGH_REQUEST_SECONDS + 30)
                     plans = unit_plans(source.nodes, with_outline=True)
                     batches = plans[-1].review + 1 if plans else 1
                     # 预算按原文规模预留；双轮判断只对实际候选分批调用。
@@ -404,17 +455,20 @@ class MaterialAssistant:
                     budget = config.budget.model_copy(
                         update={
                             "max_input_tokens": input_limit,
+                            "max_output_tokens": output_limit,
                             "max_model_requests": max(
                                 config.budget.max_model_requests, batches * 2
                             ),
                             "max_total_tokens": max(
                                 config.budget.max_total_tokens,
-                                batches * (input_limit + config.budget.max_output_tokens) * 2,
+                                batches * (input_limit + output_limit) * 2,
                             ),
                         }
                     )
                     config = config.model_copy(update={"budget": budget})
-                    seconds = max(seconds, batches * 250 + config.budget.finalize_reserve_seconds)
+                    seconds = max(
+                        seconds, batches * batch_seconds + config.budget.finalize_reserve_seconds
+                    )
             timestamp = datetime.now(UTC)
             message_id = uuid4()
             work_id = uuid4()
@@ -445,6 +499,9 @@ class MaterialAssistant:
                     "proof_outline": bool(job and job.action == "tree"),
                     "source_inventory": bool(job and job.action == "tree"),
                     "unit_teaching": bool(job and job.action == "extract"),
+                    "bind_completion": bool(job and job.action == "assess"),
+                    "check_single_claim": bool(job and job.action == "assess"),
+                    "keyed_unit_knowledge": bool(job and job.action in {"extract", "assess"}),
                     "unit_outline": bool(job and job.action == "extract"),
                     "knowledge_admission": bool(job and job.action == "extract"),
                     "task_admission": bool(job and job.action == "extract"),

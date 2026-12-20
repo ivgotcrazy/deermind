@@ -1,6 +1,8 @@
 # 编程检查工具
 
-规则见[编程规范](../../../doc/mvp/m1/engineering/Coding_Standard.md)。这里仅包含开发检查依赖，没有应用、页面或服务入口。
+规则见[编程规范](../../../doc/mvp/m1/engineering/standards/Coding_Standard.md)。这里仅包含开发检查依赖，没有应用、页面或服务入口。
+
+使用 [Prompt Lab](prompt_lab/README.md) 可在本地预览和单独运行教材 Prompt，对照实验结果并记录评语。
 
 ## 工具与安装
 

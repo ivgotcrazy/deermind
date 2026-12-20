@@ -1,26 +1,67 @@
 # M1 教材与教学核心闭环
 
-> **版本**：v0.80<br>
-> **文档性质**：M1工作入口与输出安排<br>
-> **状态**：课程能力与动态供题规则已确认，本批规格待评审<br>
+> **版本**：v0.83<br>
+> **文档性质**：M1 业务导航、文档分工与工作包记录<br>
+> **状态**：阶段一。第一单元本地合稿已评审，供题和判读抽样待评审。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
-> **评审记录**：本批文档待用户评审，历次结论见修订记录及决定登记。<br>
+> **评审记录**：当前进度见[整体实施规划](engineering/Delivery_Plan.md#m1-roadmap)，历史记录按批次保留。<br>
 > **写作规范**：[设计文档规范 v1.1](../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：以课程与任务为入口，区分原型、第一单元实测与尚待验证范围。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：按业务问题串联产品规则、工程设计和验收证据，区分前批工作包与本轮进度。<br>
 
 ---
 
-现行决定见[§140](../DECISIONS.md#m1-course-assessment)。业务定义由[内容与模型规格](design/Content_and_Model_Reference.md)维护。[实施计划 §1.12](engineering/Delivery_Plan.md#112-课程能力题库与评价)记录第一单元在真实环境中的交付范围。阅读时请区分历史原型、已实现能力和本轮设计要求。
+**先看 [M1 产品总体设计](design/Content_and_Model_Reference.md)，再看 [系统总体设计](engineering/System_Design.md)。** 前者串起教材、任务、出题和评价，后者说明各模块怎样协作。要看当前做到了哪一步，直接查[实施与交付计划 §1.13](engineering/Delivery_Plan.md#m1-roadmap)。
 
-| 需要回答的问题 | 入口 |
-| --- | --- |
-| M1 要交付什么，管理员和学生怎样使用？ | [产品需求](PRD.md)、[两端交互](design/Interaction_Design.md) |
-| 哪些知识和任务应入选，题目怎样使用？ | [提炼与复核清单](design/Domain_Model_Revision_Checklist.md#criteria)、[用题规则](design/Content_and_Model_Reference.md#413-按需选题与审核) |
-| 目标、判据、作答和概率如何关联？ | [模型定义](design/Content_and_Model_Reference.md#32-领域对象与字段)、[概率与保持](design/Content_and_Model_Reference.md#418-概率计算学习转移与共享参数) |
-| 怎样落实到接口、状态和存储？ | [工程设计](engineering/README.md)、[接口与消息](engineering/API_and_Message_Design.md)、[数据字典](engineering/Database_Design.md) |
-| 已验证到什么程度，哪些仍有差异？ | [验证计划](validation/Validation_Plan.md)、[文档自查](validation/Documentation_Review.md)、[实现差异](validation/Design_Implementation_Gaps.md) |
+第一单元《分数除法》是本轮验证范围。[领域模型本地合稿](validation/Unit1_Model_Review.md)已通过评审，供题和判读仍是离线抽样，待评审。正式自动稿、课程发布和学生端联验尚待完成。清空重建安排在实施计划指定阶段。
+
+## 按业务问题查文档
+
+每行从左向右，先确认规则，再看工程如何承接，最后核对实际证据。各列可以独立查阅。
+
+| 要解决的问题 | 产品规则 | 工程设计 | 验收与证据 |
+| --- | --- | --- | --- |
+| 教材怎样变成知识和任务 | [教材与出处](design/model/Material_Content_and_Learning_Map.md) · [提炼流程](design/model/Domain_Model_Extraction.md#overview) · [任务关系](design/model/KC_Task_Relationships.md) | [提炼工程大纲](design/model/Domain_Model_Extraction.md#engineering) · [联合实施](engineering/implementation/Joint_Implementation_Design.md) | [合稿复核](validation/Unit1_Model_Review.md) · [自动稿验收](validation/KC_Task_Acceptance.md) |
+| 发布前准备什么题，学习时怎样供题 | [题库与供题](design/items/Item_Bank_and_Supply.md) · [基准题](design/items/Independent_Anchor_Items.md) | [发布与供题](engineering/implementation/Joint_Implementation_Design.md#3-发布前建题与发布后纠错) · [领域空间](engineering/modules/Domain_Space_Design.md) | [独立题](validation/Unit1_Anchor_Sample.md) · [迁移及同构](validation/Unit1_Transfer_Sample.md) |
+| 学生怎样开始学习、检测和回顾 | [交互活动与学生端](design/interaction/Interaction_Activities.md) | [学生交互实施](engineering/implementation/student_interaction/Student_Interaction_Implementation.md) · [客户端](engineering/modules/Client_Design.md) | [技术验证](validation/Batch_0_Technical_Validation.md) · [待验场景](validation/Validation_Plan.md) |
+| 一次作答能否计入掌握度 | [任务与评价](design/model/Task_Claim_Assessment.md) | [交互与评价交接](engineering/implementation/Joint_Implementation_Design.md#6-学生交互和评价) · [评估空间](engineering/modules/Evaluation_Space_Design.md) | [供题与判读抽样](validation/Unit1_Runtime_Sample.md) |
+| 怎样查教材、题目和个人记录 | [检索场景](design/Retrieval_Scenarios.md) | [检索底座](engineering/foundations/Retrieval_Foundation_Design.md) | [课程检索验证](validation/Batch_1a_Course_Retrieval.md) · [未验证范围](validation/Design_Baseline_Review.md) |
+
+## 四个专项怎样配合
+
+[领域模型提炼](design/model/Domain_Model_Extraction.md#overview)准备课程和评价对象，[交互活动](design/interaction/Interaction_Activities.md)组织学生的学习过程。[检索](design/Retrieval_Scenarios.md)在备课和学习时提供候选，[Prompt Lab](engineering/tools/Prompt_Lab.md#lab-progress)供开发阶段离线验证。基准题衔接课程发布与当次用题，跨模块执行顺序由[联合实施设计 §9](engineering/implementation/Joint_Implementation_Design.md#9-执行次序和退出条件)维护。
+
+<details>
+<summary>查看产品、工程与验证文档之间的关系</summary>
+
+```mermaid
+flowchart TD
+    R[产品需求 PRD] -->|展开业务流程| P[产品总体设计]
+    P -->|分配规则| F[领域模型、题库、交互、检索]
+    R -->|约束系统范围| E[系统总体设计]
+    E -->|划分实现责任| M[架构、模块与公共底座]
+    M -->|定义现有接口与存储| C[接口合同与数据字典]
+    F -->|提出业务要求| J[联合实施设计及学生交互分册]
+    C -->|对照拟议变更| J
+    M -->|分工与交接| J
+    J -->|依赖和交付条件| D[实施与交付计划]
+    D -->|分阶段核验| V[验证计划与结果]
+    V -->|回填证据与进度| D
+```
+
+工程规范和 Prompt Lab 为各阶段提供方法与工具。验证报告保留运行时的版本，后续进展沿交付计划追踪。
+
+</details>
+
+## 按工作目的进入
+
+- **评审需求和规则**　[PRD](PRD.md)界定产品范围和验收场景。[产品目录](design/README.md)列出规则由哪份文档维护。[原型](prototype/README.md)和截图按对应批次查阅。
+- **准备实施**　[工程目录](engineering/README.md)按架构、模块、底座和实施分工。[接口与消息](engineering/API_and_Message_Design.md)和[数据库](engineering/Database_Design.md)各自管理分册。拟议变更先查实施设计。
+- **判断是否交付**　先找[交付计划](engineering/Delivery_Plan.md#m1-roadmap)中的阶段，再查[验证目录](validation/README.md)对应的样本、环境和结果。[基线审查](validation/Design_Baseline_Review.md)记录当次文档和实现差异。
+- **追溯已有决定**　查[决定登记](../DECISIONS.md#m1-course-assessment)、[前批试点](engineering/Delivery_Plan.md#112-课程能力题库与评价)和[历史方案对照](../archive/2026-12-20-m1-design/README.md)。
+
+下文保留原产品工作包、交接要求和早期检查记录。阶段顺序和验收进度统一由交付计划维护。
 
 ## 1. 目标与共同输出
 
@@ -34,7 +75,7 @@
 | --- | --- | --- |
 | 业务规格 | 谁在什么情境下，为何操作；前提、输入、过程、输出、状态、权限及必要例外是什么 | PRD对应需求及验收场景 |
 | 详细交互 | 从哪里进入，每步看什么、做什么、得到什么；为什么这样呈现；正常、空白、处理中、失败及恢复等适用状态如何表达 | Interaction Design对应流程、原型及实际截图 |
-| 内容与模型规格 | 读写哪些业务对象、引用哪些版本、题目和图文怎样对应；实际输入及合格／不合格／未决结果是什么 | Content and Model Reference对应小节；通用模型语义引用上位设计 |
+| 内容与模型规格 | 读写哪些业务对象、引用哪些版本、题目和图文怎样对应；实际输入及合格／不合格／未决结果是什么 | [产品总册和分册](design/README.md)对应章节 |
 | 交互证据 | 实际页面、操作结果、测试性质和未覆盖条件 | 部署记录及独立验证资产。原型留作历史对照 |
 | 接收记录 | 哪些需求已覆盖，证据在哪里，哪些问题待决定或留工程；交接的确切文档及资产版本是什么 | 本文工作表、PRD验收、DECISIONS中的决定与审阅；实际测量方法归validation |
 
@@ -42,7 +83,7 @@
 
 ## 2. 六个产品设计工作包
 
-按下表顺序集中处理，每包均横跨规则、内容和交互。账号、权限、版本、AI与人工分工和失败恢复随相关步骤一起设计，不拖到最后补写。
+下表保留原有工作包的分工，实施顺序改按[整体实施规划](engineering/Delivery_Plan.md#m1-roadmap)执行，每包均横跨规则、内容和交互。账号、权限、版本、AI与人工分工和失败恢复随相关步骤一起设计，不拖到最后补写。
 
 | 工作包 | 要交付的业务结果 | 主责需求／验收 | 共同设计必须覆盖的操作与内容 |
 | --- | --- | --- | --- |
@@ -57,7 +98,7 @@
 
 D01 发布的教材内容是 D02 的提炼输入，也提供原题。D03 固定定义和版本。D04、D05 使用实际题面与提交事实。D06 依照当前结果提出复测并支持历史追溯。
 
-## 3. 现有成果、缺口与当前进度
+## 3. 前批工作包成果与当时缺口
 
 | 工作包 | 可核对的进展 | 仍需验证 |
 | --- | --- | --- |
@@ -67,7 +108,7 @@ D01 发布的教材内容是 D02 的提炼输入，也提供原题。D03 固定�
 | D04–05 | 通过浏览器完成五道检测题，题面、作答和评价依据可回查 | 讲解内练习单独走查、真实教学收益 |
 | D06 | 固定时钟覆盖复测提示及指定方面请求 | 自然跨日与通用主动任务 |
 
-上述为[重建记录](../../../src/m1/deploy/environments/local-wsl/evidence/task-assessment/course-bank-rebuild.md)的特定采样，具体环境与走查范围见[验收目录](validation/README.md)。此前的[原型](prototype/README.md)和[模型演进](design/Capability_Model_and_Item_Bank.md)用于查阅历史。
+上述为[重建记录](../../../src/m1/deploy/environments/local-wsl/evidence/task-assessment/course-bank-rebuild.md)的特定采样，具体环境与走查范围见[验收目录](validation/README.md)。此前的[原型](prototype/README.md)和[模型演进](../archive/2026-12-20-m1-design/Capability_Model_and_Item_Bank.md)用于查阅历史。
 
 ## 4. 每包的推进与完成判断
 
@@ -176,3 +217,6 @@ LC-01本轮已按新Domain模型适配并做mock检查。LC-02–04的产品语�
 | v0.78 | 2026-11-23 | 同步 Task 正文与目标文字范围的规格入口 |
 | v0.79 | 2026-11-28 | 同步教材领域模型 v1.8 及提炼工作台入口 |
 | v0.80 | 2026-12-11 | 以课程与任务为入口，区分原型、第一单元实测与尚待验证范围。 |
+| v0.81 | 2026-12-19 | 指向学习闭环各阶段的实施与验收安排，标明旧试点的证据范围。 |
+| v0.82 | 2026-12-20 | 增加本轮设计基线和评审入口，分开历史工作包与主线进度。 |
+| v0.83 | 2026-12-20 | 按业务问题串联产品规则、工程设计和验收证据，区分前批工作包与本轮进度。 |

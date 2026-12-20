@@ -642,6 +642,347 @@
         "title": "AnalysisReceipt",
         "type": "object"
       },
+      "Anchor": {
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "default": "",
+            "title": "Approval",
+            "type": "string"
+          },
+          "approval_note": {
+            "default": "",
+            "title": "Approval Note",
+            "type": "string"
+          },
+          "attempt": {
+            "default": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "audit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorAudit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Solve"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Card"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Choice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "initial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Choice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "item_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Version"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref_revision": {
+            "default": 0,
+            "title": "Ref Revision",
+            "type": "integer"
+          },
+          "requires_confirmation": {
+            "default": false,
+            "title": "Requires Confirmation",
+            "type": "boolean"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "default": "waiting",
+            "enum": [
+              "waiting",
+              "accepted",
+              "excluded",
+              "review",
+              "rejected",
+              "stale",
+              "confirmation"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "role",
+          "fingerprint"
+        ],
+        "title": "Anchor",
+        "type": "object"
+      },
+      "AnchorAudit": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeProof"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/deermind__product__public__anchors__Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "findings",
+          "issue"
+        ],
+        "title": "AnchorAudit",
+        "type": "object"
+      },
+      "AnchorBoard": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "integer"
+          },
+          "history": {
+            "items": {
+              "type": "string"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "inactive": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inactive",
+            "type": "array"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Anchor"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "seconds": {
+            "default": 0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running",
+              "stopping",
+              "stopped",
+              "finished",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "generation",
+          "state",
+          "rows"
+        ],
+        "title": "AnchorBoard",
+        "type": "object"
+      },
+      "AnchorCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "prepare",
+              "stop",
+              "regenerate",
+              "edit",
+              "reject",
+              "exclude",
+              "replace",
+              "confirm"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Card"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generation": {
+            "minimum": 0.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/JsonUUID"
+          },
+          "response": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Response",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "request_id",
+          "revision",
+          "generation",
+          "action"
+        ],
+        "title": "AnchorCommand",
+        "type": "object"
+      },
       "AnswerCommand": {
         "additionalProperties": false,
         "properties": {
@@ -1009,7 +1350,7 @@
           },
           "findings": {
             "items": {
-              "$ref": "#/components/schemas/Finding"
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__Finding"
             },
             "maxItems": 12,
             "title": "Findings",
@@ -1101,6 +1442,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "derivation_version": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derivation Version"
           },
           "extraction_id": {
             "format": "uuid",
@@ -1262,6 +1615,13 @@
             "title": "Missing Materials",
             "type": "array"
           },
+          "pictures": {
+            "items": {
+              "$ref": "#/components/schemas/ItemPicture"
+            },
+            "title": "Pictures",
+            "type": "array"
+          },
           "solutions": {
             "items": {
               "$ref": "#/components/schemas/WorkedSolution"
@@ -1292,7 +1652,13 @@
             "title": "Source"
           },
           "statement": {
-            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+            "title": "Statement",
+            "type": "string"
+          },
+          "structured": {
+            "default": false,
+            "title": "Structured",
+            "type": "boolean"
           },
           "title": {
             "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
@@ -1388,6 +1754,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/BankStatus"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "$ref": "#/components/schemas/Version"
@@ -1536,6 +1912,16 @@
       "BankUnit": {
         "additionalProperties": false,
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "answer_basis": {
             "anyOf": [
               {
@@ -1545,6 +1931,34 @@
                 "type": "null"
               }
             ]
+          },
+          "answer_origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "textbook",
+                  "system",
+                  "teacher"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Origin"
+          },
+          "depends_on": {
+            "items": {
+              "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "draw": {
+            "default": false,
+            "title": "Draw",
+            "type": "boolean"
           },
           "key": {
             "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1",
@@ -2076,7 +2490,7 @@
           "assessment_requirements": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+                "$ref": "#/components/schemas/DraftAssessment"
               },
               {
                 "type": "null"
@@ -2128,6 +2542,13 @@
             "title": "Prerequisites",
             "type": "array"
           },
+          "related_knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingKnowledge"
+            },
+            "title": "Related Knowledge",
+            "type": "array"
+          },
           "requirements": {
             "items": {
               "$ref": "#/components/schemas/CompletionRequirement"
@@ -2168,6 +2589,133 @@
           "description"
         ],
         "title": "CapabilityTask",
+        "type": "object"
+      },
+      "Card": {
+        "additionalProperties": false,
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "stem": {
+            "maxLength": 4096,
+            "title": "Stem",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Detail"
+          }
+        },
+        "required": [
+          "title",
+          "stem",
+          "parts"
+        ],
+        "title": "Card",
+        "type": "object"
+      },
+      "CardPicture": {
+        "additionalProperties": false,
+        "description": "只含实际裁出的 JPEG 和用途，不含可访问原件的地址。",
+        "properties": {
+          "jpeg": {
+            "maxLength": 160000,
+            "minLength": 16,
+            "pattern": "^/9j/[a-zA-Z0-9+/]+={0,2}$",
+            "title": "Jpeg",
+            "type": "string"
+          },
+          "usage": {
+            "enum": [
+              "required",
+              "optional",
+              "canvas"
+            ],
+            "title": "Usage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jpeg",
+          "usage"
+        ],
+        "title": "CardPicture",
+        "type": "object"
+      },
+      "CardQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "draw": {
+            "default": false,
+            "title": "Draw",
+            "type": "boolean"
+          },
+          "key": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          },
+          "pictures": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CardPicture"
+            },
+            "title": "Pictures",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "prompt"
+        ],
+        "title": "CardQuestion",
+        "type": "object"
+      },
+      "Category": {
+        "enum": [
+          "A",
+          "B",
+          "C"
+        ],
+        "type": "string"
+      },
+      "ChangeProof": {
+        "additionalProperties": false,
+        "properties": {
+          "consequence": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "kind": {
+            "enum": [
+              "representation",
+              "distractor",
+              "input_class"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "test": {
+            "$ref": "#/components/schemas/Detail"
+          }
+        },
+        "required": [
+          "kind",
+          "quote",
+          "test",
+          "consequence"
+        ],
+        "title": "ChangeProof",
         "type": "object"
       },
       "ChapterAssociationCommand": {
@@ -2660,6 +3208,33 @@
         ],
         "type": "string"
       },
+      "Choice": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "try",
+              "exclude",
+              "uncertain"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Category"
+          }
+        },
+        "required": [
+          "role",
+          "decision",
+          "reason"
+        ],
+        "title": "Choice",
+        "type": "object"
+      },
       "ClaimDefinition": {
         "additionalProperties": false,
         "properties": {
@@ -2684,6 +3259,18 @@
             },
             "title": "Criteria",
             "type": "array"
+          },
+          "derivation_version": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derivation Version"
           },
           "description": {
             "$ref": "#/components/schemas/Explanation"
@@ -3591,6 +4178,11 @@
           "course_id": {
             "$ref": "#/components/schemas/JsonUUID"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "deleted": {
             "default": false,
             "title": "Deleted",
@@ -3601,6 +4193,12 @@
           },
           "name": {
             "$ref": "#/components/schemas/Name"
+          },
+          "remark": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Remark",
+            "type": "string"
           },
           "textbook_id": {
             "anyOf": [
@@ -3628,6 +4226,7 @@
           "course_id",
           "domain_id",
           "name",
+          "created_at",
           "textbook_id",
           "textbook_title"
         ],
@@ -4396,9 +4995,6 @@
           "change_note": {
             "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
           },
-          "expected_version": {
-            "$ref": "#/components/schemas/Version"
-          },
           "object_kind": {
             "const": "domain",
             "title": "Object Kind",
@@ -4416,7 +5012,6 @@
           "object_kind",
           "action",
           "object_ref",
-          "expected_version",
           "change_note"
         ],
         "title": "DeleteDomainRequest",
@@ -4580,6 +5175,12 @@
         ],
         "title": "DeleteTaskRequest",
         "type": "object"
+      },
+      "Detail": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
       },
       "DetectionPlanPart": {
         "additionalProperties": false,
@@ -4923,6 +5524,12 @@
           },
           "name": {
             "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          },
+          "remark": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Remark",
+            "type": "string"
           }
         },
         "required": [
@@ -4957,6 +5564,12 @@
           },
           "name": {
             "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          },
+          "remark": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Remark",
+            "type": "string"
           }
         },
         "required": [
@@ -5006,14 +5619,10 @@
           },
           "object_id": {
             "$ref": "#/components/schemas/JsonUuid"
-          },
-          "version": {
-            "$ref": "#/components/schemas/Version"
           }
         },
         "required": [
-          "object_id",
-          "version"
+          "object_id"
         ],
         "title": "DomainRef",
         "type": "object"
@@ -5021,6 +5630,11 @@
       "DomainRow": {
         "additionalProperties": false,
         "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "description": {
             "title": "Description",
             "type": "null"
@@ -5036,6 +5650,10 @@
           "object_ref": {
             "$ref": "#/components/schemas/DomainRef"
           },
+          "remark": {
+            "title": "Remark",
+            "type": "string"
+          },
           "source_event_id": {
             "format": "uuid",
             "title": "Source Event Id",
@@ -5043,6 +5661,8 @@
           }
         },
         "required": [
+          "created_at",
+          "remark",
           "object_ref",
           "name",
           "is_deleted",
@@ -5059,6 +5679,11 @@
           },
           "content_ref": {
             "$ref": "#/components/schemas/DomainContentRef"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
           },
           "gaps": {
             "items": {
@@ -5088,6 +5713,7 @@
           }
         },
         "required": [
+          "created_at",
           "object_ref",
           "content",
           "content_ref",
@@ -5095,6 +5721,42 @@
           "source_event_id"
         ],
         "title": "DomainView",
+        "type": "object"
+      },
+      "DraftAssessment": {
+        "additionalProperties": false,
+        "description": "草稿只表达教学要求。迁移是否启用须由后续基准题裁决决定。",
+        "properties": {
+          "transfer_constraint": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Constraint"
+          },
+          "understanding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnderstandingRequirements"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "understanding",
+          "transfer_constraint"
+        ],
+        "title": "DraftAssessment",
         "type": "object"
       },
       "DraftDefinition": {
@@ -6390,41 +7052,6 @@
         "title": "FileSource",
         "type": "object"
       },
-      "Finding": {
-        "additionalProperties": false,
-        "properties": {
-          "conclusion": {
-            "$ref": "#/components/schemas/ShortText"
-          },
-          "criterion": {
-            "$ref": "#/components/schemas/ShortText"
-          },
-          "definition_locations": {
-            "items": {
-              "$ref": "#/components/schemas/ShortText"
-            },
-            "maxItems": 12,
-            "title": "Definition Locations",
-            "type": "array"
-          },
-          "material_locations": {
-            "items": {
-              "$ref": "#/components/schemas/ShortText"
-            },
-            "maxItems": 12,
-            "title": "Material Locations",
-            "type": "array"
-          }
-        },
-        "required": [
-          "criterion",
-          "conclusion",
-          "material_locations",
-          "definition_locations"
-        ],
-        "title": "Finding",
-        "type": "object"
-      },
       "GeneratedOrigin": {
         "additionalProperties": false,
         "properties": {
@@ -7488,6 +8115,144 @@
         "title": "ItemDecision",
         "type": "object"
       },
+      "ItemPicture": {
+        "additionalProperties": false,
+        "description": "管理端保留原页定位及读图信息，投递时以白名单重新组合。",
+        "properties": {
+          "box": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "description": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          },
+          "jpeg": {
+            "maxLength": 160000,
+            "minLength": 16,
+            "pattern": "^/9j/[a-zA-Z0-9+/]+={0,2}$",
+            "title": "Jpeg",
+            "type": "string"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "unit_key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "enum": [
+              "required",
+              "optional",
+              "canvas"
+            ],
+            "title": "Usage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jpeg",
+          "usage",
+          "page_id",
+          "box",
+          "description"
+        ],
+        "title": "ItemPicture",
+        "type": "object"
+      },
+      "ItemTrace": {
+        "additionalProperties": false,
+        "description": "只返回原始入库及出题依据，不暴露学习空间或学生信息。",
+        "properties": {
+          "aspect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "created_at",
+          "note",
+          "purpose",
+          "task",
+          "aspect",
+          "review"
+        ],
+        "title": "ItemTrace",
+        "type": "object"
+      },
       "ItemUseReview": {
         "additionalProperties": false,
         "properties": {
@@ -7811,6 +8576,79 @@
         "title": "KnowledgeDetail",
         "type": "object"
       },
+      "KnowledgeProgress": {
+        "additionalProperties": false,
+        "description": "只引用本次目标结果中的任务，未测或资料不全时不发布均值。",
+        "properties": {
+          "item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Item Ids",
+            "type": "array"
+          },
+          "knowledge_ref": {
+            "$ref": "#/components/schemas/KnowledgeRef"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "met_count": {
+            "title": "Met Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "retest_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Retest Item Ids",
+            "type": "array"
+          },
+          "selected_count": {
+            "title": "Selected Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "met",
+              "needs_strengthening",
+              "untested",
+              "partial",
+              "unavailable",
+              "pending",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "knowledge_ref",
+          "name",
+          "item_ids",
+          "met_count",
+          "selected_count",
+          "mean",
+          "status",
+          "retest_item_ids"
+        ],
+        "title": "KnowledgeProgress",
+        "type": "object"
+      },
       "KnowledgeRef": {
         "additionalProperties": false,
         "properties": {
@@ -8126,6 +8964,13 @@
             "title": "Prerequisites",
             "type": "array"
           },
+          "related_knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeRef"
+            },
+            "title": "Related Knowledge",
+            "type": "array"
+          },
           "source_nodes": {
             "items": {
               "$ref": "#/components/schemas/JsonUUID"
@@ -8313,15 +9158,11 @@
           },
           "object_id": {
             "$ref": "#/components/schemas/JsonUUID"
-          },
-          "version": {
-            "$ref": "#/components/schemas/Revision"
           }
         },
         "required": [
           "kind",
-          "object_id",
-          "version"
+          "object_id"
         ],
         "title": "MaterialDomainRef",
         "type": "object"
@@ -8739,8 +9580,31 @@
             "title": "Content Revision",
             "type": "integer"
           },
+          "deletion_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletion Block"
+          },
           "deletion_scope_ref": {
             "$ref": "#/components/schemas/Ref"
+          },
+          "imported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported At"
           },
           "next_source_cursor": {
             "anyOf": [
@@ -8756,6 +9620,10 @@
           "revision": {
             "$ref": "#/components/schemas/Revision"
           },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
           "source_revision": {
             "$ref": "#/components/schemas/Revision"
           },
@@ -8768,9 +9636,17 @@
           },
           "textbook": {
             "$ref": "#/components/schemas/TextbookRow"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
           }
         },
         "required": [
+          "imported_at",
+          "source_count",
+          "total_pages",
+          "deletion_block",
           "textbook",
           "revision",
           "source_revision",
@@ -9656,7 +10532,7 @@
           "assessment_requirements": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TaskAssessmentRequirements"
+                "$ref": "#/components/schemas/DraftAssessment"
               },
               {
                 "type": "null"
@@ -9713,6 +10589,13 @@
               "$ref": "#/components/schemas/TeachingDependency"
             },
             "title": "Prerequisites",
+            "type": "array"
+          },
+          "related_knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/TeachingKnowledge"
+            },
+            "title": "Related Knowledge",
             "type": "array"
           },
           "requirements": {
@@ -10094,6 +10977,31 @@
         "title": "ParentBinding",
         "type": "object"
       },
+      "Part": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "basis": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "prompt": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "solution": {
+            "$ref": "#/components/schemas/Detail"
+          }
+        },
+        "required": [
+          "prompt",
+          "answer",
+          "solution",
+          "basis"
+        ],
+        "title": "Part",
+        "type": "object"
+      },
       "PerformanceStandard": {
         "additionalProperties": false,
         "properties": {
@@ -10121,6 +11029,35 @@
           "aspects"
         ],
         "title": "PerformanceStandard",
+        "type": "object"
+      },
+      "PictureRegion": {
+        "additionalProperties": false,
+        "properties": {
+          "box": {
+            "items": {
+              "maximum": 1000.0,
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "page_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          },
+          "tree_id": {
+            "$ref": "#/components/schemas/JsonUuid"
+          }
+        },
+        "required": [
+          "tree_id",
+          "page_id",
+          "box"
+        ],
+        "title": "PictureRegion",
         "type": "object"
       },
       "Position": {
@@ -10395,6 +11332,37 @@
         "title": "PurposeCheck",
         "type": "object"
       },
+      "QuestionCard": {
+        "additionalProperties": false,
+        "properties": {
+          "pictures": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CardPicture"
+            },
+            "title": "Pictures",
+            "type": "array"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/CardQuestion"
+            },
+            "minItems": 1,
+            "title": "Questions",
+            "type": "array"
+          },
+          "stem": {
+            "title": "Stem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stem",
+          "questions"
+        ],
+        "title": "QuestionCard",
+        "type": "object"
+      },
       "Readiness": {
         "enum": [
           "ready",
@@ -10597,6 +11565,24 @@
           "domain_ref"
         ],
         "title": "RegisterMaterialFile",
+        "type": "object"
+      },
+      "RelatedKnowledge": {
+        "additionalProperties": false,
+        "description": "仅用于讲解和学习建议，评价归属由直接考查的知识确定。",
+        "properties": {
+          "knowledge_ref": {
+            "$ref": "#/components/schemas/KnowledgeRef"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
+          }
+        },
+        "required": [
+          "knowledge_ref",
+          "reason"
+        ],
+        "title": "RelatedKnowledge",
         "type": "object"
       },
       "RemoveCriterion": {
@@ -11163,6 +12149,15 @@
         "title": "RichContent",
         "type": "object"
       },
+      "Role": {
+        "enum": [
+          "independent",
+          "A",
+          "B",
+          "C"
+        ],
+        "type": "string"
+      },
       "RuleDefinition": {
         "additionalProperties": false,
         "properties": {
@@ -11417,6 +12412,12 @@
           },
           "name": {
             "$ref": "#/components/schemas/Name"
+          },
+          "remark": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Remark",
+            "type": "string"
           },
           "request_id": {
             "$ref": "#/components/schemas/JsonUUID"
@@ -12147,6 +13148,28 @@
         "title": "SolutionView",
         "type": "object"
       },
+      "Solve": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Detail"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answers",
+          "issue"
+        ],
+        "title": "Solve",
+        "type": "object"
+      },
       "SourceCheck": {
         "additionalProperties": false,
         "description": "教材原页的一项独立观察，以及本版草稿中可复查的对应证据。",
@@ -12388,6 +13411,19 @@
       "SpaceGoalView": {
         "additionalProperties": false,
         "properties": {
+          "calculated_at": {
+            "format": "date-time",
+            "title": "Calculated At",
+            "type": "string"
+          },
+          "composite_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Composite Item Ids",
+            "type": "array"
+          },
           "current": {
             "anyOf": [
               {
@@ -12418,6 +13454,33 @@
             ],
             "title": "Evaluation Processing"
           },
+          "extraction_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Id"
+          },
+          "incomplete_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Incomplete Item Ids",
+            "type": "array"
+          },
+          "knowledge_groups": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeProgress"
+            },
+            "title": "Knowledge Groups",
+            "type": "array"
+          },
           "pending": {
             "title": "Pending",
             "type": "boolean"
@@ -12444,6 +13507,11 @@
           "target_basis_ref",
           "target_title",
           "domain_id",
+          "extraction_id",
+          "calculated_at",
+          "knowledge_groups",
+          "composite_item_ids",
+          "incomplete_item_ids",
           "pending",
           "current"
         ],
@@ -12808,6 +13876,16 @@
         "additionalProperties": false,
         "description": "读取消息时附上这次出示的作答，原始题卡事实仍只包含题面。",
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "part_id": {
             "title": "Part Id",
             "type": "string"
@@ -13222,22 +14300,30 @@
           "transfer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+                "$ref": "#/components/schemas/TransferRequirements"
+              },
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Transfer"
           },
           "understanding": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+                "$ref": "#/components/schemas/UnderstandingRequirements"
+              },
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Understanding"
           }
         },
         "required": [
@@ -13449,6 +14535,13 @@
             "title": "Prerequisites",
             "type": "array"
           },
+          "related_knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedKnowledge"
+            },
+            "title": "Related Knowledge",
+            "type": "array"
+          },
           "requirements": {
             "items": {
               "$ref": "#/components/schemas/CompletionRequirement"
@@ -13578,6 +14671,13 @@
             "title": "Prerequisites",
             "type": "array"
           },
+          "related_knowledge": {
+            "items": {
+              "$ref": "#/components/schemas/RelatedKnowledge"
+            },
+            "title": "Related Knowledge",
+            "type": "array"
+          },
           "requirements": {
             "items": {
               "$ref": "#/components/schemas/CompletionRequirement"
@@ -13704,6 +14804,16 @@
               }
             ]
           },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reference_solutions": {
             "items": {
               "$ref": "#/components/schemas/ReferenceSolution-Input"
@@ -13746,6 +14856,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RichContent-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCard"
               },
               {
                 "type": "null"
@@ -13936,6 +15056,13 @@
           "reason": {
             "$ref": "#/components/schemas/Name"
           },
+          "source_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "title": "Source Nodes",
+            "type": "array"
+          },
           "task_key": {
             "$ref": "#/components/schemas/Name"
           }
@@ -13945,6 +15072,33 @@
           "reason"
         ],
         "title": "TeachingDependency",
+        "type": "object"
+      },
+      "TeachingKnowledge": {
+        "additionalProperties": false,
+        "description": "教学关联需要独立的教学理由和原文，不能成为第二个核心知识。",
+        "properties": {
+          "knowledge_key": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Name"
+          },
+          "source_nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JsonUUID"
+            },
+            "minItems": 1,
+            "title": "Source Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "knowledge_key",
+          "reason",
+          "source_nodes"
+        ],
+        "title": "TeachingKnowledge",
         "type": "object"
       },
       "TeachingMethod": {
@@ -14560,6 +15714,31 @@
         "minLength": 1,
         "type": "string"
       },
+      "TransferRequirements": {
+        "additionalProperties": false,
+        "properties": {
+          "constraint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "constraint"
+        ],
+        "title": "TransferRequirements",
+        "type": "object"
+      },
       "Transition": {
         "additionalProperties": false,
         "properties": {
@@ -14631,6 +15810,28 @@
           "cancelled"
         ],
         "type": "string"
+      },
+      "UnderstandingRequirements": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__2"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/CompletionRequirement"
+            },
+            "minItems": 1,
+            "title": "Requirements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "goal",
+          "requirements"
+        ],
+        "title": "UnderstandingRequirements",
+        "type": "object"
       },
       "UpdateKnowledgeRequest": {
         "additionalProperties": false,
@@ -14932,6 +16133,68 @@
           "origin"
         ],
         "title": "WorkedSolution",
+        "type": "object"
+      },
+      "deermind__product__public__anchors__Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "uncertain"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "verdict",
+          "evidence"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "deermind__spaces__domain__public__Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "conclusion": {
+            "$ref": "#/components/schemas/ShortText"
+          },
+          "criterion": {
+            "$ref": "#/components/schemas/ShortText"
+          },
+          "definition_locations": {
+            "items": {
+              "$ref": "#/components/schemas/ShortText"
+            },
+            "maxItems": 12,
+            "title": "Definition Locations",
+            "type": "array"
+          },
+          "material_locations": {
+            "items": {
+              "$ref": "#/components/schemas/ShortText"
+            },
+            "maxItems": 12,
+            "title": "Material Locations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "criterion",
+          "conclusion",
+          "material_locations",
+          "definition_locations"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "deermind__spaces__domain__public__NonBlank__1": {
@@ -17053,6 +18316,192 @@
         ]
       }
     },
+    "/api/m1/courses/{course_id}/items/crop": {
+      "post": {
+        "operationId": "domain_preview_question_crop",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureRegion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Domain Preview Question Crop",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview Crop",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
     "/api/m1/courses/{course_id}/items/generated-candidates": {
       "get": {
         "operationId": "domain_list_generated_item_candidates",
@@ -17748,6 +19197,372 @@
           }
         },
         "summary": "Read Item",
+        "tags": [
+          "course-item-bank"
+        ]
+      }
+    },
+    "/api/m1/courses/{course_id}/items/{item_id}/parse": {
+      "get": {
+        "operationId": "domain_parse_textbook_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Domain Parse Textbook Status",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Parse Status",
+        "tags": [
+          "course-item-bank"
+        ]
+      },
+      "post": {
+        "description": "只按当前课程与修订发起，返回可追踪的后台执行编号。",
+        "operationId": "domain_parse_textbook_item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Domain Parse Textbook Item",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Parse Item",
         "tags": [
           "course-item-bank"
         ]
@@ -26162,6 +27977,24 @@
           },
           {
             "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -30621,6 +32454,318 @@
           }
         },
         "summary": "Edit",
+        "tags": [
+          "book-editions"
+        ]
+      }
+    },
+    "/api/m1/textbooks/{book}/editions/{edition}/anchors": {
+      "get": {
+        "operationId": "anchor_board",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Book",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "edition",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Edition",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Anchor Board",
+        "tags": [
+          "book-editions"
+        ]
+      },
+      "post": {
+        "operationId": "manage_anchors",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "book",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Book",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "edition",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Edition",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnchorCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Method Not Allowed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Manage Anchors",
         "tags": [
           "book-editions"
         ]

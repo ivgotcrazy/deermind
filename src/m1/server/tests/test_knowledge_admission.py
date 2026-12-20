@@ -18,12 +18,12 @@ from deermind.product.materials.knowledge_admission import (
 from deermind.product.materials.unit_teaching import UnitDraft, UnitPlan, UnitTask, reviewed_draft
 from deermind.product.public.material_editions import (
     ContentNode,
+    DraftAssessment,
     ModelKnowledge,
     ModelTask,
     TeachingDependency,
     TeachingModel,
 )
-from deermind.spaces.domain.public import TaskAssessmentRequirements
 from pydantic import JsonValue
 
 
@@ -161,7 +161,7 @@ class KnowledgeAdmissionTests(unittest.TestCase):
 
     def test_boundary_sample_does_not_cap_generated_knowledge(self) -> None:
         task = UnitTask(
-            assessment_requirements=TaskAssessmentRequirements(understanding=None, transfer=None),
+            assessment_requirements=DraftAssessment(understanding=None, transfer_constraint=None),
             key="t",
             name="解释等分",
             knowledge=self.kc,
@@ -250,6 +250,23 @@ class KnowledgeAdmissionTests(unittest.TestCase):
         self.assertEqual([r.outcome for r in log.decisions], ["include", "merge"])
         self.assertEqual(model.knowledge, [self.kc])
         self.assertEqual(model.tasks[-1].prerequisites[0].task_key, "mastery")
+
+        # 同义知识也可承载两种能力。不能把前置任务改指另一项能力。
+        solving = previous.model_copy(
+            update={"name": "独立建式", "description": "根据数量关系求值"}
+        )
+        distinct, _, _ = finalize(
+            uuid4(),
+            TeachingModel(knowledge=[self.kc, old], tasks=[winner, solving, app]),
+            [],
+            [subjects],
+            [plan],
+            {node_id: "n1"},
+            [batch, batch],
+        )
+        self.assertEqual([t.key for t in distinct.tasks], ["mastery", "previous", "application"])
+        self.assertEqual(distinct.tasks[1].knowledge_key, self.kc.key)
+        self.assertEqual(distinct.tasks[2].prerequisites[0].task_key, "previous")
 
         both_include = JudgmentBatch(
             candidates=[self.yes, self.yes.model_copy(update={"key": old.key})]

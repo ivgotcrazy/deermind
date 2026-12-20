@@ -2,6 +2,7 @@
 
 import json
 import os
+from base64 import b64decode
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
 from uuid import UUID, uuid5
@@ -20,6 +21,7 @@ from deermind.abstractions.task_supply import SuppliedTask
 from deermind.abstractions.waits import WaitCall
 from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_credential, model_profile
+from deermind.bootstrap.question_images import feedback_material, unpack_feedback
 from deermind.bootstrap.student_tools import configure_student_tools
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.system.executions import store
@@ -48,6 +50,7 @@ from deermind.spaces.interaction.turn_requests import WORKFLOW
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
+from pydantic_ai.messages import BinaryContent, UserContent
 from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
@@ -55,8 +58,8 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=27),
-    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=11),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=29),
+    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=12),
     ReplyCandidate,
 )
 
@@ -67,7 +70,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-23",
+        revision="student-conversation-24",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -157,6 +160,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                     "interaction.acknowledge_answer", raw, **STEP_OPTIONS
                 )
                 return context
+            context, images = unpack_feedback(context)
             prompt, refs, tools = reply_materials(context, run.input_ref)
             candidate = await execute_ai_task(
                 self.agent,
@@ -170,6 +174,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                     material_refs=refs,
                     tool_grants=tools,
                 ),
+                user_content=feedback_inputs(prompt, images),
             )
             post_close = False
             mode = json.loads(context.partition("\n本轮输入（JSON）\n")[0]).get("mode")
@@ -188,6 +193,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                 if confirmed:
                     # 帮助上下文已确认，标记为关闭后再生成后续回复。
                     context, post_close = confirmed, True
+                    context, images = unpack_feedback(context)
                     prompt, refs, tools = reply_materials(context, run.input_ref)
                     candidate = await execute_ai_task(
                         self.agent,
@@ -201,6 +207,7 @@ class StudentWorkflow(PydanticAIWorkflow):
                             material_refs=refs,
                             tool_grants=tools,
                         ),
+                        user_content=feedback_inputs(prompt, images),
                     )
             elif workflow.patched("student_prepare_detection") and await self._prepare_detection(
                 raw, str(candidate)
@@ -392,6 +399,16 @@ class StudentWorkflow(PydanticAIWorkflow):
         )
 
 
+def feedback_inputs(prompt: str, images: list[tuple[str, str]]) -> list[UserContent] | None:
+    """仅在存在题图或笔迹时使用多模态输入。"""
+    if not images:
+        return None
+    inputs: list[UserContent] = [prompt]
+    for label, image in images:
+        inputs.extend([label, BinaryContent(data=b64decode(image), media_type="image/jpeg")])
+    return inputs
+
+
 def post_round_reply(candidate: ReplyCandidate) -> ReplyCandidate:
     """检测帮助已结束时，将带教学内容的后续回复归为普通答疑。"""
     if candidate.intent == "detection_help" and candidate.teaching is not None:
@@ -481,9 +498,10 @@ class StudentActivities:
     @activity.defn(name="interaction.student_context")
     async def prepare(self, raw: str) -> str:
         """按固定执行输入建立本轮上下文。"""
-        return await self.service.context_builder.build(
+        context = await self.service.context_builder.build(
             RunInput.model_validate_json(raw), self.fixed_question
         )
+        return feedback_material(context)
 
     @activity.defn(name="interaction.wait_for_mastery")
     async def prepare_mastery(self, raw: str, candidate: str) -> str:
@@ -575,7 +593,10 @@ class StudentActivities:
         ):
             # 非帮助意图，或帮助上下文准备失败。
             return ""
-        return await self.service.context_builder.build(run, self.fixed_question, post_close=True)
+        context = await self.service.context_builder.build(
+            run, self.fixed_question, post_close=True
+        )
+        return feedback_material(context)
 
     @activity.defn(name="interaction.student_review")
     async def review(self, raw: str, context: str, candidate_id: str) -> str:
@@ -677,6 +698,7 @@ class StudentActivities:
                 purpose=request.purpose,
                 task_use_ref=Ref(owner="interaction", type="task_use", id=str(identity)),
                 statement=question.statement,
+                card=question.card,
                 # 仅示范用途附带已解出的解法。
                 worked_solution=(solution or question.answer_basis)
                 if request.purpose == "example"

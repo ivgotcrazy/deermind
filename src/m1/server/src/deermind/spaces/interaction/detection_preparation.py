@@ -7,6 +7,7 @@ from uuid import UUID, uuid5
 
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
+from deermind.abstractions.hashing import digest
 from deermind.abstractions.task_supply import REQUESTED, SuppliedTask
 from deermind.abstractions.waits import WaitCall
 from deermind.foundation.system.executions import store
@@ -31,6 +32,15 @@ class PlanWork(FactModel):
     adoption: UUID
     groups: list[detection_plans.PlanWait]
     gaps: list[str]
+
+
+def visible_question_key(task: TaskInstance) -> str:
+    """仅比较实际出示的题干、小问、作答方式与有序配图，忽略题库编号。"""
+    if task.card:
+        return digest(
+            task.card.model_dump(mode="json", exclude={"questions": {"__all__": {"key"}}})
+        )
+    return digest(task.statement.model_dump(mode="json"))
 
 
 class DetectionPreparation:
@@ -269,6 +279,7 @@ class DetectionPreparation:
             items: list[detection_plans.PlanItem] = []
             gaps = list(prepared.gaps)
             selected: set[str] = set()
+            visible: set[str] = set()
             show_task = (
                 len(
                     {
@@ -292,12 +303,26 @@ class DetectionPreparation:
                     gaps.append(entry.requirement.gap(reason, show_task=show_task))
                     continue
                 instance, supplied, _event = result
-                if instance.task_ref != entry.requirement.task_ref:
+                if instance.task_ref != entry.requirement.task_ref or (
+                    entry.requirement.claim_aspects
+                    and (
+                        supplied.can_assess is not True
+                        or supplied.claim_aspects != entry.requirement.claim_aspects
+                        or [supplied.verified_aspect] != entry.requirement.aspects
+                    )
+                ):
                     # 供题任务与原要求任务不符，记入缺口并跳过。
                     gaps.append(
                         entry.requirement.gap("候选题不符合本任务要求。", show_task=show_task)
                     )
                     continue
+                key = visible_question_key(instance)
+                if key in visible:
+                    gaps.append(
+                        entry.requirement.gap("相同题面已用于本题单。", show_task=show_task)
+                    )
+                    continue
+                visible.add(key)
                 selected.add(supplied.task_instance_ref.id)
                 items.append(
                     detection_plans.PlanItem(

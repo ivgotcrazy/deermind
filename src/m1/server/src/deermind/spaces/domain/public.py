@@ -1,7 +1,7 @@
 """领域管理的公开模型和应用端口。"""
 
 from datetime import datetime
-from typing import Annotated, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol, cast
 from uuid import UUID
 
 from pydantic import (
@@ -19,6 +19,9 @@ from deermind.foundation.system.public.errors import Issue
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.authentication import SessionView
 from deermind.spaces.domain.rich_content import RichContent, SourceRef, invalid, paragraph
+
+if TYPE_CHECKING:
+    from deermind.spaces.domain.item_bank.public import ParsingBank
 
 __all__ = [
     "SAVE_ACTION",
@@ -99,7 +102,6 @@ class DomainIntakeQueries(Protocol):
 class DomainRef(FactModel):
     kind: Literal["domain"] = "domain"
     object_id: JsonUuid
-    version: Version
 
 
 class KnowledgeRef(FactModel):
@@ -119,17 +121,67 @@ class CompletionRequirement(FactModel):
     text: NonBlank
 
 
+class UnderstandingRequirements(FactModel):
+    goal: Annotated[NonBlank, Field(max_length=4096)]
+    requirements: list[CompletionRequirement] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_items(self) -> "UnderstandingRequirements":
+        import re
+
+        ids = {item.id for item in self.requirements}
+        if (
+            len(ids) != len(self.requirements)
+            or any(not re.fullmatch(r"understanding\.[1-9][0-9]*", key) for key in ids)
+            or len({item.text.strip() for item in self.requirements}) != len(ids)
+        ):
+            raise ValueError("理解要求须使用独立编号 understanding.1 等，编号和内容不能重复。")
+        return self
+
+
+class TransferRequirements(FactModel):
+    enabled: bool
+    constraint: Annotated[NonBlank, Field(max_length=4096)] | None
+
+    @model_validator(mode="after")
+    def check_disabled(self) -> "TransferRequirements":
+        if not self.enabled and self.constraint is not None:
+            raise ValueError("关闭迁移时不能同时保留迁移约束。")
+        return self
+
+
 class TaskAssessmentRequirements(FactModel):
     """独立适用于所有任务，保持驱动复测；只有两项专项要求随任务而变化。"""
 
-    understanding: Annotated[NonBlank, Field(max_length=4096)] | None
-    transfer: Annotated[NonBlank, Field(max_length=4096)] | None
+    # 旧版字符串仅用于回读，发布入口要求结构化定义。
+    understanding: UnderstandingRequirements | NonBlank | None
+    transfer: TransferRequirements | NonBlank | None
+
+    def transfer_enabled(self) -> bool:
+        return (
+            self.transfer.enabled
+            if isinstance(self.transfer, TransferRequirements)
+            else self.transfer is not None
+        )
+
+    def understanding_text(self) -> str | None:
+        value = self.understanding
+        if isinstance(value, UnderstandingRequirements):
+            return "；".join([value.goal, *(r.text for r in value.requirements)])
+        return value
+
+    def transfer_text(self) -> str | None:
+        if isinstance(self.transfer, TransferRequirements):
+            if not self.transfer.enabled:
+                return None
+            return self.transfer.constraint or "在本课程范围内改变应用条件，仍满足全部完成要求"
+        return self.transfer
 
     def assessed_aspects(self) -> set[str]:
         codes = {"independent"}
         if self.understanding is not None:
             codes.add("understanding")
-        if self.transfer is not None:
+        if self.transfer_enabled():
             codes.add("transfer")
         return codes
 
@@ -191,6 +243,7 @@ class DomainDefinition(FactModel):
     """拥有名称及可选的说明和覆盖范围。"""
 
     name: NonBlank
+    remark: str = Field(default="", max_length=500)
     coverage: RichContent | None = None
     description: RichContent | None = None
 
@@ -231,6 +284,13 @@ class MethodDependency(FactModel):
     reason: NonBlank
 
 
+class RelatedKnowledge(FactModel):
+    """仅用于讲解和学习建议，评价归属由直接考查的知识确定。"""
+
+    knowledge_ref: KnowledgeRef
+    reason: NonBlank
+
+
 class TaskDefinition(FactModel):
     """可保存未填齐的定义；就绪要求与个人评价独立。"""
 
@@ -238,6 +298,7 @@ class TaskDefinition(FactModel):
     assessment_basis: Literal["methods", "task_requirements"] = "methods"
     task_type: Literal["knowledge", "composite"] | None = None
     knowledge_ref: KnowledgeRef | None = None
+    related_knowledge: list[RelatedKnowledge] = Field(default_factory=list[RelatedKnowledge])
     responsibility: RichContent | None = None
     expected_output: RichContent | None = None
     completion_conditions: RichContent | None = None
@@ -365,7 +426,6 @@ class DeleteDomainRequest(FactModel):
     object_kind: Literal["domain"]
     action: Literal["soft_delete"]
     object_ref: DomainRef
-    expected_version: Version
     change_note: NonBlank
 
 
@@ -527,6 +587,8 @@ class CreateDomainResponse(FactModel):
 
 
 class DomainRow(FactModel):
+    created_at: datetime
+    remark: str
     object_ref: DomainRef
     name: str
     description: None = None
@@ -539,6 +601,7 @@ class DomainList(FactModel):
 
 
 class DomainView(FactModel):
+    created_at: datetime
     object_ref: DomainRef
     content: DomainDefinition
     content_ref: DomainContentRef
@@ -837,7 +900,28 @@ class ReferenceSolution(FactModel):
 
 
 # 题内参考保留对应解法版本和来源，人工维护实例时据此复核归属。
+class CardPicture(FactModel):
+    """只含实际裁出的 JPEG 和用途，不含可访问原件的地址。"""
+
+    jpeg: str = Field(min_length=16, max_length=160000, pattern=r"^/9j/[a-zA-Z0-9+/]+={0,2}$")
+    usage: Literal["required", "optional", "canvas"]
+
+
+class CardQuestion(FactModel):
+    key: NonBlank
+    prompt: str
+    draw: bool = False
+    pictures: list[CardPicture] = []
+
+
+class QuestionCard(FactModel):
+    stem: str
+    questions: list[CardQuestion] = Field(min_length=1)
+    pictures: list[CardPicture] = []
+
+
 class TaskInstance(FactModel):
+    card: QuestionCard | None = Field(default=None, exclude_if=lambda v: v is None)
     title: NonBlank
     task_ref: TaskRef
     statement: RichContent
@@ -948,9 +1032,12 @@ class DomainIntakeActions(Protocol):
 class BookDomainService[Tx](DomainService, Protocol):
     """教材发布与领域成员共用调用方提供的事务。"""
 
+    @property
+    def bank(self) -> "ParsingBank[Tx]": ...
+
     async def collect_textbook_items(
         self, db: Tx, course: UUID, actor: Ref, request: UUID, tree: UUID
-    ) -> None:
+    ) -> list[UUID]:
         """已发布树的投影可见后，在原事务中将原题收入本课程待核对区。"""
         ...
 

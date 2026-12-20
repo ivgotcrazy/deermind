@@ -1,6 +1,7 @@
 """课程检查、版本发布和学习空间采用快照的公开合同。"""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.chapter_associations import ChapterAssociationView
 from deermind.product.public.learning_targets import GoalItem, TargetRef
 from deermind.product.public.materials import RequestId, Revision
+from deermind.spaces.domain.public import KnowledgeRef
 from deermind.spaces.evaluation.public import GoalEvaluation
 from pydantic import Field, JsonValue
 
@@ -208,11 +210,31 @@ class RetestSuggestion(FactModel):
     title: str
 
 
+class KnowledgeProgress(FactModel):
+    """只引用本次目标结果中的任务，未测或资料不全时不发布均值。"""
+
+    knowledge_ref: KnowledgeRef
+    name: str
+    item_ids: list[UUID]
+    met_count: int
+    selected_count: int
+    mean: Decimal | None
+    status: Literal[
+        "met", "needs_strengthening", "untested", "partial", "unavailable", "pending", "failed"
+    ]
+    retest_item_ids: list[UUID]
+
+
 # pending 表示当前依据尚无结果，evaluation_processing 单独反映评价执行进度。
 class SpaceGoalView(FactModel):
     target_basis_ref: Ref
     target_title: str
     domain_id: UUID
+    extraction_id: UUID | None
+    calculated_at: datetime
+    knowledge_groups: list[KnowledgeProgress]
+    composite_item_ids: list[UUID]
+    incomplete_item_ids: list[UUID]
     pending: bool
     current: GoalEvaluation | None
     evaluation_processing: Literal["pending", "failed"] | None = None
@@ -295,6 +317,7 @@ class LearningSpaceService(Protocol):
         *,
         filters: EventFilter | None = None,
         descending: bool = False,
+        offset: int | None = None,
     ) -> dict[str, JsonValue]:
         """调用方先取得该空间的查询权限，续页传回首屏的事件上界。"""
         ...

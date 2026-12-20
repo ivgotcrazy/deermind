@@ -6,6 +6,7 @@
     ".artifacts",
     "tests/deployment/fixtures/check_worker.py",
     "scripts/export-openapi.py",
+    "quality/prompt_lab",
     "tests/migrations"
   ],
   "pythonVersion": "3.12",

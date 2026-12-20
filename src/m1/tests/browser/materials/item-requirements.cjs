@@ -404,13 +404,13 @@ async function run() {
     await editor.getByLabel('题干（学生可见）').fill('画出图示。');
     await editor.getByLabel('备注（选填）').fill('核对新题。');
     assert.equal(await editor.getByText('自动匹配到领域模型版本').count(), 0);
-    await editor.getByRole('button', { name: '保存待核验题目' }).click();
+    await editor.getByRole('button', { name: '保存题目' }).click();
     await page.getByRole('heading', { name: '第二道合成题' }).waitFor();
     const created = page.getByRole('dialog', { name: '第二道合成题' });
     await created.getByRole('button', { name: '修订题目' }).click();
     const revise = page.getByRole('dialog', { name: '修订题目' });
     assert.equal(await revise.getByLabel('单元标识').count(), 0);
-    const saveRevision = revise.getByRole('button', { name: '保存新版本' });
+    const saveRevision = revise.getByRole('button', { name: '保存修订' });
     assert(await saveRevision.isDisabled());
     await revise.getByRole('button', { name: '拆成多个小问' }).click();
     assert(await saveRevision.isDisabled());
@@ -491,7 +491,7 @@ async function run() {
     await choice.getByText('作答需要原图', { exact: true }).click();
     await revision.getByText(/本问作答需要图表/).waitFor();
     await choice.getByText('仅供对照原文', { exact: true }).click();
-    await revision.getByRole('button', { name: '保存新版本' }).click();
+    await revision.getByRole('button', { name: '保存修订' }).click();
     await revision.waitFor({ state: 'hidden' });
     await sourced.getByRole('button', { name: '通过核验', disabled: false }).waitFor();
     const updated = items.find((i) => i.item_id === 'source-transcription');

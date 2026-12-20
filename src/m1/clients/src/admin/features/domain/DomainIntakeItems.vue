@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 分页读取领域待入库条目，操作组件报告保存成功后重新读取列表。
-import { ElButton, ElTable, ElTableColumn } from 'element-plus';
+import PagedTable from '../PagedTable.vue';
+import { ElButton, ElTableColumn } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { components } from '../../../../../contracts/generated/http/schema';
 import { get } from '../../../shared/api/http';
@@ -12,24 +13,28 @@ type IntakeView = components['schemas']['IntakeView'];
 const { domainId, session } = defineProps<{ domainId: string; session: DomainSession }>();
 const lifecycle = new AbortController();
 const items = ref<IntakeView[]>();
-const cursor = ref<string | null>(null);
 const error = ref('');
 const loading = ref(false);
 const labels = { kc: '知识成分', task_instance: '题目', reference: '题内参考' };
 
-async function load(next?: string) {
+async function load() {
   if (loading.value) return;
   loading.value = true;
   error.value = '';
   try {
-    const page = await get('/api/m1/domains/{domain_id}/intake-items', {
-      session,
-      signal: lifecycle.signal,
-      params: { domain_id: domainId },
-      query: { cursor: next },
-    });
-    items.value = next ? [...(items.value ?? []), ...page.items] : page.items;
-    cursor.value = page.next_cursor;
+    const found: IntakeView[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await get('/api/m1/domains/{domain_id}/intake-items', {
+        session,
+        signal: lifecycle.signal,
+        params: { domain_id: domainId },
+        query: { cursor },
+      });
+      found.push(...page.items);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    items.value = found;
   } catch (cause) {
     if (!lifecycle.signal.aborted)
       error.value = cause instanceof Error ? cause.message : '暂时无法读取待入库内容。';
@@ -51,7 +56,7 @@ onBeforeUnmount(() => lifecycle.abort());
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">正在读取待入库内容…</p>
     <p v-else-if="items && !items.length">暂无待入库内容。</p>
-    <ElTable
+    <PagedTable
       v-if="items?.length"
       class="admin-list-table intake-table"
       :data="items"
@@ -84,8 +89,7 @@ onBeforeUnmount(() => lifecycle.abort());
                 :session="session"
               />
             </DomainIntakeActions></div></template></ElTableColumn
-    ></ElTable>
-    <ElButton v-if="cursor" :disabled="loading" @click="load(cursor)"> 加载更多 </ElButton>
+    ></PagedTable>
   </section>
 </template>
 

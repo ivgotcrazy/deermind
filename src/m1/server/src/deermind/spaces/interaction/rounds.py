@@ -316,6 +316,7 @@ class DetectionRounds:
                     purpose="detection",
                     task_use_ref=task_ref,
                     statement=task.statement,
+                    card=task.card,
                 )
             ],
             source_input_ref=input_id,
@@ -333,6 +334,7 @@ class DetectionRounds:
             adoption_ref=UUID(adoption.id),
             purpose="detection",
             method_conditions={
+                **({"question_card": task.card.model_dump(mode="json")} if task.card else {}),
                 **selected.requirement.model_dump(mode="json"),
                 **task_facts.assessment_conditions(
                     task.task_ref,

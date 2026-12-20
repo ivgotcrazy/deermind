@@ -69,7 +69,8 @@ function compose() {
       node_ids: nodes.map((n) => n.node_id),
       page_ids: [...new Set(nodes.flatMap((n) => n.covered_page_ids))],
     },
-    units: [{ key: 'whole', prompt: '', answer_basis: null }],
+    structured: false,
+    units: [{ key: 'whole', prompt: '', draw: false, answer_basis: null }],
     missing_materials: face.value.some((n) =>
       ['diagram', 'image', 'chart', 'table'].includes(n.node_kind),
     )

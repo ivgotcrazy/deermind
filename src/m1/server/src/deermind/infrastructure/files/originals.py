@@ -142,3 +142,45 @@ def render_original_page(source: BinaryIO, media_type: str, file_page: int) -> b
                 image.thumbnail((limit, limit))
                 image.convert("RGB").save(output, "JPEG", quality=92)
         return output.getvalue()
+
+
+def question_crop(data: bytes, box: list[int]) -> bytes:
+    """只重新编码题图像素，不能把带答案的整页交给浏览器裁切。"""
+    with Image.open(BytesIO(data)) as page:
+        x, y, r, b = box
+        if not (0 <= x < r <= 1000 and 0 <= y < b <= 1000) or (r - x) * (b - y) > 800000:
+            return b""
+        w, h = page.size
+        with page.crop(
+            (x * w // 1000, y * h // 1000, (r * w + 999) // 1000, (b * h + 999) // 1000)
+        ) as part:
+            for size in (960, 640, 400):
+                part.thumbnail((size, size))
+                with BytesIO() as out:
+                    part.convert("RGB").save(out, "JPEG", quality=93)
+                    if out.tell() <= 110000:
+                        return out.getvalue()
+    return b""
+
+
+def marked_question(base: bytes, strokes: str) -> bytes:
+    """按题卡归一坐标还原笔迹，模型直接核对作答后的底图。"""
+    if base:
+        with Image.open(BytesIO(base)) as source:
+            canvas = source.convert("RGB")
+    else:
+        canvas = Image.new("RGB", (800, 400), "white")
+    with canvas, BytesIO() as out:
+        w, h = canvas.size
+        draw = ImageDraw.Draw(canvas)
+        for stroke in strokes.split(";"):
+            points: list[tuple[float, float]] = []
+            for pair in stroke.split():
+                x, y = map(int, pair.split(","))
+                if not (0 <= x <= 999 and 0 <= y <= 999):
+                    raise ValueError("作图坐标越界")
+                points.append((x * (w - 1) / 999, y * (h - 1) / 999))
+            if len(points) >= 2:
+                draw.line(points, fill="#087360", width=max(2, w // 220))
+        canvas.save(out, "JPEG", quality=94)
+        return out.getvalue()

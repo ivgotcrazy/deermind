@@ -61,7 +61,7 @@ class OpenAIProxyTransport(httpx2.AsyncHTTPTransport):
 
 
 def provider_model(profile: ModelProfile, key: str) -> Model[Any]:
-    """SDK不自行重试；连接10秒、请求90秒，上层还会收紧到工作剩余时间。"""
+    """SDK 不自行重试。每次请求按该用途的超时和工作剩余时间覆盖默认值。"""
     proxy = os.environ.get("M1_OPENAI_PROXY_URL") if profile.base_url == OPENAI_ENDPOINT else None
     client = AsyncOpenAI(
         api_key=key,
@@ -199,21 +199,31 @@ class ControlledModel(Model[None]):
                 # 凭据缺失，禁止回退旧密钥或换用其他模型。
                 raise AIRejected("configuration_unavailable")
             model = self.factory(handle.binding.profile, key)
-            remaining = await self.calls.remaining(handle)
+            profile = handle.binding.profile
+            timeout = min(self.request_timeout, await self.calls.remaining(handle))
+            if profile.thinking != "high":
+                timeout = min(timeout, 160)
             settings: ModelSettings = {
                 "max_tokens": handle.budget.max_output_tokens,
                 "parallel_tool_calls": False,
-                "timeout": min(self.request_timeout, remaining),
+                "timeout": timeout,
             }
-            profile = handle.binding.profile
             if profile.temperature is not None:
                 settings["temperature"] = profile.temperature
             if profile.base_url == OPENAI_ENDPOINT:
                 settings["extra_body"] = {"store": False}
+            elif profile.thinking == "high":
+                # SDK 会把通用上限改名为 max_completion_tokens，DeepSeek 需要 max_tokens。
+                del settings["max_tokens"]
+                settings["extra_body"] = {
+                    "thinking": {"type": "enabled"},
+                    "reasoning_effort": "high",
+                    "max_tokens": handle.budget.max_output_tokens,
+                }
             elif profile.thinking == "disabled":
                 settings["extra_body"] = {"thinking": {"type": "disabled"}}
             async with (
-                asyncio.timeout(min(self.request_timeout, remaining)),
+                asyncio.timeout(timeout),
                 AsyncExitStack() as stack,
             ):
                 # 注入OpenAI客户端由本层创建；Provider不负责关闭外部传入的客户端。

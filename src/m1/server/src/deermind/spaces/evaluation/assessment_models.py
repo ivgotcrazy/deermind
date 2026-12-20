@@ -1,6 +1,7 @@
 """核对并发布某一教材提炼版本下整套任务的评价定义。"""
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from deermind.abstractions.encoding import canonical_json
@@ -19,7 +20,14 @@ from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.public.errors import RequestError
-from deermind.spaces.domain.public import SolutionRef, TaskAssessmentRequirements, TaskRef
+from deermind.spaces.domain.public import (
+    SolutionRef,
+    TaskAssessmentRequirements,
+    TaskDefinition,
+    TaskRef,
+    TransferRequirements,
+    UnderstandingRequirements,
+)
 from deermind.spaces.evaluation import definition_facts as facts
 from deermind.spaces.evaluation.public import (
     STANDARD_ASPECTS,
@@ -28,6 +36,7 @@ from deermind.spaces.evaluation.public import (
     AssessmentModel,
     ClaimDefinition,
     ClaimRef,
+    EvidenceRule,
     ExecutionCriterion,
     MethodDefinition,
     PerformanceStandard,
@@ -177,8 +186,97 @@ def task_standards(
     return by_task
 
 
+def derive_model(extraction: UUID, tasks: Mapping[TaskRef, TaskDefinition]) -> AssessmentModel:
+    """只根据本版任务派生，复用章节不会增加判据或评价方面。"""
+    claims: list[TaskStandard] = []
+    for ref, task in tasks.items():
+        profile = task.assessment_requirements
+        if (
+            profile is None
+            or not isinstance(profile.transfer, TransferRequirements)
+            or isinstance(profile.understanding, str)
+            or not task.requirements
+            or not task.responsibility
+            or len({item.id for item in task.requirements}) != len(task.requirements)
+            or len({item.text.strip() for item in task.requirements}) != len(task.requirements)
+            or any(
+                not item.id.startswith("R") or not item.id[1:].isdigit()
+                for item in task.requirements
+            )
+        ):
+            raise RequestError(
+                422, "incomplete", f"请核对《{task.name}》的完成要求、理解与迁移设置。"
+            )
+        description = task.responsibility.model_dump(mode="json")["blocks"][0]["payload"]["spans"][
+            0
+        ]["text"]
+        rules = [EvidenceRule(aspect="independent", evidence="无实质帮助，独立满足全部完成要求。")]
+        if profile.understanding:
+            rules.append(EvidenceRule(aspect="understanding", evidence=profile.understanding.goal))
+        if profile.transfer.enabled:
+            rules.append(
+                EvidenceRule(
+                    aspect="transfer",
+                    evidence=profile.transfer_text() or "在变化条件下满足全部完成要求",
+                )
+            )
+        claims.append(
+            TaskStandard(
+                task_id=ref.object_id,
+                title=task.name,
+                description=description,
+                performance=PerformanceStandard(
+                    pass_description="；".join(item.text for item in task.requirements),
+                    fail_description="有一项必备要求明确未满足。",
+                    unknown_description="没有明确未满足的要求，但证据不足以判定全部满足。",
+                    aspects=rules,
+                ),
+            )
+        )
+    return AssessmentModel(
+        model_id=uuid5(extraction, "assessment:1"),
+        extraction_id=extraction,
+        name="随领域模型发布的任务判据",
+        number=1,
+        revision=1,
+        derivation_version=1,
+        status="published",
+        created_at=datetime.now(UTC),
+        claims=claims,
+    )
+
+
+async def derive_and_publish(
+    db: AsyncConnection,
+    events: EventStore,
+    files: FactAttachments,
+    actor: Ref,
+    request: UUID,
+    domain: UUID,
+    extraction: UUID,
+    tasks: dict[TaskRef, TaskDefinition],
+) -> None:
+    """沿用领域发布的事务、操作者和请求。"""
+    model = derive_model(extraction, tasks)
+    expected = {ref: task.assessment_requirements for ref, task in tasks.items()}
+    await store_model(db, events, files, actor, request, model)
+    await publish_claims(db, events, files, model, actor, request, domain, expected, tasks)
+    await require_members(
+        db,
+        extraction,
+        model.model_id,
+        set(
+            ClaimRef(claim_id=uuid5(model.model_id, str(ref.object_id)), revision=1)
+            for ref in tasks
+        ),
+    )
+
+
 def definitions(
-    model: AssessmentModel, domain: UUID, expected: Mapping[TaskRef, TaskAssessmentBasis]
+    model: AssessmentModel,
+    domain: UUID,
+    expected: Mapping[TaskRef, TaskAssessmentBasis],
+    tasks: Mapping[TaskRef, TaskDefinition] | None = None,
 ) -> list[tuple[ClaimRef, ClaimDefinition]]:
     """按所选提炼版核对任务、方法和评价方面的覆盖，再生成固定版本的 Claim。"""
     by_task = task_standards(model.claims, expected)
@@ -214,6 +312,41 @@ def definitions(
                 or (method and codes != STANDARD_ASPECTS.keys())
             ):
                 raise RequestError(422, "incomplete", f"《{standard.title}》的评价方面重复或缺失。")
+            if model.derivation_version == 1:
+                if tasks is None or not isinstance(methods, TaskAssessmentRequirements):
+                    raise RequestError(422, "incomplete", "缺少派生判据所需的任务定义。")
+                groups = {"completion": tasks[task].requirements}
+                if isinstance(methods.understanding, UnderstandingRequirements):
+                    groups["understanding"] = methods.understanding.requirements
+                for group, rows in groups.items():
+                    for row in rows:
+                        criteria.append(
+                            ExecutionCriterion(
+                                criterion_id=uuid5(claim_id, row.id),
+                                title=("理解要求 " if group == "understanding" else "完成要求 ")
+                                + row.id,
+                                required_inputs=["本次完整题面、正式作答和帮助记录"],
+                                judgement_basis=row.text,
+                                pass_description=row.text,
+                                fail_description="已要求并可作答，提交内容明确违反或遗漏本条要求。",
+                                unknown_description="缺少判断本条所需的题面、作答或可读材料。",
+                            )
+                        )
+                for a in rule.aspects:
+                    active = groups[
+                        "understanding" if a.aspect == "understanding" else "completion"
+                    ]
+                    task_rules.append(
+                        AspectRule(
+                            aspect_code=a.aspect,
+                            criterion_ids=[uuid5(claim_id, r.id) for r in active],
+                            judgement_basis=a.evidence,
+                            evidence_requirements=[a.evidence],
+                            condition_schema={"type": "object", "additionalProperties": False},
+                            default_values={},
+                        )
+                    )
+                continue
             cid = uuid5(claim_id, str(method.object_id) if method else "task")
             criteria.append(
                 ExecutionCriterion(
@@ -230,7 +363,7 @@ def definitions(
             for a in rule.aspects:
                 criterion_ids = [cid] if isinstance(methods, TaskAssessmentRequirements) else []
                 if isinstance(methods, TaskAssessmentRequirements) and a.aspect == "understanding":
-                    assert methods.understanding
+                    assert isinstance(methods.understanding, str)
                     understanding_id = uuid5(claim_id, "task:understanding")
                     criteria.append(
                         ExecutionCriterion(
@@ -266,6 +399,7 @@ def definitions(
             (
                 ClaimRef(claim_id=claim_id, revision=1),
                 ClaimDefinition(
+                    derivation_version=model.derivation_version,
                     domain_id=domain,
                     task_ref=task,
                     title=standard.title,
@@ -293,9 +427,10 @@ async def publish_claims(
     request: UUID,
     domain: UUID,
     expected: Mapping[TaskRef, TaskAssessmentBasis],
+    tasks: Mapping[TaskRef, TaskDefinition] | None = None,
 ) -> None:
     """在调用方事务中追加每个 Claim 的事实并更新投影，任一失败均由调用方回滚。"""
-    for ref, definition in definitions(model, domain, expected):
+    for ref, definition in definitions(model, domain, expected, tasks):
         version = facts.ClaimVersion(
             model_id=model.model_id,
             claim_id=ref.claim_id,
@@ -352,7 +487,7 @@ async def require_members(
         text(
             "SELECT c.claim_id,c.head_revision FROM evaluation.assessment_model m "
             "JOIN evaluation.claim c USING(model_id) WHERE m.extraction_id=:extraction AND "
-            "m.model_id=:model AND m.status='published'"
+            "m.model_id=:model AND m.status='published' AND m.derivation_version=1"
         ),
         {"extraction": extraction, "model": model},
     )

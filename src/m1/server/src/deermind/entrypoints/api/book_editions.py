@@ -6,6 +6,7 @@ from deermind.entrypoints.api.courses import reader
 from deermind.entrypoints.api.errors import ERRORS
 from deermind.entrypoints.api.materials import material_admin
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.public.anchors import AnchorBoard, AnchorCommand
 from deermind.product.public.catalog import CourseRow, GuideRow, SaveCourse, SaveGuide
 from deermind.product.public.material_editions import (
     BookPage,
@@ -148,3 +149,19 @@ async def student_page(
 ) -> Response:
     fixed = await student_book(request, response, space_id)
     return await page_image(request, fixed.tree.pages, page_id)
+
+
+@router.get(BOOK + "/{edition}/anchors", operation_id="anchor_board")
+async def anchor_board(
+    request: Request, response: Response, book: UUID, edition: UUID
+) -> AnchorBoard:
+    session = await material_admin(request, response)
+    return await request.app.state.material_assistant.anchors.board(session, book, edition)
+
+
+@router.post(BOOK + "/{edition}/anchors", operation_id="manage_anchors")
+async def manage_anchors(
+    request: Request, response: Response, book: UUID, edition: UUID, body: AnchorCommand
+) -> None:
+    session = await material_admin(request, response, writing=True)
+    await request.app.state.material_assistant.anchors.command(session, book, edition, body)

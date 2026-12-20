@@ -35,11 +35,13 @@ from deermind.product.public.material_editions import (
     EditionCommand,
     NodeKind,
     TeachingDependency,
+    TeachingKnowledge,
     TeachingModel,
     TeachingReview,
 )
 from deermind.spaces.domain.definitions import DomainDefinitions
 from deermind.spaces.domain.public import BankTaskAssignment, CompletionRequirement
+from deermind.spaces.domain.relationships import references, validate_teaching_members
 from pydantic import JsonValue
 
 
@@ -331,6 +333,89 @@ class DraftSourcesTest(unittest.TestCase):
         return assemble_teaching_draft(
             self.edition, [self.batch.model_copy(update={"tasks": [task]})], self.nodes
         )
+
+    def test_shared_core_preserves_both_tasks_without_duplicate_warning(self) -> None:
+        """同一知识的两个独立表现都应留在发布目录，复用不增加核心数量。"""
+        source = self.nodes[1].node_id
+        batch = PairedTeachingBatch.model_validate(
+            {
+                "knowledge": [
+                    {
+                        "key": "k",
+                        "name": "份数",
+                        "meaning": "总量除以每份量",
+                        "applicability": "同单位",
+                    }
+                ],
+                "tasks": [
+                    {
+                        **self.batch.tasks[0].model_dump(),
+                        "task_type": "knowledge",
+                        "knowledge_key": "k",
+                        "key": key,
+                        "name": name,
+                        "description": name,
+                        "source_nodes": [source],
+                        "assessment_requirements": {
+                            "understanding": None,
+                            "transfer_constraint": None,
+                        },
+                    }
+                    for key, name in (("explain", "解释份数"), ("solve", "求出份数"))
+                ],
+                "gaps": [],
+            }
+        )
+        model, reviews = assemble_teaching_draft(self.edition, [batch], self.nodes)
+        self.assertFalse(reviews)
+        entries, members, _ = build_teaching(self.edition, model, self.nodes)
+        self.assertEqual(len(members), 3)
+        self.assertEqual(entries[0].knowledge, entries[1].knowledge)
+        self.assertNotEqual(entries[0].task_ref, entries[1].task_ref)
+        validate_teaching_members(members)
+        with self.assertRaisesRegex(RequestError, "本版"):
+            validate_teaching_members(members[1:])
+        teaching = TeachingKnowledge(knowledge_key="k", reason="课堂示范", source_nodes=[source])
+        related = self.batch.tasks[0].model_copy(
+            update={"key": "apply", "source_nodes": [source], "related_knowledge": [teaching]}
+        )
+        merged = TeachingModel.model_validate(
+            {"knowledge": model.knowledge, "tasks": [*model.tasks, related.model_dump()]}
+        )
+        catalog, published, _ = build_teaching(self.edition, merged, self.nodes)
+        validate_teaching_members(published)
+        self.assertFalse(catalog[-1].knowledge)
+        self.assertEqual(catalog[-1].related_knowledge, catalog[0].knowledge)
+        self.assertEqual([r.kind for r in references(published[-1][1])], ["task_related_knowledge"])
+        with self.assertRaisesRegex(RequestError, "知识任务"):
+            validate_teaching_members([published[0], published[-1]])
+        for bad in (
+            [teaching, teaching],
+            [teaching.model_copy(update={"knowledge_key": "unknown"})],
+            [teaching.model_copy(update={"source_nodes": [uuid4()]})],
+        ):
+            changed = merged.tasks[-1].model_copy(update={"related_knowledge": bad})
+            with self.assertRaises(RequestError):
+                build_teaching(
+                    self.edition,
+                    merged.model_copy(update={"tasks": [*model.tasks, changed]}),
+                    self.nodes,
+                )
+        with self.assertRaisesRegex(RequestError, "直接考查"):
+            validate_model(
+                model.model_copy(
+                    update={
+                        "tasks": [
+                            model.tasks[0].model_copy(update={"related_knowledge": [teaching]})
+                        ]
+                    }
+                ),
+                self.nodes,
+            )
+
+        validate_model(model.model_copy(update={"tasks": model.tasks[:1]}), self.nodes)
+        with self.assertRaisesRegex(RequestError, "知识任务"):
+            validate_model(model.model_copy(update={"tasks": []}), self.nodes)
 
     def test_valid_nested_sources_and_duplicates(self) -> None:
         _, exercise, solution, _ = self.nodes

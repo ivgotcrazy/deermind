@@ -1,14 +1,7 @@
 <script setup lang="ts">
 // 管理各类活动的教学指引，已发布指引的修改另存为同系列的新版本。
-import {
-  ElMessageBox,
-  ElButton,
-  ElDialog,
-  ElInput,
-  ElTag,
-  ElTable,
-  ElTableColumn,
-} from 'element-plus';
+import PagedTable from '../PagedTable.vue';
+import { ElMessageBox, ElButton, ElDialog, ElInput, ElTag, ElTableColumn } from 'element-plus';
 import { computed, ref } from 'vue';
 import type { DomainSession } from '../domain/api';
 import { get, post } from '../../../shared/api/http';
@@ -151,7 +144,6 @@ async function remove(row: Guide) {
 
 <template>
   <section class="admin-editor guides" aria-label="交互活动">
-    <nav class="admin-crumb" aria-label="面包屑"><span aria-current="page">交互活动</span></nav>
     <p v-if="failure && !opened" role="alert">{{ failure }}</p>
     <nav class="editor-tabs" aria-label="活动类型">
       <ElButton
@@ -172,10 +164,11 @@ async function remove(row: Guide) {
         <ElButton type="primary" @click="show(undefined, true)">新建 Prompt</ElButton>
       </header>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <ElTable
+      <PagedTable
         v-if="rows.length"
         class="admin-list-table"
         :aria-label="label + ' Prompt 列表'"
+        :filter-key="kind"
         :data="rows"
         row-key="id"
       >
@@ -210,7 +203,7 @@ async function remove(row: Guide) {
               </ElButton>
             </div></template
           ></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
       <p v-else class="editor-empty">还没有{{ label }} Prompt。</p>
     </section>

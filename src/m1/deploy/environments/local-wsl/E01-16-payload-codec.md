@@ -10,7 +10,7 @@
 
 载荷保存在现有共享文件区。文件登记复用 `runtime.file_objects` 的 `sdk_payload` 类别与 `FileReceived`。历史中的引用包含格式版本、文件标识、大小和 SHA-256。读取时核验登记与内容后还原原载荷。小载荷及早期内联历史沿 SDK 原格式读取。
 
-Worker 和 API 容器的 `deermind-probe run` 通过 `bootstrap/temporal.py` 装配同一个转换器。技术故障由公共执行链处理，材料分批仍由调用方负责。[基础设施设计 §2.6](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#26-temporal载荷外置)
+Worker 和 API 容器的 `deermind-probe run` 通过 `bootstrap/temporal.py` 装配同一个转换器。技术故障由公共执行链处理，材料分批仍由调用方负责。[基础设施设计 §2.6](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#26-temporal载荷外置)
 
 ## 2. 复核与证据
 

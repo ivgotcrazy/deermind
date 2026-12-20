@@ -50,8 +50,25 @@ class Match(FactModel):
     crop_reading: str = Field(default="", max_length=400)
 
 
-class PageComparison(FactModel):
+class LegacyPageComparison(FactModel):
     matches: list[Match] = Field(max_length=120)
+
+
+class FigureAdjustment(FactModel):
+    """仅当原页清单误含装饰时，复核才可提议缩小参考范围。"""
+
+    item: int = Field(ge=1)
+    node: str
+    box: list[int] = Field(min_length=4, max_length=4)
+    omitted: str = Field(max_length=100)
+    reason: str = Field(max_length=240)
+    quote: str = Field(max_length=500)
+
+
+class PageComparison(LegacyPageComparison):
+    adjustments: list[FigureAdjustment] = Field(
+        default_factory=list[FigureAdjustment], max_length=100
+    )
 
 
 class ClipReading(FactModel):
@@ -113,6 +130,34 @@ def proof_node(match: Match, node: OutlineItem, indexed: dict[str, OutlineItem])
         if child and child.parent == node.key and keys <= question_family(child, indexed):
             return child
     return node
+
+
+def verified_adjustment(
+    fixes: list[FigureAdjustment],
+    original: list[int],
+    observation: SourceObservation,
+    node: str,
+    readings: CropReadings | None,
+) -> FigureAdjustment | None:
+    """复核不得只凭题干或自己的判断缩框，需同一节点的独立裁图读数作证。"""
+    if len(fixes) != 1 or readings is None:
+        return None
+    fix = fixes[0]
+    clips = [r for r in readings.items if r.node == node]
+    if fix.node != node or len(clips) != 1 or clips[0].cut_off.strip():
+        return None
+    left, top, right, bottom = fix.box
+    if not (
+        original[0] <= left < right <= original[2]
+        and original[1] <= top < bottom <= original[3]
+        and fix.box != original
+        and fix.reason.strip()
+        and fix.omitted.strip()
+        and includes_literal(clips[0].visible, fix.quote)
+        and all(includes_literal(clips[0].visible, v) for v in observation.literals)
+    ):
+        return None
+    return fix
 
 
 def compare_page(
@@ -258,6 +303,8 @@ def compare_page(
                         or not visible.strip()
                     ):
                         status = "unchecked"
+                    elif clip and clip.cut_off.strip():
+                        status = "unchecked"
                     elif "气泡" in observation.location and any(
                         not includes_literal(visible, value) for value in observation.literals
                     ):
@@ -344,6 +391,14 @@ def compare_page(
                             "原图范围未定位，请对照原页确认裁图是否完整。",
                         )
                     else:
+                        fixes = [f for f in comparison.adjustments if f.item == idx]
+                        fix = verified_adjustment(fixes, original, observation, node.key, readings)
+                        if fix:
+                            original = fix.box
+                            reason = fix.reason.rstrip("。")
+                            evidence = f"排除{fix.omitted}。{reason}。裁图可见「{fix.quote}」。"
+                        elif fixes:
+                            status, evidence = "unchecked", "参考范围的修正缺少可靠的裁图依据。"
                         left, top, right, bottom = node.source_box
                         # 留出原页定位的轻微偏差；明显少一段的连续图必须提示管理员。
                         if (
@@ -355,6 +410,14 @@ def compare_page(
                             status, evidence = (
                                 "unchecked",
                                 "现有裁图可能截断原图，请对照所标位置核对图的边缘及标注。",
+                            )
+                        clip = clips.get(node.key)
+                        if clip and clip.cut_off.strip():
+                            status, evidence = "unchecked", clip.cut_off
+                        if status == "unchecked":
+                            instruction = (
+                                "对照虚线范围，检查蓝框内的教学信息是否完整。"
+                                "仅缺装饰时可保留原内容。"
                             )
                 coloring = re.search(
                     r"(?:其中|只有|仅)[\d一二两三四五六七八九十]+份(?:涂色|着色)", node.text

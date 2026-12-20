@@ -25,6 +25,7 @@ def _same_assessment(old: ModelTask, new: ModelTask) -> bool:
         "insufficient_example",
         "task_type",
         "knowledge_key",
+        "assessment_requirements",
     }
     return old.model_dump(include=fields) == new.model_dump(include=fields) and {
         r.id: r.text for r in old.requirements

@@ -1,65 +1,60 @@
 # M1 工程设计
 
-> **版本**：v0.121<br>
-> **状态**：课程评价设计已同步，实际覆盖见实施计划，本批待评审<br>
+> **版本** v0.129<br>
+> **状态** 第一单元合稿已评审，供题和判读抽样待评审。正式草稿与学生端尚未贯通。<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-12<br>
-> **修订说明**：登记 Prompt 编写与升版规范、AI 底座兼容规则和第一单元对照。<br>
+> **更新日期** 2026-12-20<br>
+> **修订说明**：按架构、模块、底座、实施、规范和工具重组导航，保留操作与事件索引。<br>
 
-E01-16 的配置、范围及复核见[载荷交付记录](../../../../src/m1/deploy/environments/local-wsl/E01-16-payload-codec.md)，进度见[实施计划](Delivery_Plan.md)。
-
-工程设计把M1产品规则落实为实现方案。[实施计划](Delivery_Plan.md)保留E01—E07里程碑，并逐项列出可验证的小增量；依赖、交付物、场景、预期和进度集中维护。每项验证通过后单独提交用户评审，评审通过才标完成。事件合同、容量候选及源码/OpenAPI设计继续作为输入。目录见[源码组织](Source_Organization.md)，公开字段见[API与消息总册](API_and_Message_Design.md)，物理定义见数据库分册；[模型接线](../../../../src/m1/deploy/environments/local-wsl/E01-15-ai.md)记录受控调用、授权与验证；[执行恢复实施记录](../../../../src/m1/deploy/environments/local-wsl/E01-13-execution.md)记录派发、停止、恢复及真实故障验证；[事件交接](../../../../src/m1/deploy/environments/local-wsl/E01-12-event-delivery.md)记录原子发布安排、订阅收据、失败及重送验证；[收据交付](../../../../src/m1/deploy/environments/local-wsl/E01-11-request-receipts.md)记录原请求补读、统一错误、客户端恢复及验证；[账号交付](../../../../src/m1/deploy/environments/local-wsl/E01-10-account-usage.md)记录管理命令、首次确认及恢复验证；[登录交付](../../../../src/m1/deploy/environments/local-wsl/E01-09-auth.md)记录认证、浏览器隔离及部署验证；[账号重建交付](../../../../src/m1/deploy/environments/local-wsl/E01-08-rebuild.md)记录维护命令、读取与回归；[查询交付](../../../../src/m1/deploy/environments/local-wsl/E01-07-reads.md)记录首版验证；[文件交付](../../../../src/m1/deploy/environments/local-wsl/E01-06-files.md)记录字节保存、附件及引用校验；[原子保存交付](../../../../src/m1/deploy/environments/local-wsl/E01-05-facts.md)记录首个事实、投影、收据闭环；[迁移交付](../../../../src/m1/deploy/environments/local-wsl/E01-04-database.md)记录首批结构、命令和验证；[应用交付说明](../../../../src/m1/deploy/environments/local-wsl/E01-03-application.md)记录骨架、构建、测试和限制，业务功能仍按后续增量实现。
-
-§5 记录原有 AI Operation 及其兼容职责，§7 给出普通操作。课程版以模块实际入口和[接口分册](API_and_Message_Design.md)为准。教材处理依次核对原页、逐项判断 KC 与 Task，最后对照原文和单元提纲复核教学覆盖。结果查询、学习目标整选检查和到期概率计算由程序执行。
-
-正式前端采用 Vue 3、TypeScript 和 Vite。学生端使用 shadcn-vue 和 Tailwind CSS，管理端使用 Element Plus。两个入口共享生成的 HTTP 合同。
-
-编码、脚本及配置统一遵循[编程规范](Coding_Standard.md)，通过`src/m1/scripts/check.sh`及`test.sh`检查。工具检查后仍逐文件review可读性和失败边界。
-
-输入与版本见 §2。本批按[决定 §140](../../DECISIONS.md#m1-course-assessment)修订。逐文件版本、覆盖结论和待整改项分别见[文档自查](../validation/Documentation_Review.md)和[实现差异](../validation/Design_Implementation_Gaps.md)。
-
-统一日志格式、字段说明及正常／异常示例见[公共运行§6.1](System_Foundation_Design.md#61-必记日志与存储)。当前实现及限制以各增量交付记录为准。
+从[系统总体设计](System_Design.md)了解两端、业务模块与共用底座怎样协作。从[实施与交付计划 §1.13](Delivery_Plan.md#m1-roadmap)查本轮进度、验证证据和下一项验收。业务规则见[产品设计](../design/README.md)。
 
 ## 1. 文档分工
 
-[数据库总册](Database_Design.md)维护分库总览和公共存储规则；`database/`分册是表、字段、物理约束、索引和关系图的唯一维护位置。[API与消息总册](API_and_Message_Design.md)及`contracts/`维护公开接口和消息字段；模块文档维护业务对象语义、读写流程、内部端口和事务边界。内部端口在分册只索引，不重复字段；物理表也只引用数据库分册。
+### 本轮实施与验收
 
-详细设计按实现责任组织；模块说明输入输出的业务含义、处理和异常，传输格式由接口分册维护，物理存储引用数据字典。文件划分不决定进程数或部署服务数。
-
-| 文档 | 职责与独立成文的理由 |
+| 要解决的问题 | 维护位置 |
 | --- | --- |
-| [Prompt 编写与升版规范](Prompt_Standard.md) | 用途、共享规则、固定版本、组合与对照回归 |
-| [编程规范](Coding_Standard.md) | 通用、前后端、脚本、配置、日志及测试写法；维护检查与例外门槛，不重复模块设计 |
-| [后端注释规范](Comment_Conventions.md) | 后端新增与修改代码的注释判断、实例及验收，另列存量排查安排 |
-| [系统总体设计](System_Design.md) | 给出系统分层、模块与进程关系、跨模块协作和技术选择；为详细设计提供共同结构 |
-| [产品业务设计](Product_Application_Design.md) | 账号、教材与教材助手、目标定义、学习空间；明确产品条件怎样传入核心模型 |
-| [领域空间设计](Domain_Space_Design.md) | 课程内的 Task、KC、先修、题目与解法，按需供题和用题核验 |
-| [交互空间设计](Interaction_Space_Design.md) | 活动配置与执行、学习助手、检测轮、主动任务及评价协作；集中说明活动怎样推进 |
-| [评估空间设计](Evaluation_Space_Design.md) | Claim、Evidence、Belief、数值核心及目标结果；一处读懂完整评价处理 |
-| [AI 底座设计](AI_Foundation_Design.md) | 模型调用、工具执行与通用材料处理；取材、上下文组装和记忆逻辑由所属Operation维护 |
-| [公共运行机制设计](System_Foundation_Design.md) | 接入、路由、派发、运行保障、事件与回传；AI与普通后台任务共用，业务流程归所属模块 |
-| [客户端工程设计](Client_Design.md) | 学生与管理员网页的组件、状态、接口、内容渲染、恢复及浏览器验收 |
-| [基础设施与部署设计](Infrastructure_and_Deployment_Design.md) | 存储、外部服务适配、启动、配置、观测、部署与维护 |
+| 教材怎样变成可发布的课程，学生作答怎样进入评价 | [联合实施设计](implementation/Joint_Implementation_Design.md)维护跨模块依赖、发布事务和联合验收。第 9 节将业务阶段对应到工程批次 |
+| 学生怎样开始、继续学习，怎样作答、检测和恢复 | [学生交互实施](implementation/student_interaction/Student_Interaction_Implementation.md)维护流程和验收。配套分册分别列出[接口与消息](implementation/student_interaction/Student_Interaction_Contracts.md)、[数据与数据库](implementation/student_interaction/Student_Interaction_Data.md)、[AI 执行与 Prompt](implementation/student_interaction/Student_Interaction_AI.md)的拟议变更 |
+| 哪些规则改变了工程要求 | 从[领域模型提炼](../design/model/Domain_Model_Extraction.md#engineering)、[基准题](../design/items/Independent_Anchor_Items.md)、[交互活动](../design/interaction/Interaction_Activities.md)和[检索场景](../design/Retrieval_Scenarios.md)查业务依据。[设计基线审查](../validation/Design_Baseline_Review.md)列出与现有实现的差异 |
+| 怎样复查模型输入、原始响应和判断结果 | [Prompt Lab](tools/Prompt_Lab.md)记录离线实验、回放设计及验证范围。[工具说明](../../../../src/m1/quality/prompt_lab/README.md)维护命令用法。正式教学独立运行 |
 
-[源码与工程资产组织](Source_Organization.md)维护完整目录、依赖、测试和部署资产；[API与消息设计](API_and_Message_Design.md)及其七份分册维护接口合同。这些是九份设计的专题分册，不增加系统模块；源码分册不重复模块处理逻辑。
+### 架构、模块与共用底座
 
-AI 底座和公共运行机制同属共用底座。各 Space 分别描述自己的定义与运行对象；Domain 题目实例不混入学生作答。Evolution 后置，在总体设计说明边界，不建立空的 M1 实现文档。
+| 目录 | 分册与职责 |
+| --- | --- |
+| `architecture/` | [源码组织](architecture/Source_Organization.md)维护代码依赖、测试和工程资产。[基础设施与部署](architecture/Infrastructure_and_Deployment_Design.md)维护外部服务、启动、配置、观测与维护 |
+| `modules/` | [产品业务](modules/Product_Application_Design.md)管理身份、教材、目标和学习空间。[客户端](modules/Client_Design.md)维护学生端与管理端的页面状态、渲染和恢复 |
+| `modules/` | [领域空间](modules/Domain_Space_Design.md)维护课程定义、题库和用题核验。[交互空间](modules/Interaction_Space_Design.md)组织教学、检测和主动任务。[评估空间](modules/Evaluation_Space_Design.md)判定证据、更新掌握度和目标结果 |
+| `foundations/` | [公共运行](foundations/System_Foundation_Design.md)负责接入、事件、派发与恢复，[§6.1](foundations/System_Foundation_Design.md#61-必记日志与存储)给出日志示例。[AI 底座](foundations/AI_Foundation_Design.md)管理模型与工具执行。[检索底座](foundations/Retrieval_Foundation_Design.md)维护派生索引、编码和候选检索 |
 
-[实施与交付计划](Delivery_Plan.md)安排设计确认后的工作依赖、技术验证和交付，不属于上述九份设计。不新建交付报告占位；有实际交付后再记录结果。
+### 接口、存储与工程规范
 
-事件传输和正文分开维护：[事件消息](contracts/Event_Messages.md)定义信封与逐类型动作字段；[事件正文](contracts/Event_Facts.md)定义完整内容、投影及来源闭包。字段字典仍在数据库分册，不复制到各业务模块。
+| 入口 | 查什么 |
+| --- | --- |
+| [API 与消息总册](API_and_Message_Design.md)及 [contracts/](contracts/) | 公开请求、响应与运行协议。[事件消息](contracts/Event_Messages.md)定义信封和动作字段，[事件正文](contracts/Event_Facts.md)定义完整事实及来源。已接入的 HTTP 接口按[生成的 OpenAPI](../../../../src/m1/contracts/generated/http/openapi.json)和处理入口核实 |
+| [数据库总册](Database_Design.md)及 [database/](database/) | 分库、存储规则和数据字典。表、字段、物理约束、索引与关系图由数据库分册维护，业务含义与事务边界由所属模块维护 |
+| `standards/` | [编程规范](standards/Coding_Standard.md)与[后端注释规范](standards/Comment_Conventions.md)用于编码和审阅。[Prompt 规范](standards/Prompt_Standard.md)与[复核规则规范](standards/Review_Rule_Standard.md)用于设计、升版和样例验收 |
+
+查前批实现时，按下文 §5–7 定位 AI Operation、跨模块事件和普通处理，再按[实施计划](Delivery_Plan.md)中的 E01–E07 编号核对[环境与交付记录](../../../../src/m1/deploy/environments/local-wsl/README.md)。新版流程通过业务验收后再同步既有设计分册。
+
+快速查阅前批索引　[AI Operation](#5-m1-operation总目录) · [跨模块事件](#6-跨模块事件目录) · [普通业务处理](#7-普通业务处理目录)。
+
+正式前端采用 Vue 3、TypeScript 和 Vite。学生端使用 shadcn-vue 和 Tailwind CSS，管理端使用 Element Plus。两个入口共享生成的 HTTP 合同。
+
+编码、脚本及配置统一遵循[编程规范](standards/Coding_Standard.md)，通过`src/m1/scripts/check.sh`及`test.sh`检查。工具检查后仍逐文件review可读性和失败边界。
 
 ## 2. 设计输入与历史参考
 
-| 当前产品输入 | 版本与作用 |
+| 前批基线输入 | 当时版本与作用（链接定位当前修订） |
 | --- | --- |
 | [PRD](../PRD.md) | v0.33 · M1 业务需求及验收范围 |
 | [内容与模型规格](../design/Content_and_Model_Reference.md) | v0.34 · 课程版本、单题评价、实时概率及保持 |
-| [交互规格](../design/Interaction_Design.md)及[原型](../prototype/README.md) | 交互 v0.32 · 两端课程流程。原型按历史试验查阅 |
+| [交互规格](../design/interaction/Interaction_Design.md)及[原型](../prototype/README.md) | 交互 v0.32 · 两端课程流程。原型按历史试验查阅 |
 | [验证计划](../validation/Validation_Plan.md) | v0.12 · 逐项验收、样本边界和效果验证 |
 
-教材内容、领域模型、评估标准及目标的发布链见[工作台专题](../design/Material_Content_and_Learning_Map.md)。旧方法字段、实例归类、静态配题和独立保持判据仅按历史适用范围解读。技术标识可继续出现于接口或迁移。当前业务是否接受某种写入须看服务端规则。
+前批教材内容、领域模型、评估标准及目标的发布链见[工作台专题](../design/model/Material_Content_and_Learning_Map.md)。旧方法字段、实例归类、静态配题和独立保持判据仅按历史适用范围解读。技术标识可继续出现于接口或迁移。当前业务是否接受某种写入须看服务端规则。
 
 分层依据见[已确认方向](../../DECISIONS.md#31-m1系统设计首轮实现草案)；领域与评价语义分别参考[Domain v1.8](../../../concept-design/DeerMind_Domain_Space_Design_v1.8.md)、[Evaluation v1.11](../../../concept-design/DeerMind_Evaluation_Space_Design_v1.11.md)，AI 执行边界参考[AI Native 原则](../../../top/DeerMind_AI_Native_Architecture_Principles_v0.7.md)。具体 M1 规则以产品输入和后续已确认决定为准。
 
@@ -67,25 +62,27 @@ AI 底座和公共运行机制同属共用底座。各 Space 分别描述自己�
 
 ## 3. 本轮必须承接的实现与复测要求
 
-下表是产品规则到新设计位置的索引。字段、算法和异常在责任文档中展开，不在此另写一套合同。
+下表是前批产品规则与工程设计的对应索引。本轮变更按[联合实施设计](implementation/Joint_Implementation_Design.md)和[基线审查](../validation/Design_Baseline_Review.md)核对。字段、算法和异常在责任文档中展开，不在此另写一套合同。
 
 | 产品输入 | 主要设计位置 | 需要写出的工程内容 |
 | --- | --- | --- |
-| PRD R01、R17：身份与必要确认 | [产品业务](Product_Application_Design.md)、[公共运行](System_Foundation_Design.md) | 预置账号、简单登录、固定两角色及必要确认；本人空间隔离与后台授权，不建设完整权限平台 |
-| R02–03 教材 | [产品业务](Product_Application_Design.md)、[AI 底座](AI_Foundation_Design.md) | 原件和版本、结构化解析、独立核对、树内修订及发布收题 |
-| R04 模型 | [Domain](Domain_Space_Design.md)、[产品业务](Product_Application_Design.md) | KC 与任务准入、来源、配对、任务依赖和发布隔离 |
-| R05、R08、R10 标准与选用 | [Evaluation](Evaluation_Space_Design.md)、[产品业务](Product_Application_Design.md) | 整套标准、完整任务、配置冻结、空间按发布版本选用 |
-| R06、R11–13、R16：活动与检测 | [Interaction](Interaction_Space_Design.md)、[客户端](Client_Design.md) | 四类配置及活动森林、busy与停止、整条回复、先关轮再帮助、正式提供事实及恢复 |
-| R07：题目准备与运行供题 | [Domain](Domain_Space_Design.md)、[Interaction](Interaction_Space_Design.md) | 题库版本独立核验。按用途、方面及接触记录检索和检查，生成题当次采用后自动登记待核验 |
-| R14、内容§4.16–4.21：Evidence、概率与目标 | [Evaluation](Evaluation_Space_Design.md) | 证据资格与防重、启用方面同刻均值、目标结果和衰减后的复测需要 |
-| 事件唯一事实源（登记§96） | [事件正文](contracts/Event_Facts.md)、[公共运行§2](System_Foundation_Design.md#2-全局事件的追加与查询)、[数据库](Database_Design.md) | 完整事实、生产者共同事务投影、订阅和历史接续、无副作用重建；消息和结果不能是独立事实源 |
-| R09、R14、交互§3：运行及依据追溯 | [Evaluation](Evaluation_Space_Design.md)、[公共运行](System_Foundation_Design.md)、[产品业务](Product_Application_Design.md) | 原始事件、派生依据和结果的授权查询；事件只追加 |
-| R15 主动任务 | [互动](Interaction_Space_Design.md)、[产品业务](Product_Application_Design.md) | 对照通用 E06 计划及已接入的到期查询，核查暂缓和指定方面复测 |
-| R18、验证§1–3：AI 与质量 | [总体§6.6](System_Design.md#66-已确认的读取工具与越权边界)、[AI 底座](AI_Foundation_Design.md)、[公共运行](System_Foundation_Design.md#5-授权执行与访问隔离)、[实施计划](Delivery_Plan.md) | Operation选材、工具及业务校验，底座通用授权与越权拦截；识别、失败和成本沿基础设施设计；确定性、接线、交互及语义验证分开 |
+| PRD R01、R17：身份与必要确认 | [产品业务](modules/Product_Application_Design.md)、[公共运行](foundations/System_Foundation_Design.md) | 预置账号、简单登录、固定两角色及必要确认；本人空间隔离与后台授权，不建设完整权限平台 |
+| R02–03 教材 | [产品业务](modules/Product_Application_Design.md)、[AI 底座](foundations/AI_Foundation_Design.md) | 原件和版本、结构化解析、独立核对、树内修订及发布收题 |
+| R04 模型 | [Domain](modules/Domain_Space_Design.md)、[产品业务](modules/Product_Application_Design.md) | KC 与任务准入、来源、配对、任务依赖和发布隔离 |
+| R05、R08、R10 标准与选用 | [Evaluation](modules/Evaluation_Space_Design.md)、[产品业务](modules/Product_Application_Design.md) | 整套标准、完整任务、配置冻结、空间按发布版本选用 |
+| R06、R11–13、R16：活动与检测 | [Interaction](modules/Interaction_Space_Design.md)、[客户端](modules/Client_Design.md) | 四类配置及活动森林、busy与停止、整条回复、先关轮再帮助、正式提供事实及恢复 |
+| R07：题目准备与运行供题 | [Domain](modules/Domain_Space_Design.md)、[Interaction](modules/Interaction_Space_Design.md) | 题库版本独立核验。按用途、方面及接触记录检索和检查，生成题当次采用后自动登记待核验 |
+| R14、内容§4.16–4.21：Evidence、概率与目标 | [Evaluation](modules/Evaluation_Space_Design.md) | 证据资格与防重、启用方面同刻均值、目标结果和衰减后的复测需要 |
+| 事件唯一事实源（登记§96） | [事件正文](contracts/Event_Facts.md)、[公共运行§2](foundations/System_Foundation_Design.md#2-全局事件的追加与查询)、[数据库](Database_Design.md) | 完整事实、生产者共同事务投影、订阅和历史接续、无副作用重建；消息和结果不能是独立事实源 |
+| R09、R14、交互§3：运行及依据追溯 | [Evaluation](modules/Evaluation_Space_Design.md)、[公共运行](foundations/System_Foundation_Design.md)、[产品业务](modules/Product_Application_Design.md) | 原始事件、派生依据和结果的授权查询；事件只追加 |
+| R15 主动任务 | [互动](modules/Interaction_Space_Design.md)、[产品业务](modules/Product_Application_Design.md) | 对照通用 E06 计划及已接入的到期查询，核查暂缓和指定方面复测 |
+| R18、验证§1–3：AI 与质量 | [总体§6.6](System_Design.md#66-已确认的读取工具与越权边界)、[AI 底座](foundations/AI_Foundation_Design.md)、[公共运行](foundations/System_Foundation_Design.md#5-授权执行与访问隔离)、[实施计划](Delivery_Plan.md) | Operation选材、工具及业务校验，底座通用授权与越权拦截；识别、失败和成本沿基础设施设计；确定性、接线、交互及语义验证分开 |
 
 整册教材建模是 M1 交付范围，以第一单元“分数除法”验证当前课程流程，保留“增加四分之一”作为讲解示例。R19／A18的学习用时功能整体后置，不再分派M1工程章节。Evolution、错误评价纠正、历史重算和跨版本演进按现有决定后置，正常失败重试、事件时间、保持及主动任务时间条件仍需设计。
 
 ## 4. 推进与审阅
+
+以下保留 E01–E07 的设计和审阅安排，当前阶段按[交付计划](Delivery_Plan.md#m1-roadmap)推进。
 
 [总体主流程](System_Design.md#4-主流程的跨模块协作)、[已确认选择](System_Design.md#721-已确认的总体选择)和[收口检查](System_Design.md#722-总体收口检查)作为模块设计输入，不在此复制技术选型和确认状态。详细设计按模块展开对象、处理、接口和存储；具体模型、量化验收及跨模块机制未决仍由原责任文档承接，不能在编码时无记录地决定。
 
@@ -99,9 +96,11 @@ AI 底座和公共运行机制同属共用底座。各 Space 分别描述自己�
 
 E01—E07 继续表达已确认的实现顺序，见[原决定](../../DECISIONS.md#27-m1主流程简化与工程实施顺序)；设计文档交叉推进，不按九本文件逐本写完。每轮说明实际交付、当前未决和下一步，不把目录稿算作方案完成。
 
-下一步先审阅[小增量与进度规则](Delivery_Plan.md#12-小增量的执行与进度规则)，再按[计划§3](Delivery_Plan.md#3-待确认清单)接收E01-01所需配置。事件共同验收见[计划§4.2](Delivery_Plan.md#42-各增量必须覆盖的场景)；各功能随所属小增量验证，不延至整阶段评审。
+前批 E01 先审阅[小增量与进度规则](Delivery_Plan.md#12-小增量的执行与进度规则)，再按[计划§3](Delivery_Plan.md#3-待确认清单)接收E01-01所需配置。事件共同验收见[计划§4.2](Delivery_Plan.md#42-各增量必须覆盖的场景)；各功能随所属小增量验证，不延至整阶段评审。
 
 ## 5. M1 Operation总目录
+
+本节及 §6–7 供定位前批工程机制。提纲和逐项判断是原有流程。本轮按[提炼工程大纲](../design/model/Domain_Model_Extraction.md#engineering)核实正式接入范围。
 
 **Operation封装一项AI业务能力。** 它由所属业务模块或Space组织上下文、模型与工具调用、业务步骤及结果校验。普通查询、保存、活动控制和确定性计算通过API或消息处理，不因多步骤、异步执行或使用Temporal而成为Operation。
 
@@ -111,36 +110,36 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 
 | Operation | AI业务能力 | 合同位置 |
 | --- | --- | --- |
-| `product.converse_material_assistant` | 教材内容及原页核对、模型草稿与教学依据。旧教材对话沿原业务身份追溯 | [§3.4](Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错) |
+| `product.converse_material_assistant` | 教材内容及原页核对、模型草稿与教学依据。旧教材对话沿原业务身份追溯 | [§3.4](modules/Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错) |
 
 ### 5.2 Domain
 
 | Operation | AI业务能力 | 合同位置 |
 | --- | --- | --- |
-| `domain.extract_template` | 历史入口 · 定义提取：从具体题目或解法抽取Task／Solution候选（沿用技术标识） | [§3.2](Domain_Space_Design.md#32-domainextract_template) |
-| `domain.supply_task` | 智能供题：按用途选题，不足时生成、核验并保存新题 | [§5.2](Domain_Space_Design.md#52-domainsupply_task) |
-| `domain.classify_instance` | 历史入口 · 实例归类：判断具体题目或解法是否符合所选Task／Solution，给出依据和缺口 | [Domain§5.3](Domain_Space_Design.md#53-domainclassify_instance) |
+| `domain.extract_template` | 历史入口 · 定义提取：从具体题目或解法抽取Task／Solution候选（沿用技术标识） | [§3.2](modules/Domain_Space_Design.md#32-domainextract_template) |
+| `domain.supply_task` | 智能供题：按用途选题，不足时生成、核验并保存新题 | [§5.2](modules/Domain_Space_Design.md#52-domainsupply_task) |
+| `domain.classify_instance` | 历史入口 · 实例归类：判断具体题目或解法是否符合所选Task／Solution，给出依据和缺口 | [Domain§5.3](modules/Domain_Space_Design.md#53-domainclassify_instance) |
 
 ### 5.3 Interaction
 
 | Operation | AI业务能力 | 合同位置 |
 | --- | --- | --- |
-| `interaction.handle_input` | 学习交流：理解输入，组织讲解、答疑及当题反馈，提出合法活动动作 | [§3.3](Interaction_Space_Design.md#33-handle_input处理一次学生交流) |
-| `interaction.prepare_detection` | 检测准备：结合目标与已有表现提出题单安排，取得可用题并说明覆盖 | [§4.1](Interaction_Space_Design.md#41-prepare_detection准备本次检测) |
-| `interaction.check_proactive_task` | 通用主动任务规划。当前课程复测由目标查询派生 | [§5.1](Interaction_Space_Design.md#51-check_proactive_task核对主动任务) |
+| `interaction.handle_input` | 学习交流：理解输入，组织讲解、答疑及当题反馈，提出合法活动动作 | [§3.3](modules/Interaction_Space_Design.md#33-handle_input处理一次学生交流) |
+| `interaction.prepare_detection` | 检测准备：结合目标与已有表现提出题单安排，取得可用题并说明覆盖 | [§4.1](modules/Interaction_Space_Design.md#41-prepare_detection准备本次检测) |
+| `interaction.check_proactive_task` | 通用主动任务规划。当前课程复测由目标查询派生 | [§5.1](modules/Interaction_Space_Design.md#51-check_proactive_task核对主动任务) |
 
 ### 5.4 Evaluation
 
 | Operation | AI业务能力 | 合同位置 |
 | --- | --- | --- |
-| `evaluation.evaluate_submission` | 按实际作答和指定任务方面判据提出证据，程序核对资格并更新 | [§2](Evaluation_Space_Design.md#2-原始事实到evidence) |
-| `evaluation.apply_learning_opportunity` | 教学机会及旧预测记录。新 Task 不因讲解本身变更掌握概率 | [§3](Evaluation_Space_Design.md#3-belief分项与数值更新) |
+| `evaluation.evaluate_submission` | 按实际作答和指定任务方面判据提出证据，程序核对资格并更新 | [§2](modules/Evaluation_Space_Design.md#2-原始事实到evidence) |
+| `evaluation.apply_learning_opportunity` | 教学机会及旧预测记录。新 Task 不因讲解本身变更掌握概率 | [§3](modules/Evaluation_Space_Design.md#3-belief分项与数值更新) |
 
 ### 5.5 目录与执行框架的对应
 
 <a id="55-覆盖与底座接口"></a>
 
-上方仅列AI能力；普通查询、保存、控制和确定性处理见[§7独立目录](#7-普通业务处理目录)。与Worker的逐项映射见[公共运行§3.3.1](System_Foundation_Design.md#331-入口与worker注册对应)；共享队列不增加AI能力或改变普通入口分类。
+上方仅列AI能力；普通查询、保存、控制和确定性处理见[§7独立目录](#7-普通业务处理目录)。与Worker的逐项映射见[公共运行§3.3.1](foundations/System_Foundation_Design.md#331-入口与worker注册对应)；共享队列不增加AI能力或改变普通入口分类。
 
 - 普通入口直接处理；需要AI能力时才安排对应Operation，不先运行万能Agent再决定是否需要AI。
 - 聊天内检测准备复用prepare_detection实现，沿handle_input原Execution；独立检测入口可直接派发prepare_detection，不新增Operation。
@@ -149,7 +148,7 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 - `reassess_target`是确定性消息处理，不调用LLM、不创建AI OperationRun；作答解释内部的目标计算复用同一函数，不另建任务。
 - 公共结果、等待、订阅、授权和回传服务于两类处理。结果生产方可以是ai_operation或handler，均绑定Execution及有效attempt；同步API收据不伪造后台执行。键与发布约束见公共运行§1.1—1.2。
 
-调用方及资源边界见[总体§6.6.1](System_Design.md#661-最小调用授权矩阵)。评价原文读取见[Interaction§2.3](Interaction_Space_Design.md#23-评价原文的授权读取边界)，通过内部只读适配器承接答题区、聊天及附件，不新增AI Operation。新增AI能力或普通公开入口均须更新相应目录和所属合同；[§3](#3-本轮必须承接的实现与复测要求)继续承接产品规则覆盖。
+调用方及资源边界见[总体§6.6.1](System_Design.md#661-最小调用授权矩阵)。评价原文读取见[Interaction§2.3](modules/Interaction_Space_Design.md#23-评价原文的授权读取边界)，通过内部只读适配器承接答题区、聊天及附件，不新增AI Operation。新增AI能力或普通公开入口均须更新相应目录和所属合同；[§3](#3-本轮必须承接的实现与复测要求)继续承接产品规则覆盖。
 
 ## 6. 跨模块事件目录
 
@@ -163,50 +162,50 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 
 | 事件或事实 | 何时产生／生产方 | 使用方与用途 | 关联事实与唯一合同位置 |
 | --- | --- | --- | --- |
-| `DomainIntakeRequested` | 产品业务提交已采用的知识、题目或解法 | Domain普通消息处理`receive_intake` | 导入、章节、已采用候选及所选内容；[产品业务§3.6](Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)、[Domain§2.2](Domain_Space_Design.md#22-domainreceive_intake) |
-| `DomainIntakeReceived` | Domain整批接收并保存待入库组 | Product读取intake_receipt，outcome=received；不表示已入库 | 原提交事件、处理组和接收结果；[Domain§2.2](Domain_Space_Design.md#22-domainreceive_intake) |
+| `DomainIntakeRequested` | 产品业务提交已采用的知识、题目或解法 | Domain普通消息处理`receive_intake` | 导入、章节、已采用候选及所选内容；[产品业务§3.6](modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)、[Domain§2.2](modules/Domain_Space_Design.md#22-domainreceive_intake) |
+| `DomainIntakeReceived` | Domain整批接收并保存待入库组 | Product读取intake_receipt，outcome=received；不表示已入库 | 原提交事件、处理组和接收结果；[Domain§2.2](modules/Domain_Space_Design.md#22-domainreceive_intake) |
 | `DomainIntakeRejected` | Domain确认来源失效或父题缺失等业务原因，整批拒收 | Product读取intake_receipt，outcome=rejected，结束等待并展示原因；技术故障不发此事件 | 原提交事件、候选及原因；同上。重复投递读取原决定，补齐后须明确提交新请求 |
-| `MaterialCandidatesAdopted` | 产品业务采用教材修正候选 | Domain核对受影响待办的来源是否仍有效；不改已入库定义 | 导入、采用内容及替代关系；[产品业务§3.5](Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)、[Domain§2](Domain_Space_Design.md#2-定义维护与教材内容入库) |
-| `MaterialImportDeleted` | 产品业务删除未完成导入 | Domain标记相应未入库来源失效，保留已入库内容 | 导入及受影响来源；[产品业务§3.3](Product_Application_Design.md#33-productdelete_material_import删除未完成导入)、[Domain§2](Domain_Space_Design.md#2-定义维护与教材内容入库) |
-| `LearningTargetApplied` | Product在新空间首次采用时产生；旧采用变化的事实仍保留 | Evaluation普通处理reassess_target，只重新对照已有状态 | scope_id（学习空间）、adoption_ref、application_ref、target_basis_ref；[Product§6.1](Product_Application_Design.md#61-写入事件与跨模块交接)、[Evaluation§4](Evaluation_Space_Design.md#4-学习目标达成计算) |
-| `LearningSpaceEntered` | Product接受学生实际进入；同请求一次，重连／查询除外 | Interaction的check_proactive_task；不自动开测、不触发评价 | 空间及进入时采用引用、request_ref；[Product§5.1](Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)、[Interaction§5.1](Interaction_Space_Design.md#51-check_proactive_task核对主动任务) |
-| `ActivityChanged` | Interaction保存活动及路径修订 | 普通接入核对固定修订，仅结束事实触发check_proactive_task；其他变化只供查询，不能直接加分 | 活动、修订、父子返回位置及来源；[Interaction§2.5](Interaction_Space_Design.md#25-活动运行与返回)、[§5.3](Interaction_Space_Design.md#53-主动任务的依据和生命周期) |
-| `TaskSupplyRequested` | Interaction形成例题、练习或检测供题要求 | Domain触发`supply_task`，统一筛选及补足题目 | 当前活动、Task、Claim 方面、用途、条件和接触事实；[Interaction§3.11](Interaction_Space_Design.md#311-讲解例题与形成性练习的供题)、[§4.1](Interaction_Space_Design.md#41-prepare_detection准备本次检测)、[Domain§5.2](Domain_Space_Design.md#52-domainsupply_task) |
-| `DomainTaskSupplyCompleted` | Domain完成供题处理并保存批次；可有未满足项 | Interaction读取批次并复核使用条件，不自动开测 | 原供题事件、批次、实例及未满足项；[Domain§5.2](Domain_Space_Design.md#52-domainsupply_task) |
-| `AnswerSubmitted` | Interaction接受实际作答并固定当时条件 | Evaluation触发`evaluate_submission`；不等当题判题 | 本次题目使用、作答、活动／轮及内容引用，当时目标／教材采用依据与存在时的题单引用；[Interaction§4.2](Interaction_Space_Design.md#42-submit_answer提交实际作答)、[Evaluation§2](Evaluation_Space_Design.md#2-原始事实到evidence) |
-| `TeachingOpportunityClosed` | Interaction收束服务端正式提供的教学段，不等显示回执 | Evaluation触发`apply_learning_opportunity`，再判断资格 | 机会身份、正式内容、目的、收束及采用引用；[Interaction§3.7](Interaction_Space_Design.md#37-帮助与教学机会的服务端事实)、[Evaluation§3](Evaluation_Space_Design.md#3-belief分项与数值更新) |
-| `BeliefEvaluationCompleted` | Evaluation提交一批Evidence及更新／未更新结果 | Evaluation按固定采用另算目标；Interaction按需要授权读取或接续；主动任务按后续增量接入 | 原始触发、input_ref、Evidence／修订、snapshot_ref、result_ref及原因；[Evaluation§6.5](Evaluation_Space_Design.md#65-事件与结果交接)、[Interaction§5.3](Interaction_Space_Design.md#53-主动任务的依据和生命周期)；目标达成以目标结果为准 |
-| `GoalEvaluationCompleted` | Evaluation保存本次目标计算结果，含历史／未推进结果 | Interaction核对当前依据后接续或检查主动任务；Product授权查询并组织展示 | 触发、目标及快照、结果引用、是否推进当前；[Evaluation§6.5](Evaluation_Space_Design.md#65-事件与结果交接)、[Interaction§5.3](Interaction_Space_Design.md#53-主动任务的依据和生命周期)；两类评价通知不重复创建同依据任务 |
+| `MaterialCandidatesAdopted` | 产品业务采用教材修正候选 | Domain核对受影响待办的来源是否仍有效；不改已入库定义 | 导入、采用内容及替代关系；[产品业务§3.5](modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)、[Domain§2](modules/Domain_Space_Design.md#2-定义维护与教材内容入库) |
+| `MaterialImportDeleted` | 产品业务删除未完成导入 | Domain标记相应未入库来源失效，保留已入库内容 | 导入及受影响来源；[产品业务§3.3](modules/Product_Application_Design.md#33-productdelete_material_import删除未完成导入)、[Domain§2](modules/Domain_Space_Design.md#2-定义维护与教材内容入库) |
+| `LearningTargetApplied` | Product在新空间首次采用时产生；旧采用变化的事实仍保留 | Evaluation普通处理reassess_target，只重新对照已有状态 | scope_id（学习空间）、adoption_ref、application_ref、target_basis_ref；[Product§6.1](modules/Product_Application_Design.md#61-写入事件与跨模块交接)、[Evaluation§4](modules/Evaluation_Space_Design.md#4-学习目标达成计算) |
+| `LearningSpaceEntered` | Product接受学生实际进入；同请求一次，重连／查询除外 | Interaction的check_proactive_task；不自动开测、不触发评价 | 空间及进入时采用引用、request_ref；[Product§5.1](modules/Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)、[Interaction§5.1](modules/Interaction_Space_Design.md#51-check_proactive_task核对主动任务) |
+| `ActivityChanged` | Interaction保存活动及路径修订 | 普通接入核对固定修订，仅结束事实触发check_proactive_task；其他变化只供查询，不能直接加分 | 活动、修订、父子返回位置及来源；[Interaction§2.5](modules/Interaction_Space_Design.md#25-活动运行与返回)、[§5.3](modules/Interaction_Space_Design.md#53-主动任务的依据和生命周期) |
+| `TaskSupplyRequested` | Interaction形成例题、练习或检测供题要求 | Domain触发`supply_task`，统一筛选及补足题目 | 当前活动、Task、Claim 方面、用途、条件和接触事实；[Interaction§3.11](modules/Interaction_Space_Design.md#311-讲解例题与形成性练习的供题)、[§4.1](modules/Interaction_Space_Design.md#41-prepare_detection准备本次检测)、[Domain§5.2](modules/Domain_Space_Design.md#52-domainsupply_task) |
+| `DomainTaskSupplyCompleted` | Domain完成供题处理并保存批次；可有未满足项 | Interaction读取批次并复核使用条件，不自动开测 | 原供题事件、批次、实例及未满足项；[Domain§5.2](modules/Domain_Space_Design.md#52-domainsupply_task) |
+| `AnswerSubmitted` | Interaction接受实际作答并固定当时条件 | Evaluation触发`evaluate_submission`；不等当题判题 | 本次题目使用、作答、活动／轮及内容引用，当时目标／教材采用依据与存在时的题单引用；[Interaction§4.2](modules/Interaction_Space_Design.md#42-submit_answer提交实际作答)、[Evaluation§2](modules/Evaluation_Space_Design.md#2-原始事实到evidence) |
+| `TeachingOpportunityClosed` | Interaction收束服务端正式提供的教学段，不等显示回执 | Evaluation触发`apply_learning_opportunity`，再判断资格 | 机会身份、正式内容、目的、收束及采用引用；[Interaction§3.7](modules/Interaction_Space_Design.md#37-帮助与教学机会的服务端事实)、[Evaluation§3](modules/Evaluation_Space_Design.md#3-belief分项与数值更新) |
+| `BeliefEvaluationCompleted` | Evaluation提交一批Evidence及更新／未更新结果 | Evaluation按固定采用另算目标；Interaction按需要授权读取或接续；主动任务按后续增量接入 | 原始触发、input_ref、Evidence／修订、snapshot_ref、result_ref及原因；[Evaluation§6.5](modules/Evaluation_Space_Design.md#65-事件与结果交接)、[Interaction§5.3](modules/Interaction_Space_Design.md#53-主动任务的依据和生命周期)；目标达成以目标结果为准 |
+| `GoalEvaluationCompleted` | Evaluation保存本次目标计算结果，含历史／未推进结果 | Interaction核对当前依据后接续或检查主动任务；Product授权查询并组织展示 | 触发、目标及快照、结果引用、是否推进当前；[Evaluation§6.5](modules/Evaluation_Space_Design.md#65-事件与结果交接)、[Interaction§5.3](modules/Interaction_Space_Design.md#53-主动任务的依据和生命周期)；两类评价通知不重复创建同依据任务 |
 
 ### 6.2 查询取证与业务留痕
 
 | 事件或事实 | 生产方与含义 | 使用方式与关联事实 | 合同位置 |
 | --- | --- | --- | --- |
-| `LearningTargetSaved` | 产品业务保存共享目标定义 | 查询定义及采用依据；不针对个人空间，不触发目标重评 | [产品业务§4.2](Product_Application_Design.md#42-productsave_learning_target维护目标定义) |
-| `CourseApplied` | 产品业务确认应用教材与目标组合；不新增课程实体 | 查询组合采用及使用限制；不是个人目标重评触发 | [产品业务§4.3](Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
-| `LearningSpaceCreated` | 产品业务创建个人学习空间 | 查询空间、所属学生及首次采用；初始目标对照由同次提交的`LearningTargetApplied`触发 | [产品业务§5.1](Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间) |
-| `LearningSpaceAdoptionChanged` | 既有空间过去发生的采用变化 | 保留历史追溯；当前发布流程不生成 | [产品业务§4.3](Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
-| `DomainDefinitionSaved` | Domain保存定义 | 查询定义及实际依据，不自动重新评价历史作答 | [Domain§2.1](Domain_Space_Design.md#21-domainsave_definition) |
-| `DomainIntakeSourceInvalidated` | Domain确认未入库来源已被替代或删除 | 教材与待办查询来源失效结果；不撤销已入库对象 | [Domain§2.2](Domain_Space_Design.md#22-domainreceive_intake) |
-| `DomainIntakeItemProcessed` | Domain处理入库项 | 教材可查询处理结果及关联对象；不自动建立章节关联 | [Domain§2.3](Domain_Space_Design.md#23-domainprocess_intake) |
-| `DomainTemplateCandidatePrepared` | 历史入口 · Domain形成Task／Solution候选 | 管理员核对候选及来源，不等于正式定义已保存 | [Domain§3.2](Domain_Space_Design.md#32-domainextract_template) |
+| `LearningTargetSaved` | 产品业务保存共享目标定义 | 查询定义及采用依据；不针对个人空间，不触发目标重评 | [产品业务§4.2](modules/Product_Application_Design.md#42-productsave_learning_target维护目标定义) |
+| `CourseApplied` | 产品业务确认应用教材与目标组合；不新增课程实体 | 查询组合采用及使用限制；不是个人目标重评触发 | [产品业务§4.3](modules/Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
+| `LearningSpaceCreated` | 产品业务创建个人学习空间 | 查询空间、所属学生及首次采用；初始目标对照由同次提交的`LearningTargetApplied`触发 | [产品业务§5.1](modules/Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间) |
+| `LearningSpaceAdoptionChanged` | 既有空间过去发生的采用变化 | 保留历史追溯；当前发布流程不生成 | [产品业务§4.3](modules/Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
+| `DomainDefinitionSaved` | Domain保存定义 | 查询定义及实际依据，不自动重新评价历史作答 | [Domain§2.1](modules/Domain_Space_Design.md#21-domainsave_definition) |
+| `DomainIntakeSourceInvalidated` | Domain确认未入库来源已被替代或删除 | 教材与待办查询来源失效结果；不撤销已入库对象 | [Domain§2.2](modules/Domain_Space_Design.md#22-domainreceive_intake) |
+| `DomainIntakeItemProcessed` | Domain处理入库项 | 教材可查询处理结果及关联对象；不自动建立章节关联 | [Domain§2.3](modules/Domain_Space_Design.md#23-domainprocess_intake) |
+| `DomainTemplateCandidatePrepared` | 历史入口 · Domain形成Task／Solution候选 | 管理员核对候选及来源，不等于正式定义已保存 | [Domain§3.2](modules/Domain_Space_Design.md#32-domainextract_template) |
 | `DomainAnalysisInputFixed` | Domain固定题目或解法、父题及所选定义版本 | 后台处理和管理员核验使用同一份输入 | [事件正文](contracts/Event_Messages.md#domaintemplatecandidateprepared) |
-| `DomainInstanceSaved` | 历史入口 · Domain保存题目、题内参考及定义关系 | 查询题目、题内参考、Task／Solution及来源；不等于学生已见题 | [Domain§5.1](Domain_Space_Design.md#51-domainsave_instance) |
-| `DomainKCTestPathConfirmed` | 历史入口 · Domain确认已有版本的KC直接检验路径 | 查询内容就绪依据；不产生个人评价、不自动改章节关联 | [Domain§4.3](Domain_Space_Design.md#43-kc直接检验路径的准备与确认)、[§6.6](Domain_Space_Design.md#66-http请求响应与分页) |
+| `DomainInstanceSaved` | 历史入口 · Domain保存题目、题内参考及定义关系 | 查询题目、题内参考、Task／Solution及来源；不等于学生已见题 | [Domain§5.1](modules/Domain_Space_Design.md#51-domainsave_instance) |
+| `DomainKCTestPathConfirmed` | 历史入口 · Domain确认已有版本的KC直接检验路径 | 查询内容就绪依据；不产生个人评价、不自动改章节关联 | [Domain§4.3](modules/Domain_Space_Design.md#43-kc直接检验路径的准备与确认)、[§6.6](modules/Domain_Space_Design.md#66-http请求响应与分页) |
 | `DomainKCTestPathNotReady` | Domain记录有效引用组合的检验依据不足 | 查询固定版本的问题和不足示例 | [事件正文](contracts/Event_Messages.md#domainkctestpathnotready) |
-| `ActivityConfigSaved` | Interaction保存活动配置 | 查询蓝图、规则及推荐策略的实际依据 | [Interaction§1.1](Interaction_Space_Design.md#11-manage_activity_config维护活动配置) |
+| `ActivityConfigSaved` | Interaction保存活动配置 | 查询蓝图、规则及推荐策略的实际依据 | [Interaction§1.1](modules/Interaction_Space_Design.md#11-manage_activity_config维护活动配置) |
 | `DetectionPlanCancelled` | Interaction 在开轮前或两轮之间结束检测 | 保存取消的题目与原因 | [事件字段](contracts/Event_Messages.md#detectionplancancelled) |
-| `DetectionPlanPrepared` | Interaction保存可确认题单 | 查询计划、覆盖及反馈安排；不是开测或作答事件 | [Interaction§4.1](Interaction_Space_Design.md#41-prepare_detection准备本次检测) |
-| `TaskUseCreated` | Interaction固定并正式提供本次题面 | Evaluation沿作答读取当时题面、条件和采用引用；不代表浏览器已阅读 | [Interaction§4.3、§6.5](Interaction_Space_Design.md#43-计划题目使用与提交记录) |
-| `PresentationRecorded` | Interaction保存客户端显示报告 | 只供显示追溯；缺失或迟到不影响评价 | [Interaction§3.4](Interaction_Space_Design.md#34-record_presentation记录内容呈现) |
-| `HelpHandled` | Interaction提交帮助分类／轮处置或正式帮助内容 | Evaluation沿作答读取提交前正式帮助；请求与提供分开留痕 | [Interaction§3.7、§6.5](Interaction_Space_Design.md#37-帮助与教学机会的服务端事实) |
-| `ChatMessageRecorded` | Interaction保存正式消息 | 查询消息与事件的引用；不等于新的作答或机会 | [Interaction§6.5](Interaction_Space_Design.md#65-本space的事件载荷) |
-| `InteractionInputStopped` | Interaction停止当前回复并废止提交令牌 | 查询停止及已有结果；不撤销作答或评价 | [Interaction§3.6](Interaction_Space_Design.md#36-停止本次回复) |
-| `DetectionRoundClosed` | Interaction记录检测轮结束 | 查询提交、求助或结束原因；不是第二次作答评价触发 | [Interaction§2.1／4.2](Interaction_Space_Design.md#21-control_activity控制活动与检测开始) |
-| `AnswerFeedbackPrepared` | Interaction保存当题判断及反馈 | 用于反馈和追溯，M1不作为Evaluation的语义Evidence输入 | [Interaction§6.1](Interaction_Space_Design.md#61-提交事实由evaluation订阅处理) |
-| `ProactiveTaskChanged`／`ProactiveTaskResponded` | Interaction提出任务或处理学生响应 | 查询建议依据、接受／暂缓／拒绝及提醒记录，不直接改Belief | [Interaction§5](Interaction_Space_Design.md#5-主动任务的触发与接续) |
-| `ProactiveTaskPrompted` | Interaction在安全时点保存正式提示 | 查询提示发生及消息引用；不触发接受、活动执行或概率更新 | [Interaction§5.4／6.5](Interaction_Space_Design.md#54-提示接受与返回) |
-| `ClaimDefinitionChanged` | Evaluation保存Claim及判据定义 | 按模型版本读取任务级方面规则。保存草稿不改变个人状态 | [Evaluation§1](Evaluation_Space_Design.md#1-claim方法判据与评价方面) |
+| `DetectionPlanPrepared` | Interaction保存可确认题单 | 查询计划、覆盖及反馈安排；不是开测或作答事件 | [Interaction§4.1](modules/Interaction_Space_Design.md#41-prepare_detection准备本次检测) |
+| `TaskUseCreated` | Interaction固定并正式提供本次题面 | Evaluation沿作答读取当时题面、条件和采用引用；不代表浏览器已阅读 | [Interaction§4.3、§6.5](modules/Interaction_Space_Design.md#43-计划题目使用与提交记录) |
+| `PresentationRecorded` | Interaction保存客户端显示报告 | 只供显示追溯；缺失或迟到不影响评价 | [Interaction§3.4](modules/Interaction_Space_Design.md#34-record_presentation记录内容呈现) |
+| `HelpHandled` | Interaction提交帮助分类／轮处置或正式帮助内容 | Evaluation沿作答读取提交前正式帮助；请求与提供分开留痕 | [Interaction§3.7、§6.5](modules/Interaction_Space_Design.md#37-帮助与教学机会的服务端事实) |
+| `ChatMessageRecorded` | Interaction保存正式消息 | 查询消息与事件的引用；不等于新的作答或机会 | [Interaction§6.5](modules/Interaction_Space_Design.md#65-本space的事件载荷) |
+| `InteractionInputStopped` | Interaction停止当前回复并废止提交令牌 | 查询停止及已有结果；不撤销作答或评价 | [Interaction§3.6](modules/Interaction_Space_Design.md#36-停止本次回复) |
+| `DetectionRoundClosed` | Interaction记录检测轮结束 | 查询提交、求助或结束原因；不是第二次作答评价触发 | [Interaction§2.1／4.2](modules/Interaction_Space_Design.md#21-control_activity控制活动与检测开始) |
+| `AnswerFeedbackPrepared` | Interaction保存当题判断及反馈 | 用于反馈和追溯，M1不作为Evaluation的语义Evidence输入 | [Interaction§6.1](modules/Interaction_Space_Design.md#61-提交事实由evaluation订阅处理) |
+| `ProactiveTaskChanged`／`ProactiveTaskResponded` | Interaction提出任务或处理学生响应 | 查询建议依据、接受／暂缓／拒绝及提醒记录，不直接改Belief | [Interaction§5](modules/Interaction_Space_Design.md#5-主动任务的触发与接续) |
+| `ProactiveTaskPrompted` | Interaction在安全时点保存正式提示 | 查询提示发生及消息引用；不触发接受、活动执行或概率更新 | [Interaction§5.4／6.5](modules/Interaction_Space_Design.md#54-提示接受与返回) |
+| `ClaimDefinitionChanged` | Evaluation保存Claim及判据定义 | 按模型版本读取任务级方面规则。保存草稿不改变个人状态 | [Evaluation§1](modules/Evaluation_Space_Design.md#1-claim方法判据与评价方面) |
 
 账号、上传、候选和运行留痕统一登记于事件合同；本目录索引生产方和用途。事件保存当时完整事实，大正文使用固定附件，NATS只传通知。登记不表示向浏览器推送完整事件；客户端仍按授权查询业务视图。
 
@@ -255,43 +254,43 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 
 | 普通处理 | 完成的工作 | 合同位置 |
 | --- | --- | --- |
-| `product.save_trial_account` | 初始化或维护试用账号、角色和关系 | [产品业务§2.1](Product_Application_Design.md#21-productsave_trial_account初始化或维护试用账号) |
-| `product.record_usage_confirmation` | 留存必要使用确认 | [§2.2](Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认) |
-| `product.sign_in` | 验证原账号并建立登录身份 | [§2.3](Product_Application_Design.md#23-productsign_in登录原账号) |
-| `product.recover_account` | 管理员协助恢复原账号访问 | [§2.4](Product_Application_Design.md#24-productrecover_account管理员协助找回) |
-| `product.receive_material` | 上传整册或补充材料，保留页序及原件 | [§3.1](Product_Application_Design.md#31-productreceive_material接收整批或补充材料) |
-| `product.save_material_metadata` | 维护书名、领域和版本来源等基本信息 | [§3.2](Product_Application_Design.md#32-productsave_material_metadata补录教材基本信息) |
-| `product.delete_material_import` | 删除未完成导入，不删除已生效模型 | [§3.3](Product_Application_Design.md#33-productdelete_material_import删除未完成导入) |
-| `product.decide_material_candidate` | 核对后采用或放弃候选 | [§3.5](Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选) |
-| `product.submit_domain_intake` | 分别提交知识、题目、解法供领域处理 | [§3.6](Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域) |
-| `product.save_chapter_association` | 历史入口 · 为章节添加、编辑或取消Task及方法采用 | [§4.1](Product_Application_Design.md#41-productsave_chapter_association添加编辑或取消章节关联) |
-| `product.save_learning_target` | 同课同版整选 Task，带入并校验所有启用方面 | [§4.2](Product_Application_Design.md#42-productsave_learning_target维护目标定义) |
-| `product.apply_course` | 检查准备情况并确认应用教材与目标组合 | [§4.3](Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
-| `product.open_learning_space` | 选用可用组合创建空间，或进入既有空间 | [§5.1](Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间) |
-| `product.query_product_view` | 按资源与权限读取教材、目标、空间等视图 | [§5.2](Product_Application_Design.md#52-productquery_product_view按权限读取业务视图) |
-| `domain.save_definition` | 新建、追加修订或软删除定义；保留全部历史版本 | [Domain§2.1](Domain_Space_Design.md#21-domainsave_definition) |
-| `domain.receive_intake` | 幂等接收教材提交的待入库内容 | [§2.2](Domain_Space_Design.md#22-domainreceive_intake) |
-| `domain.process_intake` | 历史入口 · 添加／复用KC，关联实例或移除待入库项 | [§2.3](Domain_Space_Design.md#23-domainprocess_intake) |
-| `domain.confirm_kc_path` | 历史入口 · 确认已有KC／Task／Solution版本的直接检验路径，追加内容就绪依据 | [Domain§4.3](Domain_Space_Design.md#43-kc直接检验路径的准备与确认)、[§6.6](Domain_Space_Design.md#66-http请求响应与分页) |
-| `domain.query_dependencies` | 按明确版本读取知识任务配对和任务前置依赖，历史方法沿原版解释 | [§4.2](Domain_Space_Design.md#42-domainquery_dependencies) |
-| `domain.save_instance` | 检查归属后保存题目／参考的新版本，或软删除题目 | [§5.1](Domain_Space_Design.md#51-domainsave_instance) |
-| `domain.query_content` | 查询已有定义、实例、候选与待入库内容 | [§6.1](Domain_Space_Design.md#61-domainquery_content) |
-| `interaction.manage_activity_config` | 维护四类活动蓝图、规则与推荐策略 | [Interaction§1.1](Interaction_Space_Design.md#11-manage_activity_config维护活动配置) |
-| `interaction.control_activity` | 开始、暂停、继续、结束及切换活动；停止本次回复 | [§2.1](Interaction_Space_Design.md#21-control_activity控制活动与检测开始) |
-| `interaction.query_conversation` | 读取当前活动、活动目录和聊天历史 | [§2.2](Interaction_Space_Design.md#22-query_conversation查询当前交流和历史) |
-| `interaction.record_presentation` | 记录客户端显示报告，不触发评价 | [§3.4](Interaction_Space_Design.md#34-record_presentation记录内容呈现) |
-| `interaction.submit_answer` | 保存当轮作答及当时的检测条件 | [§4.2](Interaction_Space_Design.md#42-submit_answer提交实际作答) |
-| `interaction.respond_proactive_task` | 通用主动任务的计划接口。学生复测通过检测准备入口发起 | [§5.2](Interaction_Space_Design.md#52-respond_proactive_task响应主动任务) |
-| `interaction.continue_after_result` | 结果就绪后检查当前活动并接续 | [§6.4](Interaction_Space_Design.md#64-continue_after_result结果就绪后接续) |
-| `evaluation.manage_claim` | 按 Task 版本维护一个 Claim 的启用方面和判据 | [Evaluation§1](Evaluation_Space_Design.md#1-claim方法判据与评价方面) |
-| `evaluation.reassess_target` | 目标采用变化后仅重新派生目标结果 | [§4](Evaluation_Space_Design.md#4-学习目标达成计算) |
-| `evaluation.query_basis` | 沿目标、Belief、Evidence查询原始依据 | [§5](Evaluation_Space_Design.md#5-评价数据与公开接口) |
+| `product.save_trial_account` | 初始化或维护试用账号、角色和关系 | [产品业务§2.1](modules/Product_Application_Design.md#21-productsave_trial_account初始化或维护试用账号) |
+| `product.record_usage_confirmation` | 留存必要使用确认 | [§2.2](modules/Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认) |
+| `product.sign_in` | 验证原账号并建立登录身份 | [§2.3](modules/Product_Application_Design.md#23-productsign_in登录原账号) |
+| `product.recover_account` | 管理员协助恢复原账号访问 | [§2.4](modules/Product_Application_Design.md#24-productrecover_account管理员协助找回) |
+| `product.receive_material` | 上传整册或补充材料，保留页序及原件 | [§3.1](modules/Product_Application_Design.md#31-productreceive_material接收整批或补充材料) |
+| `product.save_material_metadata` | 维护书名、领域和版本来源等基本信息 | [§3.2](modules/Product_Application_Design.md#32-productsave_material_metadata补录教材基本信息) |
+| `product.delete_material_import` | 删除未完成导入，不删除已生效模型 | [§3.3](modules/Product_Application_Design.md#33-productdelete_material_import删除未完成导入) |
+| `product.decide_material_candidate` | 核对后采用或放弃候选 | [§3.5](modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选) |
+| `product.submit_domain_intake` | 分别提交知识、题目、解法供领域处理 | [§3.6](modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域) |
+| `product.save_chapter_association` | 历史入口 · 为章节添加、编辑或取消Task及方法采用 | [§4.1](modules/Product_Application_Design.md#41-productsave_chapter_association添加编辑或取消章节关联) |
+| `product.save_learning_target` | 同课同版整选 Task，带入并校验所有启用方面 | [§4.2](modules/Product_Application_Design.md#42-productsave_learning_target维护目标定义) |
+| `product.apply_course` | 检查准备情况并确认应用教材与目标组合 | [§4.3](modules/Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合) |
+| `product.open_learning_space` | 选用可用组合创建空间，或进入既有空间 | [§5.1](modules/Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间) |
+| `product.query_product_view` | 按资源与权限读取教材、目标、空间等视图 | [§5.2](modules/Product_Application_Design.md#52-productquery_product_view按权限读取业务视图) |
+| `domain.save_definition` | 新建、追加修订或软删除定义；保留全部历史版本 | [Domain§2.1](modules/Domain_Space_Design.md#21-domainsave_definition) |
+| `domain.receive_intake` | 幂等接收教材提交的待入库内容 | [§2.2](modules/Domain_Space_Design.md#22-domainreceive_intake) |
+| `domain.process_intake` | 历史入口 · 添加／复用KC，关联实例或移除待入库项 | [§2.3](modules/Domain_Space_Design.md#23-domainprocess_intake) |
+| `domain.confirm_kc_path` | 历史入口 · 确认已有KC／Task／Solution版本的直接检验路径，追加内容就绪依据 | [Domain§4.3](modules/Domain_Space_Design.md#43-kc直接检验路径的准备与确认)、[§6.6](modules/Domain_Space_Design.md#66-http请求响应与分页) |
+| `domain.query_dependencies` | 按明确版本读取知识任务配对和任务前置依赖，历史方法沿原版解释 | [§4.2](modules/Domain_Space_Design.md#42-domainquery_dependencies) |
+| `domain.save_instance` | 检查归属后保存题目／参考的新版本，或软删除题目 | [§5.1](modules/Domain_Space_Design.md#51-domainsave_instance) |
+| `domain.query_content` | 查询已有定义、实例、候选与待入库内容 | [§6.1](modules/Domain_Space_Design.md#61-domainquery_content) |
+| `interaction.manage_activity_config` | 维护四类活动蓝图、规则与推荐策略 | [Interaction§1.1](modules/Interaction_Space_Design.md#11-manage_activity_config维护活动配置) |
+| `interaction.control_activity` | 开始、暂停、继续、结束及切换活动；停止本次回复 | [§2.1](modules/Interaction_Space_Design.md#21-control_activity控制活动与检测开始) |
+| `interaction.query_conversation` | 读取当前活动、活动目录和聊天历史 | [§2.2](modules/Interaction_Space_Design.md#22-query_conversation查询当前交流和历史) |
+| `interaction.record_presentation` | 记录客户端显示报告，不触发评价 | [§3.4](modules/Interaction_Space_Design.md#34-record_presentation记录内容呈现) |
+| `interaction.submit_answer` | 保存当轮作答及当时的检测条件 | [§4.2](modules/Interaction_Space_Design.md#42-submit_answer提交实际作答) |
+| `interaction.respond_proactive_task` | 通用主动任务的计划接口。学生复测通过检测准备入口发起 | [§5.2](modules/Interaction_Space_Design.md#52-respond_proactive_task响应主动任务) |
+| `interaction.continue_after_result` | 结果就绪后检查当前活动并接续 | [§6.4](modules/Interaction_Space_Design.md#64-continue_after_result结果就绪后接续) |
+| `evaluation.manage_claim` | 按 Task 版本维护一个 Claim 的启用方面和判据 | [Evaluation§1](modules/Evaluation_Space_Design.md#1-claim方法判据与评价方面) |
+| `evaluation.reassess_target` | 目标采用变化后仅重新派生目标结果 | [§4](modules/Evaluation_Space_Design.md#4-学习目标达成计算) |
+| `evaluation.query_basis` | 沿目标、Belief、Evidence查询原始依据 | [§5](modules/Evaluation_Space_Design.md#5-评价数据与公开接口) |
 
 普通处理同样执行授权、业务校验、提交防重和事件留痕；普通异步工作的失败及恢复要求不取消。查询和短事务可直接在API执行，需要后台处理的普通工作也可交Worker，是否需要Temporal持久执行按恢复要求设计，不因此改名为Operation。
 
 [Operation目录](#5-m1-operation总目录)有9项AI能力，本节另列31项普通处理。其中`domain.classify_instance`从原`save_instance`已包含的AI归类步骤中分出：归类产生检查结论，普通保存处理验证所用内容仍有效后提交实例。没有增加一项用户操作，也不新增实例管理页面。
 
-此前评价候选范围和KC路径修订见[决定登记§69](../../DECISIONS.md#69-评价候选范围与kc直接检验路径补齐)。领域旧技术名称与本批详细设计字段的对应见[变更清单§9](../design/Domain_Model_Revision_Checklist.md#9-评审修订与待迁移名称)；不把旧字段名或Operation标识当成模型结构。
+此前评价候选范围和KC路径修订见[决定登记§69](../../DECISIONS.md#69-评价候选范围与kc直接检验路径补齐)。领域旧技术名称与本批详细设计字段的对应见[旧清单 §9](../../archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md#9-评审修订与待迁移名称)；不把旧字段名或Operation标识当成模型结构。
 
 ## 修订记录
 
@@ -370,3 +369,11 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.119 | 2026-12-11 | 校准本轮输入版本、课程业务、历史操作与运行事件目录。 |
 | v0.120 | 2026-12-11 | 同步教材提炼、单元覆盖复核和验证计划的版本与职责。 |
 | v0.121 | 2026-12-12 | 登记 Prompt 编写与升版规范、AI 底座兼容规则和第一单元对照。 |
+| v0.122 | 2026-12-16 | 登记三专项联合实施设计及学生交互分册 v0.2。 |
+| v0.123 | 2026-12-16 | 登记第三个公共底座、联合设计评审和学生交互四份分册。 |
+| v0.124 | 2026-12-17 | 登记 Prompt Lab 第一阶段专项评审稿。 |
+| v0.125 | 2026-12-19 | 对齐整体规划、四专项交付边界和工程批次入口。 |
+| v0.126 | 2026-12-20 | 登记复核规则设计规范 v1.0 评审稿。 |
+| v0.127 | 2026-12-20 | 登记 Prompt 设计、编写与验证规范 v0.3 评审稿。 |
+| v0.128 | 2026-12-20 | 区分本轮联合设计、原工程分册与已验证路径，补充三项公共底座的分工入口。 |
+| v0.129 | 2026-12-20 | 按架构、模块、底座、实施、规范和工具重组导航，保留操作与事件索引。 |

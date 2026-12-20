@@ -17,6 +17,8 @@ from deermind.product.public.material_editions import (
     ModelKnowledge,
     ModelTask,
     ReviewFinding,
+    TeachingDependency,
+    TeachingKnowledge,
     TeachingModel,
     TeachingReview,
 )
@@ -180,9 +182,8 @@ def candidates(
     draft: UnitDraft, catalog: BoundaryCatalog, unit: int, sample_limit: int | None = None
 ) -> list[BoundaryCandidate]:
     rows = [
-        BoundaryCandidate(knowledge=t.knowledge, source_nodes=t.source_nodes)
-        for t in draft.tasks
-        if t.knowledge
+        BoundaryCandidate(knowledge=kc, source_nodes=nodes)
+        for kc, nodes in draft.knowledge_sources()
     ]
     names = {row.knowledge.name for row in rows}
     keys = {row.knowledge.key for row in rows}
@@ -441,67 +442,7 @@ def finalize(
         else r
         for r in decisions
     ]
-    kept_tasks = {
-        t.key for t in model.tasks if t.knowledge_key is None or t.knowledge_key in included
-    }
-    by_kc = {t.knowledge_key: t for t in model.tasks if t.knowledge_key}
-    # 合并保留两处教学出处，原先指向同义知识任务的先修也须一同迁移。
-    reused: dict[str, list[UUID]] = {}
-    aliases: dict[str, str] = {}
-    for r in decisions:
-        old = by_kc.get(r.knowledge.key)
-        if r.merge_key and old:
-            reused.setdefault(r.merge_key, []).extend([*old.source_nodes, *old.reuse_nodes])
-            aliases[old.key] = by_kc[r.merge_key].key
-    tasks = [
-        t.model_copy(
-            update={
-                "prerequisites": [d for d in t.prerequisites if d.task_key in kept_tasks],
-                "reuse_nodes": list(
-                    dict.fromkeys(
-                        n
-                        for n in [*t.reuse_nodes, *reused.get(t.knowledge_key or "", [])]
-                        if n not in t.source_nodes
-                    )
-                ),
-            }
-        )
-        for t in model.tasks
-        if t.key in kept_tasks
-    ]
-    retained_reviews = [
-        r.model_copy(update={"task_keys": [k for k in r.task_keys if k in kept_tasks]})
-        for r in reviews
-        if not r.task_keys or any(k in kept_tasks for k in r.task_keys)
-    ]
-    task_index = {t.key: t for t in tasks}
-    for original in model.tasks:
-        current = task_index.get(original.key)
-        if current is None:
-            continue
-        for dep in original.prerequisites:
-            target = aliases.get(dep.task_key)
-            if (
-                not target
-                or target == current.key
-                or any(d.task_key == target for d in current.prerequisites)
-            ):
-                continue
-            if _needs(task_index, target, current.key):
-                retained_reviews.append(
-                    pending_review(
-                        edition,
-                        ReviewFinding(
-                            title="核对合并后的先修",
-                            detail=f"《{current.name}》原先引用了已合并的知识。改指《{task_index[target].name}》会形成循环，请核对依赖方向。",
-                            kind="model",
-                            node_ids=current.source_nodes,
-                            task_keys=[current.key, target],
-                        ),
-                    )
-                )
-                continue
-            current.prerequisites.append(dep.model_copy(update={"task_key": target}))
+    tasks, retained_reviews = _reconcile(edition, model, reviews, included, decisions)
     for r in decisions:
         if r.outcome == "pending":
             retained_reviews.append(
@@ -528,15 +469,120 @@ def finalize(
     )
 
 
-def _needs(tasks: dict[str, ModelTask], start: str, sought: str) -> bool:
-    """逐条迁移合并关系时，已接入的关系也参与环路检查。"""
-    todo = [start]
-    seen: set[str] = set()
-    while todo:
-        key = todo.pop()
-        if key == sought:
-            return True
-        if key not in seen:
-            seen.add(key)
-            todo.extend(d.task_key for d in tasks[key].prerequisites)
-    return False
+def _reconcile(
+    edition: UUID,
+    model: TeachingModel,
+    reviews: list[TeachingReview],
+    included: set[str],
+    decisions: list[KnowledgeDecision],
+) -> tuple[list[ModelTask], list[TeachingReview]]:
+    """只重定向同义知识。除非能力定义和教学关系完全等价，否则保留原任务身份。"""
+    merged = {r.knowledge.key: r.merge_key for r in decisions if r.merge_key}
+    direct: dict[str, list[ModelTask]] = {}
+    for task in model.tasks:
+        if task.knowledge_key in included:
+            direct.setdefault(task.knowledge_key, []).append(task)
+
+    aliases: dict[str, str] = {}
+    origins: dict[str, list[UUID]] = {}
+    keep: dict[str, ModelTask] = {}
+    for task in model.tasks:
+        core = task.knowledge_key
+        if core is None or core in included:
+            keep[task.key] = task
+        elif core in merged:
+            target = merged[core]
+            # 双轮合并只裁决知识。多种可能的承接任务仍须逐个核对。
+            matches = [t for t in direct.get(target, []) if _same_performance(t, task)]
+            if len(matches) == 1:
+                winner = matches[0].key
+                aliases[task.key] = winner
+                origins.setdefault(winner, []).extend([*task.source_nodes, *task.reuse_nodes])
+            else:
+                keep[task.key] = task.model_copy(update={"knowledge_key": target})
+
+    retained: list[TeachingReview] = []
+    for review in reviews:
+        keys = list(dict.fromkeys(aliases.get(k, k) for k in review.task_keys))
+        keys = [k for k in keys if k in keep]
+        if keys or not review.task_keys:
+            retained.append(review.model_copy(update={"task_keys": keys}))
+
+    result: list[ModelTask] = []
+    for task in keep.values():
+        issues: list[str] = []
+        related: dict[str, TeachingKnowledge] = {}
+        for link in task.related_knowledge:
+            key = merged.get(link.knowledge_key, link.knowledge_key)
+            if key not in included or key == task.knowledge_key or key in related:
+                issues.append(
+                    f"原关联知识 {link.knowledge_key} 已移出、重复或变为核心知识。"
+                    f"原依据为“{link.reason}”。"
+                )
+                continue
+            related[key] = link.model_copy(update={"knowledge_key": key})
+        dependencies: dict[str, TeachingDependency] = {}
+        for dep in task.prerequisites:
+            key = aliases.get(dep.task_key, dep.task_key)
+            if key not in keep or key == task.key or key in dependencies:
+                issues.append(
+                    f"前置任务 {dep.task_key} 已移出、重复或指向当前任务。原依据为“{dep.reason}”。"
+                )
+                continue
+            dependencies[key] = dep.model_copy(update={"task_key": key})
+        sources = list(
+            dict.fromkeys(
+                n
+                for n in [*task.reuse_nodes, *origins.get(task.key, [])]
+                if n not in task.source_nodes
+            )
+        )
+        result.append(
+            task.model_copy(
+                update={
+                    "related_knowledge": list(related.values()),
+                    "prerequisites": list(dependencies.values()),
+                    "reuse_nodes": sources,
+                }
+            )
+        )
+        if issues:
+            retained.append(
+                pending_review(
+                    edition,
+                    ReviewFinding(
+                        title=f"核对《{task.name}》的教学关系",
+                        detail="".join(issues) + "请对照教材确认修订后的关联知识和前置任务。",
+                        kind="model",
+                        node_ids=list(
+                            dict.fromkeys(
+                                [
+                                    *task.source_nodes,
+                                    *sources,
+                                    *(
+                                        n
+                                        for link in [*task.related_knowledge, *task.prerequisites]
+                                        for n in link.source_nodes
+                                    ),
+                                ]
+                            )
+                        ),
+                        task_keys=[task.key],
+                    ),
+                )
+            )
+    return result, retained
+
+
+def _same_performance(first: ModelTask, second: ModelTask) -> bool:
+    """只有定义和要求完全相同的单项表现可自动复用。保留不同的评估和教学意图。"""
+    ignored = {"key", "knowledge_key", "name", "chapter_id", "source_nodes", "reuse_nodes"}
+    return (
+        bool(first.description.strip())
+        and (
+            first.name == second.name
+            or first.assessment_requirements is None
+            and second.assessment_requirements is None
+        )
+        and first.model_dump(exclude=ignored) == second.model_dump(exclude=ignored)
+    )

@@ -432,8 +432,7 @@ class KCTestPaths:
             root = await connection.scalar(
                 text(
                     "SELECT i.object_id FROM domain.object_identity i "
-                    "JOIN domain.object_version v ON "
-                    "(v.object_id,v.version)=(i.object_id,i.head_version) "
+                    "JOIN domain.directory v USING(object_id) "
                     "WHERE i.object_id=:id AND i.kind='domain' AND NOT v.is_deleted FOR UPDATE OF i"
                 ),
                 {"id": domain},

@@ -4,7 +4,7 @@
 > **日期**：2026-11-17<br>
 > **进度**：[实施计划](../../../../../doc/mvp/m1/engineering/Delivery_Plan.md#13-e01基础运行)是唯一状态来源
 
-[环境目录](README.md) · [运行合同](../../../../../doc/mvp/m1/engineering/System_Foundation_Design.md#49-e01-14结果与等待接线)
+[环境目录](README.md) · [运行合同](../../../../../doc/mvp/m1/engineering/foundations/System_Foundation_Design.md#49-e01-14结果与等待接线)
 
 > 2026-11-17源码位置已按[独立抽象整改](E01-15-boundaries.md)迁移。下文保留本增量当时的路径、命令和验证事实；当前归属见整改清单。
 
@@ -18,7 +18,7 @@
 - 命中、超时和取消只落定一次；接续在所有者事务内执行，重复通知不能重复提交业务。超时后迟到结果不能复活等待。
 - 恢复保留原Wait及截止点。新的执行尝试仍须留出接续时间；停止消费工作不取消生产工作。
 
-已确认参数：等待最多300秒，业务可更短；Signal单次5秒、最多5次、总预算90秒、租约30秒；每30秒补查。唯一参数口径见[基础设施§4.2](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。
+已确认参数：等待最多300秒，业务可更短；Signal单次5秒、最多5次、总预算90秒、租约30秒；每30秒补查。唯一参数口径见[基础设施§4.2](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。
 
 ## 2. 实现位置
 

@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>DeerMind · Prompt Lab</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        font:
+          14px/1.65 'Segoe UI',
+          'Microsoft YaHei',
+          sans-serif;
+        color: #152949;
+        background: #f4f6fa;
+        --blue: #2458d9;
+        --line: #e0e6f0;
+        --muted: #546780;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      header,
+      .bar,
+      nav,
+      .actions,
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        background: #122644;
+        color: white;
+        padding: 13px 24px;
+        flex-wrap: wrap;
+      }
+      header strong {
+        font-size: 18px;
+        letter-spacing: -0.3px;
+      }
+      header small {
+        color: #c6d6ef;
+      }
+      .logo {
+        font: bold 16px/32px 'Segoe UI';
+        border-radius: 10px;
+        text-align: center;
+        width: 32px;
+        background: #406af1;
+      }
+      .actions {
+        margin-left: auto;
+        gap: 8px;
+      }
+      button,
+      select,
+      input,
+      textarea {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid #ccd6e5;
+        background: white;
+        border-radius: 7px;
+        color: inherit;
+        min-width: 0;
+      }
+      select,
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f2f6ff;
+        color: var(--blue);
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      header button {
+        color: white;
+        background: #233e66;
+        border-color: #48628a;
+        font-size: 13px;
+      }
+      #save {
+        background: #3d67ea;
+        color: white;
+        border-color: transparent;
+      }
+      main {
+        padding: 20px 24px;
+        margin: auto;
+        max-width: 1880px;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+        gap: 14px;
+      }
+      .card,
+      aside,
+      article,
+      nav {
+        border: 1px solid var(--line);
+        background: white;
+        border-radius: 12px;
+        min-width: 0;
+      }
+      .card,
+      article {
+        padding: 16px 20px;
+      }
+      .title {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      h2 {
+        font-size: 16px;
+      }
+      h1 {
+        font-size: 18px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+      h3 {
+        font-size: 14px;
+        margin: 16px 0 4px;
+      }
+      small,
+      .muted,
+      label {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .metrics {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+      .metrics b {
+        font-size: 19px;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.35;
+        display: block;
+      }
+      #desk {
+        display: grid;
+        grid-template-columns: 258px minmax(0, 1fr);
+        gap: 18px;
+        margin-top: 18px;
+      }
+      aside {
+        align-self: start;
+        position: sticky;
+        top: 10px;
+        max-height: calc(100vh - 20px);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      #filters {
+        padding: 14px;
+        display: grid;
+        gap: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      #list {
+        overflow: auto;
+        padding: 6px;
+      }
+      #list button {
+        font-size: 13px;
+        border: 1px solid transparent;
+        padding: 10px;
+        text-align: left;
+        width: 100%;
+        display: block;
+        overflow-wrap: anywhere;
+        margin-bottom: 4px;
+      }
+      #list button[aria-current='true'] {
+        background: #edf3ff;
+        color: #133f9e;
+        border-color: #bed1ff;
+      }
+      #list .title {
+        margin-bottom: 4px;
+      }
+      .tag {
+        font-size: 12px;
+        line-height: 1.6;
+        display: inline-block;
+        color: #3e5779;
+        background: #eef2f7;
+        border-radius: 5px;
+        padding: 1px 6px;
+        font-weight: 500;
+      }
+      .checked {
+        color: #126647;
+        background: #e2f7ef;
+      }
+      .failed,
+      .invalid {
+        background: #ffebea;
+        color: #ae2b32;
+      }
+      .review,
+      .blocked {
+        background: #fff0da;
+        color: #944900;
+      }
+      .preview,
+      .schema {
+        color: #1748c4;
+        background: #eaf1ff;
+      }
+      .bar {
+        margin: 4px 0 10px;
+        justify-content: space-between;
+      }
+      #info {
+        font-size: 13px;
+        color: #475e7d;
+        margin-bottom: 13px;
+      }
+      nav {
+        gap: 0;
+        margin-bottom: 12px;
+        flex-wrap: wrap;
+        padding: 0 8px;
+      }
+      nav button {
+        border: 0;
+        border-radius: 0;
+        padding: 10px 12px;
+        border-bottom: 3px solid transparent;
+        color: var(--muted);
+      }
+      nav button[aria-selected='true'] {
+        color: var(--blue);
+        font-weight: bold;
+        border-bottom-color: var(--blue);
+      }
+      article {
+        overflow-wrap: anywhere;
+      }
+      article > .title {
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 12px;
+      }
+      p {
+        white-space: pre-wrap;
+      }
+      pre {
+        white-space: pre-wrap;
+        margin: 12px 0;
+        overflow-wrap: anywhere;
+        font:
+          13px/1.75 Consolas,
+          monospace;
+      }
+      .alert {
+        background: #fff6e8;
+        border-left: 3px solid #d48818;
+        padding: 10px 12px;
+        margin-bottom: 14px;
+        color: #854618;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        margin-top: 14px;
+        padding-top: 10px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--blue);
+        font-weight: 500;
+      }
+      .part {
+        padding: 10px 14px;
+        margin-top: 10px;
+        background: #f4f7fc;
+        border-radius: 8px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 150px;
+        resize: vertical;
+        margin-top: 6px;
+      }
+      #notice {
+        font-size: 13px;
+      }
+      #cards .tag {
+        margin-right: 4px;
+      }
+      #cards.compare {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      #cards.repeats {
+        grid-auto-flow: column;
+        grid-template-columns: none;
+        grid-auto-columns: minmax(min(100%, 360px), 1fr);
+        overflow-x: auto;
+      }
+      #list small {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 1050px) {
+        #desk {
+          grid-template-columns: 218px minmax(0, 1fr);
+        }
+        main {
+          padding: 14px;
+        }
+        .metrics {
+          gap: 12px;
+        }
+      }
+      @media (max-width: 730px) {
+        #cards.compare {
+          grid-template-columns: 1fr;
+        }
+        #desk {
+          display: block;
+        }
+        aside {
+          position: static;
+          max-height: 240px;
+          margin-bottom: 16px;
+        }
+        #filters {
+          grid-template-columns: 1fr 1fr;
+        }
+        header {
+          padding: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span class="logo">D</span><strong>DeerMind</strong><small>Prompt Lab　/　本地评审</small>
+      <div class="actions">
+        <span id="notice" role="status"></span
+        ><button id="load" title="覆盖当前报告中匹配的评语">导入评语</button
+        ><input type="file" hidden id="file" accept=".json" /><button id="save">导出评语 ↓</button>
+      </div>
+    </header>
+    <main>
+      <section class="cols" id="stats" aria-label="实验概况"></section>
+      <div id="desk">
+        <aside>
+          <div id="filters">
+            <input
+              id="search"
+              type="search"
+              placeholder="搜索样本或任务"
+              aria-label="搜索样本或任务"
+            /><select id="filter" aria-label="筛选结果"></select>
+          </div>
+          <div id="list"></div>
+        </aside>
+        <section style="min-width: 0">
+          <div class="bar">
+            <h1 id="heading"></h1>
+            <div class="actions">
+              <button id="prev" aria-label="上一条">←</button
+              ><button id="next" aria-label="下一条">→</button>
+            </div>
+          </div>
+          <div id="info"></div>
+          <nav aria-label="记录详情"></nav>
+          <div class="cols" id="cards"></div>
+        </section>
+      </div>
+    </main>
+    <script type="application/octet-stream" id="payload">
+      LAB_REPORT_DATA
+    </script>
+    <script>
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const { experiments, price } = JSON.parse($('payload').textContent);
+      const runs = Object.keys(experiments);
+      const tabs = [
+        '结果预览',
+        '输入资料',
+        '完整指令',
+        '模型请求',
+        '原始返回',
+        '程序校验',
+        '人工评审',
+      ];
+      const states = {
+        checked: '校验通过',
+        schema: '仅格式通过',
+        review: '需复核',
+        invalid: '校验失败',
+        failed: '执行失败',
+        blocked: '无法命题',
+        skipped: '已跳过',
+        preview: '仅预览',
+      };
+      const stages = {
+        lab_explore: '探索性验证',
+        anchor_generate: '独立基准题生成',
+        anchor_solve: '盲解',
+        anchor_review: '质量复核',
+      };
+      const verdicts = ['未评审', '可用', '需修改', '不可用', '待讨论'];
+      const esc = (v) =>
+        String(v ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+      const pre = (v) =>
+        '<pre>' + esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) + '</pre>';
+      const text = (title, x) => '<h3>' + esc(title) + '</h3><p>' + esc(x) + '</p>';
+      const tag = (r) =>
+        r
+          ? '<span class="tag ' + esc(r.state) + '">' + esc(states[r.state]) + '</span>'
+          : '<span class="tag">无记录</span>';
+      const detail = (title, html) =>
+        '<details><summary>' + esc(title) + '</summary>' + html + '</details>';
+      const metric = (v, k) => '<div><b>' + esc(v) + '</b><small>' + k + '</small></div>';
+      const all = Object.values(experiments).flat();
+      const exploring = all.every((r) => r.context === 'explore');
+      const ids = [...new Set(all.map((r) => (exploring ? r.case : r.id)))].sort();
+      function entries(id) {
+        if (!exploring) return runs.map((n) => experiments[n].find((r) => r.id === id));
+        const matches = all.filter((r) => r.case === id);
+        const rounds = Math.max(...matches.map((r) => r.round));
+        return Array.from({ length: rounds }, (_, i) =>
+          runs.map((n) => experiments[n].find((r) => r.case === id && r.round === i + 1)),
+        ).flat();
+      }
+      const groups = new Map(ids.map((id) => [id, entries(id)]));
+      const label = (id) => (exploring ? id : groups.get(id).find(Boolean).label || id);
+      const usage = (rows) => {
+        const attempts = rows
+          .flatMap((r) => (r.rechecked ? [] : r.attempts))
+          .filter((a) => (exploring ? a.sent : a.request));
+        const input = attempts.reduce((n, a) => n + (a.usage?.[0] || 0), 0);
+        const output = attempts.reduce((n, a) => n + (a.usage?.[1] || 0), 0);
+        const complete = attempts.length && attempts.every((a) => a.usage);
+        return {
+          tokens: complete
+            ? (input + output).toLocaleString()
+            : input + output
+              ? (input + output).toLocaleString() + '+'
+              : '—',
+          cost: !price
+            ? '未计价'
+            : complete
+              ? '¥' + ((input * price[0] + output * price[1]) / 1e6).toFixed(4)
+              : '—',
+        };
+      };
+      function stats() {
+        $('stats').innerHTML = runs
+          .map((n, i) => {
+            const rows = experiments[n],
+              r = rows.find((r) => r.settings) || rows[0],
+              m = usage(rows);
+            const count = (s) => rows.filter((r) => r.state === s).length;
+            const times = rows.filter((r) => r.seconds !== undefined && r.state !== 'preview');
+            const version = r.version === 'current' ? 'v' + r.prompt_version : r.version;
+            const attempts = rows.flatMap((x) => x.attempts);
+            const exploration =
+              metric(rows.length, '计划轮次') +
+              metric(r.rechecked ? 0 : attempts.filter((a) => a.sent).length, '实际外发') +
+              metric(rows.filter((x) => x.output).length, '结构通过') +
+              metric(count('review'), '引用异常') +
+              metric(count('failed') + count('invalid'), '执行或结构失败') +
+              metric(count('skipped'), '未执行');
+            return (
+              '<div class="card"><div class="title"><h2>' +
+              esc((runs.length > 1 ? (i ? 'B　' : 'A　') : '') + n) +
+              '</h2><small>' +
+              esc(stages[r.purpose] || r.purpose) +
+              ' · ' +
+              esc(version) +
+              ' · ' +
+              esc(r.settings?.model || '—') +
+              '</small></div><div class="metrics">' +
+              (exploring
+                ? exploration
+                : metric(count('checked') + ' / ' + rows.length, '通过 / 样本') +
+                  metric(count('review'), '需复核') +
+                  metric(count('failed') + count('invalid'), '失败') +
+                  metric(
+                    rows.reduce((n, r) => n + r.attempts.filter((a) => a.repair).length, 0),
+                    '格式修复',
+                  )) +
+              metric(
+                times.length
+                  ? (times.reduce((x, r) => x + r.seconds, 0) / times.length).toFixed(1) + ' s'
+                  : '—',
+                '平均用时',
+              ) +
+              metric(m.tokens, 'token 用量') +
+              metric(m.cost, '费用估算') +
+              '</div>' +
+              (exploring
+                ? '<small>' +
+                  esc(r.label) +
+                  (r.rechecked ? ' · 离线重验，响应来自 ' + esc(r.rechecked) : '') +
+                  '</small>'
+                : '') +
+              '</div>'
+            );
+          })
+          .join('');
+      }
+      let active = ids[0],
+        tab = 0,
+        shown = ids;
+      const notes = {};
+      const key = (r) => 'dm-lab:' + r.review_key;
+      for (const r of all) {
+        try {
+          const val = JSON.parse(localStorage.getItem(key(r)));
+          if (val && verdicts.includes(val.verdict) && typeof val.comment === 'string')
+            notes[key(r)] = val;
+        } catch {}
+      }
+      function saveNote(r, value) {
+        notes[key(r)] = value;
+        try {
+          localStorage.setItem(key(r), JSON.stringify(value));
+          $('notice').textContent = '评语已保存在本机';
+        } catch {
+          $('notice').textContent = '请导出评语后再关闭';
+        }
+      }
+      function list() {
+        const f = $('filter').value,
+          q = $('search').value.trim().toLowerCase();
+        shown = ids.filter((id) => {
+          const rows = groups.get(id).filter(Boolean);
+          return (
+            (id + ' ' + label(id)).toLowerCase().includes(q) &&
+            (!f || rows.some((r) => r.state === f))
+          );
+        });
+        if (!shown.includes(active)) active = shown[0];
+        $('list').innerHTML =
+          shown
+            .map(
+              (id) =>
+                '<button data-id="' +
+                esc(exploring ? '样本 ' + id : id) +
+                '" aria-current="' +
+                (id === active) +
+                '"><div class="title"><small>' +
+                esc(id) +
+                '</small><span>' +
+                (exploring
+                  ? esc(groups.get(id).filter(Boolean).length + ' 条记录')
+                  : groups.get(id).map(tag).join(' ')) +
+                '</span></div>' +
+                (exploring ? [...new Set(groups.get(id).map(tag))].join(' ') : esc(label(id))) +
+                '</button>',
+            )
+            .join('') || '<small>没有匹配的样本</small>';
+        $('prev').disabled = shown.indexOf(active) <= 0;
+        $('next').disabled = !active || shown.indexOf(active) === shown.length - 1;
+      }
+      function preview(r) {
+        if (r.context === 'explore')
+          return r.output
+            ? pre(r.output)
+            : '<p class="muted">' +
+                (r.state === 'preview'
+                  ? '仅预览。请在「模型请求」检查实际输入和输出结构。'
+                  : '无有效结构化结果，请查看程序校验和原始返回。') +
+                '</p>';
+        const v = r.output,
+          c = v?.card || r.sample?.card || (v?.parts ? v : null);
+        let html = '';
+        if (r.purpose === 'anchor_generate' && r.state === 'checked')
+          html = '<p class="muted">生成校验通过，仍需盲解和质量复核。</p>';
+        if (c?.parts && Array.isArray(c.parts)) {
+          html +=
+            '<h2 style="margin-top:10px">' +
+            esc(c.title) +
+            '</h2>' +
+            text('公共题干', c.stem || '无公共题干');
+          c.parts.forEach((p, i) => {
+            html +=
+              '<div class="part">' +
+              text('第 ' + (i + 1) + ' 问', p.prompt) +
+              (p.response ? '<small>作答方式　' + esc(p.response.join(' / ')) + '</small>' : '') +
+              detail(
+                '参考答案、解法与判定依据',
+                text('答案', p.answer) + text('解法', p.solution) + text('判定依据', p.basis),
+              ) +
+              '</div>';
+          });
+        }
+        if (v?.design) {
+          const d = v.design;
+          html += text('命题目标', d.target);
+          d.parts.forEach((p) => {
+            html += detail(
+              '第 ' + esc(p.part) + ' 问的命题依据',
+              text('必要性', p.necessity) +
+                Object.entries(p.evidence)
+                  .map(([k, e]) => text(k, e))
+                  .join(''),
+            );
+          });
+          html += detail(
+            '典型错误与教材引用',
+            d.error_checks.map((x, i) => text('错误 ' + (i + 1), x)).join('') +
+              text('引用节点', d.sources.join('\n')),
+          );
+        }
+        if (v?.answers) html += text('盲解结果', v.answers.join('\n'));
+        if (v?.findings) {
+          html += detail('盲解记录', pre(r.sample?.blind));
+          for (const f of [...v.findings].sort(
+            (a, b) => Number(a.verdict === 'pass') - Number(b.verdict === 'pass'),
+          )) {
+            html += detail(
+              esc(f.code) +
+                ' · ' +
+                esc({ pass: '通过', fail: '不通过', uncertain: '不确定' }[f.verdict] || f.verdict),
+              '<p>' + esc(f.evidence) + '</p>',
+            );
+          }
+        }
+        return (
+          html ||
+          (v ? pre(v) : '<p class="muted">暂无模型输出。可在「模型请求」查看已组装的内容。</p>')
+        );
+      }
+      function packet(r) {
+        let data = r.prompt;
+        try {
+          data = JSON.parse(data);
+        } catch {}
+        const t = r.sample?.model.tasks[0];
+        const source = t
+          ? detail(
+              '本地样本 · 不代表已发送',
+              text('任务', t.name) +
+                text('描述', t.description) +
+                t.requirements.map((x) => text(x.id, x.text)).join('') +
+                pre(r.sample),
+            )
+          : '';
+        return (
+          text('实际输入', '此处为发送给模型的用户消息，完整请求另含固定指令和输出格式。') +
+          pre(data) +
+          source
+        );
+      }
+      function attempts(r, raw) {
+        return (
+          r.attempts
+            .map(
+              (a, i) =>
+                '<h3>第 ' +
+                (i + 1) +
+                ' 次请求' +
+                (a.repair ? ' · 格式修复' : '') +
+                '</h3><small>' +
+                esc(a.error || '') +
+                '　' +
+                esc(
+                  a.usage ? '输入 ' + a.usage[0] + '　输出 ' + a.usage[1] + ' token' : '无用量记录',
+                ) +
+                '</small>' +
+                (raw
+                  ? pre(a.response ?? '没有模型返回')
+                  : pre(a.request ?? '未发送') + detail('发送前的内部参数', pre(a.prepared))),
+            )
+            .join('') || '没有记录'
+        );
+      }
+      function render(r) {
+        if (tab === 0) {
+          const saved = notes[key(r)];
+          const assessment = saved
+            ? '<div class="part">' + text('人工评审 · ' + saved.verdict, saved.comment) + '</div>'
+            : '';
+          return assessment + preview(r);
+        }
+        if (tab === 1) return packet(r);
+        if (tab === 2) return pre(r.instructions);
+        if (tab === 3) return attempts(r, false);
+        if (tab === 4)
+          return (
+            '<small>以下为模型适配器保留的响应，已去除思考内容与凭据。</small>' +
+            attempts(r, true) +
+            detail('结构化输出', pre(r.output))
+          );
+        if (tab === 5 && r.context === 'explore')
+          return (
+            text(
+              '程序检查',
+              states[r.state] +
+                (r.output
+                  ? r.references.length
+                    ? r.state === 'review'
+                      ? ' · 引用越界'
+                      : ' · 引用有效'
+                    : ' · 未设置引用规则'
+                  : ''),
+            ) +
+            text('判断范围', '业务含义须由评审者核对。') +
+            (r.prior ? detail('原检查结果', pre(r.prior)) : '') +
+            detail('引用规则', pre(r.references)) +
+            detail('输出结构', pre(r.output_schema)) +
+            detail('输入结构', pre(r.input_schema)) +
+            detail('模型设置', pre(r.settings)) +
+            text('请求指纹', r.wire) +
+            text('预估输入上界', r.estimate + ' token')
+          );
+        if (tab === 5)
+          return (
+            text('本次状态', states[r.state]) +
+            text(
+              '判定范围',
+              r.state === 'checked'
+                ? r.purpose === 'anchor_review'
+                  ? '复核结果通过当前程序判定，仍可能存在错判。'
+                  : '本步结构和业务校验通过，题目质量仍需复核。'
+                : '只记录这一步的结果，不视为题目已合格。',
+            ) +
+            text('输出格式', r.contract?.id || '—') +
+            text('输入与指令指纹', r.fingerprint) +
+            text('格式指纹', r.schema) +
+            pre(r.settings) +
+            detail('全部返回字段', pre(r.output))
+          );
+        const v = notes[key(r)] || {};
+        return (
+          '<label>人工结论　<select aria-label="人工结论">' +
+          verdicts
+            .map((s) => '<option' + (s === v.verdict ? ' selected' : '') + '>' + s + '</option>')
+            .join('') +
+          '</select></label><h3>评语</h3><textarea aria-label="评语" placeholder="记录哪一问有问题、判断依据和修改建议">' +
+          esc(v.comment) +
+          '</textarea><small>只在本机保存。请导出评语以便留存。</small><hr style="margin:18px 0;border:1px solid #eef1f6">' +
+          preview(r)
+        );
+      }
+      function draw() {
+        list();
+        const rows = groups.get(active) || [];
+        $('heading').textContent = active ? label(active) : '没有匹配的样本';
+        const fields = [
+          ['task', '任务'],
+          ['purpose', '用途'],
+          ['instructions', '指令'],
+          ['prompt', '实际输入'],
+          ['schema', '输出格式'],
+          ['settings', '模型设置'],
+        ];
+        if (exploring) fields.push(['references', '引用规则'], ['input_schema', '输入结构']);
+        const pair = runs.map((_, i) => rows.find((r, j) => r && j % runs.length === i));
+        const diff =
+          pair.length === 2 && pair.every(Boolean)
+            ? fields
+                .filter(([f]) => JSON.stringify(pair[0][f]) !== JSON.stringify(pair[1][f]))
+                .map(([, n]) => n)
+            : [];
+        $('info').textContent =
+          runs.length !== 2
+            ? exploring
+              ? '独立重复结果按轮次排列。程序只检查结构和引用，语义请对照原文评审。'
+              : '程序校验不能代替题目质量评审。'
+            : !pair.every(Boolean)
+              ? '一侧缺少对应的样本。'
+              : diff.length
+                ? '两侧差异　' +
+                  diff.join('、') +
+                  (diff.length > 1 ? '　·　多项同时变化，无法单独归因。' : '')
+                : '两侧指令、输入、输出格式与模型设置一致。';
+        document.querySelector('nav').innerHTML = tabs
+          .map(
+            (s, i) =>
+              '<button data-tab="' + i + '" aria-selected="' + (tab === i) + '">' + s + '</button>',
+          )
+          .join('');
+        if (pair.every(Boolean) && rows.some((r) => !r)) $('info').textContent += ' 部分轮次缺失。';
+        $('cards').className =
+          'cols' +
+          (exploring ? (runs.length === 2 ? ' compare' : rows.length > 1 ? ' repeats' : '') : '');
+        $('cards').innerHTML = rows
+          .map(
+            (r, i) =>
+              '<article data-column="' +
+              i +
+              '"><div class="title"><h2>' +
+              esc(runs[i % runs.length]) +
+              (exploring ? ' · 第 ' + (Math.floor(i / runs.length) + 1) + ' 轮' : '') +
+              '</h2><div><small>' +
+              esc(r?.attempts?.some((a) => a.repair) ? '已修复格式 · ' : '') +
+              esc(r?.seconds != null ? r.seconds + ' s　' : '') +
+              '</small>' +
+              tag(r) +
+              '</div></div>' +
+              (r
+                ? (r.reason ? '<p class="alert">' + esc(r.reason) + '</p>' : '') + render(r)
+                : '未找到对应样本') +
+              '</article>',
+          )
+          .join('');
+        if (tab === 6)
+          document.querySelectorAll('article').forEach((el, i) => {
+            if (!rows[i]) return;
+            const a = el.querySelector('select'),
+              b = el.querySelector('textarea');
+            el.oninput = () => saveNote(rows[i], { verdict: a.value, comment: b.value });
+          });
+      }
+      function move(step) {
+        active = shown[shown.indexOf(active) + step];
+        draw();
+        $('list').querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+      }
+      $('filter').innerHTML =
+        '<option value="">全部状态</option>' +
+        [...new Set(all.map((r) => r.state))]
+          .map((s) => '<option value="' + esc(s) + '">' + esc(states[s]) + '</option>')
+          .join('');
+      $('search').oninput = $('filter').onchange = draw;
+      $('prev').onclick = () => move(-1);
+      $('next').onclick = () => move(1);
+      $('list').onclick = (e) => {
+        const b = e.target.closest('button');
+        if (b) {
+          active = b.dataset.id;
+          draw();
+        }
+      };
+      document.querySelector('nav').onclick = (e) => {
+        if (e.target.dataset.tab !== undefined) {
+          tab = Number(e.target.dataset.tab);
+          draw();
+        }
+      };
+      $('load').onclick = () => $('file').click();
+      $('file').onchange = async () => {
+        try {
+          const input = JSON.parse(await $('file').files[0].text());
+          let n = 0;
+          for (const r of all) {
+            const item = input[key(r)];
+            if (item && verdicts.includes(item.verdict) && typeof item.comment === 'string') {
+              saveNote(r, { verdict: item.verdict, comment: item.comment });
+              n++;
+            }
+          }
+          draw();
+          $('notice').textContent = '已导入 ' + n + ' 条匹配评语';
+        } catch {
+          $('notice').textContent = '无法读取评语文件';
+        }
+        $('file').value = '';
+      };
+      $('save').onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(notes, null, 2)], { type: 'application/json' }),
+        );
+        a.download = runs.join('--') + '-notes.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      stats();
+      draw();
+    </script>
+  </body>
+</html>

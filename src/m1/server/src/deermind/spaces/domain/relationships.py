@@ -57,6 +57,12 @@ def references(content: DefinitionContent) -> list[Relationship]:
     ]
     if content.knowledge_ref:
         entries.append(Relationship("/knowledge_ref", "task_knowledge", content.knowledge_ref))
+    entries.extend(
+        Relationship(
+            f"/related_knowledge/{i}/knowledge_ref", "task_related_knowledge", row.knowledge_ref
+        )
+        for i, row in enumerate(content.related_knowledge)
+    )
     for index, link in enumerate(content.prerequisites):
         path = f"/prerequisites/{index}"
         entries.append(Relationship(f"{path}/task_ref", "task_prerequisite", link.task_ref))
@@ -65,6 +71,33 @@ def references(content: DefinitionContent) -> list[Relationship]:
             for position, ref in enumerate(link.method_refs)
         )
     return entries
+
+
+def validate_teaching_members(members: list[tuple[MemberRef, DefinitionContent]]) -> None:
+    """按发布次序检查教材成员的精确版本，教学关联不能替代直接考查。"""
+    tasks = [c for _, c in members if isinstance(c, TaskDefinition) and c.task_type]
+    if not tasks:
+        return  # 保留旧版方法任务的发布路径。
+    known: set[MemberRef] = set()
+    direct: set[KnowledgeRef] = set()
+    for ref, content in members:
+        if ref in known:
+            raise relationship_error("/members", "本次发布的成员重复。")
+        if isinstance(content, TaskDefinition):
+            if (content.task_type == "knowledge") != bool(content.knowledge_ref):
+                raise relationship_error("/knowledge_ref", "知识任务须直接考查一个本版知识。")
+            if content.knowledge_ref:
+                direct.add(content.knowledge_ref)
+            related = [k.knowledge_ref for k in content.related_knowledge]
+            if len(set(related)) != len(related) or content.knowledge_ref in related:
+                raise relationship_error("/related_knowledge", "关联知识不能与核心或其他关联重复。")
+            # 组装端按拓扑顺序发布，前向引用意味着跨版、漏成员或形成环。
+            for edge in references(content):
+                if edge.ref not in known:
+                    raise relationship_error(edge.path, "引用须指向本版已经列出的知识或任务。")
+        known.add(ref)
+    if any(r.kind == "kc" and r not in direct for r in known):
+        raise relationship_error("/members", "本版每个知识至少需要一个直接考查它的知识任务。")
 
 
 def relationship_error(path: str, message: str, code: str = "invalid_reference") -> RequestError:
@@ -95,9 +128,10 @@ async def validate_relationships(
     connection: AsyncConnection, domain_id: UUID, owner_id: UUID, content: DefinitionContent
 ) -> None:
     """在领域根锁内检查当前可采用性与精确先导图。"""
-    if (isinstance(content, TaskDefinition) and (content.task_type or content.knowledge_ref)) or (
-        isinstance(content, SolutionDefinition) and content.dependencies is not None
-    ):
+    if (
+        isinstance(content, TaskDefinition)
+        and (content.task_type or content.knowledge_ref or content.related_knowledge)
+    ) or (isinstance(content, SolutionDefinition) and content.dependencies is not None):
         raise relationship_error("/content", "教材模型请在相应领域模型草稿中维护。")
     if isinstance(content, TaskDefinition):
         _check_task_shape(content)

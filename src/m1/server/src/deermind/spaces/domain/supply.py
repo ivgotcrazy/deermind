@@ -428,15 +428,22 @@ class TaskSupply:
                     causation_event_id=trigger,
                 )
             )
+        access = ProducerAccess(
+            "domain",
+            Ref(owner="domain", type="service", id="task_supply"),
+            frozenset({(SCOPE, scope)}),
+            frozenset({trigger}),
+        )
+        # 候选题的配图合计可能超过单条事实的内联上限，沿用生成结果的附件机制。
+        batch_events = (
+            await generation.attachments.prepare(self.events, access, tuple(drafts))
+            if basis and generation
+            else drafts
+        )
         events = await self.events.append(
             db,
-            ProducerAccess(
-                "domain",
-                Ref(owner="domain", type="service", id="task_supply"),
-                frozenset({(SCOPE, scope)}),
-                frozenset({trigger}),
-            ),
-            drafts,
+            access,
+            batch_events,
             commit_id=uuid4(),
             correlation_id=trigger,
             expected_seq={(SCOPE, scope): sequence},

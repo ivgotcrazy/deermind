@@ -1,11 +1,11 @@
 # M1 Interaction API
 
-> **版本**：v0.11<br>
+> **版本**：v0.12<br>
 > **状态**：已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：补齐复测、重试与已提交答案回看，修订作答回执及题卡可见内容。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步 M1 目录调整后的文档引用。<br>
 
 学生推进交流的入口按空间串行。查询、教材浏览和呈现回执不占聊天入口；stop_reply是忙时唯一学生控制例外。所有入口共用[总册](../API_and_Message_Design.md)认证、回执和错误。运行配置、消息与活动的业务语义仍由Interaction维护。
 
@@ -28,7 +28,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i01"></a>
 ## I01 活动配置读取
 
-`GET /interaction/activity-configs/{activity_type}` → `interaction.manage_activity_config`。权限：管理员；课程检查走内部端口。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#11-manage_activity_config维护活动配置)。
+`GET /interaction/activity-configs/{activity_type}` → `interaction.manage_activity_config`。权限：管理员；课程检查走内部端口。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#11-manage_activity_config维护活动配置)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -58,7 +58,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i02"></a>
 ## I02 活动配置保存
 
-`PUT /interaction/activity-configs/{activity_type}` → `interaction.manage_activity_config`。权限：管理员。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#11-manage_activity_config维护活动配置)。
+`PUT /interaction/activity-configs/{activity_type}` → `interaction.manage_activity_config`。权限：管理员。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#11-manage_activity_config维护活动配置)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -109,7 +109,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i03"></a>
 ## I03 学生自然输入
 
-`POST /learning-spaces/{scope_id}/inputs` → `interaction.handle_input`。权限：空间所属学生且满足使用条件。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#33-handle_input处理一次学生交流)。
+`POST /learning-spaces/{scope_id}/inputs` → `interaction.handle_input`。权限：空间所属学生且满足使用条件。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#33-handle_input处理一次学生交流)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -149,7 +149,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i04"></a>
 ## I04 活动控制和停止
 
-`POST /learning-spaces/{scope_id}/activity-actions` → `interaction.control_activity`。权限：本人；内部可复用处理函数。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#21-control_activity控制活动与检测开始)。
+`POST /learning-spaces/{scope_id}/activity-actions` → `interaction.control_activity`。权限：本人；内部可复用处理函数。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#21-control_activity控制活动与检测开始)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -197,7 +197,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i05"></a>
 ## I05 提交作答
 
-`POST /learning-spaces/{scope_id}/answers` → `interaction.submit_answer`。权限：本人。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#42-submit_answer提交实际作答)。
+`POST /learning-spaces/{scope_id}/answers` → `interaction.submit_answer`。权限：本人。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#42-submit_answer提交实际作答)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -256,7 +256,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i06"></a>
 ## I06 显示回执
 
-`POST /learning-spaces/{scope_id}/presentations` → `interaction.record_presentation`。权限：本人已授权内容。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#34-record_presentation记录内容呈现)。
+`POST /learning-spaces/{scope_id}/presentations` → `interaction.record_presentation`。权限：本人已授权内容。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#34-record_presentation记录内容呈现)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -300,7 +300,7 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
 <a id="i07"></a>
 ## I07 对话当前状态与历史
 
-`GET /learning-spaces/{scope_id}/conversation` → `interaction.query_conversation`。权限：本人/获授权管理员；原文评价另用内部端口。处理规则：[Interaction处理规则](../Interaction_Space_Design.md#22-query_conversation查询当前交流和历史)。
+`GET /learning-spaces/{scope_id}/conversation` → `interaction.query_conversation`。权限：本人/获授权管理员；原文评价另用内部端口。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#22-query_conversation查询当前交流和历史)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -361,9 +361,9 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
 
 | 端口 | 调用方与完整合同 | 结果与限制 |
 | --- | --- | --- |
-| read_activity_contract(access_context,activity_type,config_ref?) | Product准备检查、Interaction运行；[§1.2](../Interaction_Space_Design.md#12-课程检查与活动采用) | 固定蓝图、规则、推荐策略、生效引用及gaps；无写入 |
-| read_evaluation_facts(access_context,scope_id,trigger_event_id,related_event_refs=[]) | Evaluation；[§2.3字段表](../Interaction_Space_Design.md#23-评价原文的授权读取边界) | source、content_parts、provision_facts、help_basis、presentation_facts、completeness；不返回私有记忆/判题结论/草稿 |
-| continue_after_result | 已登记Wait的接续；[§6.3—6.4](../Interaction_Space_Design.md#63-保存等待与恢复动作) | 先验证结果及活动仍可接续，再只提交一次；浏览器不可调用 |
+| read_activity_contract(access_context,activity_type,config_ref?) | Product准备检查、Interaction运行；[§1.2](../modules/Interaction_Space_Design.md#12-课程检查与活动采用) | 固定蓝图、规则、推荐策略、生效引用及gaps；无写入 |
+| read_evaluation_facts(access_context,scope_id,trigger_event_id,related_event_refs=[]) | Evaluation；[§2.3字段表](../modules/Interaction_Space_Design.md#23-评价原文的授权读取边界) | source、content_parts、provision_facts、help_basis、presentation_facts、completeness；不返回私有记忆/判题结论/草稿 |
+| continue_after_result | 已登记Wait的接续；[§6.3—6.4](../modules/Interaction_Space_Design.md#63-保存等待与恢复动作) | 先验证结果及活动仍可接续，再只提交一次；浏览器不可调用 |
 
 Evaluation读取原文必须沿已授权源事件；直接给任意message_id不构成取证权限。未确定的资料与读取故障分开，不能以complete空列表掩盖故障。
 
@@ -403,3 +403,4 @@ I05 受理后的响应如下。评价消费对应事件，作答的接收时间�
 | v0.9 | 2026-11-30 | 补充活动筛选范围、分页、匹配身份及祖先 |
 | v0.10 | 2026-11-30 | 明确 I07 子树消息按空间序号升序读取，续页沿用固定上界 |
 | v0.11 | 2026-12-11 | 补齐复测、重试与已提交答案回看，修订作答回执及题卡可见内容。 |
+| v0.12 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |

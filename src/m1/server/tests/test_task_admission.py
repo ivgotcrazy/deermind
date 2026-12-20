@@ -12,8 +12,12 @@ from deermind.product.materials.task_admission import (
     finalize,
 )
 from deermind.product.materials.unit_teaching import UnitDraft, UnitPlan, UnitTask
-from deermind.product.public.material_editions import ContentNode, ModelTask, TeachingModel
-from deermind.spaces.domain.public import TaskAssessmentRequirements
+from deermind.product.public.material_editions import (
+    ContentNode,
+    DraftAssessment,
+    ModelTask,
+    TeachingModel,
+)
 
 
 class TaskAdmissionTests(unittest.TestCase):
@@ -55,7 +59,7 @@ class TaskAdmissionTests(unittest.TestCase):
             covered_page_ids=[uuid4()],
         )
         t = UnitTask(
-            assessment_requirements=TaskAssessmentRequirements(understanding=None, transfer=None),
+            assessment_requirements=DraftAssessment(understanding=None, transfer_constraint=None),
             key="task",
             name="解释等分关系",
             knowledge=None,

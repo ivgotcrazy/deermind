@@ -80,9 +80,12 @@ class EventReader:
         limit: int = PAGE_DEFAULT,
         connection: AsyncConnection | None = None,
         descending: bool = False,
+        offset: int | None = None,
     ) -> dict[str, JsonValue]:
         """列表只取元数据；后续页沿用第一页的上界。"""
         self._limit(limit)
+        if offset is not None and (type(offset) is not int or offset < 0 or after_seq):
+            raise ValueError("Invalid page offset or mixed cursors")
         filters = filters or EventFilter()
         # 时间过滤条件必须带时区，避免按本地时间错配。
         for date in (
@@ -162,14 +165,23 @@ class EventReader:
             ):
                 raise ValueError("Invalid query bounds")
             parameters["upper"] = upper
+            # 只有按页码读取的后台表格需要总数。计数与取页复用相同的筛选和首屏上界。
+            where = " AND ".join(clauses)
+            total = None
+            if offset is not None:
+                total = await db.scalar(
+                    text("SELECT count(*) FROM runtime.events WHERE " + where), parameters
+                )
+                parameters["offset"] = offset
             statement = (
                 "SELECT event_id, event_type, schema_version, scope_kind, scope_id, "
                 "scope_event_seq, occurred_at, recorded_at, time_basis, owner_ref, subject_refs, "
                 "producer, payload->'activity_ref'->>'id' AS activity_id "
                 "FROM runtime.events WHERE "
-                + " AND ".join(clauses)
+                + where
                 + (" ORDER BY scope_event_seq DESC" if descending else " ORDER BY scope_event_seq")
                 + " LIMIT :limit"
+                + (" OFFSET :offset" if offset is not None else "")
             )
             # 多取一条以判断是否还有下一页，返回时裁回 limit 条。
             rows = (
@@ -178,6 +190,7 @@ class EventReader:
         return self._response(
             {
                 "items": list(rows[:limit]),
+                **({"total": int(total)} if total is not None else {}),
                 "upper_seq": upper,
                 "next_after_seq": rows[limit - 1]["scope_event_seq"] if len(rows) > limit else None,
             }

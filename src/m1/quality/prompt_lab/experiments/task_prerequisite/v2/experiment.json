@@ -1,0 +1,24 @@
+{
+  "id": "task-prerequisite",
+  "version": 2,
+  "question": "能否依据教材的教学步骤区分当前培养和直接调用，识别目标任务预期学生具备的直接前置能力？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-flash",
+    "thinking": "disabled"
+  },
+  "limits": {
+    "max_requests": 20,
+    "max_output_tokens": 4096
+  },
+  "references": [
+    {
+      "input": "nodes[].id",
+      "output": "steps[].node_ids[]"
+    },
+    {
+      "input": "candidates[].id",
+      "output": "checks[].candidate_id"
+    }
+  ]
+}

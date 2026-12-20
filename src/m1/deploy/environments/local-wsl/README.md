@@ -24,7 +24,7 @@ curl.exe --noproxy "*" -I http://127.0.0.1:5184/admin/
 
 ## 切换模型供应商
 
-教材解析与核对、领域模型和评估标准生成、学生对话、供题与学习评价共用 `modelProvider`。本机当前选用 `deepseek` 的 `deepseek-flash`。切回 OpenAI 时将 `modelProvider` 设为 `openai`，使用已配置的 `gpt-6.2-sol`。具体模型分别由 `deepseek.model` 和 `openai.model` 指定。[部署配置](application.values.yaml)
+本机 `modelProvider` 选用 `deepseek`。教材内容发布后，教学意图分析、KC 和 Task 提炼、修订、复核与覆盖检查使用 `deepseek-v4-pro`，开启 High 思考。每次调用最多 65,536 个输出 token（含推理），超时 1,200 秒。原页读图、学生对话、供题、基准题和评价沿用 `deepseek.model`，当前为 `deepseek-flash`。切回 OpenAI 时将 `modelProvider` 设为 `openai`，各用途使用 `openai.model` 指定的模型。[部署配置](application.values.yaml)
 
 修改后，在 WSL 的 `src/m1` 目录重新部署。API 和 Worker 会对新受理的任务使用该型号，历史调用记录保留原模型名。
 

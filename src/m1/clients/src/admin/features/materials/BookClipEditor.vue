@@ -4,9 +4,17 @@ import { computed, ref, watch } from 'vue';
 import { ElButton, ElSelect, ElOption } from 'element-plus';
 import type { BookSession, Edition } from '../../../shared/book/editions';
 import { useBookPageImages } from './bookPageImages';
+import ClipLegend from './ClipLegend.vue';
+import ClipReference from './ClipReference.vue';
 import type { PageClip } from './bookOutline';
 
-const props = defineProps<{ edition: Edition; session: BookSession; pages: string[] }>();
+const props = defineProps<{
+  edition: Edition;
+  session: BookSession;
+  pages: string[];
+  adjust?: boolean;
+  reference?: PageClip;
+}>();
 const clip = defineModel<PageClip>();
 type Box = PageClip['box'];
 type Point = [number, number];
@@ -21,7 +29,7 @@ const handles = {
   w: '左边',
 } as const;
 type Mode = keyof typeof handles | 'move' | 'draw';
-const active = ref(false),
+const active = ref(!!props.adjust),
   redraw = ref(false),
   page = ref(''),
   sheet = ref<HTMLDivElement>();
@@ -30,6 +38,9 @@ const preview = ref<Box>(),
   keyboardStart = ref<Point>(),
   cursor = ref<Point>([500, 500]);
 const choices = computed(() => props.edition.pages.filter((p) => props.pages.includes(p.page_id)));
+const referenceBox = computed(() =>
+  props.reference?.page_id === page.value ? props.reference.box : undefined,
+);
 const saved = computed(() => (clip.value?.page_id === page.value ? clip.value.box : undefined));
 const drawing = computed(() => redraw.value || !saved.value);
 const box = computed(() => preview.value ?? saved.value);
@@ -179,6 +190,7 @@ function keyboard(e: KeyboardEvent) {
           :value="p.page_id"
           :label="p.printed ? '第 ' + p.printed + ' 页' : p.name"
       /></ElSelect>
+      <ClipLegend v-if="referenceBox" :has-clip="!!box" editing />
       <p role="status">
         {{
           drawing
@@ -202,6 +214,7 @@ function keyboard(e: KeyboardEvent) {
         @keydown="keyboard"
       >
         <img :src="images[page]" alt="框选用教材原页" draggable="false" />
+        <ClipReference v-if="referenceBox" :box="referenceBox" />
         <div
           v-if="box"
           class="box"

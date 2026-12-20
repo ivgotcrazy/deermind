@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 # 候选提出题目用途及任务，供题范围还须与本空间的选课依据核对。
 class TeachingQuestion(FactModel):
+    format_request: str | None = Field(default=None, max_length=120, exclude_if=lambda v: not v)
     purpose: Literal["example", "practice"]
     task: TaskRef
     aspect: Literal["independent", "understanding", "transfer"] = "independent"
@@ -131,6 +132,8 @@ async def wait_for_question(
                 if goal.task_conditions.description
             )
         )
+        if question.format_request:
+            conditions.append("本次练习题型：" + question.format_request)
         requested = TaskSupplyRequested(
             request_ref=owner,
             supply_input_ref=work.input_ref,
@@ -170,6 +173,8 @@ async def wait_for_question(
             count=1,
             records=[],
         )
+        if course_id and question.purpose == "practice" and len(requested.claim_aspects) != 1:
+            return None
         trigger = replace(draft(scope, REQUESTED, owner, requested, request_id), event_id=identity)
         await conversation.append(db, scope, principal, UUID(work.acceptance_key), [trigger])
     return await waits.register(
@@ -211,6 +216,7 @@ def presented_card(
         adoption_ref=adoption,
         purpose=card.part.purpose,
         method_conditions={
+            **({"question_card": card.part.card.model_dump(mode="json")} if card.part.card else {}),
             "method_refs": [item.model_dump(mode="json") for item in card.method_refs],
             **card.assessment_conditions,
         },

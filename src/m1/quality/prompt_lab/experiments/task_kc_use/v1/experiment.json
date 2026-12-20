@@ -1,0 +1,28 @@
+{
+  "id": "task-kc-use",
+  "version": 1,
+  "question": "归并后的知识运用任务，能否根据任务要求和教材教法识别教学中预期运用的知识，并排除只在同一材料中出现的知识？",
+  "model": {
+    "provider": "deepseek",
+    "name": "deepseek-flash",
+    "thinking": "disabled"
+  },
+  "limits": {
+    "max_requests": 9,
+    "max_output_tokens": 4096
+  },
+  "references": [
+    {
+      "input": "candidates[].id",
+      "output": "decisions[].kc_id"
+    },
+    {
+      "input": "nodes[].id",
+      "output": "actions[].source_nodes[]"
+    },
+    {
+      "input": "task.capability_requirements[].id",
+      "output": "actions[].requirement_ids[]"
+    }
+  ]
+}

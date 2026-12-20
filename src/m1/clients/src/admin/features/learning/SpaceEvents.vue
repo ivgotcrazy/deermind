@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // 按活动、时间等条件查询空间事件，并从列表打开事件详情。
+import { pageSize } from '../tablePage';
+import PagedTable from '../PagedTable.vue';
 import { ref, watch } from 'vue';
 import {
   ElInput,
@@ -7,14 +9,12 @@ import {
   ElDatePicker,
   ElSelect,
   ElOption,
-  ElTable,
   ElTableColumn,
   ElDrawer,
   ElCollapse,
   ElCollapseItem,
   ElDescriptions,
   ElDescriptionsItem,
-  vLoading,
 } from 'element-plus';
 import { get } from '../../../shared/api/http';
 import type { DomainSession } from '../domain/api';
@@ -50,7 +50,8 @@ watch(
 const events = ref<AuditEvent[]>([]),
   busy = ref(false),
   error = ref(''),
-  next = ref<number>(),
+  page = ref(1),
+  total = ref(0),
   upper = ref<number>();
 type Detail = {
   event: AuditEvent;
@@ -70,19 +71,29 @@ function time(s: string | null) {
     ? new Date(s).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
     : '未记录';
 }
-// 翻页沿用首屏返回的序号上界，筛选变化后旧请求不得追加到新列表。
-async function list(more = false) {
+// 翻页沿用已提交的筛选和首屏序号上界，不带入输入框里尚未提交的改动。
+const applied = ref({ type: '', day: '', activity: '', number: '' });
+function applyFilters() {
+  applied.value = {
+    type: type.value,
+    day: day.value,
+    activity: activity.value,
+    number: number.value,
+  };
+  upper.value = undefined;
+  page.value = 1;
+}
+watch(pageSize, () => (page.value = 1));
+watch([applied, page, pageSize], list);
+async function list() {
   const ticket = ++revision;
   error.value = '';
   busy.value = true;
-  if (!more) {
-    events.value = [];
-    next.value = undefined;
-    upper.value = undefined;
-  }
+  events.value = [];
+  const q = applied.value;
   try {
-    const value = number.value.trim(),
-      act = activity.value.trim();
+    const value = q.number.trim(),
+      act = q.activity?.trim();
     if (act && !uuid.test(act)) throw Error('请输入完整的活动编号。');
     if (
       value &&
@@ -95,21 +106,25 @@ async function list(more = false) {
       params: { space_id: props.space },
       query: {
         newest_first: true,
-        event_type: type.value ? [type.value] : undefined,
-        day: day.value || undefined,
+        event_type: q.type ? [q.type] : undefined,
+        day: q.day || undefined,
         activity_id: act || undefined,
         event_id: uuid.test(value) ? value : undefined,
         sequence: value && !uuid.test(value) ? Number(value) : undefined,
-        after_seq: more ? next.value : undefined,
-        upper_seq: more ? upper.value : undefined,
+        offset: (page.value - 1) * pageSize.value,
+        limit: pageSize.value,
+        upper_seq: upper.value,
       },
     });
     if (ticket !== revision) return;
-    events.value = [...(more ? events.value : []), ...(data.items as AuditEvent[])];
-    next.value = Number(data.next_after_seq) || undefined;
+    events.value = data.items as AuditEvent[];
+    total.value = Number(data.total);
     upper.value = Number(data.upper_seq);
   } catch (e) {
-    if (ticket === revision) error.value = (e as Error).message;
+    if (ticket === revision) {
+      total.value = 0;
+      error.value = (e as Error).message;
+    }
   } finally {
     if (ticket === revision) busy.value = false;
   }
@@ -121,7 +136,7 @@ function filter() {
     activity: activity.value,
     number: number.value,
   });
-  void list();
+  applyFilters();
 }
 async function open(id: string, push = true) {
   const ticket = ++detailRequest;
@@ -148,7 +163,7 @@ watch(
     day.value = q.get('day') || '';
     activity.value = q.get('activity') || '';
     number.value = q.get('number') || '';
-    void list();
+    applyFilters();
     void open(q.get('event') || '', false);
   },
   { immediate: true },
@@ -230,8 +245,10 @@ function percent(value: unknown) {
     ><ElButton native-type="submit" type="primary">筛选</ElButton>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
-  <ElTable
-    v-loading="busy"
+  <PagedTable
+    v-model:page="page"
+    :total="total"
+    :loading="busy"
     :data="events"
     class="admin-list-table"
     row-key="event_id"
@@ -261,8 +278,8 @@ function percent(value: unknown) {
       ><template #default="{ row }"
         ><ElButton link type="primary" @click="open(row.event_id)">查看详情</ElButton></template
       ></ElTableColumn
-    > </ElTable
-  ><ElButton v-if="next" :disabled="busy" @click="list(true)">更多事件</ElButton>
+    >
+  </PagedTable>
   <ElDrawer
     :model-value="!!eventId"
     title="事件详情"
@@ -309,9 +326,6 @@ function percent(value: unknown) {
             掌握估计 {{ percent(change.p_current_before) }} → {{ percent(change.p_current_after) }}
           </p></template
         >
-        <p v-if="change.standard_name">
-          评估标准 {{ change.standard_name }} · v{{ change.standard_number }}
-        </p>
         <p v-if="change.claim_id">
           评价判据 {{ change.claim_id }} · v{{ change.claim_revision }}
           <template v-if="change.method_id">

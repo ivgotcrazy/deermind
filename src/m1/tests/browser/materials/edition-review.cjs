@@ -74,7 +74,7 @@ async function run() {
             !['book', 'unit', 'chapter', 'section', 'group', 'heading'].includes(n.node_kind),
         );
         if (before.status === 'draft' && !review.task_keys.length && hasSource) {
-          for (const name of ['补建知识任务', '补建应用任务']) {
+          for (const name of ['补建知识任务', '补建综合任务']) {
             await item.getByRole('button', { name }).click();
             const form = page.locator('.task-drawer');
             await form.getByLabel('任务描述', { exact: true }).waitFor();

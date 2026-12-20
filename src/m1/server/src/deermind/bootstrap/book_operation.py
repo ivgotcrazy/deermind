@@ -22,7 +22,6 @@ from deermind.product.materials.edition_proposals import (
     InitialPageOutline,
     OutlineBatch,
     PageOutline,
-    PairedTeachingBatch,
     TeachingModelBatch,
     assemble,
     assemble_teaching_draft,
@@ -33,14 +32,22 @@ from deermind.product.materials.edition_proposals import (
 from deermind.product.materials.editions import read_edition
 from deermind.product.materials.item_match_check import TargetCheckBatch
 from deermind.product.materials.item_matching import ItemMatchBatch
+from deermind.product.materials.legacy_teaching import PairedTeachingBatch
 from deermind.product.materials.page_reading import PageProof, PageReading, reconcile_page_readings
+from deermind.product.materials.question_reading import QuestionReading
 from deermind.product.materials.source_checks import (
     CropReadings,
+    LegacyPageComparison,
     PageComparison,
     PageInventory,
     compare_page,
 )
+from deermind.product.materials.teaching_model import published_task_id
 from deermind.product.materials.unit_teaching import (
+    KeyedUnitAmendments,
+    KeyedUnitDraft,
+    KeyedUnitReview,
+    ResolvedUnitTask,
     TeachingEvidence,
     UnitAmendments,
     UnitDraft,
@@ -51,18 +58,27 @@ from deermind.product.materials.unit_teaching import (
     reviewed_draft,
     unit_plans,
 )
+from deermind.product.public import anchors
 from deermind.product.public.material_editions import (
     BookPage,
     Edition,
     EditionJob,
     KnowledgeAdmission,
+    ModelTask,
     SourceCheck,
     TaskAdmission,
     TeachingModel,
     TeachingReview,
 )
+from deermind.spaces.domain.public import TaskAssessmentRequirements, TaskRef
 from deermind.spaces.evaluation.assessment_models import store_model, task_standards
-from deermind.spaces.evaluation.public import AssessmentBatch, AssessmentModel
+from deermind.spaces.evaluation.public import (
+    AssessmentBatch,
+    AssessmentModel,
+    EvidenceRule,
+    PerformanceStandard,
+    TaskStandard,
+)
 from pydantic import BaseModel, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -84,31 +100,49 @@ def purpose(
 
 # 初识沿用原有传输结构，已受理执行可以继续使用它固定的提示词和候选。
 OUTLINE = replace(
-    purpose("book_outline", PageOutline, prompt_version=9, schema_version=5),
+    purpose("book_outline", PageOutline, prompt_version=10, schema_version=5),
     output=InitialPageOutline,
 )
-PAGE_REVIEW = purpose("book_page_review", PageReading, prompt_version=11, schema_version=5)
-PAGE_PROOF = purpose("book_page_proof", PageProof, prompt_version=7, schema_version=3)
+PAGE_REVIEW = purpose("book_page_review", PageReading, prompt_version=12, schema_version=5)
+PAGE_PROOF = purpose("book_page_proof", PageProof, prompt_version=8, schema_version=3)
 SOURCE_INVENTORY = purpose(
-    "book_source_inventory", PageInventory, prompt_version=5, schema_version=2
+    "book_source_inventory", PageInventory, prompt_version=7, schema_version=2
 )
-SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=4, schema_version=2)
-SOURCE_CROPS = purpose("book_source_crops", CropReadings, prompt_version=2)
-TEACHING = purpose("book_teaching", PairedTeachingBatch, prompt_version=12, schema_version=5)
+LEGACY_SOURCE_COMPARE = replace(
+    purpose("book_source_compare", PageComparison, prompt_version=4, schema_version=2),
+    output=LegacyPageComparison,
+)
+SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=6, schema_version=3)
+SOURCE_CROPS = purpose("book_source_crops", CropReadings, prompt_version=3)
+TEACHING = purpose("book_teaching", PairedTeachingBatch, prompt_version=14, schema_version=6)
 UNIT_EVIDENCE = purpose("book_unit_evidence", TeachingEvidence, prompt_version=2)
-UNIT_OUTLINE = purpose("book_unit_outline", UnitOutline, prompt_version=4)
-UNIT_DRAFT = purpose("book_unit_draft", UnitDraft, prompt_version=9, schema_version=2)
-UNIT_REVIEW = purpose("book_unit_review", UnitReview, prompt_version=4, schema_version=2)
-UNIT_AMEND = purpose("book_unit_amend", UnitAmendments, prompt_version=6, schema_version=2)
+UNIT_OUTLINE = purpose("book_unit_outline", UnitOutline, prompt_version=5)
+UNIT_DRAFT = purpose("book_unit_draft", KeyedUnitDraft, prompt_version=12, schema_version=5)
+UNIT_REVIEW = purpose("book_unit_review", KeyedUnitReview, prompt_version=7, schema_version=5)
+UNIT_AMEND = purpose("book_unit_amend", KeyedUnitAmendments, prompt_version=9, schema_version=5)
+LEGACY_UNIT_PURPOSES = (
+    purpose("book_unit_draft", UnitDraft, prompt_version=9, schema_version=2),
+    purpose("book_unit_review", UnitReview, prompt_version=4, schema_version=2),
+    purpose("book_unit_amend", UnitAmendments, prompt_version=6, schema_version=2),
+)
 LEGACY_KC_CATALOG = purpose(
     "book_kc_catalog", admission.BoundaryCatalog, prompt_version=6, schema_version=2
 )
 KC_CATALOG = purpose(
-    "book_kc_catalog", admission.FocusedCatalog, prompt_version=7, schema_version=3
+    "book_kc_catalog", admission.FocusedCatalog, prompt_version=8, schema_version=3
 )
-KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch, prompt_version=6)
-TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=8)
-UNIT_COVERAGE = purpose("book_unit_coverage", coverage.Audit, prompt_version=3)
+KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch, prompt_version=7)
+TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=11)
+UNIT_COVERAGE = purpose("book_unit_coverage", coverage.Audit, prompt_version=6)
+READ_QUESTION = purpose("book_question_read", QuestionReading, prompt_version=2)
+CHECK_QUESTION = purpose("book_question_check", QuestionReading, prompt_version=2)
+ANCHORS = (
+    purpose("anchor_generate", anchors.Card),
+    purpose("anchor_solve", anchors.Solve),
+    purpose("anchor_review", anchors.AnchorAudit, prompt_version=3, schema_version=2),
+    purpose("anchor_types", anchors.Assessment),
+    purpose("anchor_counter", anchors.Assessment),
+)
 ITEM_MATCH = purpose("book_item_match", ItemMatchBatch, prompt_version=5)
 ITEM_MATCH_CHECK = purpose(
     "book_item_match_check", TargetCheckBatch, prompt_version=6, schema_version=3
@@ -116,6 +150,7 @@ ITEM_MATCH_CHECK = purpose(
 
 
 ASSESS = purpose("book_assessment", AssessmentBatch, prompt_version=5, schema_version=2)
+ASSESS_V8 = purpose("book_assessment", AssessmentBatch, prompt_version=8, schema_version=2)
 
 
 async def read_source_page(assistant: MaterialAssistant, page: dict[str, JsonValue]) -> bytes:
@@ -175,6 +210,48 @@ async def corrected_outline(
     )
 
 
+def bind_completion(claim: TaskStandard, task: ModelTask) -> TaskStandard:
+    """新草稿的共同判据直接使用发布要求，防止把理解专问混入普通题的得分条件。"""
+    if not claim.performance:
+        return claim
+    common = PerformanceStandard(
+        pass_description=task.completion_conditions,
+        fail_description="题面明确要求且能作答，学生提交后仍有必备要求未完成或结果错误。",
+        unknown_description="题面未提供展示机会，或缺少可读取的作答记录。",
+        aspects=[
+            EvidenceRule(aspect="independent", evidence="无实质帮助，满足全部完成要求。")
+            if a.aspect == "independent"
+            else a
+            for a in claim.performance.aspects
+        ],
+    )
+    return TaskStandard(
+        task_id=claim.task_id, title=task.name, description=task.description, performance=common
+    )
+
+
+class ClaimCheck(FactModel):
+    """用发布时的任务约束逐份校验，不能因共用核心知识而串用判据。"""
+
+    task: TaskRef
+    requirements: TaskAssessmentRequirements
+
+    def accepts(self, candidate: str) -> bool:
+        batch = AssessmentBatch.model_validate_json(candidate)
+        try:
+            task_standards(batch.claims, dict.fromkeys([self.task], self.requirements))
+        except RequestError:
+            return False
+        return True
+
+    def instruction(self) -> str:
+        aspects = "、".join(sorted(self.requirements.assessed_aspects()))
+        return (
+            f"只提交任务 {self.task.object_id} 的一项 Claim。"
+            f"performance.aspects 必须且只能逐项包含 {aspects}，不得遗漏或重复。"
+        )
+
+
 # 单批教材输入及下批偏移；偏移单位由目录、教学或评估用途决定。
 class EditionInput(FactModel):
     purpose: str
@@ -185,6 +262,7 @@ class EditionInput(FactModel):
     proof_page: bool = False
     check_page: bool = False
     finish_only: bool = False
+    claim_check: ClaimCheck | None = None
 
 
 class EditionActivities:
@@ -214,6 +292,7 @@ class EditionActivities:
         sample_limit: int | None = None,
         compact_review: bool = False,
         check_coverage: bool = False,
+        keyed: bool = False,
     ) -> str:
         """按冻结的调用顺序恢复证据、初稿和复核结果，避免重跑已完成的章节。"""
         plans = unit_plans(source.nodes, with_outline=with_outline)
@@ -221,7 +300,15 @@ class EditionActivities:
             raise ValueError("教材内容缺少可提炼的教学章节。")
         if check_knowledge and offset > plans[-1].review:
             return await self.admission_input(
-                run, source, plans, offset, prior or "", sample_limit, check_tasks, check_coverage
+                run,
+                source,
+                plans,
+                offset,
+                prior or "",
+                sample_limit,
+                check_tasks,
+                check_coverage,
+                keyed,
             )
         position, plan = next((i, p) for i, p in enumerate(plans) if p.start <= offset <= p.review)
         labels = node_labels(source.nodes)
@@ -322,14 +409,30 @@ class EditionActivities:
             payload["source_text"] = excerpts
             previous_tasks: list[JsonValue] = []
             previous_knowledge: list[JsonValue] = []
+            previous: list[UnitDraft] = []
             for earlier in plans[:position]:
                 prior_draft = reviewed_draft(
                     await self.calls.candidate_content(run, UUID(keys[earlier.draft])),
                     await self.calls.candidate_content(run, UUID(keys[earlier.review])),
+                    keyed=keyed,
+                    previous=previous,
                 )
+                previous.append(prior_draft)
                 prior_model = prior_draft.resolve(original_ids)
                 previous_tasks.extend(
-                    t.model_dump(mode="json", include={"key", "name", "completion_conditions"})
+                    t.model_dump(
+                        mode="json",
+                        include={
+                            "key",
+                            "name",
+                            "completion_conditions",
+                            *(
+                                {"knowledge_key", "assessment_requirements", "task_type"}
+                                if keyed
+                                else set()
+                            ),
+                        },
+                    )
                     for t in prior_model.tasks
                 )
                 previous_knowledge.extend(k.model_dump(mode="json") for k in prior_model.knowledge)
@@ -355,6 +458,7 @@ class EditionActivities:
         sample_limit: int | None,
         check_tasks: bool = False,
         check_coverage: bool = False,
+        keyed: bool = False,
     ) -> str:
         """前序结果已经留存。两轮判断各自读取教材，不向复核者披露首轮结论。"""
         keys = prior.split(",")
@@ -366,7 +470,15 @@ class EditionActivities:
 
         drafts: list[UnitDraft] = []
         for p in plans:
-            drafts.append(reviewed_draft(await saved(p.draft), await saved(p.review)))
+            draft = reviewed_draft(
+                await saved(p.draft), await saved(p.review), keyed=keyed, previous=drafts
+            )
+            if keyed and offset == base:
+                # 首次送审前只接受本单元给出的原文编号。
+                draft.resolve(
+                    {labels[n.node_id]: n.node_id for ns in p.chapters().values() for n in ns}
+                )
+            drafts.append(draft)
         payload: dict[str, JsonValue] = {
             "criteria": [r.model_dump(mode="json") for r in admission.CRITERIA]
         }
@@ -385,21 +497,21 @@ class EditionActivities:
                     "名称相近但新教的关系、解释或原理各异时不配对。"
                 )
             payload["proposed"] = [
-                {**t.knowledge.model_dump(mode="json"), "source_nodes": list(t.source_nodes)}
-                for t in drafts[unit].tasks
-                if t.knowledge
+                {**k.model_dump(mode="json"), "source_nodes": list(nodes)}
+                for k, nodes in drafts[unit].knowledge_sources()
             ]
             # 只比较同一轮已复核的前序草稿。前序原文单列，不能当作本单元的新授依据。
             earlier: list[JsonValue] = []
             for i, previous in enumerate(drafts[:unit]):
                 excerpts = admission.unit_text(plans[i], labels)
-                for t in previous.tasks:
-                    if t.knowledge:
-                        cited = [n for n in t.source_nodes if n in excerpts][:2]
-                        peer: dict[str, JsonValue] = t.knowledge.model_dump(mode="json")
-                        peer["source_nodes"] = [*cited]
-                        peer["excerpts"] = {n: excerpts[n] for n in cited}
-                        earlier.append(peer)
+                for knowledge, nodes in previous.knowledge_sources():
+                    cited = [n for n in nodes if n in excerpts]
+                    if not keyed:
+                        cited = cited[:2]
+                    peer: dict[str, JsonValue] = knowledge.model_dump(mode="json")
+                    peer["source_nodes"] = [*cited]
+                    peer["excerpts"] = {n: excerpts[n] for n in cited}
+                    earlier.append(peer)
             payload["earlier"] = earlier
             following = offset + 1
         else:
@@ -445,7 +557,9 @@ class EditionActivities:
                 points = coverage.targets(outline, drafts[unit], retained)
                 return EditionInput(
                     purpose=UNIT_COVERAGE.name,
-                    prompt=canonical_json(coverage.payload(points, retained, plans[unit], labels)),
+                    prompt=canonical_json(
+                        coverage.payload(points, retained, plans[unit], labels, keyed=keyed)
+                    ),
                     next_offset=offset + 1 if unit + 1 < len(plans) else None,
                 ).model_dump_json()
             if step >= 2 * len(ordered):
@@ -456,7 +570,11 @@ class EditionActivities:
                     "criteria": [r.model_dump(mode="json") for r in task_rules.CRITERIA],
                     "subjects": [
                         {
-                            **t.model_dump(mode="json"),
+                            **(
+                                t.judgment_input()
+                                if isinstance(t, ResolvedUnitTask)
+                                else t.model_dump(mode="json")
+                            ),
                             "task_type": "知识任务" if t.knowledge else "综合任务",
                             "G3适用": not bool(t.knowledge),
                         }
@@ -469,7 +587,13 @@ class EditionActivities:
                     ),
                     "peers": [
                         t.model_dump(
-                            include={"key", "name", "description", "completion_conditions"}
+                            include={
+                                "key",
+                                "name",
+                                "description",
+                                "completion_conditions",
+                                *({"assessment_requirements", "knowledge"} if keyed else set()),
+                            }
                         )
                         for d in drafts
                         for t in d.tasks
@@ -497,11 +621,25 @@ class EditionActivities:
             payload["subjects"] = [r.model_dump(mode="json") for r in batch]
             if catalogs[unit].comparisons:
                 # 仅传需要互相比较的对象。首轮和复核均需自行依据教材判断。
-                payload["compare_these_peers"] = [
-                    [p.representative, p.duplicate]
+                comparisons = [
+                    p
                     for p in catalogs[unit].comparisons
                     if {p.duplicate, p.representative}.intersection(r.knowledge.key for r in batch)
                 ]
+                payload["compare_these_peers"] = [
+                    [p.representative, p.duplicate] for p in comparisons
+                ]
+                if keyed:
+                    peers = {p.representative for p in comparisons}
+                    earlier_text: dict[str, JsonValue] = {}
+                    for i, rows in enumerate(by_unit[:unit]):
+                        for row in rows:
+                            if row.knowledge.key in peers:
+                                original = admission.unit_text(plans[i], labels)
+                                earlier_text[row.knowledge.key] = {
+                                    n: original[n] for n in row.source_nodes if n in original
+                                }
+                    payload["earlier_excerpts"] = earlier_text
                 payload["comparison_instruction"] = (
                     "每一对先看两条命题各自教什么。若同义，第一项作统一表示，"
                     "后项须判 merge 并指向第一项；若各有新意，R2/R4 写明二者的教学差异，"
@@ -544,6 +682,7 @@ class EditionActivities:
         )
         if job.action == "assess":
             assert source is not None
+            keyed = bool(turn.input.get("keyed_unit_knowledge"))
             tasks = list({entry.task_ref: entry for entry in source.entries}.values())
             task = tasks[offset]
             if isinstance(source.teaching, TeachingModel):
@@ -551,19 +690,30 @@ class EditionActivities:
                     (
                         t
                         for t in source.teaching.tasks
-                        if uuid5(source.edition_id, "task:" + t.key) == task.task_ref.object_id
+                        if published_task_id(source.edition_id, t.key) == task.task_ref.object_id
                     ),
                     None,
                 )
             else:
                 details = next((t for t in source.teaching or [] if t.name == task.name), None)
+            check = (
+                ClaimCheck(task=task.task_ref, requirements=task.assessment_requirements)
+                if turn.input.get("check_single_claim")
+                and task.assessment_basis == "task_requirements"
+                and task.assessment_requirements is not None
+                else None
+            )
             return EditionInput(
-                purpose=ASSESS.name,
+                claim_check=check,
+                purpose=ASSESS_V8.name if keyed else ASSESS.name,
                 prompt=canonical_json(
                     {
                         "focus": turn.input["message"],
-                        "task": task.model_dump(mode="json"),
-                        "definition": details.model_dump(mode="json") if details else None,
+                        **({"claim_contract": check.instruction()} if check else {}),
+                        "task": task.model_dump(mode="json", exclude_unset=not keyed),
+                        "definition": details.model_dump(mode="json", exclude_unset=not keyed)
+                        if details
+                        else None,
                     }
                 ),
                 next_offset=offset + 1 if offset + 1 < len(tasks) else None,
@@ -582,6 +732,7 @@ class EditionActivities:
                     check_tasks=bool(turn.input.get("task_admission")),
                     check_coverage=bool(turn.input.get("teaching_coverage")),
                     compact_review=bool(turn.input.get("compact_unit_review")),
+                    keyed=bool(turn.input.get("keyed_unit_knowledge")),
                     sample_limit=int(str(turn.input["boundary_sample_limit"]))
                     if turn.input.get("boundary_sample_limit") is not None
                     else None,
@@ -709,6 +860,12 @@ class EditionActivities:
                 },
             )
 
+            if turn.input.get("bind_completion") and isinstance(source.teaching, TeachingModel):
+                originals = {
+                    published_task_id(source.edition_id, t.key): t for t in source.teaching.tasks
+                }
+                claims = [bind_completion(c, originals[c.task_id]) for c in claims]
+
             async def save(db: AsyncConnection, actor: Ref) -> None:
                 # 模型生成跨越事务；落库前重验来源，避免把草稿挂到已变化的提炼。
                 fixed = await read_edition(db, source.textbook_id, source.edition_id)
@@ -783,7 +940,15 @@ class EditionActivities:
                     raise ValueError("单元取证或复核结果缺失，无法保存领域模型。")
                 scopes = [plan.chapters() for plan in plans]
                 original_ids = {label: node for node, label in node_labels(source.nodes).items()}
-                drafts = [reviewed_draft(values[p.draft], values[p.review]) for p in plans]
+                for p in plans:
+                    drafts.append(
+                        reviewed_draft(
+                            values[p.draft],
+                            values[p.review],
+                            keyed=bool(turn.input.get("keyed_unit_knowledge")),
+                            previous=drafts,
+                        )
+                    )
                 proposals = [draft.resolve(original_ids) for draft in drafts]
             else:
                 proposals = [TeachingModelBatch.from_saved(v) for v in values]

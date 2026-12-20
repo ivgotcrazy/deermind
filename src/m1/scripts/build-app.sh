@@ -35,6 +35,16 @@ main() {
   mkdir -p "$context/wheels"
   cp server/dist/*.whl "$context/wheels/"
   cp .artifacts/build/requirements.txt "$context/requirements.txt"
+  : "${M1_EMBEDDING_DIR:?提供离线 BGE 模型与分词器目录}"
+  mkdir "$context/embedding"
+  install -m 644 "$M1_EMBEDDING_DIR"/{model_quantized.onnx,tokenizer.json} "$context/embedding/"
+  (
+    cd "$context/embedding"
+    sha256sum -c <<'HASHES'
+15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc  model_quantized.onnx
+48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26  tokenizer.json
+HASHES
+  )
   cp -R clients/dist "$context/dist"
 
   # 串行构建以控制本机峰值；本地导入或远程仓库交付由部署步骤负责。

@@ -1,4 +1,4 @@
-image: deermind/server:item-coverage-final
+image: deermind/server:anchor-1217a
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 database:

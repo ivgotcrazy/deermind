@@ -14,15 +14,18 @@ def model_profile(purpose: str) -> ModelProfile:
     """在受理时固定实际选用的模型；新部署只影响后续受理的工作。"""
     provider = os.environ.get("M1_MODEL_PROVIDER", "openai")
     if provider == "deepseek":
+        high = purpose == "unit_teaching"
         return ModelProfile(
             connection_ref=Ref(owner="ai", type="connection", id="deepseek", version=1),
             profile_ref=Ref(owner="ai", type="profile", id=purpose, version=4),
             adapter="openai_chat",
             base_url="https://api.deepseek.com",
             credential_ref=_DEEPSEEK_KEY,
-            model=os.environ.get("M1_DEEPSEEK_MODEL", "deepseek-flash").strip(),
-            thinking="disabled",
-            temperature=0,
+            model="deepseek-v4-pro"
+            if high
+            else os.environ.get("M1_DEEPSEEK_MODEL", "deepseek-flash").strip(),
+            thinking="high" if high else "disabled",
+            temperature=None if high else 0,
         )
     if provider != "openai":
         raise ValueError("M1_MODEL_PROVIDER 必须是 openai 或 deepseek。")

@@ -1,5 +1,6 @@
 """把 Domain 的新题生成和独立检查接到现有模型底座。"""
 
+from base64 import b64decode
 from typing import ClassVar
 from uuid import UUID
 
@@ -20,7 +21,11 @@ from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.executions import store
 from deermind.infrastructure.ai.agent import Purpose, build_agent
 from deermind.infrastructure.ai.execution import execute_ai_task
-from deermind.spaces.domain.generated_tasks import GeneratedQuestions, QualityChecks
+from deermind.spaces.domain.generated_tasks import (
+    GeneratedQuestions,
+    IndependentSolutions,
+    QualityChecks,
+)
 from deermind.spaces.domain.supply_generation import (
     WORKFLOW,
     Basis,
@@ -32,20 +37,28 @@ from deermind.spaces.domain.supply_generation import (
 from pydantic import BaseModel, JsonValue
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
+from pydantic_ai.messages import BinaryContent, UserContent
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=6),
-    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=3),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=10),
+    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=4),
     GeneratedQuestions,
+)
+SOLVE = Purpose(
+    "solve_supply",
+    Ref(owner="domain", type="ai_purpose", id="solve_supply", version=1),
+    Ref(owner="domain", type="prompt", id="solve_supply", version=2),
+    Ref(owner="domain", type="ai_schema", id="IndependentSolutions", version=1),
+    IndependentSolutions,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=5),
+    Ref(owner="domain", type="prompt", id="check_supply", version=11),
     Ref(owner="domain", type="ai_schema", id="QualityChecks", version=3),
     QualityChecks,
 )
@@ -59,7 +72,7 @@ def supply_config() -> ExecutionConfig | None:
         return None
     profile = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
     return ExecutionConfig(
-        revision="domain-supply-7",
+        revision="domain-supply-11",
         purpose_bindings={
             item.name: PurposeBinding(
                 contract_ref=item.contract_ref,
@@ -68,9 +81,10 @@ def supply_config() -> ExecutionConfig | None:
                 tool_refs=[],
                 profile=profile,
             )
-            for item in (GENERATE, CHECK)
+            for item in (GENERATE, SOLVE, CHECK)
         },
-        budget=base.budget.model_copy(update={"max_model_requests": 4}),
+        # 题库核验、生成、独立解题、最终复核各留一次结构修正，总令牌上限不变。
+        budget=base.budget.model_copy(update={"max_model_requests": 8}),
     )
 
 
@@ -79,6 +93,7 @@ class SupplyWorkflow(PydanticAIWorkflow):
     """编排供题生成和独立检查，业务接受由提交步骤决定。"""
 
     generate: ClassVar[Agent[CallHandle, BaseModel]]
+    solve: ClassVar[Agent[CallHandle, BaseModel]]
     check: ClassVar[Agent[CallHandle, BaseModel]]
 
     @workflow.run
@@ -98,6 +113,38 @@ class SupplyWorkflow(PydanticAIWorkflow):
             ]
             bank_review = None
             if source.bank_units:
+                prompt = canonical_json(
+                    {
+                        "basis": source.question_context(),
+                        "questions": [
+                            {
+                                "statement": unit.question_text(),
+                                "source_lines": question_lines(
+                                    unit.question_text(), unit.card, display=True
+                                ),
+                                "answer_basis": unit.answer_basis,
+                                "reference_solution": unit.solution,
+                            }
+                            for unit in source.bank_units
+                        ],
+                    }
+                )
+                inputs: list[UserContent] = [prompt]
+                for n, u in enumerate(source.bank_units, 1):
+                    if u.card:
+                        for k, pics in enumerate(
+                            [u.card.pictures, *(q.pictures for q in u.card.questions)]
+                        ):
+                            for j, pic in enumerate(pics, 1):
+                                label = f"第{k}问" if k else "公共"
+                                inputs.extend(
+                                    [
+                                        f"候选{n} P{k}.{j} {label}配图{j}",
+                                        BinaryContent(
+                                            data=b64decode(pic.jpeg), media_type="image/jpeg"
+                                        ),
+                                    ]
+                                )
                 bank_review = await execute_ai_task(
                     self.check,
                     PromptCallInput(
@@ -106,25 +153,11 @@ class SupplyWorkflow(PydanticAIWorkflow):
                         call_key="bank",
                         purpose=CHECK.name,
                         prompt_parts=["instructions"],
-                        prompt=canonical_json(
-                            {
-                                "basis": source.question_context(),
-                                "questions": [
-                                    {
-                                        "statement": unit.question_text(),
-                                        "source_lines": question_lines(
-                                            unit.question_text(), display=True
-                                        ),
-                                        "answer_basis": unit.answer_basis,
-                                        "reference_solution": unit.solution,
-                                    }
-                                    for unit in source.bank_units
-                                ],
-                            }
-                        ),
+                        prompt=prompt,
                         material_refs=material_refs,
                         tool_grants=[],
                     ),
+                    user_content=inputs if len(inputs) > 1 else None,
                 )
                 packed = await workflow.execute_activity(
                     "domain.supply_after_bank",
@@ -152,9 +185,29 @@ class SupplyWorkflow(PydanticAIWorkflow):
                     tool_grants=[],
                 ),
             )
-            check_input = await workflow.execute_activity(
+            # 独立解题只看到公开题面，避免参考解影响判断。
+            visible = await workflow.execute_activity(
                 "domain.supply_review_context",
                 args=[raw, str(candidate)],
+                result_type=str,
+                **STEP_OPTIONS,
+            )
+            solved = await execute_ai_task(
+                self.solve,
+                PromptCallInput(
+                    run=run,
+                    step_key="solve_candidates",
+                    call_key="solve",
+                    purpose=SOLVE.name,
+                    prompt_parts=["instructions"],
+                    prompt=visible,
+                    material_refs=material_refs,
+                    tool_grants=[],
+                ),
+            )
+            check_input = await workflow.execute_activity(
+                "domain.supply_review_context",
+                args=[raw, str(candidate), str(solved)],
                 result_type=str,
                 **STEP_OPTIONS,
             )
@@ -178,6 +231,7 @@ class SupplyWorkflow(PydanticAIWorkflow):
                     str(candidate),
                     str(decision),
                     str(bank_review) if bank_review else None,
+                    str(solved),
                 ],
                 **STEP_OPTIONS,
             )
@@ -200,8 +254,13 @@ class SupplyActivities:
         self.calls = calls
         tools = Tools(calls, [])
         SupplyWorkflow.generate = build_agent(GENERATE, calls, tools, model_credential)
+        SupplyWorkflow.solve = build_agent(SOLVE, calls, tools, model_credential)
         SupplyWorkflow.check = build_agent(CHECK, calls, tools, model_credential)
-        SupplyWorkflow.__pydantic_ai_agents__ = [SupplyWorkflow.generate, SupplyWorkflow.check]
+        SupplyWorkflow.__pydantic_ai_agents__ = [
+            SupplyWorkflow.generate,
+            SupplyWorkflow.solve,
+            SupplyWorkflow.check,
+        ]
 
     @activity.defn(name="domain.supply_context")
     async def prepare(self, raw: str) -> str:
@@ -216,7 +275,10 @@ class SupplyActivities:
             await self.calls.candidate_content(run, UUID(decision))
         )
         approved = reviewed_bank(
-            basis, bind_review_lines(checks, [u.question_text() for u in basis.bank_units])
+            basis,
+            bind_review_lines(
+                basis, checks, [u.question_text() for u in basis.bank_units], bank=True
+            ),
         )
         # 只为题库未补足的名额生成，避免重复使用已入选的题目。
         return basis.model_copy(
@@ -231,18 +293,35 @@ class SupplyActivities:
         ).model_dump_json()
 
     @activity.defn(name="domain.supply_review_context")
-    async def review(self, raw: str, candidate: str) -> str:
+    async def review(self, raw: str, candidate: str, solved: str | None = None) -> str:
         """以已保存的新题候选及供题依据准备独立核验材料。"""
         run = RunInput.model_validate_json(raw)
         basis = await self.service.basis(run)
         content = await self.calls.candidate_content(run, UUID(candidate))
         questions = GeneratedQuestions.model_validate(content).questions
+        if not solved:
+            return canonical_json(
+                {
+                    "questions": [
+                        {
+                            "question_number": n,
+                            "stem": q.stem,
+                            "prompts": [u.prompt for u in q.units],
+                            "answer_count": len(q.units),
+                        }
+                        for n, q in enumerate(questions, 1)
+                    ]
+                }
+            )
+        independent = await self.calls.candidate_content(run, UUID(solved))
         return canonical_json(
             {
                 "basis": basis.question_context(),
+                "independent": independent,
                 "questions": [
                     {
                         **q.model_dump(mode="json"),
+                        "statement": q.statement,
                         "source_lines": question_lines(q.statement, display=True),
                     }
                     for q in questions
@@ -252,7 +331,12 @@ class SupplyActivities:
 
     @activity.defn(name="domain.supply_commit")
     async def commit(
-        self, raw: str, candidate: str | None, selected: str | None, bank_review: str | None = None
+        self,
+        raw: str,
+        candidate: str | None,
+        selected: str | None,
+        bank_review: str | None = None,
+        solved: str | None = None,
     ) -> None:
         """在未完成的工作上读取生成和检查候选，提交供题结论。"""
         run = RunInput.model_validate_json(raw)
@@ -275,15 +359,36 @@ class SupplyActivities:
             if bank_review
             else None
         )
+        basis = await self.service.basis(run)
         if bank_checks:
-            basis = await self.service.basis(run)
             bank_checks = bind_review_lines(
-                bank_checks, [u.question_text() for u in basis.bank_units]
+                basis, bank_checks, [u.question_text() for u in basis.bank_units], bank=True
             )
         generated = GeneratedQuestions.model_validate(body)
         checks = bind_review_lines(
-            QualityChecks.model_validate(checked), [q.statement for q in generated.questions]
+            basis, QualityChecks.model_validate(checked), [q.statement for q in generated.questions]
         )
+        if candidate:
+            answers = (
+                IndependentSolutions.model_validate(
+                    await self.calls.candidate_content(run, UUID(solved))
+                )
+                if solved
+                else IndependentSolutions(results=[])
+            )
+            checks = QualityChecks(
+                checks=[
+                    check
+                    if (
+                        1 <= check.question_number <= len(generated.questions)
+                        and answers.accepts(
+                            check.question_number, generated.questions[check.question_number - 1]
+                        )
+                    )
+                    else check.model_copy(update={"judgment": "fail", "reason": "独立解题未通过"})
+                    for check in checks.checks
+                ]
+            )
         await self.service.save(
             run,
             generated,

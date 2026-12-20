@@ -1,0 +1,90 @@
+{
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pair_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "相同",
+              "甲更窄",
+              "乙更窄",
+              "互不包含",
+              "不确定"
+            ]
+          },
+          "scope_reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "core": {
+            "type": "string",
+            "enum": [
+              "一致",
+              "不一致",
+              "不确定",
+              "不适用"
+            ]
+          },
+          "core_reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "extra": {
+            "type": "string",
+            "enum": [
+              "有",
+              "无",
+              "不确定",
+              "不适用"
+            ]
+          },
+          "extra_reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "a_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "b_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "pair_id",
+          "scope",
+          "scope_reason",
+          "core",
+          "core_reason",
+          "extra",
+          "extra_reason",
+          "a_nodes",
+          "b_nodes"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "results"
+  ],
+  "additionalProperties": false
+}

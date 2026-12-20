@@ -16,6 +16,9 @@ from deermind.spaces.domain.course_supply import freeze_question, question_snaps
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
     GeneratedQuestions,
+    GeneratedUnit,
+    IndependentAnswer,
+    IndependentSolutions,
     QualityChecks,
     QuestionCheck,
     accepted_numbers,
@@ -218,7 +221,20 @@ class TaskSupplyTests(TestCase):
             coverage={"r1": [second], "r2": [first, second]},
         )
         short = result.model_copy(update={"coverage": {"r1": ["L2"], "r2": ["L1", "L2"]}})
-        checked = bind_review_lines(QualityChecks(checks=[short]), [unit.question_text()])
+        checked = bind_review_lines(basis, QualityChecks(checks=[short]), [unit.question_text()])
+        practice = basis.model_copy(
+            update={
+                "requested": basis.requested.model_copy(
+                    update={"purpose": "practice", "claim_aspects": []}
+                )
+            }
+        )
+        # 不评价的练习不冻结模型多报的覆盖行，更不能因此产生评价证据。
+        unscored = bind_review_lines(
+            practice, QualityChecks(checks=[short]), [unit.question_text()]
+        )
+        self.assertEqual(unscored.checks[0].coverage, {})
+        self.assertTrue(reviewed_bank(practice, unscored))
         self.assertEqual(checked.checks, [result])
         self.assertFalse(coverage_passes(basis, checked.checks[0], unit.question_text() + "已换题"))
         self.assertEqual(reviewed_bank(basis, QualityChecks(checks=[result])), [(unit, result)])
@@ -274,10 +290,18 @@ class TaskSupplyTests(TestCase):
     def test_one_missing_question_takes_first_verified_unseen_from_larger_batch(self) -> None:
         task = instance(10).content.task_ref
         old = GeneratedQuestion(
-            title="旧题", statement="求甲", answer_basis="3", method_body="除法"
+            title="旧题",
+            stem="",
+            units=[
+                GeneratedUnit(prompt="求甲", answer="3", answer_basis="结果正确", solution="除法")
+            ],
         )
-        next_one = old.model_copy(update={"statement": "求乙"})
-        extra = old.model_copy(update={"statement": "求丙"})
+        next_one = old.model_copy(
+            update={"units": [old.units[0].model_copy(update={"prompt": "求乙"})]}
+        )
+        extra = old.model_copy(
+            update={"units": [old.units[0].model_copy(update={"prompt": "求丙"})]}
+        )
         batch = GeneratedQuestions(questions=[old, next_one, extra])
         checks = QualityChecks(
             checks=[
@@ -312,10 +336,16 @@ class TaskSupplyTests(TestCase):
         assert original.answer_basis is not None
         candidate = GeneratedQuestion(
             title=original.title,
-            statement="20 增加四分之一是多少？",
-            answer_basis="25",
+            stem="",
             method_number=1,
-            method_body="20 × (1 + 1/4) = 25",
+            units=[
+                GeneratedUnit(
+                    prompt="20 增加四分之一是多少？",
+                    answer="25",
+                    answer_basis="25",
+                    solution="20 × (1 + 1/4) = 25",
+                )
+            ],
         )
         question = materialize(candidate, original.task_ref, [reference.solution_ref], SCOPE, 1)
         self.assertEqual(question.reference_solutions[0].origin, "system_generated")
@@ -354,6 +384,62 @@ class TaskSupplyTests(TestCase):
 
 
 class GeneratedIntakeTests(IsolatedAsyncioTestCase):
+    def test_ambiguous_structure_and_conflicting_answers_block_supply(self) -> None:
+        unit = GeneratedUnit(
+            prompt="算出正确的商。", answer="10/9", answer_basis="等值即可", solution="5/6 × 4/3"
+        )
+        q = GeneratedQuestion(title="分数除法", stem="5/6 ÷ 3/4", units=[unit])
+        for stem in (unit.prompt, "(1) 找错 (2) 改正"):
+            with self.assertRaises(ValueError):
+                GeneratedQuestion(title=q.title, stem=stem, units=q.units)
+        with self.assertRaises(ValueError):
+            GeneratedQuestion(
+                title=q.title, stem="", units=[unit.model_copy(update={"depends_on": [1]})]
+            )
+        solved = IndependentAnswer(
+            question_number=1, solvable=True, answers=["20/18"], reasoning="乘倒数"
+        )
+        proof = IndependentSolutions(results=[solved])
+        self.assertTrue(proof.accepts(1, q))
+        for result in (
+            [],
+            [solved, solved],
+            [solved.model_copy(update={"answers": ["16/15"]})],
+            [solved.model_copy(update={"solvable": False})],
+            [solved.model_copy(update={"answers": []})],
+        ):
+            self.assertFalse(IndependentSolutions(results=result).accepts(1, q))
+        self.assertFalse(proof.accepts(1, q.model_copy(update={"stem": "根据下图作答"})))
+
+    def test_generated_card_preserves_dependency_and_hides_private_fields(self) -> None:
+        first = GeneratedUnit(
+            prompt="错在哪一步？", answer="第一步", answer_basis="说明理由", solution="错取倒数"
+        )
+        second = GeneratedUnit(
+            prompt="写出正确等式。",
+            depends_on=[1],
+            answer="10/9",
+            answer_basis="正确的商",
+            solution="乘倒数",
+        )
+        q = GeneratedQuestion(title="纠错", stem="5/6 ÷ 3/4 = 6/5 × 4/3", units=[first, second])
+        short = IndependentAnswer(
+            question_number=1, solvable=True, answers=["第一步"], reasoning="误取倒数"
+        )
+        split = IndependentSolutions(
+            results=[short, short.model_copy(update={"question_number": 2, "answers": ["10/9"]})]
+        )
+        self.assertFalse(split.accepts(1, q))
+        combined = IndependentSolutions(
+            results=[short.model_copy(update={"answers": ["第一步", "10/9"]})]
+        )
+        self.assertTrue(combined.accepts(1, q))
+        content = q.content(SCOPE, UUID(int=95))
+        self.assertEqual(content.card(None), content.card("2"))
+        self.assertEqual(len(content.card("1").questions), 1)
+        self.assertNotIn("10/9", content.card(None).model_dump_json())
+        self.assertEqual(content.solutions[1].unit_keys, ["2"])
+
     async def test_first_issue_stores_pending_item_and_original_use_in_one_event_batch(
         self,
     ) -> None:
@@ -376,9 +462,15 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
         )
         proposal = GeneratedQuestion(
             title="分巧克力",
-            statement="半块分三份，每份多大？",
-            answer_basis="1/6 块",
-            method_body="1/2 ÷ 3 = 1/6",
+            stem="半块分三份。",
+            units=[
+                GeneratedUnit(
+                    prompt="每份多大？",
+                    answer="1/6 块",
+                    answer_basis="按整块计算",
+                    solution="1/2 ÷ 3 = 1/6",
+                )
+            ],
         )
         run = Mock(execution_id=UUID(int=42))
         work = Mock(scope_id=SCOPE, input_ref=ref("supply_input", SCOPE), state="running")
@@ -415,8 +507,10 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
         pending = bank_facts.BankChange.model_validate_json(canonical_json(record.content.value))
         assert pending.content is not None and isinstance(pending.content.source, GeneratedOrigin)
         self.assertEqual((pending.status, pending.selected_version), ("draft", None))
-        self.assertEqual(pending.content.statement, proposal.statement)
-        self.assertEqual(pending.content.units[0].answer_basis, proposal.answer_basis)
+        self.assertTrue(pending.content.structured)
+        self.assertEqual(pending.content.statement, proposal.stem)
+        self.assertEqual(pending.content.units[0].prompt, "每份多大？")
+        self.assertEqual(pending.content.units[0].answer_basis, proposal.units[0].answer_basis)
         self.assertEqual(pending.content.solutions[0].content, proposal.method_body)
         result = EventPayload.model_validate_json(
             canonical_json({"records": supplied.payload["records"]})

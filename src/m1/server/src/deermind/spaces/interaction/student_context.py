@@ -178,7 +178,14 @@ class StudentContext:
             before = current.latest_message_seq + 1
             remaining = 32 * 1024
             for item in recent.mappings():
-                message: dict[str, JsonValue] = {"role": item["role"], "parts": item["parts"]}
+                # 历史题面已有完整文字，不让图片编码耗尽近期对话的取材预算。
+                parts = [
+                    {k: v for k, v in part.items() if k != "card"}
+                    if part.get("type") == "question"
+                    else part
+                    for part in item["parts"]
+                ]
+                message: dict[str, JsonValue] = {"role": item["role"], "parts": parts}
                 remaining -= len(canonical_json(message).encode("utf-8"))
                 if remaining < 0:
                     # 预算耗尽，停止纳入更早消息。
@@ -427,7 +434,12 @@ class StudentContext:
                 "textbook": course.textbook_title,
                 "target": course.target_title,
                 "items": [
-                    {"title": item.title, "task_conditions": item.task_conditions.description}
+                    # 目标与章节任务的排列顺序不同，按同版引用选择，避免凭序号猜测。
+                    {
+                        "title": item.title,
+                        "task_conditions": item.task_conditions.description,
+                        "task": item.task_ref.model_dump(mode="json") if item.task_ref else None,
+                    }
                     for item in course.items
                 ],
                 "question_tasks": [

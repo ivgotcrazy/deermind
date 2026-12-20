@@ -1,7 +1,9 @@
 """把各 Operation 的固定提示词引用映射到所属包内的资源。"""
 
 from deermind.bootstrap.book_operation import (
-    ASSESS,
+    ANCHORS,
+    ASSESS_V8,
+    CHECK_QUESTION,
     ITEM_MATCH,
     ITEM_MATCH_CHECK,
     KC_CATALOG,
@@ -9,6 +11,7 @@ from deermind.bootstrap.book_operation import (
     OUTLINE,
     PAGE_PROOF,
     PAGE_REVIEW,
+    READ_QUESTION,
     SOURCE_COMPARE,
     SOURCE_CROPS,
     SOURCE_INVENTORY,
@@ -26,15 +29,28 @@ from deermind.bootstrap.evaluation_operation import PURPOSE as SUBMISSION
 from deermind.bootstrap.evaluation_operation import TEACHING
 from deermind.bootstrap.material_operation import PURPOSE as EXTRACTION
 from deermind.bootstrap.student_operation import PURPOSE as CONVERSATION
-from deermind.bootstrap.supply_operation import CHECK, GENERATE
+from deermind.bootstrap.supply_operation import CHECK, GENERATE, SOLVE
 from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
 
 
 def prompt_sources() -> list[PromptSource]:
     """登记用途允许读取的提示词来源和片段，供固定版本的工作恢复。"""
     return [
+        *(
+            PromptSource(
+                "deermind.product.materials",
+                p.prompt_ref,
+                parts=("instructions", "independent", "A", "B", "C")
+                if p.name == "anchor_review"
+                else ("instructions",),
+                paragraphs_from=1,
+            )
+            for p in ANCHORS
+        ),
         PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),
         PromptSource("deermind.product.materials", OUTLINE.prompt_ref),
+        PromptSource("deermind.product.materials", READ_QUESTION.prompt_ref),
+        PromptSource("deermind.product.materials", CHECK_QUESTION.prompt_ref),
         PromptSource("deermind.product.materials", PAGE_REVIEW.prompt_ref),
         PromptSource("deermind.product.materials", PAGE_PROOF.prompt_ref),
         PromptSource("deermind.product.materials", SOURCE_INVENTORY.prompt_ref),
@@ -52,7 +68,7 @@ def prompt_sources() -> list[PromptSource]:
         PromptSource("deermind.product.materials", UNIT_COVERAGE.prompt_ref),
         PromptSource("deermind.product.materials", ITEM_MATCH.prompt_ref),
         PromptSource("deermind.product.materials", ITEM_MATCH_CHECK.prompt_ref),
-        PromptSource("deermind.spaces.evaluation", ASSESS.prompt_ref),
+        PromptSource("deermind.spaces.evaluation", ASSESS_V8.prompt_ref),
         PromptSource(
             "deermind.spaces.domain",
             ANALYSIS.prompt_ref,
@@ -60,6 +76,7 @@ def prompt_sources() -> list[PromptSource]:
             paragraphs_from=6,
         ),
         PromptSource("deermind.spaces.domain", GENERATE.prompt_ref),
+        PromptSource("deermind.spaces.domain", SOLVE.prompt_ref),
         PromptSource("deermind.spaces.domain", CHECK.prompt_ref),
         PromptSource(
             "deermind.spaces.interaction",

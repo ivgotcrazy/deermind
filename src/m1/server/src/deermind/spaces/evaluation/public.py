@@ -75,6 +75,7 @@ class MethodDefinition(FactModel):
 
 # 一份 Claim 修订固定任务版本、各方法使用的判据和方面规则。
 class ClaimDefinition(FactModel):
+    derivation_version: Literal[1] | None = None
     domain_id: JsonUUID
     task_ref: TaskRef
     title: Title
@@ -405,6 +406,7 @@ class AssessmentBatch(FactModel):
 
 # 整套标准绑定一个教材提炼版本，发布后才能按该套标准选择 Claim。
 class AssessmentModel(AssessmentBatch):
+    derivation_version: Literal[1] | None = None
     model_id: UUID
     extraction_id: UUID
     name: Title

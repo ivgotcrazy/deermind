@@ -4,11 +4,12 @@
     "tests",
     "../tests/deployment/fixtures/check_worker.py",
     "../scripts/export-openapi.py",
+    "../quality/prompt_lab",
     "migrations",
     "../tests/migrations"
   ],
   "exclude": [".venv", "dist"],
-  "extraPaths": ["src", "../tests/migrations"],
+  "extraPaths": ["src", "../tests/migrations", ".."],
   "venvPath": ".",
   "venv": ".venv",
   "pythonVersion": "3.14",

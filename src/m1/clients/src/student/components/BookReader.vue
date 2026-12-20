@@ -17,6 +17,8 @@ import BookDirectory from '../features/book/BookDirectory.vue';
 import { states, taskProgress, type State } from '../features/book/taskProgress';
 
 import OriginalPage from '../../shared/book/OriginalPage.vue';
+import KnowledgeOverview from '../../shared/book/KnowledgeOverview.vue';
+const byKnowledge = ref(false);
 const props = defineProps<{
   space: string;
   session: BookSession;
@@ -67,15 +69,17 @@ const evaluationNotice = computed(() => {
     return currentResult.value
       ? '本次评价未完成，当前显示上次结果。'
       : '本次评价未完成，暂时无法判断是否达标。';
-  if (goal.value?.pending || goal.value?.evaluation_processing === 'pending') return '评价更新中。';
+  if (goal.value?.evaluation_processing === 'pending')
+    return '评价更新中。暂时无法确定涉及哪些任务。';
+  if (goal.value?.pending) return '当前目标还没有评价结果。';
   return '';
 });
 watch(
-  () => [props.space, props.goalRefresh, goalRetry.value],
-  async ([space], previous, cleanup) => {
+  () => [props.space, props.adoption.target_basis_ref.id, props.goalRefresh, goalRetry.value],
+  async ([space, basis], previous, cleanup) => {
     const c = new AbortController();
     cleanup(() => c.abort());
-    if (space !== previous?.[0]) {
+    if (space !== previous?.[0] || basis !== previous?.[1]) {
       goal.value = undefined;
       goalError.value = '';
     }
@@ -86,6 +90,14 @@ watch(
         signal: c.signal,
       });
       if (!c.signal.aborted) {
+        if (
+          result.target_basis_ref.id !== basis ||
+          (result.extraction_id !== undefined &&
+            result.extraction_id !== (props.adoption.snapshot.extraction_id ?? null)) ||
+          (result.current &&
+            (result.current.scope_id !== space || result.current.target_basis_ref !== basis))
+        )
+          throw new Error('目标已更新，请重新进入学习空间。');
         goal.value = result;
         goalError.value = '';
         emit('retest', result.retest);
@@ -113,7 +125,7 @@ watch(page, (id) => {
   }
 });
 watch(
-  () => [props.space, retry.value],
+  () => [props.space, props.adoption.target_basis_ref.id, retry.value],
   async (_, __, cleanup) => {
     const c = new AbortController();
     cleanup(() => c.abort());
@@ -126,6 +138,7 @@ watch(
     directoryControl = null;
     originalFrom.value = '';
     goalOnly.value = true;
+    byKnowledge.value = false;
     status.value = 'all';
     filter.value = '';
     stack.value = [];
@@ -264,12 +277,28 @@ const base = computed(() => (goalOnly.value ? required.value : tasks.value));
 const shown = computed(() =>
   base.value.filter((t) => status.value === 'all' || state(t) === status.value),
 );
+const canGroup = computed(
+  () => !!goal.value?.knowledge_groups && props.adoption.snapshot.items.some((i) => i.task_ref),
+);
+const visibleItems = computed(
+  () =>
+    new Set(
+      shown.value.flatMap(
+        (t) => progress.value.get(taskKey(t))?.required.map((i) => i.item_id) ?? [],
+      ),
+    ),
+);
+function openItem(item: BookTypes['GoalItem']) {
+  const task = shown.value.find((t) => item.task_ref && same(t, item.task_ref));
+  if (task) open(task);
+}
 const filters: State[] = [
   'all',
   'met',
   'strengthen',
   'observed',
   'unknown',
+  'untested',
   'unprepared',
   'optional',
 ];
@@ -342,7 +371,26 @@ function scope(id: string) {
   stack.value = [];
   showTab('任务列表');
 }
+let returnOffset = 0;
+let returnKey = '';
+function back() {
+  stack.value.pop();
+  if (stack.value.length) return toTop();
+  nextTick(() => {
+    reader.value?.closest('.reader-content')?.scrollTo({ top: returnOffset });
+    reader.value
+      ?.querySelector<HTMLElement>('[data-goal-item="' + returnKey + '"]')
+      ?.focus({ preventScroll: true });
+  });
+}
 function open(task: MapTask) {
+  if (!stack.value.length) {
+    returnOffset = reader.value?.closest('.reader-content')?.scrollTop ?? 0;
+    returnKey =
+      byKnowledge.value && state(task) !== 'optional'
+        ? (progress.value.get(taskKey(task))?.required[0]?.item_id ?? '')
+        : taskKey(task);
+  }
   stack.value.push({ task, method: task.method_refs[0]?.object_id ?? '' });
   toTop();
 }
@@ -434,7 +482,12 @@ function showTab(name: string, restoreFocus = false) {
         </template>
         <p v-if="evaluationNotice" class="reader-status" :role="goalError ? 'alert' : 'status'">
           {{ evaluationNotice }}
-          <Button v-if="goalError" variant="ghost" size="sm" @click="goalRetry++">重试读取</Button>
+          <span v-if="goal?.evaluation_processing && currentResult"
+            >上次结果 · {{ new Date(currentResult.created_at).toLocaleString('zh-CN') }}</span
+          >
+          <Button variant="ghost" size="sm" @click="goalRetry++">{{
+            goalError ? '重试读取' : '刷新结果'
+          }}</Button>
         </p>
       </section>
       <BookTaskDetail
@@ -450,10 +503,8 @@ function showTab(name: string, restoreFocus = false) {
         :related="related"
         :section="currentSection || '教材'"
         :page-label="pageLabel(pageForTask(current.task))"
-        @back="
-          stack.pop();
-          toTop();
-        "
+        :goal="goal"
+        @back="back"
         @open="open"
         @page="original(pageForTask(current.task))"
         @review="emit('review', $event)"
@@ -474,27 +525,65 @@ function showTab(name: string, restoreFocus = false) {
             class="state-select"
           />
         </div>
-        <section v-for="[id, entries] in groups" :key="id" class="task-group">
-          <header class="group-heading">
-            <Button v-if="!filter && id" variant="ghost" class="chapter-heading" @click="scope(id)">
-              {{ sectionsById.get(id)?.title }} <ChevronRight aria-hidden="true" :size="14" />
-            </Button>
-            <strong v-else>{{ filter ? scopeTitle : '其他任务' }}</strong>
-            <small>{{ entries.length }} 项任务</small>
-          </header>
-          <Button
-            v-for="t in entries"
-            :key="taskKey(t)"
-            variant="ghost"
-            class="task-row"
-            @click="open(t)"
-            ><span class="task-name">{{ t.name }}</span
-            ><small class="task-state" :class="{ met: state(t) === 'met' }">{{
-              states[state(t)]
-            }}</small
-            ><ChevronRight class="row-arrow" aria-hidden="true" :size="14"
-          /></Button>
-        </section>
+        <div v-if="canGroup" class="group-switch" role="group" aria-label="任务分组">
+          <Button variant="ghost" :aria-pressed="!byKnowledge" @click="byKnowledge = false"
+            >按章节查看</Button
+          >
+          <Button variant="ghost" :aria-pressed="byKnowledge" @click="byKnowledge = true"
+            >按知识查看</Button
+          >
+        </div>
+        <template v-if="byKnowledge && goal && canGroup">
+          <p class="quiet">按整个目标汇总，筛选只改变下方显示的任务。</p>
+          <KnowledgeOverview
+            :control="Button"
+            :goal="goal"
+            :items="adoption.snapshot.items"
+            :visible="visibleItems"
+            @open="openItem"
+          />
+          <section v-if="shown.some((t) => state(t) === 'optional')" class="task-group">
+            <strong>可选学习 · 不计入当前目标</strong>
+            <Button
+              v-for="t in shown.filter((t) => state(t) === 'optional')"
+              :key="taskKey(t)"
+              variant="ghost"
+              class="task-row"
+              :data-goal-item="taskKey(t)"
+              @click="open(t)"
+              >{{ t.name }}</Button
+            >
+          </section>
+        </template>
+        <template v-else>
+          <section v-for="[id, entries] in groups" :key="id" class="task-group">
+            <header class="group-heading">
+              <Button
+                v-if="!filter && id"
+                variant="ghost"
+                class="chapter-heading"
+                @click="scope(id)"
+              >
+                {{ sectionsById.get(id)?.title }} <ChevronRight aria-hidden="true" :size="14" />
+              </Button>
+              <strong v-else>{{ filter ? scopeTitle : '其他任务' }}</strong>
+              <small>{{ entries.length }} 项任务</small>
+            </header>
+            <Button
+              v-for="t in entries"
+              :key="taskKey(t)"
+              :data-goal-item="taskKey(t)"
+              variant="ghost"
+              class="task-row"
+              @click="open(t)"
+              ><span class="task-name">{{ t.name }}</span
+              ><small class="task-state" :class="{ met: state(t) === 'met' }">{{
+                states[state(t)]
+              }}</small
+              ><ChevronRight class="row-arrow" aria-hidden="true" :size="14"
+            /></Button>
+          </section>
+        </template>
         <p v-if="!shown.length" class="quiet">
           当前范围和筛选下没有任务。
           <Button
@@ -573,6 +662,10 @@ nav button {
   border-radius: 0;
   border-bottom: 2px solid transparent;
 }
+.group-switch button {
+  min-height: 40px;
+}
+.group-switch [aria-pressed='true'],
 nav [aria-pressed='true'] {
   color: var(--primary);
   border-color: currentColor;

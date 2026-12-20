@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 在管理端读取学生空间的教材采用、目标评价和事件，支持返回原来的证据位置。
+import PagedTable from '../PagedTable.vue';
 import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
-import { ElEmpty, ElButton, ElInput, ElTable, ElTableColumn } from 'element-plus';
+import { ElEmpty, ElButton, ElInput, ElTableColumn } from 'element-plus';
 import SpaceEvents from './SpaceEvents.vue';
 import { spacePosition, rememberSpace } from './spaceLocation';
 import EvidenceDrawer from './EvidenceDrawer.vue';
@@ -10,15 +11,23 @@ import { get } from '../../../shared/api/http';
 import AdoptedChapter from '../../../shared/content/AdoptedChapter.vue';
 import type { DomainSession } from '../domain/api';
 import { methodKey, methodNames } from './methodNames';
+import KnowledgeOverview from '../../../shared/book/KnowledgeOverview.vue';
 
 type Schema = components['schemas'];
 const props = defineProps<{ session: DomainSession }>();
 const spaces = ref<Schema['SpaceRow'][]>();
 const search = ref('');
-const next = ref<string>();
+const appliedSearch = ref('');
 const selected = ref<Schema['SpaceRow']>();
 const adoption = ref<Schema['AdoptionView']>();
 const goal = ref<Schema['SpaceGoalView']>();
+const byKnowledge = ref(false);
+let detailRequest = 0;
+function locate(item: Schema['GoalItem']) {
+  const card = document.getElementById('goal-' + item.item_id);
+  card?.focus({ preventScroll: true });
+  card?.scrollIntoView({ block: 'center' });
+}
 const domainId = ref<string>();
 const methodLabels = ref<Record<string, string>>({});
 const position = ref(0);
@@ -96,21 +105,28 @@ const labels = { textbook: '教材', goal: '学习目标', events: '空间事件
 function state(entry: { readiness: string; attainment?: string | null }) {
   if (entry.readiness === 'unprepared') return '准备不足';
   if (entry.attainment === 'met') return '已达标';
-  if (entry.attainment === 'needs_strengthening') return '需加强';
+  if (entry.attainment === 'needs_strengthening') return '待加强';
   return '待确认';
 }
 let listRequest = 0;
-async function list(cursor?: string) {
+async function list() {
   const ticket = ++listRequest;
   error.value = '';
   try {
-    const data = await get('/api/m1/learning-spaces', {
-      session: props.session,
-      query: { keyword: search.value, cursor },
-    });
-    if (ticket !== listRequest) return;
-    spaces.value = cursor ? [...(spaces.value ?? []), ...data.items] : data.items;
-    next.value = data.next_cursor ?? undefined;
+    const keyword = search.value.trim();
+    const found: Schema['SpaceRow'][] = [];
+    let cursor: string | undefined;
+    do {
+      const data = await get('/api/m1/learning-spaces', {
+        session: props.session,
+        query: { keyword, cursor, limit: 100 },
+      });
+      if (ticket !== listRequest) return;
+      found.push(...data.items);
+      cursor = data.next_cursor ?? undefined;
+    } while (cursor);
+    appliedSearch.value = keyword;
+    spaces.value = found;
   } catch (caught) {
     if (ticket === listRequest) error.value = (caught as Error).message;
   }
@@ -184,12 +200,13 @@ onBeforeUnmount(() => window.removeEventListener('popstate', restore));
 // 方法名称按空间采用快照的引用读取。切换空间后，晚到的名称不能写入新空间。
 async function enter(space: Schema['SpaceRow'], push = true) {
   selected.value = space;
+  byKnowledge.value = false;
   adoption.value = undefined;
   goal.value = undefined;
   methodLabels.value = {};
   if (push) rememberSpace({ space: space.space_id, tab: 'textbook' }, true);
   await show('textbook', false);
-  if (adoption.value) {
+  if (adoption.value && selected.value?.space_id === space.space_id) {
     const fixed = adoption.value as Schema['AdoptionView'];
     const data = await get('/api/m1/learning-spaces/{space_id}/goal', {
       session: props.session,
@@ -207,6 +224,7 @@ async function enter(space: Schema['SpaceRow'], push = true) {
   }
 }
 async function show(selection: typeof tab.value, push = true) {
+  const request = ++detailRequest;
   const space_id = selected.value?.space_id;
   if (!space_id) return;
   if (push && tab.value !== selection)
@@ -227,10 +245,20 @@ async function show(selection: typeof tab.value, push = true) {
     const options = { session: props.session, params: { space_id } };
     if (selection === 'textbook') {
       const data = await get('/api/m1/learning-spaces/{space_id}', options);
-      if (selected.value?.space_id === space_id) adoption.value = data;
+      if (request === detailRequest && selected.value?.space_id === space_id) adoption.value = data;
     }
     if (selection === 'goal') {
+      const fixed = adoption.value ?? (await get('/api/m1/learning-spaces/{space_id}', options));
       const data = await get('/api/m1/learning-spaces/{space_id}/goal', options);
+      if (
+        data.target_basis_ref.id !== fixed.target_basis_ref.id ||
+        (data.extraction_id !== undefined &&
+          data.extraction_id !== (fixed.snapshot.extraction_id ?? null)) ||
+        (data.current &&
+          (data.current.scope_id !== space_id ||
+            data.current.target_basis_ref !== fixed.target_basis_ref.id))
+      )
+        throw new Error('目标版本已变化，请重新进入空间。');
       const labels = await methodNames(
         props.session,
         data.domain_id,
@@ -238,22 +266,22 @@ async function show(selection: typeof tab.value, push = true) {
           item.methods.map((method) => method.method_ref),
         ) ?? [],
       );
-      if (selected.value?.space_id === space_id) {
+      if (request === detailRequest && selected.value?.space_id === space_id) {
+        adoption.value = fixed;
+        domainId.value = data.domain_id;
         goal.value = data;
         methodLabels.value = labels;
       }
     }
   } catch (caught) {
-    error.value = (caught as Error).message;
+    if (request === detailRequest && selected.value?.space_id === space_id)
+      error.value = (caught as Error).message;
   }
 }
 </script>
 
 <template>
   <section aria-label="学习空间" class="space-workspace">
-    <nav v-if="!selected" class="admin-crumb" aria-label="面包屑">
-      <span aria-current="page">学习空间</span>
-    </nav>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="!selected">
       <form class="admin-list-toolbar" @submit.prevent="searchList">
@@ -271,7 +299,13 @@ async function show(selection: typeof tab.value, push = true) {
         description="没有符合条件的学习空间。"
         :image-size="72"
       />
-      <ElTable v-else-if="spaces" class="admin-list-table" :data="spaces" row-key="space_id">
+      <PagedTable
+        v-else-if="spaces"
+        class="admin-list-table"
+        :filter-key="appliedSearch"
+        :data="spaces"
+        row-key="space_id"
+      >
         <ElTableColumn label="学生" min-width="126"
           ><template #default="{ row: space }"
             ><ElButton link type="primary" @click="enter(space as Schema['SpaceRow'])">{{
@@ -293,9 +327,8 @@ async function show(selection: typeof tab.value, push = true) {
           ><template #default="{ row }">{{
             row.last_studied_at ? time(row.last_studied_at) : '暂无学习记录'
           }}</template></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
-      <ElButton v-if="next" @click="list(next)">更多空间</ElButton>
     </template>
     <template v-else>
       <header class="space-heading">
@@ -352,17 +385,37 @@ async function show(selection: typeof tab.value, push = true) {
             <small v-if="goal.current"
               >已沿用该空间创建时选用的要求 · {{ time(goal.current.created_at) }}</small
             >
-            <small v-if="goal.evaluation_processing">当前保留上一次结果。</small>
-            <ElButton
-              v-if="goal.pending || goal.evaluation_processing || !goal.current"
-              link
-              @click="show('goal')"
-              >刷新结果</ElButton
+            <small v-if="goal.evaluation_processing"
+              >暂时无法确定涉及哪些任务。{{ goal.current ? '当前保留上一次结果。' : '' }}</small
             >
+            <ElButton link @click="show('goal')">刷新结果</ElButton>
           </div>
         </section>
+        <section
+          v-if="goal.knowledge_groups && adoption?.snapshot.items.some((i) => i.task_ref)"
+          class="knowledge-panel"
+        >
+          <ElButton :aria-expanded="byKnowledge" @click="byKnowledge = !byKnowledge">{{
+            byKnowledge ? '收起知识汇总' : '按知识查看'
+          }}</ElButton>
+          <small> 计算于 {{ time(goal.calculated_at) }} · 领域模型 {{ goal.extraction_id }}</small>
+          <KnowledgeOverview
+            v-if="byKnowledge"
+            :control="ElButton"
+            admin
+            :goal="goal"
+            :items="adoption.snapshot.items"
+            @open="locate"
+          />
+        </section>
         <template v-if="goal.current">
-          <article v-for="item in goal.current.result.items" :key="item.item_id" class="goal-card">
+          <article
+            v-for="item in goal.current.result.items"
+            :id="'goal-' + item.item_id"
+            :key="item.item_id"
+            class="goal-card"
+            tabindex="-1"
+          >
             <header>
               <h2>
                 {{
@@ -370,10 +423,14 @@ async function show(selection: typeof tab.value, push = true) {
                   goal.target_title
                 }}
               </h2>
-              <span v-if="item.current_probability != null">
+              <span v-if="goal.incomplete_item_ids?.includes(item.item_id)">暂不能评价</span>
+              <span v-else-if="item.attainment === 'unknown' && item.aspects?.length">{{
+                item.aspects.some((a) => a.evidence_refs.length) ? '作答依据不足' : '未测'
+              }}</span>
+              <span v-else-if="item.current_probability != null">
                 当前综合掌握度 {{ (Number(item.current_probability) * 100).toFixed(1) }}%
-                <small v-if="item.aspects?.length && item.aspects.every((a) => a.p_obs == null)">
-                  初始估计，尚无作答证据
+                <small v-if="item.aspects?.some((a) => a.attainment === 'unknown')">
+                  含尚未测得方面的初始估计
                 </small>
               </span>
             </header>
@@ -393,7 +450,13 @@ async function show(selection: typeof tab.value, push = true) {
                   >观测概率 {{ (Number(aspect.p_obs) * 100).toFixed(1) }}%</span
                 >
                 <span class="status-badge" :data-kind="aspect.attainment">{{
-                  aspect.retest_due ? '待复测' : state(aspect)
+                  aspect.retest_due
+                    ? '待复测'
+                    : aspect.attainment === 'unknown'
+                      ? aspect.evidence_refs.length
+                        ? '作答依据不足'
+                        : '未测'
+                      : state(aspect)
                 }}</span>
                 <ElButton
                   v-if="aspect.evidence_refs.length"
@@ -457,6 +520,18 @@ async function show(selection: typeof tab.value, push = true) {
   </section>
 </template>
 <style scoped>
+.knowledge-panel {
+  margin-top: 16px;
+  padding: 16px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.knowledge-panel small {
+  color: var(--el-text-color-regular);
+}
+.goal-card:focus {
+  outline: 2px solid var(--el-color-primary);
+}
 .student-login {
   display: block;
   color: var(--el-text-color-secondary);

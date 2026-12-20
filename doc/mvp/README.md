@@ -1,46 +1,42 @@
 # MVP 产品迭代与文档入口
 
-> **版本**：v0.100<br>
+> **版本**：v0.101<br>
 > **文档性质**：当前MVP目录、阅读顺序与维护约定<br>
-> **状态**：课程能力与动态供题规则已确认，本批规格待评审<br>
+> **状态**：M1 实施与评审按交付计划推进。历史资料按批次归档。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：本批文档待用户评审，历次结论见修订记录及决定登记。<br>
 > **写作规范**：[设计文档规范 v1.1](../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：校正 M1 阅读入口和历史原型的适用范围。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：更新 M1 的阅读路径和目录，登记设计归档批次。<br>
 
 ---
 
-M1 现行规则见[决定 §140](DECISIONS.md#m1-course-assessment)、[内容与模型规格](m1/design/Content_and_Model_Reference.md)和[工程目录](m1/engineering/README.md)。交付证据见[第一单元](m1/engineering/Delivery_Plan.md#112-课程能力题库与评价)，另查[本轮文档自查](m1/validation/Documentation_Review.md)和[设计与实现差异](m1/validation/Design_Implementation_Gaps.md)。
-
-此前接口修订见[API与消息设计](m1/engineering/API_and_Message_Design.md)及相关合同分册：明确目标身份与修订，统一收据、错误和输入限额，补齐读取口径。模块保留流程，数据库分册维护表结构；修订稿待审阅，限额候选仍待确认，未编码。
-
-此前交付：[事件事实源与业务投影修订](m1/engineering/contracts/Event_Facts.md)。事件保存完整事实，生产者同事务生成查询数据，消费者按订阅加工；文档待审，未改代码和原型。
-
-此前事件合同修订：[事件正文与投影合同](m1/engineering/contracts/Event_Facts.md)及[容量/保留候选](m1/engineering/Infrastructure_and_Deployment_Design.md#641-事实载荷与保留候选)；自检见MVP决定登记§98。
+从 [M1 入口](m1/README.md)按业务问题查规则、工程方案和证据。先读[产品总体设计](m1/design/Content_and_Model_Reference.md)与[系统总体设计](m1/engineering/System_Design.md)。[交付计划 §1.13](m1/engineering/Delivery_Plan.md#m1-roadmap)维护本轮进度和进入下一阶段的条件。
 
 ## 1. 目录与当前阅读顺序
 
-数据库的表与字段集中维护在[总册及分册](m1/engineering/Database_Design.md)；模块文档只保留业务流程、接口和事务规则。本轮已归并重复定义，M1继续采用schema隔离，拆库后置。实际迁移与设计差异按本批记录核查。
+[需求](m1/PRD.md)定义范围，[产品分册](m1/design/README.md)维护业务规则，[工程分册](m1/engineering/README.md)维护实现与交接。[验证目录](m1/validation/README.md)按样本和环境记录结果。历史接口、事件和容量选择可沿[决定登记](DECISIONS.md)追溯。
 
 ```text
 doc/mvp/
 ├── README.md
 ├── DECISIONS.md                  已确认边界、待决事项及变更记录
 ├── m1/
-│   ├── README.md                 第一版的工作顺序
+│   ├── README.md                 按业务问题查设计、实施与验证
 │   ├── PRD.md                    产品规格主文档，与详规和原型共同完成
-│   ├── design/                  同步推进的交互、内容与模型详细规格
+│   ├── design/                  产品总册、模型、题库、交互及检索场景
+│   ├── assets/                  跨文档素材
 │   ├── prototype/               历史交互试验及截图
-│   ├── engineering/             总体设计、局部模块合同与其他专题目录
-│   └── validation/README.md      验证计划与有限真实内容提取试验
+│   ├── engineering/             工程总册、架构、底座、模块、合同与实施
+│   └── validation/README.md      验收标准、离线样本及交付记录
 ├── m2/README.md                  第二版方向，尚不细化
 ├── m3/README.md                  第三版方向，尚不细化
 └── archive/
     ├── README.md
     ├── 2026-11-02-before-m1-prd/  原MVP文档、截图及更早归档
-    └── 2026-11-11-before-swdd/    原七份M1工程文件、原文快照与清单
+    ├── 2026-11-11-before-swdd/    原七份M1工程文件、原文快照与清单
+    └── 2026-12-20-m1-design/      早期方案、试案与原判据清单
 ```
 
 先查[M1 入口](m1/README.md)确定业务定义，再按[工程分工](m1/engineering/README.md)核对接口、存储、运行和验证。历史决定按记录日期及替代关系解释。
@@ -114,3 +110,4 @@ M1/M2/M3是产品版本的推进顺序。原Phase 3–7的需求、设计、工�
 | v0.98 | 2026-11-15 | 同步编程规范与E01-01/02整改；暂不推进E01-03，见决定登记§107 |
 | v0.99 | 2026-11-28 | 同步教材领域模型 v1.8 及提炼工作台入口 |
 | v0.100 | 2026-12-11 | 校正 M1 阅读入口和历史原型的适用范围。 |
+| v0.101 | 2026-12-20 | 更新 M1 的阅读路径和目录，登记设计归档批次。 |

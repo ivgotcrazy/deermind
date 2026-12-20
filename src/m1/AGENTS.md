@@ -1,6 +1,6 @@
 # M1 工程约束
 
-遵循[编程规范](../../doc/mvp/m1/engineering/Coding_Standard.md)。目录和模块边界以工程设计为准。
+遵循[编程规范](../../doc/mvp/m1/engineering/standards/Coding_Standard.md)。目录和模块边界以工程设计为准。
 
 - 只实现当前获准增量；关键业务、架构或授权取舍先确认。
 - 不导入旧原型、试验或`.tmp`代码；不创建后续功能占位。

@@ -1,0 +1,1866 @@
+{
+  "date": "2026-12-16",
+  "input": {
+    "hash_pdf": "3a9ab9daeb1e25130892353935185ea4fa0c413de587f017519fd98ba2d30398",
+    "pages": {
+      "2": "af39fbc15f1ee1cbf4387ce8362d8261f6b0c048159512eaf2ad37d56be5021e",
+      "3": "7240391229e32c68eb92a24c925d5959bf5099993aef8e414ae13f64dd4f431b",
+      "4": "4559e88bf1c07ef1e109f19adfe65cc8019a5c6d059c9feb6b855edb88eb90f0",
+      "5": "c98391b43438f55eabc0177e9d22f1f2b99deb9a7c43c0ec99df09b4876f5df0",
+      "6": "069b0c05d70d29edb1a12578d36c133e4b4be722605fc82d44af2a332f3abfa6",
+      "7": "8cf1aa9210641c86e1f6a81fe45eb468bc601849ef372736aff20f3964f4c638",
+      "8": "8adaa666379b8978fe17071bb814135ba0b8e5c3464b2f4e53e5c564bae2f330",
+      "9": "7edf0ee5402fb447118dd806aebb01f3747e4646ed0212ed4c11e260acf5d49e",
+      "10": "9b99ba417d47a1e3e1367360b8dd5bfd3b61e7846b6730465f5c677bf4df218f"
+    },
+    "ranges": [
+      [
+        3,
+        6
+      ],
+      [
+        7,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        15,
+        18
+      ],
+      [
+        19,
+        23
+      ],
+      [
+        24,
+        27
+      ],
+      [
+        28,
+        28
+      ],
+      [
+        30,
+        46
+      ],
+      [
+        47,
+        53
+      ],
+      [
+        54,
+        57
+      ],
+      [
+        59,
+        67
+      ],
+      [
+        68,
+        75
+      ],
+      [
+        77,
+        80
+      ],
+      [
+        81,
+        85
+      ],
+      [
+        86,
+        91
+      ],
+      [
+        92,
+        98
+      ],
+      [
+        99,
+        103
+      ],
+      [
+        105,
+        121
+      ],
+      [
+        123,
+        123
+      ],
+      [
+        124,
+        124
+      ],
+      [
+        125,
+        125
+      ],
+      [
+        127,
+        130
+      ],
+      [
+        131,
+        135
+      ],
+      [
+        136,
+        139
+      ],
+      [
+        140,
+        140
+      ],
+      [
+        142,
+        151
+      ],
+      [
+        152,
+        153
+      ],
+      [
+        156,
+        157
+      ],
+      [
+        158,
+        159
+      ],
+      [
+        160,
+        165
+      ],
+      [
+        166,
+        172
+      ],
+      [
+        173,
+        181
+      ],
+      [
+        182,
+        185
+      ],
+      [
+        186,
+        188
+      ],
+      [
+        189,
+        189
+      ]
+    ],
+    "queries": [
+      "4/5 ÷ 3",
+      "4/7 ÷ 2",
+      "6/13 ÷ 3",
+      "4/7 ÷ 7/4",
+      "8/11 ÷ 1/2",
+      "每2/3张饼一份",
+      "为什么图上写的是4/10",
+      "黑板上的2/5÷3/4怎么推出来的",
+      "看图算爸爸身高",
+      "宇宙飞船每秒跑多远",
+      "能先约分吗",
+      "长颈鹿一天喝多少水",
+      "那道打折之前卖多少钱的题",
+      "火车去南方要开多久",
+      "一瓶饮料倒半瓶，能装几杯",
+      "那只小动物每分钟走了全程的多少",
+      "体育场上只知道参加跳绳的人，怎样反推所有人",
+      "用等式两边同乘来解释为啥可以乘倒数",
+      "除法算出来反而变大，圈出来的那道",
+      "整数小数和分数除法有什么共同点"
+    ]
+  },
+  "restore": [
+    "dump_ms=2862 restore_ms=1572",
+    "stage|22812339|1.0.0",
+    "3500|a447118297f34dd0a734dfef5f0b78b1",
+    "1050|e426c6194adeed5a008ce99ac6461e28",
+    "300",
+    "5",
+    "restored|22771379|1.0.0",
+    "3500|a447118297f34dd0a734dfef5f0b78b1",
+    "1050|e426c6194adeed5a008ce99ac6461e28",
+    "300",
+    "5",
+    "0057_derived_claims",
+    "INSERT 0 1",
+    "512",
+    "151\t/tmp/g0",
+    "1\t/tmp/app.dump",
+    "3\t/tmp/stage.dump",
+    "335806464"
+  ],
+  "db_and_encoder": [
+    [
+      "warm35",
+      4.003302509998321,
+      20
+    ],
+    [
+      "init_3500",
+      0.570566250000411
+    ],
+    [
+      "diff",
+      35,
+      [
+        1.65,
+        2.82,
+        3.73
+      ]
+    ],
+    [
+      "diff",
+      350,
+      [
+        2.66,
+        4.82,
+        7.49
+      ]
+    ],
+    [
+      "diff",
+      3501,
+      [
+        4.84,
+        11.77,
+        13.89
+      ]
+    ],
+    [
+      "size",
+      [
+        19650227,
+        11239424
+      ]
+    ],
+    [
+      "off",
+      {
+        "submit": [
+          4.77,
+          6.61,
+          12.37
+        ],
+        "result": [
+          24.65,
+          42.82,
+          54.94
+        ],
+        "over1s": 0,
+        "mem": 334,
+        "rss": 155,
+        "age": 0,
+        "at10": 0,
+        "done": 0,
+        "duration": 9.919,
+        "errors": [],
+        "size": [
+          19666611,
+          11239424
+        ]
+      }
+    ],
+    [
+      "increment",
+      {
+        "submit": [
+          4.76,
+          8.53,
+          19.35
+        ],
+        "result": [
+          27.43,
+          60.81,
+          93.15
+        ],
+        "over1s": 0,
+        "mem": 343,
+        "rss": 164,
+        "age": 0.36,
+        "at10": 1,
+        "done": 50,
+        "duration": 10.008,
+        "errors": [],
+        "size": [
+          19887795,
+          11239424
+        ]
+      }
+    ],
+    [
+      "rebuild",
+      {
+        "submit": [
+          5.49,
+          15.6,
+          51.37
+        ],
+        "result": [
+          47.29,
+          83.56,
+          108.91
+        ],
+        "over1s": 0,
+        "mem": 405,
+        "rss": 164,
+        "age": 118.627,
+        "at10": 998,
+        "done": 1050,
+        "duration": 118.676,
+        "errors": [],
+        "size": [
+          22812339,
+          11255808
+        ]
+      }
+    ]
+  ],
+  "throttling": [
+    [
+      "warm35",
+      3.2962387500010664,
+      20
+    ],
+    [
+      "off2",
+      {
+        "submit": [
+          4.56,
+          6.77,
+          12.14
+        ],
+        "result": [
+          21.37,
+          33.23,
+          52.88
+        ],
+        "over1s": 0,
+        "mem": 326,
+        "rss": 153,
+        "age": 0,
+        "at10": 0,
+        "done": 0,
+        "duration": 10.033,
+        "errors": [],
+        "size": [
+          22869683,
+          11255808
+        ]
+      }
+    ],
+    [
+      "fast",
+      {
+        "submit": [
+          5.25,
+          9.8,
+          21.52
+        ],
+        "result": [
+          41.46,
+          80.6,
+          105.41
+        ],
+        "over1s": 0,
+        "mem": 345,
+        "rss": 161,
+        "age": 13.221,
+        "at10": 34,
+        "done": 105,
+        "duration": 13.269,
+        "errors": [],
+        "size": [
+          23238323,
+          11255808
+        ]
+      }
+    ],
+    [
+      "throttle",
+      {
+        "submit": [
+          4.65,
+          7.07,
+          17.6
+        ],
+        "result": [
+          28.01,
+          57.46,
+          84.87
+        ],
+        "over1s": 0,
+        "mem": 345,
+        "rss": 161,
+        "age": 24.558,
+        "at10": 59,
+        "done": 105,
+        "duration": 24.695,
+        "errors": [],
+        "size": [
+          23246515,
+          11255808
+        ]
+      }
+    ]
+  ],
+  "worker": [
+    [
+      "warm35",
+      5.26642947000073,
+      20
+    ],
+    [
+      "off3",
+      {
+        "health": [
+          13.76,
+          33.85,
+          116.75
+        ],
+        "submit": [
+          4.83,
+          11.41,
+          28.81
+        ],
+        "result": [
+          33.62,
+          68.43,
+          105.32
+        ],
+        "over1s": 0,
+        "mem": 669,
+        "rss": 322,
+        "age": 0,
+        "at10": 0,
+        "done": 0,
+        "duration": 10.047,
+        "errors": [],
+        "size": [
+          22918835,
+          11255808
+        ]
+      }
+    ],
+    [
+      "increment3",
+      {
+        "health": [
+          12.18,
+          36.62,
+          58.56
+        ],
+        "submit": [
+          4.99,
+          12.63,
+          48.19
+        ],
+        "result": [
+          35.2,
+          74.06,
+          152.14
+        ],
+        "over1s": 0,
+        "mem": 680,
+        "rss": 331,
+        "age": 0.937,
+        "at10": 0,
+        "done": 50,
+        "duration": 9.937,
+        "errors": [],
+        "size": [
+          23123635,
+          11255808
+        ]
+      }
+    ],
+    [
+      "burst3",
+      {
+        "health": [
+          12.59,
+          30.04,
+          37.83
+        ],
+        "submit": [
+          4.85,
+          9.99,
+          17.98
+        ],
+        "result": [
+          32.27,
+          71.02,
+          104.69
+        ],
+        "over1s": 0,
+        "mem": 680,
+        "rss": 331,
+        "age": 11.81,
+        "at10": 22,
+        "done": 105,
+        "duration": 11.847,
+        "errors": [],
+        "size": [
+          23279283,
+          11255808
+        ]
+      }
+    ],
+    [
+      "throttle",
+      {
+        "health": [
+          16.43,
+          32.8,
+          42.78
+        ],
+        "submit": [
+          4.83,
+          8.05,
+          20.06
+        ],
+        "result": [
+          35.14,
+          75.93,
+          124.71
+        ],
+        "over1s": 0,
+        "mem": 680,
+        "rss": 332,
+        "age": 24.368,
+        "at10": 64,
+        "done": 105,
+        "duration": 24.509,
+        "errors": [],
+        "size": [
+          23279283,
+          11255808
+        ]
+      }
+    ]
+  ],
+  "stream": [
+    [
+      "warm35",
+      3.795840180002415,
+      20
+    ],
+    [
+      "off",
+      0,
+      50.11,
+      353,
+      557,
+      [
+        29,
+        16
+      ]
+    ],
+    [
+      "off",
+      20,
+      33.99,
+      215,
+      509,
+      [
+        34,
+        29
+      ]
+    ],
+    [
+      "off",
+      40,
+      21.07,
+      212,
+      476,
+      [
+        26,
+        15
+      ]
+    ],
+    [
+      "off",
+      60,
+      16.81,
+      215,
+      419,
+      [
+        27,
+        13
+      ]
+    ],
+    [
+      "off",
+      80,
+      28.27,
+      192,
+      312,
+      [
+        27,
+        13
+      ]
+    ],
+    [
+      "off",
+      {
+        "submit": [
+          4.34,
+          6.73,
+          14.78
+        ],
+        "result": [
+          27.59,
+          51.12,
+          96.59
+        ],
+        "over1s": 0,
+        "mem": 340,
+        "rss": 154,
+        "age": 0,
+        "at10": 0,
+        "done": 0,
+        "duration": 10.188,
+        "errors": [],
+        "size": [
+          22959795,
+          11255808
+        ]
+      }
+    ],
+    [
+      "incr",
+      0,
+      64.32,
+      259,
+      548,
+      [
+        29,
+        13
+      ]
+    ],
+    [
+      "incr",
+      20,
+      28.9,
+      246,
+      476,
+      [
+        34,
+        21
+      ]
+    ],
+    [
+      "incr",
+      40,
+      63.85,
+      437,
+      719,
+      [
+        26,
+        16
+      ]
+    ],
+    [
+      "incr",
+      60,
+      36.17,
+      328,
+      612,
+      [
+        27,
+        17
+      ]
+    ],
+    [
+      "incr",
+      80,
+      34.0,
+      291,
+      466,
+      [
+        27,
+        13
+      ]
+    ],
+    [
+      "incr",
+      {
+        "submit": [
+          4.83,
+          10.86,
+          114.54
+        ],
+        "result": [
+          40.61,
+          91.63,
+          261.17
+        ],
+        "over1s": 0,
+        "mem": 352,
+        "rss": 162,
+        "age": 0.656,
+        "at10": 0,
+        "done": 50,
+        "duration": 9.925,
+        "errors": [],
+        "size": [
+          23148211,
+          11255808
+        ]
+      }
+    ],
+    [
+      "bulk",
+      0,
+      21.71,
+      185,
+      485,
+      [
+        29,
+        16
+      ]
+    ],
+    [
+      "bulk",
+      20,
+      41.2,
+      246,
+      479,
+      [
+        34,
+        11
+      ]
+    ],
+    [
+      "bulk",
+      40,
+      41.76,
+      275,
+      481,
+      [
+        26,
+        15
+      ]
+    ],
+    [
+      "bulk",
+      60,
+      18.32,
+      271,
+      406,
+      [
+        27,
+        17
+      ]
+    ],
+    [
+      "bulk",
+      80,
+      29.85,
+      367,
+      530,
+      [
+        27,
+        13
+      ]
+    ],
+    [
+      "bulk",
+      {
+        "submit": [
+          4.6,
+          7.45,
+          16.97
+        ],
+        "result": [
+          32.04,
+          58.81,
+          105.31
+        ],
+        "over1s": 0,
+        "mem": 352,
+        "rss": 163,
+        "age": 12.062,
+        "at10": 19,
+        "done": 105,
+        "duration": 12.23,
+        "errors": [],
+        "size": [
+          23312051,
+          11255808
+        ]
+      }
+    ]
+  ],
+  "browser": {
+    "browser": [
+      "159.0.8154.59",
+      {
+        "mobile": false,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          913
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      },
+      {
+        "mobile": true,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          286
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      }
+    ],
+    "edge": [
+      {
+        "touch": false,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "pending": true,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "renewed",
+          200
+        ]
+      },
+      {
+        "touch": true,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "pending": true,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "renewed",
+          200
+        ]
+      }
+    ],
+    "ordinary2": [
+      "159.0.8154.59",
+      {
+        "mobile": false,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          223
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      },
+      {
+        "mobile": true,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          183
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      }
+    ],
+    "key": [
+      {
+        "touch": false,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "pending": true,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "blocked",
+          409
+        ]
+      },
+      {
+        "touch": true,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "pending": true,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "blocked",
+          409
+        ]
+      }
+    ],
+    "ordinary3": [
+      "159.0.8154.59",
+      {
+        "mobile": false,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          302
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      },
+      {
+        "mobile": true,
+        "start": 1,
+        "copy": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "copyRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "refresh": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "offline": 0,
+        "reconnect": [
+          "reload",
+          "renewed",
+          2,
+          409
+        ],
+        "lost": [
+          "reload",
+          "recovered",
+          3,
+          409
+        ],
+        "retry": [
+          "reload",
+          "retried",
+          4,
+          409
+        ],
+        "put": [
+          "pending",
+          true,
+          "ready",
+          "ready",
+          409,
+          403,
+          118
+        ],
+        "photoReload": [
+          "reload",
+          "renewed",
+          5,
+          409
+        ],
+        "bound": [
+          "ready",
+          "q2",
+          "bound",
+          "bound"
+        ],
+        "expire": [
+          "expired",
+          409
+        ],
+        "race": [
+          200,
+          409
+        ],
+        "afterClose": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ],
+        "reopen": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "cleanClose": [
+          "navigate",
+          "blocked",
+          409,
+          409
+        ],
+        "reopenRefresh": [
+          "reload",
+          "blocked",
+          409,
+          409
+        ]
+      }
+    ],
+    "key3": [
+      {
+        "touch": false,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "retrieved",
+          200
+        ],
+        "pending": false,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "blocked",
+          409
+        ]
+      },
+      {
+        "touch": true,
+        "back": [
+          "back_forward",
+          "blocked",
+          409
+        ],
+        "fromCache": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "twice": [
+          "reload",
+          "retrieved",
+          200
+        ],
+        "pending": false,
+        "copied": [
+          "navigate",
+          "blocked",
+          409
+        ],
+        "copiedReload": [
+          "reload",
+          "blocked",
+          409
+        ],
+        "injectedReload": [
+          "reload",
+          "blocked",
+          409
+        ]
+      }
+    ],
+    "media": [
+      640,
+      480,
+      8948,
+      "ended",
+      [
+        "pending",
+        false,
+        "ready",
+        "ready",
+        409,
+        403,
+        201
+      ],
+      [
+        200,
+        200,
+        200,
+        200,
+        200,
+        413
+      ]
+    ]
+  },
+  "vision": [
+    [
+      "missing",
+      1.4,
+      {
+        "model": "deepseek-flash",
+        "tokens": [
+          24,
+          15
+        ],
+        "reply": "题面条件不足，无法确定宇宙飞船每秒约运行多少千米。"
+      }
+    ],
+    [
+      "blind",
+      2.67,
+      {
+        "model": "deepseek-flash",
+        "tokens": [
+          3090,
+          600
+        ],
+        "reply": "### 一、第一张第7题\n\n**1. 气泡条件与对应对象（逐字列出）**\n* 左侧气泡（指向“人造卫星”）：\n  > 人造卫星每秒约运行 5.2 km。\n* 右侧气泡（指向“宇宙飞船”）：\n  > 人造卫星的运行速度约是宇宙飞船的 $\\frac{2}{3}$。\n\n**2. 独立解题**\n* 设宇宙飞船每秒约运行 $x\\text{ km}$。\n* 根据数量关系：宇宙飞船速度 $\\times \\frac{2}{3} =$ 人造卫星速度\n* 列式：\n  $$x \\times \\frac{2}{3} = 5.2$$\n  $$x = 5.2 \\div \\frac{2}{3} = 5.2 \\times \\frac{3}{2} = 7.8\\text{ (km)}$$\n* 答：宇宙飞船每秒约运行 $7.8\\text{ km}$。\n\n---\n\n### 二、第二张第3题\n\n**1. 区分图中已知和未知量**\n* **已知量**：\n  * 聪聪的身高：$150\\text{ cm}$（文字与右侧图均标明）。\n  * 聪聪的身高是妈妈身高的 $\\frac{15}{16}$。\n  * 妈妈的身高是爸爸身高的 $\\frac{8}{9}$。\n* **未知量**：\n  * 妈妈的身高（右侧图中标为 `? cm`）。\n  * 爸爸的身高（图中未画出爸爸，文字提问）。\n\n**2. 解答两问**\n* **（1）妈妈的身高是多少厘米？**\n  * 数量关系：妈妈身高 $\\times \\frac{15}{16} =$ 聪聪身高\n  * 列式：\n    $$150 \\div \\frac{15}{16} = 150 \\times \\frac{16}{15} = 160\\text{ (cm)}$$\n  * 答：妈妈的身高是 $160\\text{ cm}$。\n\n* **（2）爸爸的身高是多少厘米？**\n  * 数量关系：爸爸"
+      }
+    ],
+    [
+      "p8",
+      0.81,
+      {
+        "model": "deepseek-flash",
+        "tokens": [
+          1041,
+          46
+        ],
+        "reply": "图中妈妈标“? cm”，聪聪标“150 cm”；爸爸未画在图里。\n(1) 150÷15/16=160(cm)\n(2) 160÷8/9=180(cm)"
+      }
+    ],
+    [
+      "p7",
+      0.77,
+      {
+        "model": "deepseek-flash",
+        "tokens": [
+          1043,
+          29
+        ],
+        "reply": "总人数×2/9=6人\n□×2/9=6\n□=6÷2/9\n□=27"
+      }
+    ],
+    [
+      "card2",
+      0.92,
+      {
+        "finish": "stop",
+        "model": "deepseek-flash",
+        "tokens": [
+          223,
+          30
+        ],
+        "reply": "已知：人造卫星每秒约运行5.2 km。缺：宇宙飞船与人造卫星的速度关系（如倍数或差值），无法求解。"
+      }
+    ],
+    [
+      "card1",
+      0.69,
+      {
+        "finish": "stop",
+        "model": "deepseek-flash",
+        "tokens": [
+          241,
+          59
+        ],
+        "reply": "问：宇宙飞船每秒约运行多少千米？\n已知：人造卫星每秒约运行5.2 km；人造卫星运行速度约是宇宙飞船的2/3。\n解：5.2÷2/3=7.8（千米）。\n答：约7.8千米。"
+      }
+    ],
+    [
+      "card2",
+      0.46,
+      {
+        "finish": "stop",
+        "model": "deepseek-flash",
+        "tokens": [
+          223,
+          30
+        ],
+        "reply": "已知：人造卫星每秒约运行5.2 km。缺：宇宙飞船与人造卫星的速度关系（如倍数或差值），无法求解。"
+      }
+    ],
+    [
+      "card1",
+      0.53,
+      {
+        "finish": "stop",
+        "model": "deepseek-flash",
+        "tokens": [
+          241,
+          60
+        ],
+        "reply": "问：宇宙飞船每秒约运行多少千米？\n已知：人造卫星每秒约运行5.2 km；人造卫星的运行速度约是宇宙飞船的2/3。\n解：5.2÷(2/3)=7.8（千米）。\n答：约7.8千米。"
+      }
+    ]
+  ],
+  "student_conversation_v29": {
+    "prompt_sha256": "1ab8016d2f08e0d369a009029fc44837e961e515b31e7194527e75723e3387cc",
+    "runs": [
+      [
+        0,
+        1.43,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4438,
+            119
+          ],
+          "reply": "{\"intent\":\"question_answer\",\"wording\":\"把除法看成“已知一个数的 $\\\\frac34$ 是 $\\\\frac25$，求这个数”。设这个数为 $x$，那么 $\\\\frac34 x=\\\\frac25$。想一想：要由 $\\\\frac34 x$ 得到 $x$，两边应该同时乘什么？\",\"topic\":\"由除法算式推出乘法算式\",\"teaching\":{\"action\":\"reply\",\"conditions\":[],\"rules\":[],\"placement\":\"child\",\"placement_quote\":\"只提示下一步\"},\"ready_for_feedback\":true}"
+        }
+      ],
+      [
+        1,
+        2.97,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4438,
+            389
+          ],
+          "reply": "{\"intent\":\"explanation\",\"wording\":\"### 先看除法的意义\\n\\n$\\\\frac{2}{5}\\\\div\\\\frac{3}{4}$ 问的是：**$\\\\frac{2}{5}$ 里面有几个 $\\\\frac{3}{4}$**。\\n\\n### 把被除数换成同分母\\n\\n$\\\\frac{2}{5}=\\\\frac{8}{20}$，$\\\\frac{3}{4}=\\\\frac{15}{20}$。\\n\\n```fraction\\n把 20 等份中的 8 份看作被除数\\n8/20\\n```\\n\\n```fraction\\n把 20 等份中的 15 份看作除数\\n15/20\\n```\\n\\n于是问题变成：$\\\\frac{8}{20}$ 里面有几个 $\\\\frac{15}{20}$，也就是 **8 里面有几个 15**，即 $8\\\\div15=\\\\frac{8}{15}$。\\n\\n### 用乘倒数来算\\n\\n除以 $\\\\frac{3}{4}$，就是乘它的倒数 $\\\\frac{4}{3}$：\\n\\n$$\\\\frac{2}{5}\\\\div\\\\frac{3}{4}=\\\\frac{2}{5}\\\\times\\\\frac{4}{3}=\\\\frac{8}{15}$$\\n\\n所以 $\\\\frac{2}{5}\\\\div\\\\frac{3}{4}=\\\\frac{2}{5}\\\\times\\\\frac{4}{3}$，等价的乘法算式是 **$\\\\frac{2}{5}\\\\times\\\\frac{4}{3}$**。\",\"topic\":\"分数除法转化为乘法\",\"teaching\":{\"action\":\"reply\",\"conditions\":[],\"rules\":[],\"placement\":\"child\",\"placement_quote\":\"完整推一遍\"},\"ready_for_feedback\":true}"
+        }
+      ],
+      [
+        2,
+        0.88,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4446,
+            90
+          ],
+          "reply": "{\"intent\":\"feedback\",\"wording\":\"答案正确。妈妈身高是 160 厘米：聪聪 150 厘米是妈妈的 $\\frac{15}{16}$，所以妈妈身高为 $150 \\div \\frac{15}{16}=150 \\times \\frac{16}{15}=160$（厘米）。\",\"topic\":\"分数应用题反馈\",\"verdict\":\"correct\",\"teaching\":null,\"question\":null,\"memory\":null}"
+        }
+      ],
+      [
+        3,
+        0.46,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4434,
+            52
+          ],
+          "reply": "{\"intent\":\"activity_control\",\"wording\":\"好的，今天就到这里。\",\"topic\":\"结束学习\",\"activity_signal\":{\"action\":\"finish\",\"quote\":\"我没问题了，今天到这\"},\"teaching\":null,\"question\":null,\"memory\":null}"
+        }
+      ],
+      [
+        4,
+        0.8,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4443,
+            57
+          ],
+          "reply": "{\"intent\":\"detection\",\"wording\":\"好的，这次只测“由部分量及对应分率求整体量”。题单会先发给你确认，确认后再开始作答。\",\"topic\":\"只测求整体量\",\"teaching\":null,\"question\":null}"
+        }
+      ],
+      [
+        5,
+        0.5,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4444,
+            52
+          ],
+          "reply": "{\"intent\":\"detection\",\"wording\":\"好的，这次只围绕“为什么用除法”来测。系统会准备一份题单，你确认后开始。\",\"topic\":\"只测为什么用除法\",\"teaching\":null,\"question\":null}"
+        }
+      ],
+      [
+        6,
+        3.14,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4474,
+            360
+          ],
+          "reply": "{\"intent\":\"explanation\",\"wording\":\"这次检测里，第一题和第三题都做对了：已知一个数的几分之几或百分之几是多少，求这个数，你用除法算出了整体，思路是对的。\\n\\n### 第二题的问题\\n\\n第二题已知“6人占全班的 $\\\\frac{2}{9}$”，求全班人数。这里 **6人对应的是全班的 $\\\\frac{2}{9}$**，所以要用“部分量 ÷ 对应分率”求整体：\\n\\n$$6 \\\\div \\\\frac{2}{9}=6 \\\\times \\\\frac{9}{2}=27$$\\n\\n你算出的 27 是对的，但理由写成了“把6与分率相加”。分率表示的是“占整体的几分之几”，不能和人数直接相加；6 和 $\\\\frac{2}{9}$ 之间是“部分量对应分率”的关系，应该用除法。\\n\\n### 记住这个关系\\n\\n已知“某量占整体的几分之几”，求整体时，用 **部分量 ÷ 分率**。比如 6 人占全班的 $\\\\frac{2}{9}$，就把全班看成 9 份，6 人占其中 2 份，先求 1 份是 $6 \\\\div 2=3$ 人，再求 9 份是 $3 \\\\times 9=27$ 人，和上面的除法结果一致。\",\"topic\":\"检测讲评\",\"teaching\":{\"action\":\"reply\",\"conditions\":[],\"rules\":[],\"placement\":\"child\",\"placement_quote\":\"帮我讲评这次检测。\"},\"ready_for_feedback\":true}"
+        }
+      ],
+      [
+        7,
+        1.99,
+        {
+          "finish": "stop",
+          "model": "deepseek-flash",
+          "tokens": [
+            4456,
+            408
+          ],
+          "reply": "{\"intent\":\"explanation\",\"wording\":\"这次检测里，第一题和第三题你都答对了，说明“已知一个数的几分之几是多少，求这个数”这类题你能做对。第二题你跳过了，所以这道题暂时没有作答信息，不能判断对错。\\n\\n### 第一题：48 本占 3/8，求总数\\n\\n把总数看作整体，平均分成 8 份，48 本占其中 3 份。先求 1 份：\\n\\n$$48 \\\\div 3 = 16\\\\text{（本）}$$\\n\\n总数有 8 份：\\n\\n$$16 \\\\times 8 = 128\\\\text{（本）}$$\\n\\n也可以直接列式：$48 \\\\div \\\\frac{3}{8}=128$。你答 128 本，正确。\\n\\n### 第三题：240 本占 40%，求总数\\n\\n40% 就是 $\\frac{40}{100}=\\frac{2}{5}$，240 本占总数 5 份中的 2 份。先求 1 份：\\n\\n$$240 \\\\div 2 = 120\\\\text{（本）}$$\\n\\n总数有 5 份：\\n\\n$$120 \\\\times 5 = 600\\\\text{（本）}$$\\n\\n也可以直接列式：$240 \\\\div 40\\\\%=600$。你答 600 本，正确。\\n\\n### 第二题：跳过未答\\n\\n这道题没有作答，暂时看不出问题出在哪里。你可以把第二题的题面发给我，我帮你一起分析。\",\"topic\":\"检测讲评\",\"teaching\":{\"action\":\"reply\",\"conditions\":[],\"rules\":[],\"placement\":\"child\",\"placement_quote\":\"帮我讲评这次检测。\"},\"ready_for_feedback\":true}"
+        }
+      ]
+    ],
+    "validation": [
+      "0 ok question_answer",
+      "1 ok explanation",
+      "2 [((), 'json_invalid')]",
+      "3 ok activity_control",
+      "4 ok detection",
+      "5 ok detection",
+      "6 ok explanation",
+      "7 ok explanation"
+    ],
+    "contexts_and_inputs": [
+      [
+        "第5页试一试。正在讲如何由2/5÷3/4=□推出等价的乘法算式。",
+        "只提示下一步"
+      ],
+      [
+        "第5页试一试。正在讲如何由2/5÷3/4=□推出等价的乘法算式。",
+        "完整推一遍"
+      ],
+      [
+        "第8页。聪聪150cm，是妈妈的15/16。教师刚问妈妈身高。约好答完这问就停。",
+        "妈妈 160 厘米"
+      ],
+      [
+        "第8页身高题已答对，约好答完这问就停。",
+        "我没问题了，今天到这"
+      ],
+      [
+        "第7页。目标仅有由部分量及对应分率求整体量，允许独立、理解和迁移。尚未确认开测。",
+        "只测求整体"
+      ],
+      [
+        "第7页。目标仅有由部分量及对应分率求整体量，允许独立、理解和迁移。尚未确认开测。",
+        "只测为什么要用除法"
+      ],
+      [
+        "检测已关闭。第一题48本占3/8，答128本，通过。第二题知道6人占全班2/9，算出27，理由是把6与分率相加，未通过。第三题240本占40%，答600本，通过。",
+        "帮我讲评这次检测。"
+      ],
+      [
+        "检测已关闭。第一题48本占3/8，答128本，通过。第二题跳过，未作答。第三题240本占40%，答600本，通过。",
+        "帮我讲评这次检测。"
+      ]
+    ]
+  }
+}

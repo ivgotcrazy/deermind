@@ -13,6 +13,7 @@ const { session, selectOnSave = false } = defineProps<{
 const emit = defineEmits<{ saved: [id: string] }>();
 const lifecycle = new AbortController();
 const dialog = ref(false);
+const remark = ref('');
 const coverage = ref('');
 const description = ref('');
 const name = ref('');
@@ -26,6 +27,7 @@ const storageUnavailable = ref(false);
 function openCreate() {
   if (!pending.value) {
     name.value = '';
+    remark.value = '';
     coverage.value = '';
     description.value = '';
     saveError.value = '';
@@ -113,6 +115,7 @@ function submit() {
   const draft = {
     request_id: crypto.randomUUID(),
     name: name.value.trim(),
+    remark: remark.value.trim(),
     coverage: coverage.value.trim(),
     description: description.value.trim(),
   };
@@ -137,6 +140,7 @@ onMounted(() => {
   }
   if (pending.value) {
     name.value = pending.value.name;
+    remark.value = pending.value.remark ?? '';
     coverage.value = pending.value.coverage ?? '';
     description.value = pending.value.description ?? '';
     if (!selectOnSave) {
@@ -168,6 +172,16 @@ defineExpose({ open: openCreate, pending });
         autocomplete="off"
         :disabled="!!pending || !!busy"
         required
+      />
+      <label for="domain-remark">备注（选填）</label>
+      <ElInput
+        id="domain-remark"
+        v-model="remark"
+        type="textarea"
+        maxlength="500"
+        :rows="3"
+        show-word-limit
+        :disabled="!!pending || !!busy"
       />
       <template v-if="selectOnSave || coverage || description">
         <label for="new-domain-coverage">覆盖范围（选填）</label>

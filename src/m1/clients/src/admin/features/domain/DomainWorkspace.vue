@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // 维护领域列表与详情，按选中的领域进入课程目录。
+import PagedTable from '../PagedTable.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError, post } from '../../../shared/api/http';
 import RichContent from '../../../shared/content/RichContent.vue';
 import { listDomains, readDomain } from './api';
 import type { DomainRow, DomainSession, DomainView } from './api';
 import DomainCreateDialog from './DomainCreateDialog.vue';
-import { ElEmpty, ElButton, ElMessageBox, ElInput, ElTable, ElTableColumn } from 'element-plus';
+import { ElEmpty, ElButton, ElMessageBox, ElInput, ElTableColumn } from 'element-plus';
+import RecordId from '../RecordId.vue';
 import CourseCatalogPanel from './CourseCatalogPanel.vue';
 
 const { session } = defineProps<{ session: DomainSession }>();
@@ -37,7 +39,6 @@ async function remove(row: DomainRow) {
         object_kind: 'domain',
         action: 'soft_delete',
         object_ref: row.object_ref,
-        expected_version: row.object_ref.version,
         change_note: '管理员删除空领域',
       },
       { session },
@@ -54,7 +55,9 @@ let listRevision = 0;
 
 const visible = computed(() => {
   const term = filter.value.trim().toLocaleLowerCase();
-  return (rows.value ?? []).filter((row) => row.name.toLocaleLowerCase().includes(term));
+  return (rows.value ?? []).filter(
+    (row) => row.name.toLocaleLowerCase().includes(term) || row.object_ref.object_id.includes(term),
+  );
 });
 
 async function loadList() {
@@ -98,6 +101,8 @@ function backToList() {
   if (location.hash.startsWith('#domain?')) history.replaceState(null, '', '#domain');
 }
 
+defineExpose({ backToList });
+
 function domainCreated(id: string) {
   void loadList();
   void selectDomain(id);
@@ -118,14 +123,13 @@ onBeforeUnmount(() => {
 <template>
   <section class="admin-editor domain-workspace" aria-label="领域管理">
     <template v-if="!selected">
-      <nav class="admin-crumb" aria-label="面包屑"><span aria-current="page">领域管理</span></nav>
       <div class="admin-list-toolbar">
-        <label for="domain-search">领域名称</label>
+        <label for="domain-search">查找领域</label>
         <ElInput
           id="domain-search"
           v-model="filter"
-          type="search"
-          placeholder="按领域名称搜索"
+          clearable
+          placeholder="搜索领域名称或 ID"
           aria-label="搜索领域"
         />
         <ElButton type="primary" @click="createDialog?.open()">
@@ -143,13 +147,17 @@ onBeforeUnmount(() => {
         :description="rows.length ? '没有找到匹配的领域。' : '还没有领域。'"
         :image-size="72"
       />
-      <ElTable
+      <PagedTable
         v-else
         class="admin-list-table"
         aria-label="领域列表"
+        :filter-key="filter"
         :data="visible"
         row-key="object_ref.object_id"
       >
+        <ElTableColumn label="领域 ID" width="148"
+          ><template #default="{ row }"><RecordId :id="row.object_ref.object_id" /></template
+        ></ElTableColumn>
         <ElTableColumn label="领域名称" min-width="126"
           ><template #default="{ row }"
             ><ElButton link type="primary" @click="selectDomain(row.object_ref.object_id)">
@@ -157,8 +165,13 @@ onBeforeUnmount(() => {
             </ElButton></template
           ></ElTableColumn
         >
-        <ElTableColumn label="版本" width="84"
-          ><template #default="{ row }">v{{ row.object_ref.version }}</template></ElTableColumn
+        <ElTableColumn label="创建时间" width="186"
+          ><template #default="{ row }">{{
+            new Date(row.created_at).toLocaleString('zh-CN', { hour12: false })
+          }}</template></ElTableColumn
+        >
+        <ElTableColumn label="备注" min-width="160" show-overflow-tooltip
+          ><template #default="{ row }">{{ row.remark || '—' }}</template></ElTableColumn
         >
         <ElTableColumn label="操作" width="104"
           ><template #default="{ row }"
@@ -166,31 +179,42 @@ onBeforeUnmount(() => {
               >删除</ElButton
             ></template
           ></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
     </template>
     <template v-else>
-      <nav ref="heading" tabindex="-1" class="admin-crumb" aria-label="面包屑">
-        <ElButton link type="primary" aria-label="返回领域列表" @click="backToList"
-          >领域管理</ElButton
-        ><template v-if="detail">
-          /
-          <template v-if="courseOpen"
-            ><ElButton link type="primary" @click="catalogPanel?.selectCourse()">{{
-              detail.content.name
-            }}</ElButton>
-            / <span aria-current="page">{{ courseOpen }}</span></template
-          ><span v-else aria-current="page">{{ detail.content.name }}</span></template
-        >
-      </nav>
+      <Teleport to="#admin-path"
+        ><nav ref="heading" tabindex="-1" class="admin-crumb" aria-label="面包屑">
+          <ElButton link type="primary" aria-label="返回领域列表" @click="backToList"
+            >领域管理</ElButton
+          ><template v-if="detail">
+            /
+            <template v-if="courseOpen"
+              ><ElButton link type="primary" @click="catalogPanel?.selectCourse()">{{
+                detail.content.name
+              }}</ElButton>
+              / <span id="course-path"></span></template
+            ><span v-else aria-current="page">{{ detail.content.name }}</span></template
+          >
+        </nav></Teleport
+      >
       <div v-if="detail" class="domain-detail">
         <template v-if="!courseOpen">
-          <dl class="domain-meta">
-            <dt>版本</dt>
-            <dd>v{{ detail.object_ref.version }}</dd>
-            <dt>领域编号</dt>
-            <dd>{{ detail.object_ref.object_id }}</dd>
-          </dl>
+          <section class="catalog-card">
+            <h2>{{ detail.content.name }}</h2>
+            <div class="catalog-info">
+              <span>领域 ID <RecordId :id="detail.object_ref.object_id" /></span>
+              <span
+                >创建时间
+                <b>{{
+                  new Date(detail.created_at).toLocaleString('zh-CN', { hour12: false })
+                }}</b></span
+              >
+              <span
+                >备注 <b>{{ detail.content.remark || '—' }}</b></span
+              >
+            </div>
+          </section>
           <section v-if="detail.content.coverage" class="domain-reading" data-rich-field="coverage">
             <h3>范围</h3>
             <RichContent :content="detail.content.coverage" />
@@ -225,19 +249,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.domain-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px 0 20px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-.domain-meta dd {
-  margin: 0 16px 0 0;
-  overflow-wrap: anywhere;
-}
 .domain-reading {
   background: white;
   padding: 14px 20px;

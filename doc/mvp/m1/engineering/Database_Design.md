@@ -1,10 +1,11 @@
 # M1 数据库设计
 
-> **版本**：v0.26<br>
+> **版本**：v0.27<br>
 > **状态**：业务字典含规划表和历史兼容表，实际部署范围见交付记录<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：对齐课程题库、任务评价与复测的数据关系，补齐至迁移 0054 的变更。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：更新分册导航和关联引用，区分当前设计与交付基线。<br>
+> **查阅路径**：[系统总册](System_Design.md) · [工程目录](README.md)。本册及 database/ 维护存储基线。学生端拟议变更另查实施分册。 [学生交互数据](implementation/student_interaction/Student_Interaction_Data.md) · [接口总册](API_and_Message_Design.md)。
 
 本册核对到 [0054_task_item_matching](../../../../src/m1/server/migrations/versions/0054_task_item_matching.py)。下列表数和列数按设计字典统计，包含旧版兼容结构与规划表。部署状态见[实施与交付计划](Delivery_Plan.md)。
 
@@ -160,22 +161,22 @@ JSON字段不是未设计的占位。下表定义跨分册简称，具体业务�
 | --- | --- | --- |
 | EventPartRef | event_id、record_id或null、JSON Pointer path；完整定义见事件正文合同§2 | [事件正文](contracts/Event_Facts.md) |
 | Ref | 跨模块持久引用含owner、type、id；引用版本记录必须有version或revision；引用内容片段另有path。所有者专用ObjectRef、ResultKey等沿各自结构，不强行改成同一JSON形状 | 各模块公开读取合同 |
-| ObjectRef | kind、object_id、version；对象类型与目标版本一致 | [Domain§1.1](Domain_Space_Design.md) |
-| ResultKey | scope_id、trigger_event_id、producer、result_kind；四者一起比较，不能只用correlation_id | [公共运行§3](System_Foundation_Design.md) |
-| Issue | code:string、path:string、message:string；空数组表示无检查问题，不代替未知结论 | [Domain§1.2](Domain_Space_Design.md) |
-| ArtifactValue | 小内容 `{storage:"inline", value:<schema_ref校验的对象>}`；大内容 `{storage:"file", file_id, sha256, media_type}`；恰选一种，hash对应规范化解码内容的规则须随Schema固定 | [AI§4.2、§6.3](AI_Foundation_Design.md)及[基础设施§2](Infrastructure_and_Deployment_Design.md) |
-| RichContent | schema_version:string及有稳定ID的有序块；文字、公式、表格、图形和来源；每类必备字段、坐标/数据及渲染规则沿原合同 | [Domain§1.4](Domain_Space_Design.md) |
+| ObjectRef | kind、object_id、version；对象类型与目标版本一致 | [Domain§1.1](modules/Domain_Space_Design.md) |
+| ResultKey | scope_id、trigger_event_id、producer、result_kind；四者一起比较，不能只用correlation_id | [公共运行§3](foundations/System_Foundation_Design.md) |
+| Issue | code:string、path:string、message:string；空数组表示无检查问题，不代替未知结论 | [Domain§1.2](modules/Domain_Space_Design.md) |
+| ArtifactValue | 小内容 `{storage:"inline", value:<schema_ref校验的对象>}`；大内容 `{storage:"file", file_id, sha256, media_type}`；恰选一种，hash对应规范化解码内容的规则须随Schema固定 | [AI§4.2、§6.3](foundations/AI_Foundation_Design.md)及[基础设施§2](architecture/Infrastructure_and_Deployment_Design.md) |
+| RichContent | schema_version:string及有稳定ID的有序块；文字、公式、表格、图形和来源；每类必备字段、坐标/数据及渲染规则沿原合同 | [Domain§1.4](modules/Domain_Space_Design.md) |
 | 领域载荷 | domain、task、kc 与 bank_item 共用版本表。题内解法绑定作答单元。solution 与 task_instance 保留历史版本 | [领域字典](database/Business_Domain.md) |
-| 解析候选与采用集合 | 固定scope、read_set、write_set、coverage；候选KC/题目/解法各有正文、父题绑定和出处；批内键由程序分配 | [产品业务§3](Product_Application_Design.md) |
+| 解析候选与采用集合 | 固定scope、read_set、write_set、coverage；候选KC/题目/解法各有正文、父题绑定和出处；批内键由程序分配 | [产品业务§3](modules/Product_Application_Design.md) |
 | GoalItem / ApplicationSnapshot | 固定 Task、Claim 修订、章节、启用方面和活动指引。保留采用时教材与目标版本 | [产品字典](database/Business_Product.md#22-productlearning_target_version) |
 | 活动配置 | 新空间保存采用的指引版本。活动和上下文在 guide_ref 与历史蓝图 config_ref 中择一 | [交互字典](database/Business_Interaction.md) |
-| 消息parts | part_id、type；按type分别保存text、RichContent、文件引用、task_use或活动通知；学生原文不可覆盖 | [Interaction§2.4](Interaction_Space_Design.md) |
-| Evidence及解释 | execution_checks、aspect_judgement、condition_facts、source_spans、reason、limitations；资格由程序核对后保存 | [Evaluation§2.3—2.4](Evaluation_Space_Design.md) |
-| 发布快照 / 目标结果 | 分项键、概率、更新引用、覆盖/未完成状态；目标结果固定目标依据与所用快照 | [Evaluation§4—6](Evaluation_Space_Design.md) |
-| 事件payload | 以event_type+schema_version登记精确载荷，不允许携带脚本或任意工具授权；完整正文及固定事件附件；原文不从投影表反查 | [事件目录](README.md#6-跨模块事件目录)及[公共运行§2.4](System_Foundation_Design.md) |
-| 运行/模型配置 | 输入、权限、期限、结果身份以及固定模型配置；只保存credential_ref，不保存密钥或Cookie | [公共运行](System_Foundation_Design.md)、[AI底座](AI_Foundation_Design.md) |
+| 消息parts | part_id、type；按type分别保存text、RichContent、文件引用、task_use或活动通知；学生原文不可覆盖 | [Interaction§2.4](modules/Interaction_Space_Design.md) |
+| Evidence及解释 | execution_checks、aspect_judgement、condition_facts、source_spans、reason、limitations；资格由程序核对后保存 | [Evaluation§2.3—2.4](modules/Evaluation_Space_Design.md) |
+| 发布快照 / 目标结果 | 分项键、概率、更新引用、覆盖/未完成状态；目标结果固定目标依据与所用快照 | [Evaluation§4—6](modules/Evaluation_Space_Design.md) |
+| 事件payload | 以event_type+schema_version登记精确载荷，不允许携带脚本或任意工具授权；完整正文及固定事件附件；原文不从投影表反查 | [事件目录](README.md#6-跨模块事件目录)及[公共运行§2.4](foundations/System_Foundation_Design.md) |
+| 运行/模型配置 | 输入、权限、期限、结果身份以及固定模型配置；只保存credential_ref，不保存密钥或Cookie | [公共运行](foundations/System_Foundation_Design.md)、[AI底座](foundations/AI_Foundation_Design.md) |
 
-事件正文与表业务字段的映射、写入主键和A/S方式统一见[事件正文§3](contracts/Event_Facts.md#3-事实正文与投影登记)。投影器先校验逐事件记录集合，不能把payload里的对象ID当成“查询行必已存在”。教材turn只保存业务结果，实时running/waiting经控制视图组合；不设P表中间态免留痕规则。事件内联/附件候选限额见[基础设施§6.4.1](Infrastructure_and_Deployment_Design.md#641-事实载荷与保留候选)，不会改变消息parts的SQL/JSON结构。
+事件正文与表业务字段的映射、写入主键和A/S方式统一见[事件正文§3](contracts/Event_Facts.md#3-事实正文与投影登记)。投影器先校验逐事件记录集合，不能把payload里的对象ID当成“查询行必已存在”。教材turn只保存业务结果，实时running/waiting经控制视图组合；不设P表中间态免留痕规则。事件内联/附件候选限额见[基础设施§6.4.1](architecture/Infrastructure_and_Deployment_Design.md#641-事实载荷与保留候选)，不会改变消息parts的SQL/JSON结构。
 
 ### 3.1 事实、投影与控制数据
 
@@ -312,7 +313,7 @@ P为事件正文的业务投影，D为由事实生成的当前索引，C为运�
 5. **M1不物理删除正式记录。** 领域软删除追加新版本，教材删除标记资源失效。文件、账号与学生记录的后续保留/删除仍按原设计待确认项处理；本批不发明定期清理。不能只因为没有数据库FK就删被逻辑引用的内容。
 6. **访问权限不靠图中的线。** API/Worker可共用业务运行账号，各模块仍只通过所有者接口读取和写入。分schema不意味着已建立数据库级租户隔离。Evaluation不能遍历Interaction私有记忆。
 
-**实现归属。** 六个schema的SQLAlchemy映射分别在所属模块`persistence/`；`server/migrations/versions/`维护单一Alembic发布链，`bootstrap/metadata.py`仅汇总元数据。路径与依赖见[源码组织§6](Source_Organization.md#6-数据表迁移与配置)。本轮不新增或修改表字段，Temporal两库仍由官方工具维护。
+**实现归属。** 六个schema的SQLAlchemy映射分别在所属模块`persistence/`；`server/migrations/versions/`维护单一Alembic发布链，`bootstrap/metadata.py`仅汇总元数据。路径与依赖见[源码组织§6](architecture/Source_Organization.md#6-数据表迁移与配置)。本轮不新增或修改表字段，Temporal两库仍由官方工具维护。
 
 ## 5. `public.alembic_version`
 
@@ -344,7 +345,7 @@ P为事件正文的业务投影，D为由事实生成的当前索引，C为运�
 
 迁移`0004_projection_rebuilds`只追加runtime.projection_offsets与runtime.projection_rebuilds，字段及关系见[运行分册§19—20](database/Business_Runtime.md#19-runtimeprojection_offsets)。E01-08落库9张表（含alembic_version）；规划总数113张，其中新增维护记录1张。按次生成的隔离副本不计入规划表数。
 
-维护账号独占迁移/重建锁；正式查询行、在线收据和进度、维护结果事件及记录一起提交。失败保留旧查询数据，本批副本随事务回滚。新批只在成功时记录完整扫描位置，既有维护记录及表结构保留。应用账号不能读写维护表或副本，旧迁移不改写；行为及限制见[公共运行§2.6](System_Foundation_Design.md#26-历史补读实时接续与重建)。
+维护账号独占迁移/重建锁；正式查询行、在线收据和进度、维护结果事件及记录一起提交。失败保留旧查询数据，本批副本随事务回滚。新批只在成功时记录完整扫描位置，既有维护记录及表结构保留。应用账号不能读写维护表或副本，旧迁移不改写；行为及限制见[公共运行§2.6](foundations/System_Foundation_Design.md#26-历史补读实时接续与重建)。
 
 ### 5.5 E01-09认证迁移
 
@@ -407,3 +408,4 @@ E01-14通过`0010_waits_results`接线结果与等待五表，当前实际29张�
 | v0.24 | 2026-11-28 | 收录课程目录和活动指引版本 |
 | v0.25 | 2026-11-29 | 迁移 0048 支持学习目标草稿和删除引用检查。 |
 | v0.26 | 2026-12-11 | 对齐课程题库、任务评价与复测的数据关系，补齐至迁移 0054 的变更。 |
+| v0.27 | 2026-12-20 | 更新分册导航和关联引用，区分当前设计与交付基线。 |

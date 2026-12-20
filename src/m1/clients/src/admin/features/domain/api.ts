@@ -52,6 +52,7 @@ export function createDomain(draft: CreateDraft, session: Session, signal: Abort
       action: 'create',
       definition: {
         name: draft.name,
+        remark: draft.remark ?? '',
         coverage: definitionText(draft.coverage),
         description: definitionText(draft.description),
       },

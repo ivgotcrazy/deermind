@@ -13,6 +13,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventPartRef
 from deermind.abstractions.events import (
     EventDraft,
+    EventPayload,
     FactRecord,
     InlineContent,
     ProducerAccess,
@@ -31,8 +32,10 @@ from deermind.spaces.domain.facts import (
     EVENT_TYPE,
     RECORD_ID,
     RECORD_TYPE,
+    DirectoryEntry,
     DomainSaved,
     DomainVersion,
+    directory_record,
     version_content,
     version_ref,
 )
@@ -101,6 +104,7 @@ from deermind.spaces.domain.relationships import (
     method_knowledge,
     relationship_error,
     validate_relationships,
+    validate_teaching_members,
 )
 
 _RECEIPT = text(
@@ -114,7 +118,7 @@ _RECEIPT = text(
 )
 _ROOT = (
     "SELECT i.catalog_revision FROM domain.object_identity i "
-    "JOIN domain.object_version v ON (v.object_id,v.version)=(i.object_id,i.head_version) "
+    "JOIN domain.directory v USING(object_id) "
     "WHERE i.object_id=:id AND i.kind='domain' AND NOT v.is_deleted"
 )
 _VERSION = text(
@@ -176,9 +180,8 @@ def saved_response(row: RowMapping) -> CreateDomainResponse:
         raise RuntimeError("A domain save receipt must be committed with its result")
     saved = Ref.model_validate(row["result_ref"])
     content = None
-    if saved.owner == "domain" and saved.type == "domain" and saved.version is not None:
-        # 新建领域：v1 根对象引用。
-        ref = DomainRef(object_id=UUID(saved.id), version=saved.version)
+    if saved.owner == "domain" and saved.type == "domain":
+        ref = DomainRef(object_id=UUID(saved.id))
     elif saved.owner == "domain" and saved.type == "kc" and saved.version is not None:
         ref = KnowledgeRef(kind="kc", object_id=UUID(saved.id), version=saved.version)
     elif saved.owner == "domain" and saved.type == "task" and saved.version is not None:
@@ -201,8 +204,48 @@ def replay(row: RowMapping, body: str, digest: str) -> CreateDomainResponse:
     return saved_response(row)
 
 
+async def project_directory(
+    connection: AsyncConnection, entry: DirectoryEntry, event_id: UUID
+) -> None:
+    """领域目录按 ID 唯一，删除保留原创建时间及其他对象的引用。"""
+    if entry.deleted:
+        await connection.execute(
+            text(
+                "UPDATE domain.directory SET is_deleted=true,source_event_id=:event "
+                "WHERE object_id=:id"
+            ),
+            {"id": entry.domain_id, "event": event_id},
+        )
+        return
+    await connection.execute(
+        text(
+            "INSERT INTO domain.object_identity (object_id,kind,catalog_revision) "
+            "VALUES (:id,'domain',1)"
+        ),
+        {"id": entry.domain_id},
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO domain.directory(object_id,content,created_at,is_deleted,source_event_id) "
+            "VALUES (:id,CAST(:content AS jsonb),:created,false,:event)"
+        ),
+        {
+            "id": entry.domain_id,
+            "content": entry.definition.model_dump_json(),
+            "created": entry.created_at,
+            "event": event_id,
+        },
+    )
+
+
 async def apply_domain_event(connection: AsyncConnection, event: StoredEvent) -> None:
     """由事实追加版本，推进对应对象的头和所属领域的目录。"""
+    if event.draft.event_type == "DomainDirectorySaved":
+        entry = directory_record(event.payload)
+        async with application(connection, "domain.directory", 1, event.draft.event_id) as apply:
+            if apply:
+                await project_directory(connection, entry, event.draft.event_id)
+        return
     value = version_content(event.payload)
     assert isinstance(event.payload, DomainSaved)
     ref = event.payload.object_ref
@@ -210,6 +253,21 @@ async def apply_domain_event(connection: AsyncConnection, event: StoredEvent) ->
     async with application(connection, "domain.definitions.v1", 1, event.draft.event_id) as apply:
         if not apply:
             # 已被回执投影处理过，跳过落表。
+            return
+        if root:
+            # 历史事件重建时同样只投影到领域目录。
+            assert isinstance(value.content, DomainDefinition)
+            await project_directory(
+                connection,
+                DirectoryEntry(
+                    domain_id=value.object_id,
+                    definition=value.content,
+                    created_at=value.created_at,
+                    deleted=value.is_deleted,
+                    change_note=value.change_note,
+                ),
+                event.draft.event_id,
+            )
             return
         if event.payload.action == "create":
             # 新建先写身份记录；修订复用既有身份。
@@ -222,8 +280,8 @@ async def apply_domain_event(connection: AsyncConnection, event: StoredEvent) ->
                 {
                     "id": value.object_id,
                     "kind": ref.kind,
-                    "domain_id": None if root else event.draft.scope_id,
-                    "catalog": 1 if root else None,
+                    "domain_id": event.draft.scope_id,
+                    "catalog": None,
                     "edition": event.payload.source_edition_id,
                 },
             )
@@ -253,16 +311,15 @@ async def apply_domain_event(connection: AsyncConnection, event: StoredEvent) ->
                 text("UPDATE domain.object_identity SET head_version=:version WHERE object_id=:id"),
                 {"id": ref.object_id, "version": ref.version},
             )
-        if not root:
-            # 成员对象：重放引用关系，并推进所属领域目录修订号。
-            await apply_references(connection, ref, value.content)
-            await connection.execute(
-                text(
-                    "UPDATE domain.object_identity SET catalog_revision=catalog_revision+1 "
-                    "WHERE object_id=:id"
-                ),
-                {"id": event.draft.scope_id},
-            )
+        # 成员对象：重放引用关系，并推进所属领域目录修订号。
+        await apply_references(connection, ref, value.content)
+        await connection.execute(
+            text(
+                "UPDATE domain.object_identity SET catalog_revision=catalog_revision+1 "
+                "WHERE object_id=:id"
+            ),
+            {"id": event.draft.scope_id},
+        )
 
 
 class DomainDefinitions:
@@ -296,9 +353,9 @@ class DomainDefinitions:
 
     async def collect_textbook_items(
         self, db: AsyncConnection, course: UUID, actor: Ref, request: UUID, tree: UUID
-    ) -> None:
+    ) -> list[UUID]:
         """使用教材发布事务和操作者记录本课程原题。"""
-        await self.bank.collect_textbook_items(db, course, actor, request, tree)
+        return (await self.bank.collect_textbook_items(db, course, actor, request, tree)).item_ids
 
     async def publish_item_links(
         self,
@@ -335,6 +392,7 @@ class DomainDefinitions:
         paths: list[ConfirmKCPathRequest],
     ) -> None:
         """在教材版本的事务中按依赖顺序发布领域成员。"""
+        validate_teaching_members(members)
         await self.lock_active_domain(db, domain)
         now = await db.scalar(text("SELECT clock_timestamp()"))
         scope = ("domain", domain)
@@ -400,12 +458,10 @@ class DomainDefinitions:
                 (
                     await connection.execute(
                         text(
-                            "SELECT i.object_id,v.version,v.content->>'name' AS name,"
-                            "v.is_deleted,v.source_event_id FROM domain.object_identity i "
-                            "JOIN domain.object_version v ON (v.object_id,v.version)="
-                            "(i.object_id,i.head_version) "
-                            "WHERE i.kind='domain' AND i.domain_id IS NULL AND NOT v.is_deleted "
-                            "ORDER BY i.object_id"
+                            "SELECT object_id,created_at,content->>'name' AS name,"
+                            "coalesce(content->>'remark','') AS remark,is_deleted,source_event_id "
+                            "FROM domain.directory WHERE NOT is_deleted "
+                            "ORDER BY created_at,object_id"
                         )
                     )
                 )
@@ -415,7 +471,9 @@ class DomainDefinitions:
         return DomainList(
             items=[
                 DomainRow(
-                    object_ref=DomainRef(object_id=row["object_id"], version=row["version"]),
+                    object_ref=DomainRef(object_id=row["object_id"]),
+                    created_at=row["created_at"],
+                    remark=row["remark"],
                     name=row["name"],
                     is_deleted=row["is_deleted"],
                     source_event_id=row["source_event_id"],
@@ -516,6 +574,37 @@ class DomainDefinitions:
         """按所属领域与指定版本定位对象，回读正式内容及其依据。"""
         administrator(session)
         async with self.engine.connect() as connection:
+            if object_id == domain_id:
+                if version is not None:
+                    raise RequestError(400, "invalid_reference", "领域按 ID 读取，无需指定版本。")
+                directory = (
+                    (
+                        await connection.execute(
+                            text(
+                                "SELECT * FROM domain.directory "
+                                "WHERE object_id=:id AND NOT is_deleted"
+                            ),
+                            {"id": object_id},
+                        )
+                    )
+                    .mappings()
+                    .one_or_none()
+                )
+                if not directory:
+                    raise RequestError(404, "not_found", "找不到该领域。")
+                root_ref = DomainRef(object_id=object_id)
+                return DomainDetail(
+                    object=DomainView(
+                        object_ref=root_ref,
+                        created_at=directory["created_at"],
+                        content=DomainDefinition.model_validate_json(
+                            canonical_json(directory["content"])
+                        ),
+                        content_ref=DomainContentRef(object_ref=root_ref),
+                        is_identity_deleted=False,
+                        source_event_id=directory["source_event_id"],
+                    )
+                )
             row = await self._version_row(connection, object_id, version)
         owner = object_id if row["kind"] == "domain" else row["domain_id"]
         if owner != domain_id:
@@ -566,19 +655,7 @@ class DomainDefinitions:
                     source_event_id=row["source_event_id"],
                 )
             )
-        if not isinstance(value.content, DomainDefinition):
-            # 根领域内容须为领域定义模型。
-            raise RuntimeError("A domain root must reference its own content model")
-        domain_ref = DomainRef(object_id=value.object_id, version=value.version)
-        return DomainDetail(
-            object=DomainView(
-                object_ref=domain_ref,
-                content=value.content,
-                content_ref=DomainContentRef(object_ref=domain_ref),
-                is_identity_deleted=row["is_deleted"],
-                source_event_id=row["source_event_id"],
-            )
-        )
+        raise RuntimeError("Unknown domain member")
 
     async def _version_row(
         self, connection: AsyncConnection, object_id: UUID, version: int | None
@@ -682,6 +759,8 @@ class DomainDefinitions:
         actor_id = administrator(session)
         key = receipt_key(actor_id, body.request_id)
         request = body.model_dump(mode="json", exclude={"request_id"})
+        if isinstance(body, CreateDomainRequest) and not body.definition.remark:
+            request["definition"].pop("remark", None)
         if isinstance(body, CreateTaskRequest | UpdateTaskRequest):
             if body.definition.assessment_basis == "methods":
                 # 发布新合同前登记的通用任务收据没有此字段。
@@ -702,7 +781,6 @@ class DomainDefinitions:
             if isinstance(
                 body,
                 (
-                    DeleteDomainRequest,
                     UpdateKnowledgeRequest,
                     DeleteKnowledgeRequest,
                     UpdateTaskRequest,
@@ -719,10 +797,16 @@ class DomainDefinitions:
 
         previous = None
         if isinstance(body, CreateDomainRequest):
-            # 新建领域根对象：v1，归属自身。
-            ref = DomainRef(object_id=uuid4(), version=1)
+            ref = DomainRef(object_id=uuid4())
             domain_id = ref.object_id
             content = body.definition
+        elif isinstance(body, DeleteDomainRequest):
+            ref = body.object_ref
+            domain_id = ref.object_id
+            directory = await self.read_object(session, domain_id, domain_id)
+            assert isinstance(directory, DomainDetail)
+            content = directory.object.content
+            created_at = directory.object.created_at
         elif isinstance(body, CreateKnowledgeRequest):
             ref = KnowledgeRef(kind="kc", object_id=uuid4(), version=1)
             domain_id = body.domain_id
@@ -738,11 +822,7 @@ class DomainDefinitions:
         else:
             # 修订/删除：沿用既有对象，版本号在前一版基础上 +1。
             assert row is not None
-            domain_id = (
-                body.object_ref.object_id
-                if isinstance(body, DeleteDomainRequest)
-                else row["domain_id"]
-            )
+            domain_id = row["domain_id"]
             if row["kind"] != body.object_ref.kind or not isinstance(domain_id, UUID):
                 raise RequestError(404, "not_found", "找不到指定领域对象。")
             previous = body.object_ref
@@ -752,10 +832,7 @@ class DomainDefinitions:
             ref = previous.model_copy(update={"version": previous.version + 1})
             if isinstance(
                 body,
-                DeleteDomainRequest
-                | DeleteKnowledgeRequest
-                | DeleteTaskRequest
-                | DeleteSolutionRequest,
+                DeleteKnowledgeRequest | DeleteTaskRequest | DeleteSolutionRequest,
             ):
                 # 软删除沿用原内容，仅标记 is_deleted。
                 content = (await self._read_version(row, domain_id, ref.object_id)).content
@@ -766,30 +843,58 @@ class DomainDefinitions:
         actor = Ref(owner="product", type="account", id=str(actor_id))
         scope = ("domain", domain_id)
         access = ProducerAccess("domain", actor, frozenset({scope}))
-        version = DomainVersion(
-            object_id=ref.object_id,
-            version=ref.version,
-            content_schema_version=1,
-            content=content,
-            is_deleted=body.action == "soft_delete",
-            created_at=created_at,
-            created_by=actor,
-            change_note=body.change_note,
-        )
-        payload = DomainSaved(
-            object_ref=ref,
-            previous_ref=previous,
-            action=body.action,
-            request_ref=receipt_id,
-            records=[
-                FactRecord(
-                    record_id=RECORD_ID,
-                    record_type=RECORD_TYPE,
-                    schema_version=1,
-                    content=InlineContent(storage="inline", value=version.model_dump(mode="json")),
-                )
-            ],
-        )
+        if isinstance(ref, DomainRef):
+            assert isinstance(content, DomainDefinition)
+            entry = DirectoryEntry(
+                domain_id=domain_id,
+                definition=content,
+                created_at=created_at,
+                deleted=body.action == "soft_delete",
+                change_note=body.change_note,
+            )
+            event_type = "DomainDirectorySaved"
+            owner = Ref(owner="domain", type="domain", id=str(domain_id))
+            payload = EventPayload(
+                records=[
+                    FactRecord(
+                        record_id=str(domain_id),
+                        record_type="domain.directory",
+                        schema_version=1,
+                        content=InlineContent(
+                            storage="inline", value=entry.model_dump(mode="json")
+                        ),
+                    )
+                ]
+            )
+        else:
+            event_type = EVENT_TYPE
+            owner = version_ref(ref)
+            version = DomainVersion(
+                object_id=ref.object_id,
+                version=ref.version,
+                content_schema_version=1,
+                content=content,
+                is_deleted=body.action == "soft_delete",
+                created_at=created_at,
+                created_by=actor,
+                change_note=body.change_note,
+            )
+            payload = DomainSaved(
+                object_ref=ref,
+                previous_ref=previous,
+                action=body.action,
+                request_ref=receipt_id,
+                records=[
+                    FactRecord(
+                        record_id=RECORD_ID,
+                        record_type=RECORD_TYPE,
+                        schema_version=1,
+                        content=InlineContent(
+                            storage="inline", value=version.model_dump(mode="json")
+                        ),
+                    )
+                ],
+            )
         candidate = (
             body.candidate_ref
             if isinstance(body, (CreateTaskRequest, CreateSolutionRequest))
@@ -798,11 +903,11 @@ class DomainDefinitions:
         # 仅新建题目/解法可带定义候选作为事件关联依据。
         draft = EventDraft(
             event_id=uuid4(),
-            event_type=EVENT_TYPE,
+            event_type=event_type,
             schema_version=1,
             scope_kind=scope[0],
             scope_id=scope[1],
-            owner_ref=version_ref(ref),
+            owner_ref=owner,
             payload=payload.model_dump(mode="json"),
             source_request_id=body.request_id,
             subject_refs=(candidate,) if candidate is not None else (),
@@ -876,7 +981,7 @@ class DomainDefinitions:
                 ),
                 {
                     "receipt": receipt_id,
-                    "result": version_ref(ref).model_dump_json(exclude_none=True),
+                    "result": owner.model_dump_json(exclude_none=True),
                 },
             )
         return CreateDomainResponse(request_ref=receipt_id, result=save_result(ref, content))

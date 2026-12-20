@@ -193,6 +193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/m1/courses/{course_id}/items/crop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Crop */
+        post: operations["domain_preview_question_crop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/m1/courses/{course_id}/items/generated-candidates": {
         parameters: {
             query?: never;
@@ -258,6 +275,27 @@ export interface paths {
         get: operations["domain_read_course_item"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/m1/courses/{course_id}/items/{item_id}/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Parse Status */
+        get: operations["domain_parse_textbook_status"];
+        put?: never;
+        /**
+         * Parse Item
+         * @description 只按当前课程与修订发起，返回可追踪的后台执行编号。
+         */
+        post: operations["domain_parse_textbook_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1377,6 +1415,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/m1/textbooks/{book}/editions/{edition}/anchors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anchor Board */
+        get: operations["anchor_board"];
+        put?: never;
+        /** Manage Anchors */
+        post: operations["manage_anchors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/m1/textbooks/{book}/editions/{edition}/usage": {
         parameters: {
             query?: never;
@@ -1735,6 +1791,134 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
         };
+        /** Anchor */
+        Anchor: {
+            /**
+             * Approval
+             * @default
+             */
+            approval: string;
+            /**
+             * Approval Note
+             * @default
+             */
+            approval_note: string;
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            audit?: components["schemas"]["AnchorAudit"] | null;
+            blind?: components["schemas"]["Solve"] | null;
+            card?: components["schemas"]["Card"] | null;
+            counter?: components["schemas"]["Choice"] | null;
+            /** Fingerprint */
+            fingerprint: string;
+            initial?: components["schemas"]["Choice"] | null;
+            /** Item Id */
+            item_id?: string | null;
+            /** Item Version */
+            item_version?: number | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Ref Revision
+             * @default 0
+             */
+            ref_revision: number;
+            /**
+             * Requires Confirmation
+             * @default false
+             */
+            requires_confirmation: boolean;
+            /** Reviewer */
+            reviewer?: string | null;
+            role: components["schemas"]["Role"];
+            /**
+             * Status
+             * @default waiting
+             * @enum {string}
+             */
+            status: "waiting" | "accepted" | "excluded" | "review" | "rejected" | "stale" | "confirmation";
+            /** Task */
+            task: string;
+        };
+        /** AnchorAudit */
+        AnchorAudit: {
+            change: components["schemas"]["ChangeProof"] | null;
+            /** Findings */
+            findings: components["schemas"]["deermind__product__public__anchors__Finding"][];
+            /** Issue */
+            issue: string;
+        };
+        /** AnchorBoard */
+        AnchorBoard: {
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Generation */
+            generation: number;
+            /** History */
+            history?: string[];
+            /** Inactive */
+            inactive?: string[];
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /** Revision */
+            revision: number;
+            /** Rows */
+            rows: components["schemas"]["Anchor"][];
+            /**
+             * Seconds
+             * @default 0
+             */
+            seconds: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "stopping" | "stopped" | "finished" | "failed";
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+        };
+        /** AnchorCommand */
+        AnchorCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "prepare" | "stop" | "regenerate" | "edit" | "reject" | "exclude" | "replace" | "confirm";
+            card?: components["schemas"]["Card"] | null;
+            /** Generation */
+            generation: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            request_id: components["schemas"]["JsonUUID"];
+            /**
+             * Response
+             * @default
+             */
+            response: string;
+            /** Revision */
+            revision: number;
+            role?: components["schemas"]["Role"] | null;
+            /** Task */
+            task?: string | null;
+        };
         /** AnswerCommand */
         AnswerCommand: {
             activity_ref: components["schemas"]["ActivityRef"];
@@ -1840,7 +2024,7 @@ export interface components {
         Assessment: {
             candidate_key: components["schemas"]["ShortText"];
             /** Findings */
-            findings: components["schemas"]["Finding"][];
+            findings: components["schemas"]["deermind__spaces__domain__public__Finding"][];
             /** Issues */
             issues: components["schemas"]["ShortText"][];
             /**
@@ -1872,6 +2056,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Derivation Version */
+            derivation_version?: 1 | null;
             /**
              * Extraction Id
              * Format: uuid
@@ -1917,11 +2103,19 @@ export interface components {
         BankItemContent: {
             /** Missing Materials */
             missing_materials?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
+            /** Pictures */
+            pictures?: components["schemas"]["ItemPicture"][];
             /** Solutions */
             solutions?: components["schemas"]["WorkedSolution"][];
             /** Source */
             source: components["schemas"]["ManualOrigin"] | components["schemas"]["TextbookOrigin"] | components["schemas"]["GeneratedOrigin"];
-            statement: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            /** Statement */
+            statement: string;
+            /**
+             * Structured
+             * @default false
+             */
+            structured: boolean;
             title: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Units */
             units?: components["schemas"]["BankUnit"][];
@@ -1953,6 +2147,7 @@ export interface components {
             revision: components["schemas"]["Version"];
             selected_version: components["schemas"]["Version"] | null;
             status: components["schemas"]["BankStatus"];
+            trace?: components["schemas"]["ItemTrace"] | null;
             version: components["schemas"]["Version"];
         };
         /** BankLink */
@@ -2014,7 +2209,17 @@ export interface components {
         };
         /** BankUnit */
         BankUnit: {
+            answer?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
             answer_basis?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
+            /** Answer Origin */
+            answer_origin?: ("textbook" | "system" | "teacher") | null;
+            /** Depends On */
+            depends_on?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
+            /**
+             * Draw
+             * @default false
+             */
+            draw: boolean;
             /** @default whole */
             key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /**
@@ -2177,7 +2382,7 @@ export interface components {
         };
         /** CapabilityTask */
         CapabilityTask: {
-            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
+            assessment_requirements?: components["schemas"]["DraftAssessment"] | null;
             chapter_id: components["schemas"]["JsonUUID"];
             /**
              * Completion Conditions
@@ -2201,6 +2406,8 @@ export interface components {
             name: components["schemas"]["Name"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["TeachingDependency"][];
+            /** Related Knowledge */
+            related_knowledge?: components["schemas"]["TeachingKnowledge"][];
             /** Requirements */
             requirements?: components["schemas"]["CompletionRequirement"][];
             /** Reuse Nodes */
@@ -2212,6 +2419,56 @@ export interface components {
              * @enum {string}
              */
             task_type: "knowledge" | "composite";
+        };
+        /** Card */
+        Card: {
+            /** Parts */
+            parts: components["schemas"]["Part"][];
+            /** Stem */
+            stem: string;
+            title: components["schemas"]["Detail"];
+        };
+        /**
+         * CardPicture
+         * @description 只含实际裁出的 JPEG 和用途，不含可访问原件的地址。
+         */
+        CardPicture: {
+            /** Jpeg */
+            jpeg: string;
+            /**
+             * Usage
+             * @enum {string}
+             */
+            usage: "required" | "optional" | "canvas";
+        };
+        /** CardQuestion */
+        CardQuestion: {
+            /**
+             * Draw
+             * @default false
+             */
+            draw: boolean;
+            key: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            /**
+             * Pictures
+             * @default []
+             */
+            pictures: components["schemas"]["CardPicture"][];
+            /** Prompt */
+            prompt: string;
+        };
+        /** @enum {string} */
+        Category: "A" | "B" | "C";
+        /** ChangeProof */
+        ChangeProof: {
+            consequence: components["schemas"]["Detail"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "representation" | "distractor" | "input_class";
+            quote: components["schemas"]["Detail"];
+            test: components["schemas"]["Detail"];
         };
         /** ChapterAssociationCommand */
         ChapterAssociationCommand: {
@@ -2370,6 +2627,16 @@ export interface components {
         };
         /** @enum {string} */
         CheckState: "text" | "figure" | "not_required" | "image_only" | "missing" | "conflict" | "unclear" | "unchecked";
+        /** Choice */
+        Choice: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "try" | "exclude" | "uncertain";
+            reason: components["schemas"]["Detail"];
+            role: components["schemas"]["Category"];
+        };
         /** ClaimDefinition */
         ClaimDefinition: {
             /** Aspect Rules */
@@ -2378,6 +2645,8 @@ export interface components {
             aspects: components["schemas"]["AspectDefinition"][];
             /** Criteria */
             criteria: components["schemas"]["ExecutionCriterion"][];
+            /** Derivation Version */
+            derivation_version?: 1 | null;
             description: components["schemas"]["Explanation"];
             domain_id: components["schemas"]["JsonUUID"];
             /** Methods */
@@ -2647,12 +2916,22 @@ export interface components {
         CourseRow: {
             course_id: components["schemas"]["JsonUUID"];
             /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
              * Deleted
              * @default false
              */
             deleted: boolean;
             domain_id: components["schemas"]["JsonUUID"];
             name: components["schemas"]["Name"];
+            /**
+             * Remark
+             * @default
+             */
+            remark: string;
             textbook_id: components["schemas"]["JsonUUID"] | null;
             /** Textbook Title */
             textbook_title: string | null;
@@ -2898,7 +3177,6 @@ export interface components {
              */
             action: "soft_delete";
             change_note: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
-            expected_version: components["schemas"]["Version"];
             /**
              * Object Kind
              * @constant
@@ -2975,6 +3253,7 @@ export interface components {
             object_ref: components["schemas"]["TaskRef"];
             request_id: components["schemas"]["RequestId"];
         };
+        Detail: string;
         /** DetectionPlanPart */
         DetectionPlanPart: {
             /** Gaps */
@@ -3104,6 +3383,11 @@ export interface components {
             coverage?: components["schemas"]["RichContent-Input"] | null;
             description?: components["schemas"]["RichContent-Input"] | null;
             name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            /**
+             * Remark
+             * @default
+             */
+            remark: string;
         };
         /**
          * DomainDefinition
@@ -3113,6 +3397,11 @@ export interface components {
             coverage?: components["schemas"]["RichContent-Output"] | null;
             description?: components["schemas"]["RichContent-Output"] | null;
             name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            /**
+             * Remark
+             * @default
+             */
+            remark: string;
         };
         /** DomainDetail */
         DomainDetail: {
@@ -3132,10 +3421,14 @@ export interface components {
              */
             kind: "domain";
             object_id: components["schemas"]["JsonUuid"];
-            version: components["schemas"]["Version"];
         };
         /** DomainRow */
         DomainRow: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Description */
             description?: null;
             /** Is Deleted */
@@ -3143,6 +3436,8 @@ export interface components {
             /** Name */
             name: string;
             object_ref: components["schemas"]["DomainRef"];
+            /** Remark */
+            remark: string;
             /**
              * Source Event Id
              * Format: uuid
@@ -3153,6 +3448,11 @@ export interface components {
         DomainView: {
             content: components["schemas"]["DomainDefinition-Output"];
             content_ref: components["schemas"]["DomainContentRef"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Gaps */
             gaps?: components["schemas"]["Issue"][];
             /** Is Identity Deleted */
@@ -3165,6 +3465,15 @@ export interface components {
             source_event_id: string;
             /** Source Refs */
             source_refs?: components["schemas"]["Ref"][];
+        };
+        /**
+         * DraftAssessment
+         * @description 草稿只表达教学要求。迁移是否启用须由后续基准题裁决决定。
+         */
+        DraftAssessment: {
+            /** Transfer Constraint */
+            transfer_constraint: string | null;
+            understanding: components["schemas"]["UnderstandingRequirements"] | null;
         };
         /** DraftDefinition */
         DraftDefinition: {
@@ -3548,15 +3857,6 @@ export interface components {
              */
             type: "file";
         };
-        /** Finding */
-        Finding: {
-            conclusion: components["schemas"]["ShortText"];
-            criterion: components["schemas"]["ShortText"];
-            /** Definition Locations */
-            definition_locations: components["schemas"]["ShortText"][];
-            /** Material Locations */
-            material_locations: components["schemas"]["ShortText"][];
-        };
         /** GeneratedOrigin */
         GeneratedOrigin: {
             check_id: components["schemas"]["JsonUuid"];
@@ -3883,6 +4183,47 @@ export interface components {
             /** Reasons */
             reasons: string[];
         };
+        /**
+         * ItemPicture
+         * @description 管理端保留原页定位及读图信息，投递时以白名单重新组合。
+         */
+        ItemPicture: {
+            /** Box */
+            box: number[];
+            description: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
+            /** Jpeg */
+            jpeg: string;
+            page_id: components["schemas"]["JsonUuid"];
+            unit_key?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
+            /**
+             * Usage
+             * @enum {string}
+             */
+            usage: "required" | "optional" | "canvas";
+        };
+        /**
+         * ItemTrace
+         * @description 只返回原始入库及出题依据，不暴露学习空间或学生信息。
+         */
+        ItemTrace: {
+            /** Aspect */
+            aspect: string | null;
+            /** Author */
+            author?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Note */
+            note: string;
+            /** Purpose */
+            purpose: string | null;
+            /** Review */
+            review: string | null;
+            /** Task */
+            task: string | null;
+        };
         /** ItemUseReview */
         ItemUseReview: {
             /** Coverage */
@@ -4003,6 +4344,30 @@ export interface components {
         /** KnowledgeDetail */
         KnowledgeDetail: {
             object: components["schemas"]["KnowledgeView"];
+        };
+        /**
+         * KnowledgeProgress
+         * @description 只引用本次目标结果中的任务，未测或资料不全时不发布均值。
+         */
+        KnowledgeProgress: {
+            /** Item Ids */
+            item_ids: string[];
+            knowledge_ref: components["schemas"]["KnowledgeRef"];
+            /** Mean */
+            mean: string | null;
+            /** Met Count */
+            met_count: number;
+            /** Name */
+            name: string;
+            /** Retest Item Ids */
+            retest_item_ids: string[];
+            /** Selected Count */
+            selected_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "met" | "needs_strengthening" | "untested" | "partial" | "unavailable" | "pending" | "failed";
         };
         /** KnowledgeRef */
         KnowledgeRef: {
@@ -4134,6 +4499,8 @@ export interface components {
             name: string;
             /** Prerequisites */
             prerequisites: components["schemas"]["Prerequisite"][];
+            /** Related Knowledge */
+            related_knowledge?: components["schemas"]["KnowledgeRef"][];
             /** Source Nodes */
             source_nodes?: components["schemas"]["JsonUUID"][];
             /** Task Key */
@@ -4206,7 +4573,6 @@ export interface components {
              */
             kind: "domain";
             object_id: components["schemas"]["JsonUUID"];
-            version: components["schemas"]["Revision"];
         };
         /** MaterialFile */
         MaterialFile: {
@@ -4350,14 +4716,22 @@ export interface components {
         MaterialView: {
             /** Content Revision */
             content_revision: number;
+            /** Deletion Block */
+            deletion_block: string | null;
             deletion_scope_ref: components["schemas"]["Ref"];
+            /** Imported At */
+            imported_at: string | null;
             /** Next Source Cursor */
             next_source_cursor: string | null;
             revision: components["schemas"]["Revision"];
+            /** Source Count */
+            source_count: number;
             source_revision: components["schemas"]["Revision"];
             /** Sources */
             sources: components["schemas"]["MaterialSourceView"][];
             textbook: components["schemas"]["TextbookRow"];
+            /** Total Pages */
+            total_pages: number;
         };
         /** MathBinary */
         "MathBinary-Input": {
@@ -4648,7 +5022,7 @@ export interface components {
         };
         /** ModelTask */
         ModelTask: {
-            assessment_requirements?: components["schemas"]["TaskAssessmentRequirements"] | null;
+            assessment_requirements?: components["schemas"]["DraftAssessment"] | null;
             chapter_id: components["schemas"]["JsonUUID"];
             /**
              * Completion Conditions
@@ -4674,6 +5048,8 @@ export interface components {
             name: components["schemas"]["Name"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["TeachingDependency"][];
+            /** Related Knowledge */
+            related_knowledge?: components["schemas"]["TeachingKnowledge"][];
             /** Requirements */
             requirements?: components["schemas"]["CompletionRequirement"][];
             /** Reuse Nodes */
@@ -4768,6 +5144,13 @@ export interface components {
             parent_item_ref?: components["schemas"]["Ref"] | null;
             task_instance_ref?: components["schemas"]["Ref"] | null;
         };
+        /** Part */
+        Part: {
+            answer: components["schemas"]["Detail"];
+            basis: components["schemas"]["Detail"];
+            prompt: components["schemas"]["Detail"];
+            solution: components["schemas"]["Detail"];
+        };
         /** PerformanceStandard */
         PerformanceStandard: {
             /** Aspects */
@@ -4775,6 +5158,13 @@ export interface components {
             fail_description: components["schemas"]["Explanation"];
             pass_description: components["schemas"]["Explanation"];
             unknown_description: components["schemas"]["Explanation"];
+        };
+        /** PictureRegion */
+        PictureRegion: {
+            /** Box */
+            box: number[];
+            page_id: components["schemas"]["JsonUuid"];
+            tree_id: components["schemas"]["JsonUuid"];
         };
         Position: number[];
         /** PrepareDetectionCommand */
@@ -4865,6 +5255,18 @@ export interface components {
             status: "ready" | "limited" | "blocked";
             subject_ref: components["schemas"]["Ref"];
         };
+        /** QuestionCard */
+        QuestionCard: {
+            /**
+             * Pictures
+             * @default []
+             */
+            pictures: components["schemas"]["CardPicture"][];
+            /** Questions */
+            questions: components["schemas"]["CardQuestion"][];
+            /** Stem */
+            stem: string;
+        };
         /** @enum {string} */
         Readiness: "ready" | "unprepared";
         Rectangle: number[];
@@ -4926,6 +5328,14 @@ export interface components {
              */
             purpose: "material_source";
             request_id: components["schemas"]["RequestId"];
+        };
+        /**
+         * RelatedKnowledge
+         * @description 仅用于讲解和学习建议，评价归属由直接考查的知识确定。
+         */
+        RelatedKnowledge: {
+            knowledge_ref: components["schemas"]["KnowledgeRef"];
+            reason: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
         };
         /** RemoveCriterion */
         RemoveCriterion: {
@@ -5094,6 +5504,8 @@ export interface components {
             /** Source Refs */
             source_refs: components["schemas"]["SourceRef"][];
         };
+        /** @enum {string} */
+        Role: "independent" | "A" | "B" | "C";
         /** RuleDefinition */
         RuleDefinition: {
             activity_type: components["schemas"]["ActivityType"];
@@ -5174,6 +5586,11 @@ export interface components {
             deleted: boolean;
             domain_id: components["schemas"]["JsonUUID"];
             name: components["schemas"]["Name"];
+            /**
+             * Remark
+             * @default
+             */
+            remark: string;
             request_id: components["schemas"]["JsonUUID"];
         };
         /** SaveCriterion */
@@ -5404,6 +5821,13 @@ export interface components {
             /** Source Refs */
             source_refs?: components["schemas"]["Ref"][];
         };
+        /** Solve */
+        Solve: {
+            /** Answers */
+            answers: components["schemas"]["Detail"][];
+            /** Issue */
+            issue: string;
+        };
         /**
          * SourceCheck
          * @description 教材原页的一项独立观察，以及本版草稿中可复查的对应证据。
@@ -5474,6 +5898,13 @@ export interface components {
         };
         /** SpaceGoalView */
         SpaceGoalView: {
+            /**
+             * Calculated At
+             * Format: date-time
+             */
+            calculated_at: string;
+            /** Composite Item Ids */
+            composite_item_ids: string[];
             current: components["schemas"]["GoalEvaluation"] | null;
             /**
              * Domain Id
@@ -5482,6 +5913,12 @@ export interface components {
             domain_id: string;
             /** Evaluation Processing */
             evaluation_processing?: ("pending" | "failed") | null;
+            /** Extraction Id */
+            extraction_id: string | null;
+            /** Incomplete Item Ids */
+            incomplete_item_ids: string[];
+            /** Knowledge Groups */
+            knowledge_groups: components["schemas"]["KnowledgeProgress"][];
             /** Pending */
             pending: boolean;
             retest?: components["schemas"]["RetestSuggestion"] | null;
@@ -5626,6 +6063,7 @@ export interface components {
          * @description 读取消息时附上这次出示的作答，原始题卡事实仍只包含题面。
          */
         StudentQuestionPart: {
+            card?: components["schemas"]["QuestionCard"] | null;
             /** Part Id */
             part_id: string;
             /**
@@ -5766,8 +6204,10 @@ export interface components {
          * @description 独立适用于所有任务，保持驱动复测；只有两项专项要求随任务而变化。
          */
         TaskAssessmentRequirements: {
-            transfer: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"] | null;
-            understanding: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"] | null;
+            /** Transfer */
+            transfer: components["schemas"]["TransferRequirements"] | components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
+            /** Understanding */
+            understanding: components["schemas"]["UnderstandingRequirements"] | components["schemas"]["deermind__spaces__domain__public__NonBlank__1"] | null;
         };
         /** TaskConditions */
         TaskConditions: {
@@ -5836,6 +6276,8 @@ export interface components {
             name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["Prerequisite"][];
+            /** Related Knowledge */
+            related_knowledge?: components["schemas"]["RelatedKnowledge"][];
             /** Requirements */
             requirements?: components["schemas"]["CompletionRequirement"][];
             responsibility?: components["schemas"]["RichContent-Input"] | null;
@@ -5864,6 +6306,8 @@ export interface components {
             name: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"];
             /** Prerequisites */
             prerequisites?: components["schemas"]["Prerequisite"][];
+            /** Related Knowledge */
+            related_knowledge?: components["schemas"]["RelatedKnowledge"][];
             /** Requirements */
             requirements?: components["schemas"]["CompletionRequirement"][];
             responsibility?: components["schemas"]["RichContent-Output"] | null;
@@ -5893,6 +6337,7 @@ export interface components {
         /** TaskInstance */
         "TaskInstance-Input": {
             answer_basis: components["schemas"]["RichContent-Input"] | null;
+            card?: components["schemas"]["QuestionCard"] | null;
             /** Reference Solutions */
             reference_solutions: components["schemas"]["ReferenceSolution-Input"][];
             /** Source Refs */
@@ -5904,6 +6349,7 @@ export interface components {
         /** TaskInstance */
         "TaskInstance-Output": {
             answer_basis: components["schemas"]["RichContent-Output"] | null;
+            card?: components["schemas"]["QuestionCard"] | null;
             /** Reference Solutions */
             reference_solutions: components["schemas"]["ReferenceSolution-Output"][];
             /** Source Refs */
@@ -5968,7 +6414,19 @@ export interface components {
         /** TeachingDependency */
         TeachingDependency: {
             reason: components["schemas"]["Name"];
+            /** Source Nodes */
+            source_nodes?: components["schemas"]["JsonUUID"][];
             task_key: components["schemas"]["Name"];
+        };
+        /**
+         * TeachingKnowledge
+         * @description 教学关联需要独立的教学理由和原文，不能成为第二个核心知识。
+         */
+        TeachingKnowledge: {
+            knowledge_key: components["schemas"]["Name"];
+            reason: components["schemas"]["Name"];
+            /** Source Nodes */
+            source_nodes: components["schemas"]["JsonUUID"][];
         };
         /** TeachingMethod */
         TeachingMethod: {
@@ -6202,6 +6660,12 @@ export interface components {
             textbook_id: string;
         };
         Title: string;
+        /** TransferRequirements */
+        TransferRequirements: {
+            constraint: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"] | null;
+            /** Enabled */
+            enabled: boolean;
+        };
         /** Transition */
         Transition: {
             condition_text?: components["schemas"]["Wording"] | null;
@@ -6222,6 +6686,12 @@ export interface components {
         };
         /** @enum {string} */
         TurnOutcome: "completed" | "needs_input" | "failed" | "cancelled";
+        /** UnderstandingRequirements */
+        UnderstandingRequirements: {
+            goal: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"];
+            /** Requirements */
+            requirements: components["schemas"]["CompletionRequirement"][];
+        };
         /** UpdateKnowledgeRequest */
         UpdateKnowledgeRequest: {
             /**
@@ -6341,6 +6811,25 @@ export interface components {
             source_node_id?: components["schemas"]["JsonUuid"] | null;
             /** Unit Keys */
             unit_keys?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
+        };
+        /** Finding */
+        deermind__product__public__anchors__Finding: {
+            code: components["schemas"]["Detail"];
+            evidence: components["schemas"]["Detail"];
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pass" | "fail" | "uncertain";
+        };
+        /** Finding */
+        deermind__spaces__domain__public__Finding: {
+            conclusion: components["schemas"]["ShortText"];
+            criterion: components["schemas"]["ShortText"];
+            /** Definition Locations */
+            definition_locations: components["schemas"]["ShortText"][];
+            /** Material Locations */
+            material_locations: components["schemas"]["ShortText"][];
         };
         deermind__spaces__domain__public__NonBlank__1: string;
         deermind__spaces__domain__public__NonBlank__2: string;
@@ -7958,6 +8447,134 @@ export interface operations {
             };
         };
     };
+    domain_preview_question_crop: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Expected-Session"?: string | null;
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                course_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PictureRegion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     domain_list_generated_item_candidates: {
         parameters: {
             query?: never;
@@ -8355,6 +8972,257 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankItemView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    domain_parse_textbook_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Expected-Session"?: string | null;
+            };
+            path: {
+                course_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    domain_parse_textbook_item: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: {
+                "X-Expected-Session"?: string | null;
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                course_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
             /** @description Bad Request */
@@ -13921,6 +14789,7 @@ export interface operations {
                 sequence?: number | null;
                 after_seq?: number;
                 upper_seq?: number | null;
+                offset?: number | null;
                 limit?: number;
             };
             header?: {
@@ -17187,6 +18056,254 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EditionInfo"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    anchor_board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book: string;
+                edition: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnchorBoard"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    manage_anchors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book: string;
+                edition: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnchorCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Bad Request */

@@ -1,18 +1,18 @@
 # M1 课程模型与评价文档自查记录
 
-> **版本**：v0.1<br>
+> **版本**：v0.2<br>
 > **文档性质**：版本清单、规则交叉检查及既有证据覆盖范围<br>
 > **状态**：文档与仓库静态核对完成，待评审<br>
 > **上游依据与基线**：决定登记 §140、工作区修订前快照和第一单元重建记录<br>
 > **维护责任**：Codex 维护本批对照结果，产品取舍由用户确认<br>
 > **评审记录**：本批尚未进行用户评审<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：登记本轮文档修订范围、逐项检查方法、结果及复验入口。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步设计文档路径，保留原验证范围、版本及结论。<br>
 
 **结论**　课程归属、任务定义、题目用途、单次评价和掌握度已有统一的现行定义。原来分散在专项讨论、旧原型及交付记录中的规则，按适用版本标明。共检查 50 份 Markdown，修订 39 份已有文档，新增本记录和[设计与实现差异清单](Design_Implementation_Gaps.md)，保留 9 份原文。文档审阅和产品验收分别进行。
 
-- **主线**　[决定 §140](../../DECISIONS.md#m1-course-assessment)说明取舍，[PRD](../PRD.md)规定产品范围，[内容与模型规格](../design/Content_and_Model_Reference.md)统一业务定义，[交互规格](../design/Interaction_Design.md)规定两端行为。
+- **主线**　[决定 §140](../../DECISIONS.md#m1-course-assessment)说明取舍，[PRD](../PRD.md)规定产品范围，[内容与模型规格](../design/Content_and_Model_Reference.md)统一业务定义，[交互规格](../design/interaction/Interaction_Design.md)规定两端行为。
 - **交付**　[工程目录](../engineering/README.md)分配模块和契约责任，[实施计划 §1.12](../engineering/Delivery_Plan.md#112-课程能力题库与评价)记录批次，[验证计划](Validation_Plan.md)规定如何验收。本轮新发现的问题查差异编号 G01–G08。
 - **证据边界**　本次复核工作区及已有记录。未启动服务、重跑解析、登录集群或补录学生作答。下文涉及 K3s 的数据均来自此前的走查，不能推断任意时刻的线上状态。
 
@@ -23,7 +23,7 @@
 | 文档边界 | 枚举 `doc/mvp/m1` 下的 Markdown，加上 MVP 入口、决定登记和 M1 源码入口 | 47 份 M1 目录文档与 3 份关联入口。只改适用的文档，另 9 份见 §5 |
 | 版本 | 以本轮开始时的工作区内容为基准，对照页头、日期和最后一条修订记录 | 原有版本的 38 份逐份递增。源码入口首次登记 v0.1，两个新报告均为 v0.1。课程数据版本及 Helm 修订另记 |
 | 编号 | 对照 PRD 需求编号、验收表和课程验证场景 | M1-R01–19 在 19 个验收编号中都有归属。R19 对应 A18，学习用时已后置。A19 保留整册验收。V-T01–15 为本批课程验证场景 |
-| 定义与判据 | 对照[提炼清单](../design/Domain_Model_Revision_Checklist.md#criteria)与[知识规则 L35–72](../../../../src/m1/server/src/deermind/product/materials/knowledge_admission.py)、[任务规则 L29–60](../../../../src/m1/server/src/deermind/product/materials/task_admission.py) | 知识 13 项、任务 12 项编号及顺序一致。复查不适用条件、两轮理由、出处、缺项与合并。实际逐条判断质量仍需看样本 |
+| 定义与判据 | 对照[提炼清单](../../archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md#criteria)与[知识规则 L35–72](../../../../src/m1/server/src/deermind/product/materials/knowledge_admission.py)、[任务规则 L29–60](../../../../src/m1/server/src/deermind/product/materials/task_admission.py) | 知识 13 项、任务 12 项编号及顺序一致。复查不适用条件、两轮理由、出处、缺项与合并。实际逐条判断质量仍需看样本 |
 | 契约与数据 | 核对模块分册、仓库 OpenAPI、[迁移目录](../../../../src/m1/server/migrations/versions)与[数据库总册](../engineering/Database_Design.md) | 六个业务 schema 加迁移记录合计 122 表、1,152 列。9 个 HTTP 核心示例做结构核对。依据查询的可空键与实际序列化另见 G04。未查线上数据库 |
 | 文件结构 | 检查相对文件链接、标题锚点和显式锚点，反查目录外引用，核对表格列数、围栏和 JSON | 本批本地引用、锚点、各表列数和围栏通过。71 个 JSON 代码块可解析。另查目录外 87 处指向本批的锚点。未测试外网可达性或逐图渲染 |
 | 源码保护 | 比较本轮前后 `src/m1` 中 2,277 个源码、测试、脚本和配置等文件的路径与内容指纹，检查文档差异中的空白错误 | 指纹相同。本轮没有修改可执行文件、部署配置、生成合同或测试数据。工作区原有改动予以保留 |
@@ -81,11 +81,11 @@
 | [PRD.md](../PRD.md) | v0.32 | v0.33 | 统一课程归属、Task 级评价、题库复用及学习空间验收。 |
 | [README.md](../README.md) | v0.79 | v0.80 | 以课程与任务为入口，区分原型、第一单元实测与尚待验证范围。 |
 | [prototype/README.md](../prototype/README.md) | v0.8 | v0.9 | 标明原型对应的旧业务规则、模拟数据和历史采集范围。 |
-| [design/Capability_Model_and_Item_Bank.md](../design/Capability_Model_and_Item_Bank.md) | v0.36 | v0.37 | 将本轮决定移交正式规格，标明各轮方案与验收的适用日期。 |
+| [design/Capability_Model_and_Item_Bank.md](../../archive/2026-12-20-m1-design/Capability_Model_and_Item_Bank.md) | v0.36 | v0.37 | 将本轮决定移交正式规格，标明各轮方案与验收的适用日期。 |
 | [design/Content_and_Model_Reference.md](../design/Content_and_Model_Reference.md) | v0.32 | v0.33 | 以课程私有题库、任务级 Claim、单题观测和实时掌握度重写主规格，保留历史入口。 |
-| [design/Domain_Model_Revision_Checklist.md](../design/Domain_Model_Revision_Checklist.md) | v0.4 | v0.5 | 列明 13 项知识、12 项任务标准及发布检查，分隔历史模型验收记录。 |
-| [design/Interaction_Design.md](../design/Interaction_Design.md) | v0.31 | v0.32 | 明确工作台、题库、评估、目标、学习、复测及回看的现行交互和历史截图范围。 |
-| [design/Material_Content_and_Learning_Map.md](../design/Material_Content_and_Learning_Map.md) | v0.32 | v0.33 | 统一课程、内容版本、知识任务、学习地图和题库的来源关系。 |
+| [design/Domain_Model_Revision_Checklist.md](../../archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md) | v0.4 | v0.5 | 列明 13 项知识、12 项任务标准及发布检查，分隔历史模型验收记录。 |
+| [design/Interaction_Design.md](../design/interaction/Interaction_Design.md) | v0.31 | v0.32 | 明确工作台、题库、评估、目标、学习、复测及回看的现行交互和历史截图范围。 |
+| [design/Material_Content_and_Learning_Map.md](../design/model/Material_Content_and_Learning_Map.md) | v0.32 | v0.33 | 统一课程、内容版本、知识任务、学习地图和题库的来源关系。 |
 | [design/README.md](../design/README.md) | v0.52 | v0.53 | 明确业务、交互、提炼与历史试点各自的维护位置。 |
 | [doc/mvp/README.md](../../README.md) | v0.99 | v0.100 | 校正 M1 阅读入口和历史原型的适用范围。 |
 | [doc/mvp/DECISIONS.md](../../DECISIONS.md) | v0.139 | v0.140 | 登记 §140，统一课程模型、供题、评价及旧规则适用范围。 |
@@ -94,19 +94,19 @@
 
 | 文件 | 之前 | 本次 | 修订重点 |
 | --- | --- | --- | --- |
-| [engineering/AI_Foundation_Design.md](../engineering/AI_Foundation_Design.md) | v0.37 | v0.38 | 区分教材复核、动态供题与证据判定的模型输入和程序边界，标记首轮预算。 |
+| [engineering/AI_Foundation_Design.md](../engineering/foundations/AI_Foundation_Design.md) | v0.37 | v0.38 | 区分教材复核、动态供题与证据判定的模型输入和程序边界，标记首轮预算。 |
 | [engineering/API_and_Message_Design.md](../engineering/API_and_Message_Design.md) | v0.6 | v0.7 | 串联教材、题库、任务评价和复测合同，校准已接线回执、协议及生成物位置。 |
-| [engineering/Client_Design.md](../engineering/Client_Design.md) | v0.69 | v0.70 | 核对前端目录、业务入口、供题核验、评价回看、恢复和兼容范围。 |
+| [engineering/Client_Design.md](../engineering/modules/Client_Design.md) | v0.69 | v0.70 | 核对前端目录、业务入口、供题核验、评价回看、恢复和兼容范围。 |
 | [engineering/Database_Design.md](../engineering/Database_Design.md) | v0.25 | v0.26 | 对齐课程题库、任务评价与复测的数据关系，补齐至迁移 0054 的变更。 |
 | [engineering/Delivery_Plan.md](../engineering/Delivery_Plan.md) | v0.180 | v0.181 | 区分重置后的第一单元试点、前批验证和旧配题试验，按新模型明确 E02 至 E07 的验收边界。 |
-| [engineering/Domain_Space_Design.md](../engineering/Domain_Space_Design.md) | v0.30 | v0.31 | 明确课程成员、任务先修、题库核验及运行时按方面供题，标出旧实例合同适用范围 |
-| [engineering/Evaluation_Space_Design.md](../engineering/Evaluation_Space_Design.md) | v0.35 | v0.36 | 明确整套 Claim、按单次作答取证、实时衰减、任务均值与主动复测 |
-| [engineering/Interaction_Space_Design.md](../engineering/Interaction_Space_Design.md) | v0.37 | v0.38 | 按固定活动指引、任务级练习与检测、复测建议及作答恢复修订交互流程 |
-| [engineering/Product_Application_Design.md](../engineering/Product_Application_Design.md) | v0.47 | v0.48 | 修订课程工作台、整项任务选择、目标检查与发布、空间采用和复测交接 |
+| [engineering/Domain_Space_Design.md](../engineering/modules/Domain_Space_Design.md) | v0.30 | v0.31 | 明确课程成员、任务先修、题库核验及运行时按方面供题，标出旧实例合同适用范围 |
+| [engineering/Evaluation_Space_Design.md](../engineering/modules/Evaluation_Space_Design.md) | v0.35 | v0.36 | 明确整套 Claim、按单次作答取证、实时衰减、任务均值与主动复测 |
+| [engineering/Interaction_Space_Design.md](../engineering/modules/Interaction_Space_Design.md) | v0.37 | v0.38 | 按固定活动指引、任务级练习与检测、复测建议及作答恢复修订交互流程 |
+| [engineering/Product_Application_Design.md](../engineering/modules/Product_Application_Design.md) | v0.47 | v0.48 | 修订课程工作台、整项任务选择、目标检查与发布、空间采用和复测交接 |
 | [engineering/README.md](../engineering/README.md) | v0.118 | v0.119 | 校准本轮输入版本、课程业务、历史操作与运行事件目录。 |
-| [engineering/Source_Organization.md](../engineering/Source_Organization.md) | v0.18 | v0.19 | 对齐教材处理、独立题库、任务先修及评估定义的源码职责。 |
+| [engineering/Source_Organization.md](../engineering/architecture/Source_Organization.md) | v0.18 | v0.19 | 对齐教材处理、独立题库、任务先修及评估定义的源码职责。 |
 | [engineering/System_Design.md](../engineering/System_Design.md) | v0.62 | v0.63 | 修订教材与模型时序、学习目标快照、动态用题、单项证据和保持复测。 |
-| [engineering/System_Foundation_Design.md](../engineering/System_Foundation_Design.md) | v0.66 | v0.67 | 按 Task 单次观测说明公共结果键，保留批次与等待语义。 |
+| [engineering/System_Foundation_Design.md](../engineering/foundations/System_Foundation_Design.md) | v0.66 | v0.67 | 按 Task 单次观测说明公共结果键，保留批次与等待语义。 |
 
 ### 接口、消息与数据分册
 
@@ -137,9 +137,9 @@
 
 | 范围 | 处理理由 |
 | --- | --- |
-| [编码](../engineering/Coding_Standard.md)、[注释](../engineering/Comment_Conventions.md)、[部署基础设施](../engineering/Infrastructure_and_Deployment_Design.md) | 本轮没有调整工程规范、网络入口或部署拓扑 |
+| [编码](../engineering/standards/Coding_Standard.md)、[注释](../engineering/standards/Comment_Conventions.md)、[部署基础设施](../engineering/architecture/Infrastructure_and_Deployment_Design.md) | 本轮没有调整工程规范、网络入口或部署拓扑 |
 | [AI 数据表](../engineering/database/Business_AI.md)、[Temporal](../engineering/database/Temporal.md)、[Temporal 查询库](../engineering/database/Temporal_Visibility.md) | 业务语义修订未改变这些分册的表定义。供应商和用途约束见 AI 底座 |
-| [早期四例试验](Content_Representation_Trial.md)、[第一单元纸面推演](../design/Fraction_Division_Task_Assessment_Trial.md)、[阅读样板](../design/visual-sample/reading-focus/README.md) | 保留当时的输入、假设和画面。现行判断由本文开头所列规格及本轮证据确定 |
+| [早期四例试验](Content_Representation_Trial.md)、[第一单元纸面推演](../../archive/2026-12-20-m1-design/Fraction_Division_Task_Assessment_Trial.md)、[阅读样板](../design/visual-sample/reading-focus/README.md) | 保留当时的输入、假设和画面。现行判断由本文开头所列规格及本轮证据确定 |
 
 后续变更先在负责的规格中维护规则，再依次核对界面、服务、合同、存储和验收。若实现尚未跟上，将差异登记到独立清单。保留早期运行的原始证据，不通过改写历史记录消除差异。
 
@@ -148,3 +148,4 @@
 | 版本 | 日期 | 修改 |
 | --- | --- | --- |
 | v0.1 | 2026-12-11 | 首次记录现行文档、两端与后端交叉复核、验证场景及版本范围。 |
+| v0.2 | 2026-12-20 | 同步设计文档路径，保留原验证范围、版本及结论。 |

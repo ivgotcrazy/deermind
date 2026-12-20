@@ -1,8 +1,9 @@
-/** 为任务编辑器补齐空集合，写命令仅提交任务定义、评估要求和必备先修。 */
+/** 按任务键编辑教学关系，区分直接考查、关联知识与前置任务。 */
 import { sectionOf, type BookTypes, type Node } from '../../../shared/book/editions';
 
 export type Task = BookTypes['ModelTask'] & {
   requirements: NonNullable<BookTypes['ModelTask']['requirements']>;
+  related_knowledge: NonNullable<BookTypes['ModelTask']['related_knowledge']>;
   prerequisites: BookTypes['TeachingDependency'][];
   reuse_nodes: string[];
   methods: BookTypes['ModelMethod'][];
@@ -69,6 +70,7 @@ export function forEditing(model: BookTypes['TeachingModel']): Model {
     tasks: model.tasks.map((task) => ({
       ...task,
       requirements: task.requirements ?? [],
+      related_knowledge: task.related_knowledge ?? [],
       prerequisites: task.prerequisites ?? [],
       methods: task.methods ?? [],
       reuse_nodes: task.reuse_nodes ?? [],
@@ -92,7 +94,7 @@ export function commandModel(model: Model): BookTypes['CapabilityModel'] {
 export function newTask(chapter: string, knowledge?: BookTypes['ModelKnowledge']): Task {
   return {
     key: crypto.randomUUID(),
-    name: knowledge ? '掌握' + knowledge.name : '',
+    name: '',
     chapter_id: chapter,
     source_nodes: [],
     task_type: knowledge ? 'knowledge' : 'composite',
@@ -103,6 +105,7 @@ export function newTask(chapter: string, knowledge?: BookTypes['ModelKnowledge']
     expected_output: '',
     completion_conditions: '',
     insufficient_example: '',
+    related_knowledge: [],
     prerequisites: [],
     reuse_nodes: [],
     methods: [],
@@ -113,14 +116,63 @@ export function dependents(model: Model, task: Task) {
   return model.tasks.filter((t) => t.prerequisites.some((d) => d.task_key === task.key));
 }
 
-/** 删除知识任务时，配对知识一起移出；已有先修引用须先由管理员调整。 */
-export function withoutTask(model: Model, task: Task) {
+/** 只有直接考查计入知识覆盖。教学中运用的任务单独列出。 */
+export function knowledgeTasks(model: Model, key: string) {
+  return {
+    direct: model.tasks.filter((t) => t.knowledge_key === key),
+    related: model.tasks.filter((t) => t.related_knowledge.some((r) => r.knowledge_key === key)),
+  };
+}
+
+/** 除自身外，凡直接或间接依赖当前任务的对象均不能反选为它的前置。 */
+export function blockedPrerequisites(model: Model, task: Task) {
+  const blocked = new Map<string, string>([[task.key, '不能选择自身']]);
+  const queue = [task];
+  for (const item of queue) {
+    for (const owner of dependents(model, item)) {
+      if (blocked.has(owner.key)) continue;
+      blocked.set(owner.key, '会形成循环前置');
+      queue.push(owner);
+    }
+  }
+  if (task.task_type === 'knowledge') {
+    for (const item of model.tasks)
+      if (item.task_type === 'composite') blocked.set(item.key, '知识任务只能选择知识任务');
+  }
+  return blocked;
+}
+
+export function removalIssue(model: Model, task: Task) {
   const refs = dependents(model, task);
-  if (refs.length)
-    throw Error('请先调整引用本任务的先修关系：' + refs.map((r) => r.name).join('、'));
+  if (refs.length) return '请先调整以下任务对本项的前置引用：' + refs.map((r) => r.name).join('、');
+  if (task.knowledge_key && knowledgeTasks(model, task.knowledge_key).direct.length === 1)
+    return '这是该知识最后一项直接考查任务。请先添加知识任务，或从知识详情核对整组移除的影响。';
+  return '';
+}
+
+/** 单项移除永远保留知识和同组其他任务。 */
+export function withoutTask(model: Model, task: Task) {
+  const issue = removalIssue(model, task);
+  if (issue) throw Error(issue);
   return commandModel({
-    knowledge: model.knowledge.filter((k) => k.key !== task.knowledge_key),
+    knowledge: model.knowledge,
     tasks: model.tasks.filter((t) => t.key !== task.key),
+  });
+}
+
+/** 整组移除只涉及明确列出的知识及其直接考查任务，拒绝向外级联。 */
+export function withoutKnowledge(model: Model, key: string) {
+  const { direct, related } = knowledgeTasks(model, key);
+  const removed = new Set(direct.map((t) => t.key));
+  const remaining = model.tasks.filter((t) => !removed.has(t.key));
+  const refs = remaining.filter(
+    (t) => related.includes(t) || t.prerequisites.some((d) => removed.has(d.task_key)),
+  );
+  if (refs.length)
+    throw Error('请先调整以下任务的关联知识或前置任务：' + refs.map((t) => t.name).join('、'));
+  return commandModel({
+    knowledge: model.knowledge.filter((k) => k.key !== key),
+    tasks: remaining,
   });
 }
 
@@ -137,6 +189,11 @@ export function hasQuestionClip(content: BankContent, key: string) {
 /** 与供题服务一致，题面明确需要配图时，不能只靠修改裁图用途解除限制。 */
 export function imageStatus(content: BankContent, key: string) {
   const unit = content.units?.find((u) => u.key === key);
+  if (content.structured)
+    return unit?.requires_source_image &&
+      !content.pictures?.some((p) => (!p.unit_key || p.unit_key === key) && p.usage !== 'optional')
+      ? 'required'
+      : 'text';
   if (
     unit?.requires_source_image === true ||
     /如图|看图|下图|右图|左图|图中|下表|上表|如下表/.test(
@@ -148,25 +205,27 @@ export function imageStatus(content: BankContent, key: string) {
   return 'text';
 }
 
-/** 审核供选与评价资格分开判断。纯文字教材题可先供练习，评价另需对应判据。 */
-export function approvalGap(content: BookTypes['BankItemView']['content']) {
-  if (content.missing_materials?.length) return '请先补齐缺失的材料。';
-  const presentable = (content.units ?? []).filter((u) => imageStatus(content, u.key) === 'text');
-  if (!presentable.length) {
-    if (content.units?.some((u) => imageStatus(content, u.key) === 'unverified'))
-      return '打开「修订题目」，对照学生题面确认教材原图的用途。';
-    return '本题每个小问都依赖未呈现的图表，当前学生题卡无法完整出题。';
+/** 仅检查核验所需的材料是否齐全，答案和解法是否正确由管理员判断。 */
+export function approvalGaps(content: BankContent): string[] {
+  const gaps = [...(content.missing_materials ?? [])];
+  if (!content.structured) return ['请将公共题干和各问分开填写', ...gaps];
+  if (!content.units?.length) return ['请至少添加一个设问', ...gaps];
+  for (const [i, unit] of content.units.entries()) {
+    const missing = [];
+    if (!unit.prompt.trim()) missing.push('设问');
+    if (imageStatus(content, unit.key) !== 'text') missing.push('必要配图');
+    if (!unit.answer?.trim()) missing.push('参考答案');
+    if (!unit.answer_basis?.trim()) missing.push('判定依据');
+    if (!content.solutions?.some((s) => !s.unit_keys?.length || s.unit_keys.includes(unit.key)))
+      missing.push('参考解法');
+    if (missing.length) gaps.push(`第 ${i + 1} 问缺少${missing.join('、')}`);
   }
-  if (content.source.kind === 'textbook' || presentable.some((u) => u.answer_basis?.trim()))
-    return '';
-  return content.units?.length === 1
-    ? '请在「修订题目」中补充这道题的答案或判定依据。'
-    : '请在「修订题目」中为至少一个可完整展示的小问补充答案或判定依据。';
+  return gaps;
 }
 
 export function assessmentGap(item?: BookTypes['BankItemView'], key?: string) {
   if (!item || item.status !== 'approved' || item.version !== item.selected_version)
-    return '此题目版本尚不可供选。';
+    return '此题尚不可供选。';
   if (item.content.missing_materials?.length)
     return '题目尚缺材料：' + item.content.missing_materials.join('、');
   if (key && imageStatus(item.content, key) === 'required') return '本问作答需要原图，暂不能供选。';

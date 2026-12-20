@@ -47,7 +47,7 @@ async function checkEditionColumns(page) {
 
 async function imageReady(page) {
   await page.waitForFunction(
-    () => document.querySelector('.original-view img')?.naturalWidth > 100,
+    () => document.querySelector('.paper-area img,.original-view img')?.naturalWidth > 100,
   );
 }
 
@@ -93,13 +93,14 @@ async function admin(browser) {
   await views.waitFor();
   assert.deepEqual(await views.getByRole('button').allTextContents(), [
     '教材原件',
+    '教材解析',
     '教材内容',
     '领域模型',
     '课程题库',
-    '工作台',
   ]);
   await imageReady(page);
-  await page.getByRole('button', { name: '删除原件' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '删除原件' }).count(), 0);
+  assert.ok(await page.getByRole('button', { name: '删除教材' }).isDisabled());
   await views.getByRole('button', { name: '教材内容', exact: true }).click();
   await page.getByRole('heading', { name: '教材内容版本' }).waitFor();
   await checkEditionColumns(page);
@@ -128,12 +129,19 @@ async function admin(browser) {
   });
   await published.getByRole('button', { name: new RegExp(' · v' + snapshot.number + '$') }).click();
   await checkPublishedKnowledge(page, page, snapshot);
+  assert.equal(await views.locator('[aria-pressed="true"]').innerText(), '领域模型');
+  await page
+    .locator('#admin-path [aria-current="page"]')
+    .filter({ hasText: '知识与任务' })
+    .waitFor();
   assert.equal(await page.locator('.book-columns').count(), 0);
   await page.screenshot({
     animations: 'disabled',
     path: path.join(screenshots, 'course-model.png'),
   });
-  await views.getByRole('button', { name: '工作台', exact: true }).click();
+  await page.locator('#admin-path').getByRole('button', { name: '领域模型' }).click();
+  await page.getByRole('heading', { name: '领域模型版本' }).waitFor();
+  await views.getByRole('button', { name: '教材解析', exact: true }).click();
   const area = page.locator('.book-columns');
   await area.waitFor();
   const headings = area.getByRole('heading', { level: 3 });

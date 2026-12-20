@@ -14,7 +14,7 @@
 | [账号重建](../../../server/src/deermind/product/accounts/rebuild.py) | 生成本批临时副本、独立复核行集合及引用关系，再替换正式投影 |
 | [Foundation 事件读取](../../../server/src/deermind/foundation/system/events/query.py) | `scan_scope` 按范围和固定上界逐号检查，只展开目标事件。生成和复核都沿用同一个维护事务查询事件与附件登记 |
 
-任何序号缺失都使本批失败。目标事件须通过类型、版本、正文和附件校验。重建期间遵守原账号范围及外键关系，凭据、文件登记和执行控制由各自的恢复流程处理。当前读接口与业务授权边界见[公共运行设计 §2](../../../../../doc/mvp/m1/engineering/System_Foundation_Design.md#2-全局事件的追加与查询)，账号的重建规则见[产品业务设计 §2.8](../../../../../doc/mvp/m1/engineering/Product_Application_Design.md#28-账号业务投影与维护重建)。
+任何序号缺失都使本批失败。目标事件须通过类型、版本、正文和附件校验。重建期间遵守原账号范围及外键关系，凭据、文件登记和执行控制由各自的恢复流程处理。当前读接口与业务授权边界见[公共运行设计 §2](../../../../../doc/mvp/m1/engineering/foundations/System_Foundation_Design.md#2-全局事件的追加与查询)，账号的重建规则见[产品业务设计 §2.8](../../../../../doc/mvp/m1/engineering/modules/Product_Application_Design.md#28-账号业务投影与维护重建)。
 
 ## 2. 维护操作
 

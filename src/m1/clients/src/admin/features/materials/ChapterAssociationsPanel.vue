@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 维护章节引用的任务及方法版本，按当前章节查询关联结果。
+import PagedTable from '../PagedTable.vue';
 import {
   ElButton,
   ElCheckbox,
@@ -7,7 +8,6 @@ import {
   ElDialog,
   ElOption,
   ElSelect,
-  ElTable,
   ElTableColumn,
 } from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -55,8 +55,19 @@ async function readAssociations() {
   associations.value = [];
   if (!selectedChapter.value) return;
   try {
-    const rows = await get(endpoint, { ...opts, params: params.value, query: { limit: 100 } });
-    if (version === reading) associations.value = rows.items;
+    const found: Schema['ChapterAssociationView'][] = [];
+    let cursor: string | undefined;
+    do {
+      const rows = await get(endpoint, {
+        ...opts,
+        params: params.value,
+        query: { limit: 100, cursor },
+      });
+      if (version !== reading) return;
+      found.push(...rows.items);
+      cursor = rows.next_cursor ?? undefined;
+    } while (cursor);
+    associations.value = found;
   } catch (cause) {
     if (version === reading) displayError(cause);
   }
@@ -186,9 +197,10 @@ onBeforeUnmount(() => lifecycle.abort());
         ></label>
         <ElButton type="primary" :disabled="busy" @click="open()">添加关联</ElButton>
       </div>
-      <ElTable
+      <PagedTable
         v-if="associations.length"
         class="admin-list-table"
+        :filter-key="selectedChapter"
         :data="associations"
         row-key="association_ref.id"
       >
@@ -223,7 +235,7 @@ onBeforeUnmount(() => lifecycle.abort());
               </ElButton>
             </div></template
           ></ElTableColumn
-        ></ElTable
+        ></PagedTable
       >
       <p v-else>本章还没有关联任务。</p>
     </template>

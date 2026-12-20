@@ -18,7 +18,7 @@
 | 正式登记汇总 | `bootstrap/events.py` |
 | 指针规则与真实PG授权反例 | `server/tests/test_event_pointers.py`、`tests/migrations/test_event_reads.py` |
 
-限额引用[基础设施§4.5](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)H02/F01。本次确认默认50条、最多100条、响应最多4MiB、单次完整事实正文读取累计最多32MiB；超限明确失败，不截断。读取同一正文多次也累计，不能用大量小片段绕过预算。PDF大小不受事实读取预算限制。
+限额引用[基础设施§4.5](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)H02/F01。本次确认默认50条、最多100条、响应最多4MiB、单次完整事实正文读取累计最多32MiB；超限明确失败，不截断。读取同一正文多次也累计，不能用大量小片段绕过预算。PDF大小不受事实读取预算限制。
 
 ## 2. 读取边界
 

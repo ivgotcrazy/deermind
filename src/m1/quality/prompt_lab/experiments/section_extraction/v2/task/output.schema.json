@@ -1,0 +1,175 @@
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "intent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "source_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "result": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "necessity": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source_nodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "id",
+                "result",
+                "necessity",
+                "source_nodes"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "alternatives": {
+            "type": "string",
+            "minLength": 1
+          },
+          "partial": {
+            "type": "string",
+            "minLength": 1
+          },
+          "assessment": {
+            "type": "object",
+            "properties": {
+              "understanding_goal": {
+                "type": "string",
+                "minLength": 1
+              },
+              "understanding_requirements": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 0
+              },
+              "transfer_constraint": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "understanding_goal",
+              "understanding_requirements",
+              "transfer_constraint"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intent_ids",
+          "source_nodes",
+          "basis",
+          "description",
+          "requirements",
+          "alternatives",
+          "partial",
+          "assessment"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "reservations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "intent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 0
+          },
+          "source_nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "intent_ids",
+          "source_nodes",
+          "claim",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "items",
+    "reservations"
+  ],
+  "additionalProperties": false
+}

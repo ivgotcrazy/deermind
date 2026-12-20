@@ -1,11 +1,19 @@
 """题目候选与检查结论使用固定内容合同，身份由 Domain 分配。"""
 
-from typing import Annotated, Literal
+import re
+from fractions import Fraction
+from typing import Annotated, Literal, Self
 from uuid import UUID, uuid5
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from deermind.abstractions.events import FactModel
+from deermind.spaces.domain.item_bank.public import (
+    BankItemContent,
+    BankUnit,
+    GeneratedOrigin,
+    WorkedSolution,
+)
 from deermind.spaces.domain.public import ReferenceSolution, SolutionRef, TaskInstance, TaskRef
 from deermind.spaces.domain.rich_content import paragraph as paragraph
 
@@ -15,17 +23,106 @@ type QuestionText = Annotated[
 ]
 
 
-# method_number 指向此次供题允许的方法清单，候选无法自选领域对象编号。
+class GeneratedUnit(FactModel):
+    """每问有独立判据；依赖序号从 1 开始，只能指向前问。"""
+
+    prompt: QuestionText
+    depends_on: list[int] = Field(default_factory=list[int])
+    answer: QuestionText
+    answer_basis: QuestionText
+    solution: QuestionText
+
+
 class GeneratedQuestion(FactModel):
     title: Title
-    statement: QuestionText
-    answer_basis: QuestionText
+    stem: str = Field(max_length=4096)
+    units: list[GeneratedUnit] = Field(min_length=1, max_length=12)
     method_number: Annotated[int, Field(gt=0)] | None = None
-    method_body: QuestionText
+
+    @model_validator(mode="after")
+    def check_structure(self) -> Self:
+        prompts: set[str] = set()
+        for n, u in enumerate(self.units, 1):
+            if len(set(u.depends_on)) != len(u.depends_on) or any(
+                i < 1 or i >= n for i in u.depends_on
+            ):
+                raise ValueError("依赖只能引用此前的小问且不能重复")
+            if u.prompt in self.stem or u.prompt in prompts:
+                raise ValueError("题干与小问不能重复设问")
+            prompts.add(u.prompt)
+        if re.search(r"[（(]1[）)].*[（(]2[）)]", self.stem, re.S):
+            raise ValueError("请将编号设问拆出公共题干")
+        return self
+
+    @property
+    def statement(self) -> str:
+        return "\n".join(filter(None, [self.stem, *(u.prompt for u in self.units)]))
+
+    @property
+    def answer_basis(self) -> str:
+        return "\n".join(f"{u.answer} {u.answer_basis}" for u in self.units)
+
+    @property
+    def method_body(self) -> str:
+        return "\n".join(u.solution for u in self.units)
+
+    def content(self, identity: UUID, check: UUID) -> BankItemContent:
+        """当次投递整题，复用时可以按真实依赖选择部分小问。"""
+        return BankItemContent(
+            title=self.title,
+            statement=self.stem,
+            structured=True,
+            units=[
+                BankUnit(
+                    key=str(n),
+                    prompt=u.prompt,
+                    depends_on=[str(i) for i in u.depends_on],
+                    answer=u.answer,
+                    answer_origin="system",
+                    answer_basis=u.answer_basis,
+                )
+                for n, u in enumerate(self.units, 1)
+            ],
+            solutions=[
+                WorkedSolution(content=u.solution, origin="system", unit_keys=[str(n)])
+                for n, u in enumerate(self.units, 1)
+            ],
+            source=GeneratedOrigin(kind="generated", generated_id=identity, check_id=check),
+        )
 
 
 class GeneratedQuestions(FactModel):
     questions: list[GeneratedQuestion]
+
+
+class IndependentAnswer(FactModel):
+    question_number: int
+    solvable: bool
+    answers: list[QuestionText]
+    reasoning: QuestionText
+
+
+class IndependentSolutions(FactModel):
+    """只看学生题面得到的独立解答，不读取生成时的私有答案。"""
+
+    results: list[IndependentAnswer]
+
+    def accepts(self, n: int, q: GeneratedQuestion) -> bool:
+        matches = [v for v in self.results if v.question_number == n]
+        if len(matches) != 1 or not matches[0].solvable or len(matches[0].answers) != len(q.units):
+            return False
+        if re.search(r"如图|下图|看图|根据图|图中|下表|右图|左图", q.statement):
+            return False
+        for unit, answer in zip(q.units, matches[0].answers, strict=True):
+            # 仅在两边都是明确的数值时比较；文字、单位与多解由独立复核判断。
+            values = [a.replace(" ", "") for a in (unit.answer, answer)]
+            if all(re.fullmatch(r"-?\d{1,60}(?:[./]\d{1,60})?", v) for v in values):
+                try:
+                    if Fraction(values[0]) != Fraction(values[1]):
+                        return False
+                except ZeroDivisionError:
+                    return False
+        return True
 
 
 # 复核编号对应同批题目，必须完整覆盖且唯一，只有 pass 可进入物化。

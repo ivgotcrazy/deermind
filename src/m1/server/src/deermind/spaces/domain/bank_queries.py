@@ -10,8 +10,13 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.item_bank_sources import CourseBankSources
-from deermind.spaces.domain.item_bank.public import BankItemContent, BankItemView, BankLink
-from deermind.spaces.domain.public import KnowledgeRef, TaskRef
+from deermind.spaces.domain.item_bank.public import (
+    BankItemContent,
+    BankItemView,
+    BankLink,
+    ItemTrace,
+)
+from deermind.spaces.domain.public import KnowledgeRef, QuestionCard, TaskRef
 
 
 async def require_course_member(
@@ -45,10 +50,28 @@ async def read_item(
     row = (
         await db.execute(
             text("""
-        SELECT e.revision,e.status,e.selected_version,v.version,v.content
+        SELECT e.revision,e.status,e.selected_version,v.version,v.content,
+            first_v.created_at,first_v.change_note,
+            CASE WHEN v.content#>>'{source,kind}'='manual'
+                 THEN first_v.created_by->>'id' END AS author,
+            coalesce(a.payload->>'purpose',ctx.payload#>>'{generation,requested,purpose}')
+                AS purpose,
+            coalesce(a.payload->>'task_name',ctx.payload#>>'{generation,task_text,name}',
+                     task.content->>'name') AS task_name,
+            a.payload#>>'{claim_aspects,0,path}' AS aspect,
+            a.payload#>>'{review,reason}' AS review
         FROM domain.bank_entry e JOIN domain.object_identity i ON i.object_id=e.item_id
         JOIN domain.object_version v ON v.object_id=i.object_id
             AND v.version=COALESCE(CAST(:version AS bigint),i.head_version)
+        JOIN domain.object_version first_v ON first_v.object_id=i.object_id AND first_v.version=1
+        LEFT JOIN domain.artifact a ON a.artifact_id=(v.content#>>'{source,check_id}')::uuid
+            AND a.kind='use_check' AND a.payload->>'course_id'=e.course_id::text
+            AND a.payload->>'item_id'=e.generated_from::text
+        LEFT JOIN domain.artifact ctx ON ctx.artifact_id=(a.input_ref->>'id')::uuid
+            AND ctx.kind='input' AND ctx.domain_id=a.domain_id
+        LEFT JOIN domain.object_version task ON task.object_id=
+            (a.payload#>>'{question,task_ref,object_id}')::uuid
+            AND task.version=(a.payload#>>'{question,task_ref,version}')::bigint
         WHERE e.course_id=:course AND e.item_id=:item
     """),
             args,
@@ -82,6 +105,15 @@ async def read_item(
     return BankItemView(
         course_id=course,
         item_id=item,
+        trace=ItemTrace(
+            created_at=row.created_at,
+            note=row.change_note,
+            author=row.author,
+            purpose=row.purpose,
+            task=row.task_name,
+            aspect=row.aspect,
+            review=row.review,
+        ),
         revision=row.revision,
         status=row.status,
         version=row.version,
@@ -108,6 +140,7 @@ async def read_item(
 class BankSupplyUnit(FactModel):
     """供题服务内部快照；前台仅接收 question_text，不投递私有判定依据。"""
 
+    card: QuestionCard | None = None
     item_id: UUID
     item_version: int
     unit_key: str
@@ -137,6 +170,13 @@ async def previously_banked_statements(
                 JOIN domain.object_version v ON v.object_id=e.item_id
                 CROSS JOIN LATERAL jsonb_array_elements(v.content->'units') AS u
                 WHERE e.course_id=:course
+                UNION ALL
+                SELECT btrim(regexp_replace(concat_ws(' ',v.content->>'statement',
+                    (SELECT string_agg(u->>'prompt',' ' ORDER BY n)
+                     FROM jsonb_array_elements(v.content->'units') WITH ORDINALITY AS q(u,n))),
+                    '[[:space:]]+', ' ', 'g'))
+                FROM domain.bank_entry e JOIN domain.object_version v ON v.object_id=e.item_id
+                WHERE e.course_id=:course
             ) versions WHERE question=ANY(CAST(:proposals AS text[]))
         """),
         {"course": course, "proposals": sorted(proposals)},
@@ -150,8 +190,11 @@ async def selected_bank_versions(
     """复核期间管理员可能停用或切换核验版，供题提交时按课程锁下的版本决定。"""
     rows = await db.execute(
         text("""
-            SELECT item_id,selected_version FROM domain.bank_entry WHERE course_id=:course
-              AND status='approved' AND item_id=ANY(CAST(:items AS uuid[]))
+            SELECT e.item_id,e.selected_version FROM domain.bank_entry e
+            JOIN domain.object_identity i ON i.object_id=e.item_id
+              AND i.head_version=e.selected_version
+            WHERE e.course_id=:course AND e.status='approved'
+              AND e.item_id=ANY(CAST(:items AS uuid[]))
         """),
         {"course": course, "items": items},
     )
@@ -171,9 +214,10 @@ async def select_bank_units(
     rows = await db.execute(
         text("""
         SELECT e.item_id,e.selected_version AS item_version,e.generated_from,v.content
-        FROM domain.bank_entry e JOIN domain.object_version v
-          ON (v.object_id,v.version)=(e.item_id,e.selected_version)
-        WHERE e.course_id=:course AND NOT v.is_deleted
+        FROM domain.bank_entry e
+        JOIN domain.object_identity i ON i.object_id=e.item_id AND i.head_version=e.selected_version
+        JOIN domain.object_version v ON (v.object_id,v.version)=(e.item_id,e.selected_version)
+        WHERE e.course_id=:course AND e.status='approved' AND NOT v.is_deleted
           AND NOT (e.item_id=ANY(CAST(:excluded AS uuid[])))
           AND (e.generated_from IS NULL OR NOT (e.generated_from=ANY(CAST(:excluded AS uuid[]))))
         ORDER BY e.item_id
@@ -183,8 +227,14 @@ async def select_bank_units(
     units: list[BankSupplyUnit] = []
     for row in rows:
         content = BankItemContent.model_validate_json(canonical_json(row.content))
+        if not content.structured or any(not u.prompt.strip() for u in content.units):
+            continue
         for unit in content.units:
             if not content.text_presentable(unit.key) or (can_assess and not unit.answer_basis):
+                continue
+            selected = content.selection(unit.key)
+            keys = {u.key for u in selected}
+            if can_assess and not all(u.answer_basis for u in selected):
                 continue
             solution = next(
                 (
@@ -194,6 +244,15 @@ async def select_bank_units(
                 ),
                 None,
             )
+            if content.structured:
+                solution = (
+                    "\n".join(
+                        s.content
+                        for s in content.solutions
+                        if not s.unit_keys or set(s.unit_keys) <= keys
+                    )
+                    or None
+                )
             units.append(
                 BankSupplyUnit(
                     item_id=row.item_id,
@@ -202,8 +261,13 @@ async def select_bank_units(
                     title=content.title,
                     solution=solution,
                     statement=content.statement,
-                    prompt=unit.prompt,
-                    answer_basis=unit.answer_basis,
+                    card=content.card(unit.key) if content.structured else None,
+                    prompt="\n".join(u.prompt for u in selected),
+                    answer_basis="\n".join(
+                        " ".join(filter(None, [u.answer, u.answer_basis])) for u in selected
+                    )
+                    if all(u.answer_basis for u in selected)
+                    else None,
                     generated_from=row.generated_from,
                 )
             )

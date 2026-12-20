@@ -1,11 +1,12 @@
 # M1 API 与消息设计
 
-> **版本**：v0.7<br>
+> **版本**：v0.8<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：串联教材、题库、任务评价和复测合同，校准已接线回执、协议及生成物位置。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：更新分册导航和关联引用，区分当前设计与交付基线。<br>
+> **查阅路径**：[系统总册](System_Design.md) · [工程目录](README.md)。本册及 contracts/ 维护已有接口和消息。学生端拟议变更另查实施分册。 [学生交互接口](implementation/student_interaction/Student_Interaction_Contracts.md) · [数据库总册](Database_Design.md)。
 
 本册维护传输格式、入口目录和共同约束；分册逐项定义请求、响应与事件。模块文档维护业务处理、AI输入输出语义、提交和恢复规则；数据库分册维护物理字段。接口对象不直接等于数据库行。
 
@@ -108,7 +109,7 @@ HTTP错误响应与WebSocket error帧共用同一个error对象（code、message
 | 空间事件 | scope_event_seq升序，固定已提交上界；事件只追加，缺页以查询补齐 |
 | Evidence/概率修订 | 先固定发布快照或目标结果，再分页其引用集合；不能翻页时切到最新结论 |
 
-通用字段为cursor?:string、limit?:int；返回items及next_cursor:string|null。读取需保持同一依据时另返回read_token或upper_seq。无游标首次读取，游标携带已绑定筛选，调用者不得中途改筛选；修改后重新开始。每页条数、响应字节与超限行为引用[基础设施§4.5](Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)，候选数值仍待审，不在本册批准新数值。
+通用字段为cursor?:string、limit?:int；返回items及next_cursor:string|null。读取需保持同一依据时另返回read_token或upper_seq。无游标首次读取，游标携带已绑定筛选，调用者不得中途改筛选；修改后重新开始。每页条数、响应字节与超限行为引用[基础设施§4.5](architecture/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)，候选数值仍待审，不在本册批准新数值。
 
 具有HTTP和WS两种承载的同一动作，使用相同业务输入限额；HTTP通用正文上限不扩大聊天容量。共同计量与拒绝规则见[运行协议](contracts/Runtime_Protocols.md#动作与授权视图)，数值仅引用基础设施H02／S03。
 
@@ -172,3 +173,4 @@ HTTP 机器合同由 Pydantic 请求和响应 DTO 以及 FastAPI 路由导出。
 | v0.5 | 2026-11-15 | 补齐事件正文、记录映射、状态或读取边界；容量及保留候选仍待确认。仅文档修订，见MVP决定登记§98。 |
 | v0.6 | 2026-11-16 | 统一错误、只读收据和生成类型客户端的实际接线 |
 | v0.7 | 2026-12-11 | 串联教材、题库、任务评价和复测合同，校准已接线回执、协议及生成物位置。 |
+| v0.8 | 2026-12-20 | 更新分册导航和关联引用，区分当前设计与交付基线。 |

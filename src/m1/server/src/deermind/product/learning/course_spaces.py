@@ -13,7 +13,9 @@ from deermind.foundation.system.events.store import lock_scope_sequence
 from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.learning import course_facts as facts
+from deermind.product.learning.book_chapters import published
 from deermind.product.learning.course_checks import CourseChecks
+from deermind.product.learning.knowledge_progress import invalid_claims, summarize
 from deermind.product.materials.assistant_facts import PROPOSED
 from deermind.product.materials.receiving import cursor_position
 from deermind.product.persistence.receipts import (
@@ -43,7 +45,7 @@ from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-type ReadGoal = Callable[[AsyncConnection, UUID, UUID], Awaitable[GoalEvaluation | None]]
+type ReadGoal = Callable[[AsyncConnection, UUID, UUID, datetime], Awaitable[GoalEvaluation | None]]
 type ReadProgress = Callable[
     [AsyncConnection, UUID], Awaitable[Literal["pending", "failed"] | None]
 ]
@@ -90,7 +92,23 @@ class CourseSpaces:
             self.authorize(account, space)
             adoption = await self.adoption(db, space.current_adoption_ref)
             adopted = await self.adopted(db, adoption)
-            result = await self.read_goal(db, space_id, adoption.target_basis_ref)
+            snapshot = adopted.snapshot
+            entries = []
+            if snapshot.extraction_id and any(i.task_ref for i in snapshot.items):
+                try:
+                    model = await published(db, space.textbook_id, snapshot.extraction_id)
+                    entries = model.entries
+                except RequestError as error:
+                    if error.status not in (404, 409):
+                        raise
+            calculated_at = datetime.now(UTC)
+            result = await self.read_goal(db, space_id, adoption.target_basis_ref, calculated_at)
+            if result and (
+                result.scope_id != space_id
+                or result.target_basis_ref != adoption.target_basis_ref
+                or not result.current_state_applied
+            ):
+                result = None
             processing = await self.read_progress(db, space_id)
             domain = await db.scalar(
                 text("SELECT domain_id FROM product.textbook WHERE textbook_id=:book"),
@@ -99,6 +117,11 @@ class CourseSpaces:
         if not isinstance(domain, UUID):
             # 已采用教材缺少领域引用，数据不一致。
             raise RuntimeError("Applied textbook has no domain reference")
+        invalid = await invalid_claims(snapshot.items, domain, self.checks.targets.claims)
+        invalid.update(gap.item_id for gap in snapshot.evaluation_gaps)
+        groups, composite, incomplete = summarize(
+            snapshot.items, entries, result.result.items if result else None, invalid, processing
+        )
         # 同一方面自上次有效作答以来只创建一轮复测。重连和并行打开会使用同一请求号。
         names = {item.item_id: item.title for item in adopted.snapshot.items}
         due = (
@@ -107,7 +130,10 @@ class CourseSpaces:
                     (aspect, item)
                     for item in result.result.items
                     for aspect in item.aspects
-                    if aspect.retest_due and aspect.last_observed_at and item.item_id in names
+                    if aspect.retest_due
+                    and aspect.last_observed_at
+                    and item.item_id in names
+                    and item.item_id not in incomplete
                 ),
                 key=lambda pair: (
                     pair[0].last_observed_at.isoformat() if pair[0].last_observed_at else "",
@@ -135,6 +161,11 @@ class CourseSpaces:
             target_basis_ref=adopted.target_basis_ref,
             target_title=adopted.snapshot.target_title,
             domain_id=domain,
+            extraction_id=snapshot.extraction_id,
+            calculated_at=calculated_at,
+            knowledge_groups=groups,
+            composite_item_ids=composite,
+            incomplete_item_ids=incomplete,
             pending=result is None,
             current=result,
             evaluation_processing=processing,
@@ -165,6 +196,7 @@ class CourseSpaces:
         *,
         filters: EventFilter | None = None,
         descending: bool = False,
+        offset: int | None = None,
     ) -> dict[str, JsonValue]:
         """按已授权空间和范围读取事件元数据，支持传回首屏上界续页。"""
         async with self.engine.connect() as db:
@@ -175,6 +207,7 @@ class CourseSpaces:
                 scope,
                 filters=filters or EventFilter(event_types=event_types),
                 descending=descending,
+                offset=offset,
                 after_seq=after,
                 upper_seq=upper,
                 limit=limit,

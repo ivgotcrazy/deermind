@@ -1,11 +1,11 @@
 # M1 Product API
 
-> **版本**：v0.19<br>
+> **版本**：v0.20<br>
 > **状态**：设计合同；已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：对齐教材审核、目标整选 Task、当前掌握度、复测建议及空间教材读取。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步 M1 目录调整后的文档引用。<br>
 
 本册沿用 P 编号定位合同。现行课程在 `/api/m1/course-catalog` 管理，按领域创建课程，在课下导入一本教材。[教材版本](#material-editions)处理内容树、领域模型及核对。P14—P16 的独立待入库和章节方法关联适用于早期数据，当前目标采用 P17 的整项任务。
 
@@ -29,7 +29,7 @@
 | SpaceRow | space_id:ID、student_id:ID、student_name:string、student_login:string或null、last_studied_at:Timestamp或null、textbook_id:ID、textbook_title:string、target_id:ID、target_title:string、target_revision:int、application_ref:Ref、application_version:int、created_at:Timestamp | 仅本人或获授权管理员；列表不推算掌握率 |
 | AdoptionView | adoption_ref:Ref、application_ref:Ref、application_version:int、target_basis_ref:Ref、snapshot:CourseSnapshot | 固定采用内容及目标修订 |
 
-表中的content及候选结构直接引用[Product§3.4](../Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)，GoalItem引用[§4.2.1](../Product_Application_Design.md#421-目标条目)。列表行不返回文件系统路径、秘密或整本解析正文。
+表中的content及候选结构直接引用[Product§3.4](../modules/Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)，GoalItem引用[§4.2.1](../modules/Product_Application_Design.md#421-目标条目)。列表行不返回文件系统路径、秘密或整本解析正文。
 
 ### 嵌套查询类型
 
@@ -53,7 +53,7 @@
 <a id="p01"></a>
 ## P01 登录
 
-`POST /auth/sign-in` → `product.sign_in`。权限：匿名同源；固定角色取账号记录。处理规则：[Product处理规则](../Product_Application_Design.md#23-productsign_in登录原账号)。
+`POST /auth/sign-in` → `product.sign_in`。权限：匿名同源；固定角色取账号记录。处理规则：[Product处理规则](../modules/Product_Application_Design.md#23-productsign_in登录原账号)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -87,7 +87,7 @@
 <a id="p02"></a>
 ## P02 当前会话
 
-`GET /auth/session` → `product.sign_in/session`。权限：当前Cookie；不要求X-Expected-Session。处理规则：[Product处理规则](../Product_Application_Design.md#27-认证端口与请求保护)。
+`GET /auth/session` → `product.sign_in/session`。权限：当前Cookie；不要求X-Expected-Session。处理规则：[Product处理规则](../modules/Product_Application_Design.md#27-认证端口与请求保护)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -113,7 +113,7 @@
 <a id="p03"></a>
 ## P03 退出
 
-`POST /auth/sign-out` → `product.sign_in/sign_out`。权限：当前会话与CSRF；已无有效会话时幂等清Cookie。处理规则：[Product处理规则](../Product_Application_Design.md#26-退出重置与初始化)。
+`POST /auth/sign-out` → `product.sign_in/sign_out`。权限：当前会话与CSRF；已无有效会话时幂等清Cookie。处理规则：[Product处理规则](../modules/Product_Application_Design.md#26-退出重置与初始化)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -136,7 +136,7 @@
 <a id="p04"></a>
 ## P04 创建教材导入
 
-`POST /material-imports` → `product.receive_material/new_import`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#31-productreceive_material接收整批或补充材料)。
+`POST /material-imports` → `product.receive_material/new_import`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#31-productreceive_material接收整批或补充材料)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -196,7 +196,7 @@
 <a id="p05"></a>
 ## P05 补充原件
 
-`POST /material-imports/{id}/files` → `product.receive_material/append_files`。权限：管理员，id为现有导入。处理规则：[Product处理规则](../Product_Application_Design.md#31-productreceive_material接收整批或补充材料)。
+`POST /material-imports/{id}/files` → `product.receive_material/append_files`。权限：管理员，id为现有导入。处理规则：[Product处理规则](../modules/Product_Application_Design.md#31-productreceive_material接收整批或补充材料)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -243,7 +243,7 @@
 <a id="p06"></a>
 ## P06 教材基本信息
 
-`PATCH /textbooks/{id}/metadata` → `product.save_material_metadata`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#32-productsave_material_metadata补录教材基本信息)。
+`PATCH /textbooks/{id}/metadata` → `product.save_material_metadata`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#32-productsave_material_metadata补录教材基本信息)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -278,7 +278,7 @@
 <a id="p07"></a>
 ## P07 删除未完成导入
 
-`POST /material-imports/{id}/delete` → `product.delete_material_import`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#33-productdelete_material_import删除未完成导入)。
+`POST /material-imports/{id}/delete` → `product.delete_material_import`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#33-productdelete_material_import删除未完成导入)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -316,7 +316,7 @@
 <a id="p08"></a>
 ## P08 教材列表与导入详情
 
-`GET /textbooks；GET /textbooks/{id}` → `product.query_product_view`。权限：管理员；补齐已有教材管理查询投影。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+`GET /textbooks；GET /textbooks/{id}` → `product.query_product_view`。权限：管理员；补齐已有教材管理查询投影。处理规则：[Product处理规则](../modules/Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -353,7 +353,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p09"></a>
 ## P09 教材助手输入
 
-`POST /material-imports/{id}/messages` → `product.converse_material_assistant`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)。
+`POST /material-imports/{id}/messages` → `product.converse_material_assistant`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -391,7 +391,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p10"></a>
 ## P10 教材聊天历史
 
-`GET /material-imports/{id}/messages` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#38-http与客户端交接)。
+`GET /material-imports/{id}/messages` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#38-http与客户端交接)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -428,7 +428,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p11"></a>
 ## P11 解析内容
 
-`GET /material-imports/{id}/contents` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#38-http与客户端交接)。
+`GET /material-imports/{id}/contents` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#38-http与客户端交接)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -460,7 +460,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p12"></a>
 ## P12 候选核对
 
-`GET /material-imports/{id}/candidate-batches/{batch_id}` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。
+`GET /material-imports/{id}/candidate-batches/{batch_id}` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -483,7 +483,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p13"></a>
 ## P13 采用或不采用候选
 
-`POST /material-imports/{id}/candidate-batches/{batch_id}/decision` → `product.decide_material_candidate`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。
+`POST /material-imports/{id}/candidate-batches/{batch_id}/decision` → `product.decide_material_candidate`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -526,7 +526,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p14"></a>
 ## P14 提交待入库
 
-`POST /material-imports/{id}/intake-submissions` → `product.submit_domain_intake`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。
+`POST /material-imports/{id}/intake-submissions` → `product.submit_domain_intake`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -567,7 +567,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p15"></a>
 ## P15 待入库提交状态
 
-`GET /material-imports/{id}/intake-submissions/{submission_id}` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。
+`GET /material-imports/{id}/intake-submissions/{submission_id}` → `product.query_product_view`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -597,7 +597,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p16"></a>
 ## P16 章节关联（早期方法模型）
 
-`POST /textbooks/{id}/chapters/{chapter_id}/associations` → `product.save_chapter_association`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#41-productsave_chapter_association添加编辑或取消章节关联)。
+`POST /textbooks/{id}/chapters/{chapter_id}/associations` → `product.save_chapter_association`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#41-productsave_chapter_association添加编辑或取消章节关联)。
 
 同路径的GET返回当前有效关联，支持cursor、limit。每行包含association_ref、task_ref、method_refs和active。写入按教材范围经R04补读。
 
@@ -650,7 +650,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 
 管理员读取 `GET /activity-guides` 获取可查看的版本。返回行的 `is_default` 标识本类活动的系统默认版本。创建目标时预选这些版本，保存目标仍提交原 `ActivityGuide` 字段；`is_default` 仅用于读取目录。
 
-`POST /learning-targets` → `product.save_learning_target`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#42-productsave_learning_target维护目标定义)。
+`POST /learning-targets` → `product.save_learning_target`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#42-productsave_learning_target维护目标定义)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -709,7 +709,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 <a id="p18"></a>
 ## P18 目标列表与详情
 
-`GET /learning-targets`、`GET /learning-targets/{target_id}` → `product.query_product_view`。权限：管理员；列表为既有查询补齐。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+`GET /learning-targets`、`GET /learning-targets/{target_id}` → `product.query_product_view`。权限：管理员；列表为既有查询补齐。处理规则：[Product处理规则](../modules/Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -746,7 +746,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 
 学习目标的“检查与发布”先检查当前修订，检查成功后才可执行 P20。
 
-`POST /course-applications/checks` → `product.apply_course/check`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
+`POST /course-applications/checks` → `product.apply_course/check`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -802,7 +802,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 
 对应管理员的“发布学习目标”。发布成功后该目标只读，已有空间继续采用创建时固定的快照。
 
-`POST /course-applications/confirmations` → `product.apply_course/confirm`。权限：管理员。处理规则：[Product处理规则](../Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
+`POST /course-applications/confirmations` → `product.apply_course/confirm`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#43-productapply_course检查并应用教材与目标组合)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -842,7 +842,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 <a id="p21"></a>
 ## P21 可选教材目标组合
 
-`GET /course-options` → `product.query_product_view`。权限：学生，已满足使用条件。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+`GET /course-options` → `product.query_product_view`。权限：学生，已满足使用条件。处理规则：[Product处理规则](../modules/Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -874,7 +874,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 <a id="p22"></a>
 ## P22 创建或进入空间
 
-`POST /learning-spaces/open` → `product.open_learning_space`。权限：学生本人，满足使用条件。处理规则：[Product处理规则](../Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)。
+`POST /learning-spaces/open` → `product.open_learning_space`。权限：学生本人，满足使用条件。处理规则：[Product处理规则](../modules/Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -913,7 +913,7 @@ task_conditions.description 传空串，methods 为空、method_mode 为空。�
 <a id="p23"></a>
 ## P23 空间列表
 
-`GET /learning-spaces` → `product.query_product_view`。权限：学生只读本人；管理员可按学生筛选；补齐已有列表查询。处理规则：[Product处理规则](../Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
+`GET /learning-spaces` → `product.query_product_view`。权限：学生只读本人；管理员可按学生筛选；补齐已有列表查询。处理规则：[Product处理规则](../modules/Product_Application_Design.md#52-productquery_product_view按权限读取业务视图)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -978,7 +978,7 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 <a id="p26"></a>
 ## P26 Product收据内部投影
 
-本节不是HTTP接口。公共运行通过`product.query_product_view`取得原请求的收据；浏览器只调用[公共收据R04](Runtime_Protocols.md#r04)。查找依据为原action、resource及request_id，加已验证的原请求人；所有者再次核对当前权限。业务处理规则见[模块合同](../Product_Application_Design.md#38-http与客户端交接)。
+本节不是HTTP接口。公共运行通过`product.query_product_view`取得原请求的收据；浏览器只调用[公共收据R04](Runtime_Protocols.md#r04)。查找依据为原action、resource及request_id，加已验证的原请求人；所有者再次核对当前权限。业务处理规则见[模块合同](../modules/Product_Application_Design.md#38-http与客户端交接)。
 
 所有者返回下列内部投影；底座按R04转换字段。无记录返回not_found，查询故障返回读取失败，不伪造空收据。
 
@@ -996,12 +996,12 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 
 | 入口 | 调用方 | 输入输出唯一合同 | 限制 |
 | --- | --- | --- | --- |
-| save_trial_account / recover_account | 受控部署命令或管理员已有后台处理 | [Product§2.1／2.4](../Product_Application_Design.md#21-productsave_trial_account初始化或维护试用账号) | 不新增自助注册、找回；密码不进入请求收据或普通事件 |
-| record_usage_confirmation | 管理员或学生本人意愿 | [Product§1.1／2.2](../Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认) | 学生不能代监护确认；返回服务端计算条件 |
-| authenticate_session / check_execution_subject | 公共运行 | [Product§2.7](../Product_Application_Design.md#27-认证端口与请求保护) | 后台不依赖浏览器会话仍有效；不返回密码摘要 |
-| read_adopted_content / read_intake_submission | Domain | [Product§3.6.1](../Product_Application_Design.md#361-教材来源读取与提交保护) | 固定候选、原页和父题绑定；故障不能返回空成功 |
+| save_trial_account / recover_account | 受控部署命令或管理员已有后台处理 | [Product§2.1／2.4](../modules/Product_Application_Design.md#21-productsave_trial_account初始化或维护试用账号) | 不新增自助注册、找回；密码不进入请求收据或普通事件 |
+| record_usage_confirmation | 管理员或学生本人意愿 | [Product§1.1／2.2](../modules/Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认) | 学生不能代监护确认；返回服务端计算条件 |
+| authenticate_session / check_execution_subject | 公共运行 | [Product§2.7](../modules/Product_Application_Design.md#27-认证端口与请求保护) | 后台不依赖浏览器会话仍有效；不返回密码摘要 |
+| read_adopted_content / read_intake_submission | Domain | [Product§3.6.1](../modules/Product_Application_Design.md#361-教材来源读取与提交保护) | 固定候选、原页和父题绑定；故障不能返回空成功 |
 | guard_adopted_sources | Domain提交 | 同上 | 同库短事务锁来源；只写自己模块数据 |
-| read_space_adoption / read_application_basis / read_target_basis / guard_target_adoption | Evaluation | [Product§5.2.1](../Product_Application_Design.md#521-采用依据的公开读取) | 前三者按空间采用读取固定依据；guard_target_adoption只保护结果提交，不跨AI持锁 |
+| read_space_adoption / read_application_basis / read_target_basis / guard_target_adoption | Evaluation | [Product§5.2.1](../modules/Product_Application_Design.md#521-采用依据的公开读取) | 前三者按空间采用读取固定依据；guard_target_adoption只保护结果提交，不跨AI持锁 |
 
 路径和字段缺口在本稿补齐，限额及部署命令的安全接线继续沿认证/基础设施设计。不得以内部服务身份读取无关教材或任意学生空间。
 <a id="p27"></a>
@@ -1020,7 +1020,7 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 <a id="p28"></a>
 ## P28 必要使用确认
 
-`POST /usage-confirmations` → `product.record_usage_confirmation`。权限：学生仅本人student_assent；管理员按已核实材料登记；补齐既有普通处理入口。处理规则：[Product处理规则](../Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认)。
+`POST /usage-confirmations` → `product.record_usage_confirmation`。权限：学生仅本人student_assent；管理员按已核实材料登记；补齐既有普通处理入口。处理规则：[Product处理规则](../modules/Product_Application_Design.md#22-productrecord_usage_confirmation记录必要首次确认)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -1148,7 +1148,7 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 
 任务的 name、description、requirements 和 assessment_requirements 分别承载名称、描述、编号完成要求及评估要求。理解和迁移分别填入具体描述，未启用时显式为 null。兼容字段 completion_conditions 和 expected_output 不单列为新评估方面。版本内局部键与发布身份分开，旧返回类型中的 methods、item_links 不构成新模型的配题条件。具体判据见[评估标准](Evaluation_API.md#assessment-models)。
 
-运行字段及错误见[生成的 OpenAPI](../../../../../src/m1/contracts/generated/http/openapi.json)。原页、修正和发布实例见[专题设计](../../design/Material_Content_and_Learning_Map.md)。
+运行字段及错误见[生成的 OpenAPI](../../../../../src/m1/contracts/generated/http/openapi.json)。原页、修正和发布实例见[专题设计](../../design/model/Material_Content_and_Learning_Map.md)。
 
 ### 原件与删除
 
@@ -1177,3 +1177,4 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 | v0.17 | 2026-11-29 | 学生教材公开发布对象与模型定义的标识对应关系 |
 | v0.18 | 2026-11-30 | 增加活动目录的系统默认版本标记 |
 | v0.19 | 2026-12-11 | 对齐教材审核、目标整选 Task、当前掌握度、复测建议及空间教材读取。 |
+| v0.20 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |

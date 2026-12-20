@@ -6,6 +6,7 @@ from deermind.abstractions.delivery import Acceptance, EventNotice
 from deermind.abstractions.material_intake import DELETED, RECEIVED, REJECTED, REQUESTED
 from deermind.abstractions.task_supply import REQUESTED as SUPPLY_REQUESTED
 from deermind.bootstrap.executions import registry
+from deermind.bootstrap.retrieval import receive as receive_index
 from deermind.bootstrap.waits import policies
 from deermind.foundation.system.delivery.contracts import Subscription, SubscriptionRegistry
 from deermind.foundation.system.executions.contracts import Registry
@@ -37,6 +38,20 @@ def subscriptions(
     shared = entries or registry()
     scope = frozenset({"material_import"})
     items = [
+        Subscription(
+            "retrieval_textbook",
+            "1",
+            frozenset({"MaterialEditionSaved"}),
+            frozenset({"textbook"}),
+            receive_index,
+        ),
+        Subscription(
+            "retrieval_bank",
+            "1",
+            frozenset({"CourseItemBankChanged"}),
+            frozenset({"course"}),
+            receive_index,
+        ),
         Subscription(
             "evaluation_submission",
             "1",

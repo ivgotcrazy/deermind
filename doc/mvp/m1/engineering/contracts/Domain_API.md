@@ -1,11 +1,11 @@
 # M1 Domain API
 
-> **版本**：v0.15<br>
+> **版本**：v0.16<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：记录课程题库的核验、待核验修订与运行时选题，标出旧配题命令的限制。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步 M1 目录调整后的文档引用。<br>
 
 <a id="course-bank"></a>
 ## 课程题库
@@ -29,7 +29,7 @@
 
 **写入和恢复。** 每次命令须有 request_id、change_note。成功返回 BankReceipt 的 request_ref 和 result。重复请求沿[公共收据 R04](Runtime_Protocols.md#r04)按课程补读。请求号冲突或目录修订过期返回 409。缺少材料或判定依据返回 422。共享 DTO 保留 link、unlink、links、at_risk_tasks 以读取旧记录，提交静态关联命令返回 422 `runtime_task_selection`。
 
-共同类型与回执见[总册](../API_and_Message_Design.md)。接口只接受已授权领域及精确对象引用；所有定义/内容结构以[Domain§1](../Domain_Space_Design.md#1-领域对象身份与关系)为唯一来源。API不直接接收数据库行或模型任意生成的ID。
+共同类型与回执见[总册](../API_and_Message_Design.md)。接口只接受已授权领域及精确对象引用；所有定义/内容结构以[Domain§1](../modules/Domain_Space_Design.md#1-领域对象身份与关系)为唯一来源。API不直接接收数据库行或模型任意生成的ID。
 
 来源通则：业务ID及查询响应维持现有形状，来源字段source_event_id:ID指向生成该对象的事实；正文片段返回EventPartRef。正文读取来自事件及固定附件，业务表只是投影。内部适配器负责本业务用途和范围，不从私有表提供独立原文；写请求仍走原业务入口，客户端不能指定事件内容或source_event_id。
 
@@ -49,7 +49,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d01"></a>
 ## D01 领域列表
 
-`GET /domains` → `domain.query_content`。权限：管理员及已获领域读取授权的使用者。处理规则：[Domain处理规则](../Domain_Space_Design.md#61-domainquery_content)。
+`GET /domains` → `domain.query_content`。权限：管理员及已获领域读取授权的使用者。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#61-domainquery_content)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -74,7 +74,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d02"></a>
 ## D02 保存领域定义
 
-`POST /domain-definitions` → `domain.save_definition`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#21-domainsave_definition)。
+`POST /domain-definitions` → `domain.save_definition`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#21-domainsave_definition)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -100,11 +100,11 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 
 课程知识任务可以直接引用 KC。前置任务写在任务级，发布时按固定版本校验。D02 保留独立定义命令和软删除，课程模型编辑见[教材版本](Product_API.md#material-editions)。
 
-当前接受领域新建及知识成分新建、修订、软删除。名称和变更说明须非空。领域说明和覆盖范围可选。知识成分的 `definition`、`applicability` 必填，`examples`、`non_examples` 可选。正文采用 [RichContent](../Domain_Space_Design.md#14-文字公式图表的统一内容结构) 的 `definition` 用途，直接维护入口的 `source_refs` 为空。非法正文返回 400，`issues[].path` 标出对应字段或内容块。
+当前接受领域新建及知识成分新建、修订、软删除。名称和变更说明须非空。领域说明和覆盖范围可选。知识成分的 `definition`、`applicability` 必填，`examples`、`non_examples` 可选。正文采用 [RichContent](../modules/Domain_Space_Design.md#14-文字公式图表的统一内容结构) 的 `definition` 用途，直接维护入口的 `source_refs` 为空。非法正文返回 400，`issues[].path` 标出对应字段或内容块。
 
 新建知识成分携带 `domain_id`。修订与软删除由 `object_ref` 找到其所属领域，且 `object_ref.version`、`expected_version`、当前版本须相同。软删除省略 `definition`，提交的版本保留上一版正文并标记删除。
 
-`object_kind=task` 沿用成员新建、修订和软删除的请求及版本规则。Task 载荷见 [Domain §1.2 与 §3.1](../Domain_Space_Design.md#31-可检查的任务定义)。变量和限制写在内容正文，保存时校验正文结构。未填正文为 `null`，缺项在 `gaps` 返回。
+`object_kind=task` 沿用成员新建、修订和软删除的请求及版本规则。Task 载荷见 [Domain §1.2 与 §3.1](../modules/Domain_Space_Design.md#31-可检查的任务定义)。变量和限制写在内容正文，保存时校验正文结构。未填正文为 `null`，缺项在 `gaps` 返回。
 
 兼容入口 E02-05 接受独立定义的 `object_kind=solution`，原请求可沿收据补读。课程领域模型使用任务级评估要求，题目解法由课程题库管理。非法引用或依赖循环返回带字段位置的错误。
 
@@ -131,7 +131,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d03"></a>
 ## D03 领域对象列表
 
-`GET /domains/{domain_id}/objects` → `domain.query_content`。权限：管理员/获授权内容选择入口。处理规则：[Domain处理规则](../Domain_Space_Design.md#61-domainquery_content)。
+`GET /domains/{domain_id}/objects` → `domain.query_content`。权限：管理员/获授权内容选择入口。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#61-domainquery_content)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -175,7 +175,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d04"></a>
 ## D04 领域对象详情
 
-`GET /domains/{domain_id}/objects/{object_id}` → `domain.query_content`。权限：按内容用途授权；学生只能题面视图。处理规则：[Domain处理规则](../Domain_Space_Design.md#61-domainquery_content)。
+`GET /domains/{domain_id}/objects/{object_id}` → `domain.query_content`。权限：按内容用途授权；学生只能题面视图。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#61-domainquery_content)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -210,7 +210,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d05"></a>
 ## D05 任务依赖与历史方法查询
 
-`GET /domains/{domain_id}/dependencies` → `domain.query_dependencies`。权限：管理员/有界内部取材。处理规则：[Domain处理规则](../Domain_Space_Design.md#42-domainquery_dependencies)。
+`GET /domains/{domain_id}/dependencies` → `domain.query_dependencies`。权限：管理员/有界内部取材。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#42-domainquery_dependencies)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -250,7 +250,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d06"></a>
 ## D06 待入库列表
 
-`GET /domains/{domain_id}/intake-items` → `domain.query_content`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#61-domainquery_content)。
+`GET /domains/{domain_id}/intake-items` → `domain.query_content`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#61-domainquery_content)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -285,7 +285,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d07"></a>
 ## D07 待入库详情
 
-`GET /domains/{domain_id}/intake-items/{item_id}` → `domain.query_content`。权限：管理员/已授权教材调用者。处理规则：[Domain处理规则](../Domain_Space_Design.md#23-domainprocess_intake)。
+`GET /domains/{domain_id}/intake-items/{item_id}` → `domain.query_content`。权限：管理员/已授权教材调用者。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#23-domainprocess_intake)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -308,7 +308,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d08"></a>
 ## D08 处理待入库项
 
-`POST /domains/{domain_id}/intake-items/{item_id}/actions` → `domain.process_intake`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#23-domainprocess_intake)。
+`POST /domains/{domain_id}/intake-items/{item_id}/actions` → `domain.process_intake`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#23-domainprocess_intake)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -363,7 +363,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d09"></a>
 ## D09 保存题目实例
 
-`POST /domains/{domain_id}/instances` → `domain.save_instance`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#51-domainsave_instance)。
+`POST /domains/{domain_id}/instances` → `domain.save_instance`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#51-domainsave_instance)。
 
 同路径GET列出现行题目。`GET /domains/{domain_id}/instances/{item_id}?version=n`回读精确版本；省略版本读取当前未移除实例。题面与题内参考由同一题目版本承载。
 
@@ -410,7 +410,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d10"></a>
 ## D10 确认KC检验路径
 
-`POST /domains/{domain_id}/kc-test-paths` → `domain.confirm_kc_path`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#43-kc直接检验路径的准备与确认)。
+`POST /domains/{domain_id}/kc-test-paths` → `domain.confirm_kc_path`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#43-kc直接检验路径的准备与确认)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -466,7 +466,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d11"></a>
 ## D11 提取定义候选
 
-`POST /domains/{domain_id}/definition-candidates` → `domain.extract_template`。权限：管理员。处理规则：[Domain处理规则](../Domain_Space_Design.md#32-domainextract_template)。
+`POST /domains/{domain_id}/definition-candidates` → `domain.extract_template`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#32-domainextract_template)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -517,7 +517,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d12"></a>
 ## D12 读取产物
 
-`GET /domains/{domain_id}/artifacts/{artifact_id}` → `domain.query_content`。权限：按来源授权的管理员或内部调用。处理规则：[Domain处理规则](../Domain_Space_Design.md#66-http请求响应与分页)。
+`GET /domains/{domain_id}/artifacts/{artifact_id}` → `domain.query_content`。权限：按来源授权的管理员或内部调用。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#66-http请求响应与分页)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -540,7 +540,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d13"></a>
 ## D13 Domain收据内部投影
 
-本节不是HTTP接口。公共运行通过`domain.query_content`取得原请求的收据；浏览器只调用[公共收据R04](Runtime_Protocols.md#r04)。查找依据为原action、resource及request_id，加已验证的原请求人；所有者再次核对当前权限。业务处理规则见[模块合同](../Domain_Space_Design.md#64-请求与待办状态)。
+本节不是HTTP接口。公共运行通过`domain.query_content`取得原请求的收据；浏览器只调用[公共收据R04](Runtime_Protocols.md#r04)。查找依据为原action、resource及request_id，加已验证的原请求人；所有者再次核对当前权限。业务处理规则见[模块合同](../modules/Domain_Space_Design.md#64-请求与待办状态)。
 
 `domain.save_definition` 的领域、知识成分、任务及方法维护以原管理员账号作为 R04 查找范围。已提交返回 D02 原结果，即使随后已有新版本或对象已移除。缺项按收据所指的固定版本读取。当前会话仍须具备管理员权限。
 
@@ -558,11 +558,11 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 
 | 端口 | 调用方 | 唯一合同位置 |
 | --- | --- | --- |
-| query_content / query_dependencies | Product、Interaction、Evaluation及授权管理查询 | [Domain§6.1](../Domain_Space_Design.md#61-domainquery_content)、[§4.2](../Domain_Space_Design.md#42-domainquery_dependencies) |
-| guard_references | Product保存/应用、Evaluation定义保存 | [Domain§6.7](../Domain_Space_Design.md#67-模块端口与消息交接) |
-| read_intake_result | Product | [Domain§6.7](../Domain_Space_Design.md#67-模块端口与消息交接) |
+| query_content / query_dependencies | Product、Interaction、Evaluation及授权管理查询 | [Domain§6.1](../modules/Domain_Space_Design.md#61-domainquery_content)、[§4.2](../modules/Domain_Space_Design.md#42-domainquery_dependencies) |
+| guard_references | Product保存/应用、Evaluation定义保存 | [Domain§6.7](../modules/Domain_Space_Design.md#67-模块端口与消息交接) |
+| read_intake_result | Product | [Domain§6.7](../modules/Domain_Space_Design.md#67-模块端口与消息交接) |
 
-以上字段及来源锁规则见[Domain§6.7](../Domain_Space_Design.md#67-模块端口与消息交接)。供题、归类和提取按原Operation合同执行；HTTP不能直接伪造供题完成事件。task_supply、intake_receipt结果载荷分别沿[§5.2](../Domain_Space_Design.md#52-domainsupply_task)、[§2.2](../Domain_Space_Design.md#22-domainreceive_intake)，正式事件保存完整正文及来源，NATS只传事件通知。
+以上字段及来源锁规则见[Domain§6.7](../modules/Domain_Space_Design.md#67-模块端口与消息交接)。供题、归类和提取按原Operation合同执行；HTTP不能直接伪造供题完成事件。task_supply、intake_receipt结果载荷分别沿[§5.2](../modules/Domain_Space_Design.md#52-domainsupply_task)、[§2.2](../modules/Domain_Space_Design.md#22-domainreceive_intake)，正式事件保存完整正文及来源，NATS只传事件通知。
 
 ## 入库结果样例
 
@@ -621,3 +621,4 @@ ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象
 | v0.13 | 2026-11-28 | 明确教材模型知识读取与独立维护边界 |
 | v0.14 | 2026-12-03 | 课程题库合同 |
 | v0.15 | 2026-12-11 | 记录课程题库的核验、待核验修订与运行时选题，标出旧配题命令的限制。 |
+| v0.16 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |

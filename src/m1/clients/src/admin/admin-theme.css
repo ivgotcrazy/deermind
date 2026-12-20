@@ -3,21 +3,21 @@
   font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --el-font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --admin-topbar-height: 60px;
-  --el-color-primary: #205bb4;
-  --el-text-color-primary: #172331;
-  --el-text-color-regular: #344359;
-  --el-text-color-secondary: #4d5b6d;
-  --el-border-color: #d8dee7;
-  --el-border-color-light: #e6eaf0;
-  --el-fill-color-light: #eff2f6;
-  --admin-selected: #e8f1ff;
+  --el-color-primary: #2954da;
+  --el-text-color-primary: #17243b;
+  --el-text-color-regular: #344663;
+  --el-text-color-secondary: #63728c;
+  --el-border-color: #d7dfed;
+  --el-border-color-light: #e3e9f3;
+  --el-fill-color-light: #f6f8fc;
+  --admin-selected: #edf3ff;
   --admin-success-bg: #e1f1e7;
   --admin-success-text: #24593b;
-  --el-border-radius-base: 4px;
+  --el-border-radius-base: 7px;
   --color-accent: var(--el-color-primary);
   --color-line: var(--el-border-color);
   --color-muted: var(--el-text-color-secondary);
-  background: #f3f5f8;
+  background: #f5f7fb;
   color: var(--el-text-color-primary);
 }
 
@@ -28,87 +28,151 @@
 
 .admin-frame {
   display: grid;
-  grid-template-columns: 225px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: var(--admin-topbar-height) minmax(0, 1fr);
   min-height: 100dvh;
 }
-
 .admin-topbar {
   position: sticky;
-  z-index: 3;
   top: 0;
-  grid-column: 1 / -1;
+  z-index: 12;
   display: flex;
   align-items: center;
-  gap: 2.375rem;
-  padding-inline: 26px clamp(26px, 4.65vw, 67px);
-  border-bottom: 1px solid var(--el-border-color);
+  gap: 16px;
+  padding-inline: clamp(14px, 2.25vw, 32px);
+  border-bottom: 1px solid var(--el-border-color-light);
   background: white;
-  font-size: 0.875rem;
-  line-height: 1.25;
+  font-size: 13px;
   color: var(--el-text-color-secondary);
 }
-
-.admin-topbar > strong {
-  color: var(--el-text-color-primary);
-  font-size: 1.25rem;
-  font-weight: 700;
+#admin-path {
+  overflow: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  border-left: 1px solid var(--el-border-color);
+  padding-left: 16px;
 }
-
+#admin-path:has(nav) > span {
+  display: none;
+}
+#admin-path .admin-crumb {
+  margin: 0;
+}
+#course-path {
+  display: contents;
+}
 .admin-topbar > .el-dropdown {
   margin-inline-start: auto;
 }
-
 .admin-topbar .el-button {
-  padding-inline: 4px;
+  padding: 5px;
 }
-
 .admin-sidebar {
-  padding: 26px 11px 24px 12px;
+  position: sticky;
+  top: 0;
+  grid-row: 1/3;
+  grid-column: 1;
+  height: 100dvh;
+  overflow: auto;
+  padding: 0 14px 24px;
   background: white;
-  border-right: 1px solid var(--el-border-color);
+  border-right: 1px solid var(--el-border-color-light);
 }
-
+.deer-brand,
+.course-card,
+.admin-nav-group .el-button > span,
+.admin-topbar .el-button > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.deer-brand {
+  font-size: 21px;
+  letter-spacing: -0.7px;
+  height: 60px;
+  padding: 0 8px;
+}
+.course-card {
+  margin: 20px 0 24px;
+  padding: 14px 10px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  background: #f6f8fd;
+  border: 1px solid #edf1f8;
+  border-radius: 10px;
+}
+.course-card svg {
+  flex-shrink: 0;
+  color: var(--el-color-primary);
+}
+.admin-sidebar nav {
+  margin-top: 24px;
+}
+#course-nav:has(nav) {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
 .admin-nav-group {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
-
 .admin-nav-group p {
-  margin: 0 16px 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 0.75rem;
-  font-weight: 600;
+  margin: 4px 12px 6px;
+  font-size: 12px;
+  color: var(--color-muted);
 }
-
-.admin-nav-group + .admin-nav-group::before {
-  margin: 31px 8px 21px;
-  border-top: 1px solid var(--el-border-color);
-  content: '';
+.admin-nav-group + .admin-nav-group {
+  margin-top: 20px;
 }
-
-.admin-nav-group .el-button {
+.admin-sidebar .admin-nav-group .el-button {
   justify-content: flex-start;
-  width: 100%;
-  height: 42px;
   margin: 0;
-  padding-inline: 14px;
-  color: var(--el-text-color-primary);
-  border-inline-start: 3px solid transparent;
+  padding: 0 14px;
+  height: 42px;
+  font-weight: 500;
 }
-
+.admin-nav-group .el-button[aria-pressed='true'],
 .admin-nav-group .el-button[aria-current='page'] {
   color: var(--el-color-primary);
   background: var(--admin-selected);
-  border-inline-start-color: var(--el-color-primary);
+  font-weight: 600;
 }
-
 .admin-main {
   min-width: 0;
   max-width: none;
-  padding: 28px clamp(20px, 4.65vw, 67px) 48px 30px;
+  padding: 24px clamp(14px, 2.25vw, 32px);
 }
-
+.admin-frame.nav-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nav-closed .admin-sidebar {
+  display: none;
+}
+@media (max-width: 900px) {
+  .admin-frame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-sidebar {
+    display: none;
+  }
+  .nav-open .admin-sidebar {
+    display: block;
+    position: fixed;
+    width: min(260px, 82vw);
+    z-index: 25;
+    left: 0;
+  }
+  .admin-frame .nav-mask,
+  .admin-frame .nav-mask:hover {
+    width: 100%;
+    height: 100%;
+    position: fixed;
+    inset: 0;
+    background: #14274b55;
+    border: none;
+    z-index: 24;
+  }
+}
 .admin-page-title {
   margin: 0;
   font-size: 30px;
@@ -199,15 +263,54 @@
   align-items: center;
   gap: 6px 16px;
 }
-.admin-sidebar .admin-nav-group .el-button {
-  font-weight: 500;
-}
-@media (max-width: 64rem) {
-  .admin-frame {
-    grid-template-columns: 170px minmax(0, 1fr);
-  }
 
-  .admin-main {
-    padding-inline: 20px;
+/* 进入课程后，课程入口取代所属模块的高亮，避免看起来选中了两页。 */
+.admin-sidebar:has(#course-nav nav) [aria-current='page']:not(:hover) {
+  background: transparent;
+  color: var(--el-text-color-regular);
+}
+
+.admin-main .admin-list-toolbar:first-child {
+  margin-top: 0;
+}
+.catalog-card {
+  border: 1px solid var(--el-border-color);
+  border-radius: 10px;
+  background: white;
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.catalog-info,
+.catalog-info > span {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.catalog-info {
+  margin-top: 8px;
+  column-gap: 24px;
+}
+.catalog-info > span + span {
+  border-left: 1px solid var(--color-line);
+  padding-left: 24px;
+}
+.catalog-info b {
+  font-weight: 400;
+  color: var(--el-text-color-regular);
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .catalog-card {
+    padding: 12px;
+  }
+  .catalog-info {
+    column-gap: 14px;
+  }
+  .catalog-info > span + span {
+    border: 0;
+    padding: 0;
   }
 }

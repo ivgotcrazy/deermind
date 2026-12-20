@@ -26,6 +26,7 @@ from deermind.spaces.domain.instances import chapter_methods
 from deermind.spaces.domain.intake import DomainIntake
 from deermind.spaces.domain.intake_processing import IntakeProcessing
 from deermind.spaces.domain.public import BookDomainService
+from deermind.spaces.evaluation.assessment_models import derive_and_publish
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 
@@ -43,6 +44,7 @@ def configure_materials(
         event_reader(engine, files),
         FactAttachments(engine, files),
         lambda reference, limit: files.open_verified(reference, max_bytes=limit),
+        derive_and_publish,
     )
     return materials, uploads
 

@@ -149,7 +149,7 @@ class UnitReviewFlowTests(IsolatedAsyncioTestCase):
                         description="算出份数",
                         expected_output="算式",
                         completion_conditions="结果正确",
-                        assessment_requirements=dict(understanding=None, transfer=None),
+                        assessment_requirements=dict(understanding=None, transfer_constraint=None),
                         insufficient_example="",
                         prerequisites=[],
                     )

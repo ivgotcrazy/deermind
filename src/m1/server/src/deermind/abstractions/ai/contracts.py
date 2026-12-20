@@ -11,6 +11,8 @@ from deermind.abstractions.executions import RunInput
 
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]
+HIGH_OUTPUT_TOKENS = 65_536
+HIGH_REQUEST_SECONDS = 1_200
 
 
 class Budget(FactModel):
@@ -20,7 +22,7 @@ class Budget(FactModel):
     max_tool_attempts: NonNegative
     max_repairs: Annotated[int, Field(ge=0, le=1)]
     max_input_tokens: Positive
-    max_output_tokens: Annotated[int, Field(gt=0, le=8192)]
+    max_output_tokens: Annotated[int, Field(gt=0, le=HIGH_OUTPUT_TOKENS)]
     max_total_tokens: Positive
     max_input_bytes: Positive
     max_result_bytes: Positive
@@ -45,7 +47,7 @@ class ModelProfile(FactModel):
     base_url: NonEmpty
     credential_ref: NonEmpty
     model: NonEmpty
-    thinking: Literal["disabled", "provider_default"]
+    thinking: Literal["disabled", "provider_default", "high"]
     temperature: Literal[0] | None
 
     @model_validator(mode="after")

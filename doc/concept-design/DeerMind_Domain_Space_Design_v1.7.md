@@ -147,7 +147,7 @@ M1 的分项 BKT、共享试用参数和全局0.90阈值不变。方法条件与
 
 本版替代旧版强制参数化、KC Task／复合 Task 结构角色、单核心 KC、Solution 递归调用及独立SolutionInstance管理。保留 Domain 隔离、Task→Solution→KC、Task Claim、多方法评价、证据来源与确定性更新的边界。
 
-M1 详细字段与实例见[内容与模型规格](../mvp/m1/design/Content_and_Model_Reference.md)，图文流程见[交互规格](../mvp/m1/design/Interaction_Design.md)，整体范围及验收见[变更清单](../mvp/m1/design/Domain_Model_Revision_Checklist.md)。旧版本和历史试验只供追溯，不作为本版新增实现的合同。
+M1 详细字段与实例见[内容与模型规格](../mvp/m1/design/Content_and_Model_Reference.md)，图文流程见[交互规格](../mvp/m1/design/interaction/Interaction_Design.md)，整体范围及验收见[变更清单](../mvp/archive/2026-12-20-m1-design/Domain_Model_Revision_Checklist.md)。旧版本和历史试验只供追溯，不作为本版新增实现的合同。
 
 ## 修订记录
 

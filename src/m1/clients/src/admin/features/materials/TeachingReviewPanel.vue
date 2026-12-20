@@ -7,6 +7,8 @@ import {
   coverageSources,
   forEditing,
   reviewTitle,
+  removalIssue,
+  knowledgeTasks,
   withoutTask,
   type Selection,
   type TaskSources,
@@ -43,6 +45,14 @@ const model = computed(() => {
 });
 const tasks = computed(
   () => model.value?.tasks.filter((t) => current.value?.task_keys?.includes(t.key)) ?? [],
+);
+// 联合核对项不可通过移除任一成员直接关闭，单项也须精确对应到当前任务。
+const owner = computed(() => tasks.value.find((t) => t.key === props.ownerKey));
+const removable = computed(
+  () => current.value.kind === 'model' && current.value.task_keys.length === 1 && owner.value,
+);
+const issue = computed(() =>
+  model.value && owner.value ? removalIssue(model.value, owner.value) : '',
 );
 // 只有未挂任务的教学缺口可以就地补建。已关联的合并争议仍从任务本身编辑。
 const supplement = computed(() => {
@@ -97,11 +107,11 @@ async function decide(decision: 'kept' | 'resolved' | 'reopen', remove = false) 
     const extra: Partial<BookTypes['EditionCommand']> = {
       review_key: r.key,
       decision,
-      reason: remove ? '已从草稿移出：' + tasks.value[0]?.name : reason.value.trim(),
+      reason: remove ? '已从草稿移出：' + owner.value?.name : reason.value.trim(),
     };
     if (remove) {
-      if (!model.value || tasks.value.length !== 1) throw Error('请先选择要调整的具体任务。');
-      extra.teaching = withoutTask(model.value, tasks.value[0]!);
+      if (!model.value || !removable.value) throw Error('请先选择要调整的具体任务。');
+      extra.teaching = withoutTask(model.value, removable.value);
     }
     await props.save(extra);
     choice.value = undefined;
@@ -201,13 +211,22 @@ const bankLink = computed(() => {
       </div>
       <template v-else-if="draft && current.kind !== 'note'">
         <p v-if="current.reviewed_at" class="meta">已重新打开 · {{ current.reason }}</p>
-        <div v-if="choice === 'remove'" class="confirm">
-          <p>
-            确认从此版草稿移出「{{ tasks[0]?.name }}」{{
-              tasks[0]?.knowledge_key ? '及对应知识' : ''
-            }}？教材原文仍可查阅。
+        <div v-if="choice === 'remove' && removable && model" class="confirm">
+          <p v-if="issue" role="alert" class="error">{{ issue }}</p>
+          <p v-else>
+            仅移出「{{ removable.name }}」，教材原文仍可查阅。
+            <span v-if="removable.knowledge_key"
+              >原知识将保留
+              {{ knowledgeTasks(model, removable.knowledge_key).direct.length - 1 }}
+              项直接考查任务。</span
+            >
           </p>
-          <ElButton type="danger" :loading="saving" @click="decide('resolved', true)"
+          <ElButton
+            v-if="!issue"
+            type="danger"
+            :disabled="busy"
+            :loading="saving"
+            @click="decide('resolved', true)"
             >确认移出并完成核对</ElButton
           >
           <ElButton :disabled="saving" @click="choice = undefined">取消</ElButton>
@@ -244,7 +263,7 @@ const bankLink = computed(() => {
             <ElButton
               :disabled="saving || busy"
               @click="emit('supplement', 'composite', supplement)"
-              >补建应用任务</ElButton
+              >补建综合任务</ElButton
             >
           </div>
           <ElButton
@@ -259,12 +278,12 @@ const bankLink = computed(() => {
           >
           <ElButton :disabled="saving || busy" @click="start('keep')">保留现状…</ElButton>
           <ElButton
-            v-if="current.kind === 'model' && tasks.length === 1"
+            v-if="removable"
             link
             type="danger"
             :disabled="saving || busy"
             @click="start('remove')"
-            >{{ tasks[0]?.knowledge_key ? '移出这组知识和任务' : '移出这项任务' }}</ElButton
+            >移出这项任务</ElButton
           >
         </div>
       </template>

@@ -12,7 +12,7 @@ const bundle = await build({
   build: { write: false, lib: { entry, formats: ['es'] }, minify: false },
 });
 const { code } = bundle[0].output[0];
-const { coverageSources, formatEvidence, reviewTitle } = await import(
+const { approvalGaps, coverageSources, formatEvidence, reviewTitle } = await import(
   'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 );
 
@@ -61,3 +61,24 @@ assert.equal(
 );
 const formulas = '2n26，n26 × n6，n6=3，$n6$，\\(n26\\)，n26_1，a_n6';
 assert.equal(formatEvidence(formulas, labels), formulas);
+
+// 核验要一次指出各问的缺项，选配图和其他小问的解法均不能代替本问必需材料。
+const content = {
+  structured: true,
+  units: [
+    { key: 'a', prompt: '看图计算', requires_source_image: true },
+    { key: 'b', prompt: '解释理由', answer: '略', answer_basis: '说明依据' },
+  ],
+  pictures: [{ unit_key: 'a', usage: 'optional' }],
+  solutions: [{ unit_keys: ['a'], content: '按图列式' }],
+};
+assert.deepEqual(approvalGaps(content), [
+  '第 1 问缺少必要配图、参考答案、判定依据',
+  '第 2 问缺少参考解法',
+]);
+content.units[0].answer = '2';
+content.units[0].answer_basis = '列式正确';
+content.pictures = [{ usage: 'required' }];
+content.solutions[0].unit_keys = [];
+assert.deepEqual(approvalGaps(content), []);
+assert.deepEqual(approvalGaps({ ...content, missing_materials: ['需核对表格'] }), ['需核对表格']);

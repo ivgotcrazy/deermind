@@ -206,6 +206,7 @@ def rebuild_database() -> None:
         GRANT CONNECT ON DATABASE {DB} TO deermind_app;
     """,
     )
+    sql(DB, "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
     sql(DB, "REVOKE CREATE ON SCHEMA public FROM PUBLIC;")
 
 

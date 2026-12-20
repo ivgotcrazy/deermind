@@ -285,6 +285,9 @@ async def generated_items(
     result: list[BankItemContent] = []
     for row in rows:
         p = row.payload
+        if p.get("bank_content"):
+            result.append(BankItemContent.model_validate(p["bank_content"]))
+            continue
         result.append(
             generated_content(
                 UUID(p["item_id"]),

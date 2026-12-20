@@ -150,6 +150,20 @@ class TargetDefinitions:
             entries = [e for e in source.entries if e.task_ref == claim.definition.task_ref]
             if not entries or entries[0].assessment_requirements is None:
                 raise RequestError(409, "invalid_reference", "所选领域模型缺少该任务的评估要求。")
+            expected = entries[0].assessment_requirements
+            if (
+                any(
+                    entry.assessment_basis != "task_requirements"
+                    or entry.assessment_requirements != expected
+                    or entry.knowledge != entries[0].knowledge
+                    for entry in entries
+                )
+                or len(rules) != len(expected.assessed_aspects())
+                or {r.aspect_code for r in rules} != expected.assessed_aspects()
+            ):
+                raise RequestError(
+                    409, "invalid_reference", f"《{entries[0].name}》的任务定义或评估方面不一致。"
+                )
             chapters = {e.chapter_id: association(source.edition_id, e) for e in entries}
             if not chapters or (
                 draft.chapter_refs

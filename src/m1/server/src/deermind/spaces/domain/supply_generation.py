@@ -40,7 +40,7 @@ from deermind.spaces.domain.bank_queries import (
     previously_banked_statements,
     selected_bank_versions,
 )
-from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
+from deermind.spaces.domain.course_supply import freeze_question, question_snapshot, use_check_id
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
     GeneratedQuestions,
@@ -52,8 +52,7 @@ from deermind.spaces.domain.generated_tasks import (
 from deermind.spaces.domain.instance_facts import InstanceVersion, project_instance
 from deermind.spaces.domain.instances import instance_event, validate_instance
 from deermind.spaces.domain.item_bank import facts as bank_facts
-from deermind.spaces.domain.item_bank.candidates import generated_content
-from deermind.spaces.domain.public import SolutionRef, TaskInstance, TaskRef
+from deermind.spaces.domain.public import QuestionCard, SolutionRef, TaskInstance, TaskRef
 
 OPERATION = "domain.supply_task"
 WORKFLOW = OPERATION
@@ -81,7 +80,8 @@ class Basis(FactModel):
             return set()
         aspects = {aspect.path for aspect in self.requested.claim_aspects}
         if aspects == {"understanding"}:
-            return {"understanding"}
+            rows = understanding_rows(self.task_text)
+            return {str(row["id"]) for row in rows} if rows else {"understanding"}
         requirements = self.task_text.get("requirements")
         ids: set[str] = (
             {str(item["id"]) for item in requirements if isinstance(item, dict) and "id" in item}
@@ -108,22 +108,45 @@ class Basis(FactModel):
         return context
 
 
-def question_lines(statement: str, *, display: bool = False) -> dict[str, str]:
+def understanding_rows(task: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
+    profile = task.get("assessment_requirements")
+    spec = profile.get("understanding") if isinstance(profile, dict) else None
+    rows = spec.get("requirements") if isinstance(spec, dict) else None
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+def question_lines(
+    statement: str, card: QuestionCard | None = None, *, display: bool = False
+) -> dict[str, str]:
     """编号与该份学生题面绑定；增删文字后原编号不再有效。"""
-    stamp = sha256(statement.encode()).hexdigest()[:8]
+    body = canonical_json([statement, card.model_dump(mode="json")]) if card else statement
+    stamp = sha256(body.encode()).hexdigest()[:16]
     parts = [p.strip() for p in re.split(r"(?<=[。！？；])|[\r\n]+", statement) if p.strip()]
-    return {(f"L{n}" if display else f"L{n}-{stamp}"): part for n, part in enumerate(parts, 1)}
+    lines = {f"L{n}": part for n, part in enumerate(parts, 1)}
+    if card:
+        for i, pictures in enumerate([card.pictures, *(q.pictures for q in card.questions)]):
+            for j, _ in enumerate(pictures, 1):
+                lines[f"P{i}.{j}"] = (f"第{i}问" if i else "公共") + f"配图{j}"
+    return lines if display else {f"{key}-{stamp}": value for key, value in lines.items()}
 
 
-def bind_review_lines(checks: QualityChecks, statements: list[str]) -> QualityChecks:
+def bind_review_lines(
+    basis: Basis, checks: QualityChecks, statements: list[str], *, bank: bool = False
+) -> QualityChecks:
     """模型只选本题短行号；程序从复核时固定的题面生成不可跨题面复用的引用。"""
+    # 无评价目的时不采纳多报的覆盖引用，保留质量裁决。正式评价仍须逐项校验。
+    if not basis.requested.claim_aspects:
+        return QualityChecks(checks=[c.model_copy(update={"coverage": {}}) for c in checks.checks])
     bound: list[QuestionCheck] = []
     for check in checks.checks:
         ids: dict[str, str] = {}
         if 1 <= check.question_number <= len(statements):
             ids = {
                 line.split("-")[0]: line
-                for line in question_lines(statements[check.question_number - 1])
+                for line in question_lines(
+                    statements[check.question_number - 1],
+                    basis.bank_units[check.question_number - 1].card if bank else None,
+                )
             }
         coverage = {
             key: [ids.get(line, line) for line in lines] for key, lines in check.coverage.items()
@@ -132,9 +155,13 @@ def bind_review_lines(checks: QualityChecks, statements: list[str]) -> QualityCh
     return QualityChecks(checks=bound)
 
 
-def review_snapshot(basis: Basis, check: QuestionCheck, statement: str) -> dict[str, JsonValue]:
+def review_snapshot(
+    basis: Basis, check: QuestionCheck, statement: str, card: QuestionCard | None = None
+) -> dict[str, JsonValue]:
     """冻结当次要求名称，历史说明可直接阅读，审核编号仍可回查。"""
     labels = {"understanding": "理解专项", "transfer": "迁移条件"}
+    for item in understanding_rows(basis.task_text):
+        labels[str(item["id"])] = str(item["text"])
     requirements = basis.task_text.get("requirements")
     if isinstance(requirements, list):
         labels.update(
@@ -145,7 +172,7 @@ def review_snapshot(basis: Basis, check: QuestionCheck, statement: str) -> dict[
             }
         )
     result = check.model_dump(mode="json")
-    lines = question_lines(statement)
+    lines = question_lines(statement, card)
     result["coverage_line_ids"] = check.coverage
     result["coverage"] = {
         key: " … ".join(lines[line] for line in ids) for key, ids in check.coverage.items()
@@ -154,16 +181,21 @@ def review_snapshot(basis: Basis, check: QuestionCheck, statement: str) -> dict[
     return result
 
 
-def coverage_passes(basis: Basis, check: QuestionCheck, statement: str) -> bool:
+def coverage_passes(
+    basis: Basis, check: QuestionCheck, statement: str, card: QuestionCard | None = None
+) -> bool:
     """引用须来自真正向学生出示的文字，每项必备产出均须能定位。"""
     required = basis.coverage_ids()
     if basis.requested.course_id and basis.requested.claim_aspects and not required:
         return False
     if set(check.coverage) != required:
         return False
-    lines = question_lines(statement)
+    lines = question_lines(statement, card)
     return all(
-        ids and len(ids) == len(set(ids)) and all(line in lines for line in ids)
+        ids
+        and any(line.startswith("L") for line in ids)
+        and len(ids) == len(set(ids))
+        and all(line in lines for line in ids)
         for ids in check.coverage.values()
     )
 
@@ -183,7 +215,7 @@ def reviewed_bank(
                 basis.task, unit.title, statement, unit.answer_basis
             ).statement.model_dump(mode="json")
         )
-        if key in seen or not coverage_passes(basis, check, statement):
+        if key in seen or not coverage_passes(basis, check, statement, unit.card):
             continue
         seen.add(key)
         selected.append((unit, check))
@@ -475,13 +507,15 @@ class GenerateSupply:
                 unit.item_id,
                 unit.item_version,
                 unit.unit_key,
-                question_snapshot(basis.task, unit.title, prompt, unit.answer_basis),
+                question_snapshot(basis.task, unit.title, prompt, unit.answer_basis).model_copy(
+                    update={"card": unit.card}
+                ),
                 prompt,
                 unit.answer_basis,
                 bool(requested.claim_aspects and unit.answer_basis),
                 now,
                 reviewed_by=bank_review,
-                review=review_snapshot(basis, checked, prompt),
+                review=review_snapshot(basis, checked, prompt, unit.card),
                 solution=unit.solution,
             )
             items.append(item)
@@ -490,9 +524,11 @@ class GenerateSupply:
         for number, proposal in enumerate(course_questions or [], 1):
             assert requested.course_id is not None
             identity = uuid5(trigger, f"generated-question:{number}")
+            # 使用与复用相同的题卡。整题展示全部小问，不把独立小问伪装成前置依赖。
+            content = proposal.content(identity, use_check_id(trigger, identity, 1, "whole"))
             fixed = question_snapshot(
                 basis.task, proposal.title, proposal.statement, proposal.answer_basis
-            )
+            ).model_copy(update={"card": content.card(None)})
             item, artifact = freeze_question(
                 requested,
                 trigger,
@@ -512,6 +548,9 @@ class GenerateSupply:
                 else None,
                 solution=proposal.method_body,
             )
+            artifact.payload["bank_content"] = content.model_dump(mode="json")
+            artifact.payload["purpose"] = requested.purpose
+            artifact.payload["task_name"] = basis.task_text.get("name")
             items.append(item)
             check_records.append(record(analysis_facts.ARTIFACT, artifact.artifact_id, artifact))
             change = bank_facts.BankChange(
@@ -526,15 +565,7 @@ class GenerateSupply:
                 change_note="本次供题自动收录，待管理员核验后复用",
                 actor=ACTOR,
                 link=None,
-                content=generated_content(
-                    identity,
-                    artifact.artifact_id,
-                    proposal.title,
-                    proposal.statement,
-                    "whole",
-                    proposal.answer_basis,
-                    proposal.method_body,
-                ),
+                content=content,
             )
             drafts.append(bank_facts.change_event(trigger, change))
         for number, question in enumerate(new, 1):

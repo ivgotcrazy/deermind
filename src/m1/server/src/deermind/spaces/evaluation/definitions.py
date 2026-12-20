@@ -501,6 +501,14 @@ class ClaimDefinitions:
     async def _guard_head(
         self, db: AsyncConnection, command: ClaimCommand, previous: ClaimRef | None
     ) -> None:
+        if await db.scalar(
+            text(
+                "SELECT 1 FROM evaluation.claim WHERE task_id=:task AND task_version=:version "
+                "AND model_id IS NOT NULL"
+            ),
+            {"task": command.task_ref.object_id, "version": command.task_ref.version},
+        ):
+            raise RequestError(409, "derived_assessment", "课程任务的判据只能随领域模型发布。")
         row = (
             await db.execute(
                 text(

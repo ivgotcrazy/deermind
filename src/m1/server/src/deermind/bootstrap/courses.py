@@ -71,7 +71,9 @@ def configure_conversation(spaces: CourseSpaces, configs: ActivityConfigs) -> Co
         spaces.authorize(account, space)
         return await spaces.adopted(db, await spaces.adoption(db, space.current_adoption_ref))
 
-    return Conversation(spaces.engine, configs.events, configs.reader, receipts, authorize)
+    return Conversation(
+        spaces.engine, configs.events, configs.reader, receipts, authorize, configs.attachments
+    )
 
 
 def configure_student_turns(

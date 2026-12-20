@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
 COPY wheels/*.whl /tmp/wheels/
 RUN pip install --no-cache-dir --no-deps /tmp/wheels/*.whl
 
+COPY embedding/ /opt/deermind/embedding/
 USER 10001:10001
 EXPOSE 8000
 CMD ["deermind-api"]

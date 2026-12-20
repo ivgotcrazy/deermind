@@ -10,7 +10,7 @@ from deermind.foundation.system.files.uploads import JsonUUID
 from deermind.foundation.system.public.errors import Issue
 from deermind.product.public.authentication import AccountView
 from deermind.product.public.materials import RequestId, Revision
-from deermind.spaces.domain.public import RichContent, TaskRef
+from deermind.spaces.domain.public import QuestionCard, RichContent, TaskRef
 from deermind.spaces.evaluation.public import ClaimRef
 from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, model_validator
 
@@ -146,6 +146,7 @@ class QuestionPart(FactModel):
     purpose: Literal["example", "practice", "detection"]
     task_use_ref: Ref
     statement: RichContent
+    card: QuestionCard | None = Field(default=None, exclude_if=lambda v: v is None)
     worked_solution: RichContent | None = None
 
     @model_validator(mode="after")

@@ -288,6 +288,7 @@ async def space_events(
     sequence: Annotated[int | None, Query(ge=1)] = None,
     after_seq: Annotated[int, Query(ge=0)] = 0,
     upper_seq: Annotated[int | None, Query(ge=0)] = None,
+    offset: Annotated[int | None, Query(ge=0, le=2**31 - 1)] = None,
     limit: Page = 50,
     expected: ExpectedSession = None,
 ) -> dict[str, JsonValue]:
@@ -314,6 +315,7 @@ async def space_events(
         limit,
         filters=filters,
         descending=newest_first,
+        offset=offset,
     )
     items = page["items"]
     if isinstance(items, list):

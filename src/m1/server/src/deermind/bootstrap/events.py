@@ -31,7 +31,7 @@ from deermind.product.materials.facts import REGISTRATION as MATERIAL_RECEIVED
 from deermind.product.materials.facts import REMOVAL as MATERIAL_ORIGINALS_REMOVED
 from deermind.product.materials.intake_facts import REGISTRATIONS as MATERIAL_INTAKE
 from deermind.spaces.domain.analysis_facts import REGISTRATIONS as DOMAIN_ANALYSIS
-from deermind.spaces.domain.facts import DOMAIN_SAVED
+from deermind.spaces.domain.facts import DIRECTORY_SAVED, DOMAIN_SAVED
 from deermind.spaces.domain.instance_facts import REGISTRATIONS as DOMAIN_INSTANCES
 from deermind.spaces.domain.intake import REGISTRATIONS as DOMAIN_INTAKE
 from deermind.spaces.domain.item_bank.facts import REGISTRATION as COURSE_ITEM_BANK
@@ -77,6 +77,7 @@ REGISTRATIONS = [
     DELIVERY_REGISTRATION,
     EXECUTION_REGISTRATION,
     WAIT_REGISTRATION,
+    DIRECTORY_SAVED,
     DOMAIN_SAVED,
     MATERIAL_RECEIVED,
     MATERIAL_ORIGINALS_REMOVED,

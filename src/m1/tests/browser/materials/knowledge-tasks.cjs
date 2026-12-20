@@ -1,4 +1,4 @@
-// 在历史教材模型的草稿副本上编辑知识配对和任务级先修，核对原版本仍然可读。
+// 在历史教材模型的草稿副本上核对同知识多任务与关联、前置，核对原版本仍然可读。
 const assert = require('node:assert/strict');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
@@ -78,56 +78,76 @@ async function run(browser) {
     await button(dialog, baseTask.name).click();
     await button(dialog, '返回上一项').click();
     await page.keyboard.press('Escape');
-    await button(list, '新增知识').click();
-    await dialog.getByLabel('知识名称', { exact: true }).fill('浏览器配对测试');
-    await dialog.getByLabel('含义', { exact: true }).fill('用于检查同步创建与删除');
-    await button(dialog, '保存草稿').click();
-    await dialog.waitFor({ state: 'hidden' });
-    const originalPair = (await read(draft.edition_id)).teaching;
-    const added = originalPair.knowledge.find((k) => k.name === '浏览器配对测试');
-    assert.ok(added);
-    const paired = originalPair.tasks.find((t) => t.knowledge_key === added.key);
-    assert.equal(paired.name, '掌握浏览器配对测试');
-    await button(list, added.name).click();
-    await button(dialog, '编辑').click();
-    await dialog.locator('.el-select').first().click();
-    await page.getByRole('option', { name: baseTask.name, exact: true }).click();
-    await dialog.locator('.el-select').getByText(baseTask.name, { exact: true }).waitFor();
-    const [savePair] = await Promise.all([
-      page.waitForResponse(
-        (r) => r.url() === base + draft.edition_id && r.request().method() === 'POST',
-      ),
-      button(dialog, '保存草稿').click(),
-    ]);
-    assert.equal(savePair.status(), 200);
-    await dialog.waitFor({ state: 'hidden' });
-    const swapped = (await read(draft.edition_id)).teaching.tasks;
-    assert.equal(swapped.find((t) => t.key === paired.key).knowledge_key, knowledge.key);
-    assert.equal(swapped.find((t) => t.key === baseTask.key).knowledge_key, added.key);
     await button(list, knowledge.name).click();
+    await button(dialog, '添加知识任务').click();
+    await dialog.getByLabel('任务名称', { exact: true }).fill('独立判断分组是否正确');
+    await dialog.getByLabel('任务描述', { exact: true }).fill('根据教材例子说明分组中的错误。');
+    await dialog.getByLabel('要求 1', { exact: true }).fill('指出错误并说明依据。');
+    await dialog.getByLabel('任务来源', { exact: true }).press('ArrowDown');
+    await page.getByRole('option').nth(1).click();
+    await page.keyboard.press('Escape');
+    for (const name of ['理解', '迁移']) {
+      await dialog
+        .getByRole('radiogroup', { name: name + '评估方式' })
+        .getByText('不单独评估', { exact: true })
+        .click();
+    }
+    const save = async () => {
+      const response = page.waitForResponse(
+        (r) => r.url() === base + draft.edition_id && r.request().method() === 'POST',
+      );
+      await button(dialog, '保存草稿').click();
+      assert.equal((await response).status(), 200);
+      return (await read(draft.edition_id)).teaching;
+    };
+    const saved = await save();
+    const added = saved.tasks.find((t) => t.name === '独立判断分组是否正确');
+    assert.equal(added.knowledge_key, knowledge.key);
+    assert.equal(saved.tasks.find((t) => t.key === baseTask.key).knowledge_key, knowledge.key);
+    assert.deepEqual(saved.knowledge, model.knowledge);
+    await openBook(await read(draft.edition_id));
+    await button(list, knowledge.name).click();
+    await button(dialog, baseTask.name).waitFor();
+    await button(dialog, added.name).click();
     await button(dialog, '删除').click();
     await button(page.getByRole('dialog', { name: '确认删除' }), '删除').click();
     await dialog.waitFor({ state: 'hidden' });
-    assert.ok(!(await read(draft.edition_id)).teaching.tasks.some((t) => t.key === paired.key));
+    const remaining = (await read(draft.edition_id)).teaching;
+    assert.ok(!remaining.tasks.some((t) => t.key === added.key));
+    assert.ok(remaining.tasks.some((t) => t.key === baseTask.key));
+    assert.deepEqual(remaining.knowledge, model.knowledge);
     await list.getByRole('tab', { name: '任务', exact: true }).click();
     await button(list, composite.name).click();
     await button(dialog, '编辑').click();
-    await button(dialog, '添加先修').click();
-    await dialog.getByLabel('前置任务', { exact: true }).click();
-    await page.getByRole('option', { name: baseTask.name, exact: true }).click();
-    await dialog.getByLabel('先修原因', { exact: true }).fill('先辨认单位量');
-    await button(dialog, '保存草稿').click();
-    await dialog.waitFor({ state: 'hidden' });
-    const updated = (await read(draft.edition_id)).teaching.tasks.find(
-      (t) => t.key === composite.key,
+    for (const [name, target, reason] of [
+      ['关联知识', knowledge.name, '辨认单位量'],
+      ['前置任务', baseTask.name, '先辨认单位量'],
+    ]) {
+      await dialog.getByRole('combobox', { name, exact: true }).press('ArrowDown');
+      await page.getByRole('option', { name: target, exact: true }).click();
+      await page.keyboard.press('Escape');
+      await dialog.getByLabel(name + '教学理由').fill(reason);
+      await dialog.getByRole('combobox', { name: name + '教材依据' }).press('ArrowDown');
+      await page.getByRole('option').first().click();
+      await page.keyboard.press('Escape');
+    }
+    const updated = (await save()).tasks.find((t) => t.key === composite.key);
+    assert.equal(
+      updated.prerequisites.find((p) => p.task_key === baseTask.key).source_nodes.length,
+      1,
     );
-    assert.deepEqual(updated.prerequisites, [{ task_key: baseTask.key, reason: '先辨认单位量' }]);
+    assert.equal(
+      updated.related_knowledge.find((k) => k.knowledge_key === knowledge.key).source_nodes.length,
+      1,
+    );
     assert.deepEqual(updated.methods, []);
+    await openBook(await read(draft.edition_id));
+    await list.getByRole('tab', { name: '任务', exact: true }).click();
     await button(list, composite.name).click();
     await dialog.getByText('先辨认单位量').scrollIntoViewIfNeeded();
     await button(dialog, baseTask.name).click();
     await button(dialog, '删除').click();
-    await dialog.getByRole('alert').filter({ hasText: '请先调整引用' }).waitFor();
+    await dialog.getByRole('alert').filter({ hasText: '请先调整' }).waitFor();
     await page.screenshot({
       path: path.join(evidence, 'task-prerequisites.png'),
       animations: 'disabled',
@@ -152,7 +172,7 @@ async function run(browser) {
     await button(list, knowledge.name).click();
     assert.equal(await button(dialog, '编辑').count(), 0);
     await button(dialog, baseTask.name).click();
-    await dialog.getByText(baseTask.expected_output, { exact: true }).waitFor();
+    await dialog.getByText(baseTask.description, { exact: true }).waitFor();
     assert.equal(await dialog.getByRole('textbox').count(), 0);
     await page.keyboard.press('Escape');
     await list.getByRole('tab', { name: '任务', exact: true }).click();
@@ -187,7 +207,7 @@ async function run(browser) {
   try {
     await run(browser);
     console.log(
-      'PASS paired creation, swap, guarded deletion, task prerequisites, read-only published views',
+      'PASS shared knowledge, guarded deletion, independent relations, read-only published views',
     );
   } finally {
     await browser.close();

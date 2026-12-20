@@ -60,6 +60,7 @@ spec:
               REVOKE ALL ON DATABASE postgres,template1,deermind,temporal,temporal_visibility FROM PUBLIC;
               GRANT CONNECT ON DATABASE deermind TO deermind_app;
               \connect deermind
+              CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
               REVOKE CREATE ON SCHEMA public FROM PUBLIC;
               \connect temporal
               REVOKE CREATE ON SCHEMA public FROM PUBLIC;

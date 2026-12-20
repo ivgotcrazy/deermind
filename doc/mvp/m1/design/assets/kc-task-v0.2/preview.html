@@ -1,0 +1,1608 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>分数除法 · 知识与任务关系设计验证</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f5f9;
+      color: #1c293c;
+      font:
+        14px/1.6 "Microsoft YaHei",
+        system-ui,
+        sans-serif;
+      --accent: #1959b9;
+      --pale: #edf4ff;
+      --border: #dfe5ed;
+      --mute: #56667c;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 22px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    h3 {
+      font-size: 15px;
+    }
+    small,
+    .small {
+      font-size: 13px;
+      color: var(--mute);
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c8d2df;
+      background: white;
+      border-radius: 5px;
+      padding: 6px 12px;
+      min-height: 36px;
+      max-width: 100%;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+    }
+    input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 17px;
+      height: 17px;
+      flex: none;
+      min-height: 0;
+      margin: 4px;
+    }
+    button,
+    select,
+    summary {
+      cursor: pointer;
+    }
+    button:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--pale);
+    }
+    button:disabled {
+      color: #768298;
+      border-color: var(--border);
+      background: #f4f6f8;
+      cursor: default;
+    }
+    :focus-visible {
+      outline: 3px solid #568bcc;
+      outline-offset: 2px;
+    }
+    .main {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+    }
+    .link {
+      padding: 4px 0;
+      border: none;
+      background: none;
+      color: var(--accent);
+      text-align: left;
+    }
+    .danger {
+      color: #b52b31;
+    }
+    .bar,
+    nav,
+    .row,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .bar {
+      justify-content: space-between;
+    }
+    .brand {
+      font-size: 19px;
+      font-weight: 750;
+      letter-spacing: -0.5px;
+    }
+    .tools {
+      background: #1c2d45;
+      color: white;
+      padding: 12px max(16px, calc((100% - 1150px) / 2));
+    }
+    .tools small {
+      color: #d4deed;
+    }
+    .tools .link {
+      margin-left: auto;
+      color: white;
+      background: none;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    nav {
+      gap: 16px;
+      background: white;
+      padding: 0 max(16px, calc((100% - 1150px) / 2));
+      border-bottom: 1px solid var(--border);
+    }
+    nav button,
+    .tabs button {
+      border: 0;
+      border-radius: 0;
+      border-bottom: 3px solid transparent;
+      padding: 12px 4px;
+      background: none;
+    }
+    nav .on,
+    .tabs .on {
+      color: var(--accent);
+      border-color: currentColor;
+      font-weight: 650;
+    }
+    main {
+      max-width: 1182px;
+      margin: auto;
+      padding: 24px 16px 48px;
+    }
+    header {
+      margin-bottom: 18px;
+    }
+    header p {
+      padding-top: 5px;
+    }
+    .box,
+    article {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      min-width: 0;
+    }
+    article {
+      padding: 0;
+      overflow: hidden;
+    }
+    article > .pad {
+      padding: 16px 20px;
+    }
+    .split {
+      display: grid;
+      grid-template-columns: minmax(320px, 37%) minmax(0, 1fr);
+      gap: 18px;
+    }
+    .split > article {
+      align-self: start;
+    }
+    .item {
+      display: flex;
+      border: 0;
+      border-top: 1px solid var(--border);
+      border-radius: 0;
+      gap: 12px;
+      justify-content: space-between;
+      width: 100%;
+      text-align: left;
+      align-items: center;
+      padding: 14px 18px;
+      background: none;
+    }
+    .item[aria-current="true"] {
+      background: var(--pale);
+      box-shadow: inset 3px 0 var(--accent);
+      color: var(--accent);
+    }
+    .item b,
+    .item small {
+      display: block;
+    }
+    .item small {
+      margin-top: 3px;
+    }
+    .arrow {
+      color: var(--mute);
+      font-size: 19px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      color: var(--accent);
+      background: var(--pale);
+      padding: 2px 7px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+    .warn {
+      color: #955004;
+      background: #fff2df;
+    }
+    .ok {
+      color: #126646;
+      background: #e6f5ed;
+    }
+    section {
+      padding: 17px 0;
+      border-top: 1px solid var(--border);
+    }
+    section:last-child {
+      padding-bottom: 0;
+    }
+    section h3,
+    .space {
+      margin-bottom: 8px;
+    }
+    .stack {
+      display: grid;
+      gap: 12px;
+    }
+    .inset {
+      padding: 14px 16px;
+      background: #f5f7fb;
+      border-radius: 6px;
+    }
+    .inset p + p {
+      margin-top: 6px;
+    }
+    label.stack {
+      gap: 5px;
+      font-weight: 600;
+    }
+    label.stack > * {
+      font-weight: 400;
+    }
+    .tabs {
+      display: flex;
+      gap: 20px;
+    }
+    .top {
+      padding: 4px 0 18px;
+    }
+    .top p {
+      margin-top: 7px;
+    }
+    ol {
+      margin: 7px 0;
+      padding-left: 22px;
+    }
+    .quiet {
+      color: var(--mute);
+    }
+    summary {
+      color: var(--accent);
+      padding: 9px 0;
+    }
+    summary:hover {
+      text-decoration: underline;
+    }
+    .end {
+      justify-content: flex-end;
+    }
+    dialog {
+      padding: 0;
+      border: none;
+      border-radius: 10px;
+      width: min(670px, 96vw);
+      max-height: 92dvh;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #121f35a1;
+    }
+    dialog form {
+      display: flex;
+      flex-direction: column;
+      max-height: 92dvh;
+    }
+    dialog .bar,
+    footer {
+      padding: 14px 20px;
+      flex: none;
+      border-bottom: 1px solid var(--border);
+    }
+    dialog .body {
+      padding: 18px 20px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    body:has(dialog[open]) {
+      overflow: hidden;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      border-bottom: none;
+    }
+    #error {
+      color: #ab2635;
+      font-size: 13px;
+    }
+    .note {
+      font-size: 13px;
+      background: #fff7e8;
+      color: #734007;
+      border-left: 3px solid #d89127;
+      padding: 11px 14px;
+    }
+    .empty {
+      color: var(--mute);
+      padding: 28px 18px;
+      text-align: center;
+    }
+    .block {
+      display: block;
+      width: 100%;
+    }
+    .fill {
+      flex: 1;
+      min-width: 0;
+    }
+    .choose {
+      cursor: pointer;
+      justify-content: flex-start;
+    }
+    .choose:hover {
+      background: var(--pale);
+    }
+    .meter {
+      height: 7px;
+      background: #dde5ec;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .meter div {
+      height: 100%;
+      background: var(--accent);
+    }
+    .number {
+      font-size: 25px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 650;
+    }
+    .study {
+      --accent: #1c6353;
+      --pale: #e2f0e9;
+      --border: #d4dfd7;
+      --mute: #4d665e;
+      color: #182f2b;
+      background: #eff4f0;
+    }
+    .study article,
+    .study .box {
+      background: #fffefa;
+    }
+    .study .inset {
+      background: #eff5f1;
+    }
+    .paper {
+      max-width: 610px;
+      margin: auto;
+    }
+    .paper.narrow {
+      max-width: 335px;
+    }
+    .score {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .minor {
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .box p,
+    button,
+    span,
+    h2,
+    h3,
+    summary {
+      overflow-wrap: anywhere;
+    }
+    .blank {
+      padding: 0;
+      margin: 0;
+    }
+    .wrap {
+      flex-wrap: wrap;
+    }
+    @media (max-width: 780px) {
+      .split {
+        grid-template-columns: 1fr;
+      }
+      .box,
+      article > .pad {
+        padding: 15px;
+      }
+      .item {
+        padding: 12px;
+      }
+      .split > article .items {
+        max-height: 275px;
+        overflow: auto;
+      }
+      main {
+        padding: 16px 10px;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 0;
+        padding: 0;
+      }
+      nav button {
+        padding: 10px 0;
+        font-size: 13px;
+      }
+      .tools {
+        gap: 8px;
+        padding: 8px 12px;
+      }
+      .tools small {
+        font-size: 12px;
+      }
+      .tools .link {
+        font-size: 12px;
+      }
+      .bar {
+        gap: 8px;
+      }
+      h1 {
+        font-size: 19px;
+      }
+      .inset {
+        padding: 12px;
+      }
+      .row {
+        gap: 8px;
+      }
+      .tabs {
+        gap: 10px;
+      }
+      dialog .body,
+      dialog .bar,
+      footer {
+        padding: 12px;
+      }
+      button {
+        min-height: 40px;
+      }
+    }
+  </style>
+  <div class="tools">
+    <span class="brand">DeerMind</span><small>设计验证 · 本地示例</small
+    ><button class="link" id="reset">重置样例</button>
+  </div>
+  <nav aria-label="验证场景"></nav>
+  <main></main>
+  <dialog aria-labelledby="dlgTitle">
+    <form>
+      <div class="bar">
+        <h2 id="dlgTitle"></h2>
+        <button type="button" id="close" aria-label="关闭">✕</button>
+      </div>
+      <div class="body"></div>
+      <footer>
+        <div id="error" role="alert"></div>
+        <div class="row end">
+          <button type="button" id="cancel">取消</button
+          ><button class="main" id="confirm">保存草稿</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+  <script>
+    const kc = [
+      [
+        "平均分与求几分之一",
+        "把一个分数表示的量平均分成 n 份，每份是原来这个量的 1/n。",
+        "n 为正整数。区分原来的量和整张纸。",
+        "2–3、9",
+      ],
+      [
+        "分数单位的等分",
+        "先将原数表示为若干个相同的分数单位，再平均分这些单位。",
+        "若单位个数不能整除，可换用更小的分数单位。",
+        "2",
+      ],
+      [
+        "分数除法中的份数",
+        "已知总量和每份量，总量除以每份量得到份数。",
+        "两个量单位相同，每份量为正。整份分组题须能分尽。",
+        "4、6、8",
+      ],
+      [
+        "分数除法计算法则",
+        "除以一个非零数，等于乘这个数的倒数。",
+        "本单元讨论非负数，除数不为零。",
+        "3–6、10",
+      ],
+      [
+        "除法转化为乘法的依据",
+        "用商与除数的乘积等于被除数，在等式两边同乘除数的倒数，得到等价乘式。",
+        "除数不为零，等式两边做相同变换。",
+        "5",
+      ],
+      [
+        "商与被除数的大小关系",
+        "除数小于 1、等于 1、大于 1 时，商分别大于、等于、小于被除数。",
+        "被除数和除数均为正数。",
+        "6、10",
+      ],
+      [
+        "部分量与整体量的关系",
+        "整体量乘对应分率得到部分量，反过来可用部分量除以对应分率求整体量。",
+        "部分量与分率指同一对象，分率为正。",
+        "7–8、10",
+      ],
+      [
+        "三类除法的共同算理",
+        "整数、小数和分数平均分时，都可以数出有多少个计数单位，再平均分配这些单位。",
+        "除数为正整数，需要时细分计数单位。",
+        "9",
+      ],
+    ];
+    const seed = [
+      [
+        1,
+        "解释分数平均分的意义",
+        "说明平均分后每份与原量的关系。",
+        ["说清被平均分的量和份数", "用语言或图说明每份是原量的几分之一"],
+        "2–3、9",
+        [],
+        [],
+        true,
+      ],
+      [
+        2,
+        "用分数单位计算每份量",
+        "把分数表示成可均分的单位个数。",
+        ["写出单位和个数，必要时细分", "均分单位个数并写对每份量"],
+        "2",
+        [1],
+        [1],
+        false,
+      ],
+      [
+        3,
+        "解释算式中的份数",
+        "根据分组情境，说明除法算式中的商表示什么。",
+        ["指出总量和每份量", "说明商是这样的份数，用分组或乘回说明对应关系"],
+        "4、6",
+        [],
+        [],
+        true,
+      ],
+      [
+        3,
+        "求能分成多少份",
+        "已知总量和每份量，在恰好分完时求份数。",
+        ["列出对应的数量关系", "正确求出份数，并写明结果的含义"],
+        "6、8",
+        [4],
+        [3, 5],
+        false,
+      ],
+      [
+        4,
+        "运用分数除法法则计算",
+        "将含分数的除法化为乘法并算出商。",
+        ["保留被除数，乘以除数的倒数", "算对商，允许等值写法"],
+        "4–6、10",
+        [],
+        [],
+        false,
+      ],
+      [
+        5,
+        "推导除以非零数等于乘倒数",
+        "说明给定除法为什么可转化为乘法。",
+        ["设商并写出等价乘法关系", "说明同乘倒数的条件和依据，得出对应等式"],
+        "5",
+        [4],
+        [5],
+        true,
+      ],
+      [
+        6,
+        "判断商与被除数的大小",
+        "利用除数与 1 的关系比较商和被除数。",
+        ["判断除数与 1 的关系", "给出正确方向，并说明判定理由"],
+        "6、10",
+        [4],
+        [5],
+        true,
+      ],
+      [
+        7,
+        "根据部分量与分率求整体量",
+        "已知一个量及它占整体的分率，求整体。",
+        [
+          "正确对应部分量、分率与整体",
+          "列式或说明关系，求出正确结果并注明单位",
+        ],
+        "7–8、10",
+        [4],
+        [5],
+        false,
+      ],
+      [
+        8,
+        "比较三类除法的共同算理",
+        "说明整数、小数和分数平均分的共同点。",
+        ["指出三种计数单位及个数", "说明它们怎样按份数平均分"],
+        "9",
+        [2],
+        [2],
+        true,
+      ],
+      [
+        0,
+        "连续两次求整体量",
+        "在两段相连的倍比关系中求最终的整体。",
+        [
+          "建立两段正确的数量关系",
+          "说明中间量在两段关系中的作用",
+          "求出所需结果，单位正确",
+        ],
+        "8",
+        [7],
+        [8],
+        false,
+      ],
+    ];
+    const baseline = seed.map(
+      ([core, name, description, req, pages, related, pre, explains], i) => ({
+        id: i + 1,
+        core,
+        name,
+        description,
+        req,
+        pages,
+        related,
+        pre,
+        explains,
+        reason: [
+          "",
+          "先辨认被平均分的量，再思考怎样把计数单位分得更细。",
+          "",
+          "分饼图帮助理解份数。求杯数时可以用乘倒数计算，也可以直接分组。",
+          "",
+          "先观察乘倒数的结果，再解释等式为什么成立。",
+          "可以对照乘倒数的算式，解释商的大小怎样变化。",
+          "教材示范用分数除法求整体，也展示了归一法和方程。",
+          "从分数单位的等分出发，对照整数、小数的等分方法。",
+          "先看清一次求整体的关系，再判断中间量在下一步代表谁。",
+        ][i],
+        u:
+          i === 1
+            ? "为什么把 4 个五分之一换成 12 个十五分之一，原量没有变化？"
+            : "",
+        m:
+          i === 5
+            ? "从分数除数换到整数除数，仍须展示完整推导。"
+            : i === 7
+              ? "由剩余分率找出与给定部分对应的分率，再完整求出整体。"
+              : "",
+      }),
+    );
+    const names = ["工作台", "评估管理", "学习目标", "学习空间", "学生教材"];
+    const $ = (s) => document.querySelector(s),
+      main = $("main"),
+      dlg = $("dialog");
+    const esc = (s) =>
+      String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    const btn = (id, label, c = "link", attr = "") =>
+      '<button type="button" data-action="' +
+      id +
+      '" class="' +
+      c +
+      '" ' +
+      attr +
+      ">" +
+      esc(label) +
+      "</button>";
+    const pill = (s, c = "") =>
+      '<span class="pill ' + c + '">' + esc(s) + "</span>";
+    const opts = (arr, value) =>
+      arr
+        .map(
+          ([k, v]) =>
+            '<option value="' +
+            k +
+            '" ' +
+            (k == value ? "selected" : "") +
+            ">" +
+            esc(v) +
+            "</option>",
+        )
+        .join("");
+    let tasks,
+      page,
+      mode,
+      kid,
+      tid,
+      goal,
+      scene,
+      query,
+      locked,
+      width,
+      trail,
+      handle,
+      backTo,
+      notice;
+    const get = (id) =>
+      (page === 0 && !locked ? tasks : baseline).find((t) => t.id === id);
+    const selected = () => baseline.filter((t) => goal.has(t.id));
+    const title = (k) => (k ? kc[k - 1][0] : "综合任务");
+    function init() {
+      tasks = structuredClone(baseline);
+      page = 0;
+      mode = 0;
+      kid = 3;
+      tid = 4;
+      goal = new Set([3, 4, 8, 10]);
+      scene = 0;
+      query = "";
+      locked = false;
+      width = 0;
+      trail = [];
+      notice = "";
+      render();
+    }
+    function openDialog(label, body, action, callback) {
+      backTo = document.activeElement;
+      $("#dlgTitle").textContent = label;
+      $(".body").innerHTML = body;
+      $("#error").textContent = "";
+      $("#confirm").textContent = action;
+      $("#confirm").hidden = !action;
+      $("#cancel").textContent = action ? "取消" : "返回";
+      handle = callback;
+      dlg.showModal();
+      $(".body").scrollTop = 0;
+    }
+    dlg.addEventListener(
+      "toggle",
+      (e) => {
+        if (e.target.tagName === "DETAILS" && e.target.open)
+          e.target.scrollIntoView({ block: "nearest" });
+      },
+      true,
+    );
+    function closeDialog() {
+      dlg.close();
+      if (backTo?.isConnected) backTo.focus();
+    }
+    $("#cancel").onclick = $("#close").onclick = closeDialog;
+    $("form").onsubmit = (e) => {
+      e.preventDefault();
+      if (!handle) return closeDialog();
+      const msg = handle(new FormData(e.target));
+      if (msg) {
+        $("#error").textContent = msg;
+        return;
+      }
+      closeDialog();
+      render();
+    };
+    $("#reset").onclick = () =>
+      openDialog(
+        "重置样例",
+        "清除本页的草稿修改、目标选择和演示状态，恢复初始样例。",
+        "确认重置",
+        () => {
+          init();
+        },
+      );
+    const stateNames = [
+      "正常",
+      "部分未测",
+      "全部未测",
+      "评价处理中",
+      "定义缺失",
+      "未选择本知识",
+      "待复测",
+      "评价失败",
+    ];
+    function render() {
+      document.body.className = page === 4 ? "study" : "";
+      $("nav").innerHTML = names
+        .map((name, i) =>
+          btn(
+            "nav:" + i,
+            name,
+            i === page ? "on" : "",
+            page === i ? 'aria-current="page"' : "",
+          ),
+        )
+        .join("");
+      const h = [
+        "领域模型",
+        "任务判据",
+        "达标要求",
+        "知识掌握情况",
+        "我的学习目标",
+      ][page];
+      const tip = [
+        "第一单元 · 分数除法　/　工作台",
+        "教学预期不增加评分条件，判据跟随任务版本。",
+        "只选完整任务。关联知识和前置任务不会自动加入目标。",
+        "按当前空间采用的目标查看，点击任务追溯表现。",
+        "分数除法 · 只统计本目标直接考查的任务",
+      ][page];
+      main.innerHTML =
+        '<header class="bar"><div><h1>' +
+        h +
+        '</h1><p class="quiet">' +
+        tip +
+        "</p></div>" +
+        (page === 0
+          ? btn("lock", locked ? "返回模拟草稿" : "查看已发布示例", "")
+          : page >= 3
+            ? '<div class="row"><select id="scene" aria-label="模拟评价情形">' +
+              opts(
+                stateNames.map((v, i) => [i, v]),
+                scene,
+              ) +
+              "</select>" +
+              (page === 4
+                ? btn("width", width ? "恢复宽栏" : "模拟窄栏", "")
+                : "") +
+              "</div>"
+            : pill("已发布模型 · 演示")) +
+        "</header>" +
+        (page > 0
+          ? '<p class="small space">演示使用固定模型，修改草稿不会改变已发布内容。勾选任务可同步预览两端结果。</p>'
+          : "") +
+        (notice
+          ? '<p role="status" class="inset space">' + esc(notice) + "</p>"
+          : "") +
+        [workspace, claims, targets, progress, progress][page]();
+      notice = "";
+      if ($("#q"))
+        $("#q").oninput = (e) => {
+          query = e.target.value;
+          $("#items").innerHTML = listing();
+        };
+      if ($("#scene"))
+        $("#scene").onchange = (e) => {
+          scene = +e.target.value;
+          render();
+          $("#scene").focus();
+        };
+    }
+    function entry(action, name, subtitle, side, current = false) {
+      return (
+        '<button class="item" type="button" data-action="' +
+        action +
+        '" aria-current="' +
+        current +
+        '"><span class="fill"><b>' +
+        esc(name) +
+        "</b><small>" +
+        esc(subtitle) +
+        "</small></span>" +
+        side +
+        '<span class="arrow" aria-hidden="true">›</span></button>'
+      );
+    }
+    function listing() {
+      const list = locked ? baseline : tasks;
+      return (
+        (mode
+          ? list
+              .filter((t) => t.name.includes(query.trim()))
+              .map((t) =>
+                entry(
+                  "t:" + t.id,
+                  t.name,
+                  t.core ? "核心知识 · " + title(t.core) : "综合任务",
+                  pill(t.pre.length + " 项前置"),
+                  tid === t.id,
+                ),
+              )
+          : kc.flatMap(([name, , , p], i) =>
+              name.includes(query.trim())
+                ? [
+                    entry(
+                      "k:" + (i + 1),
+                      name,
+                      "第 " + p + " 页",
+                      pill(
+                        "直接考查 " +
+                          list.filter((t) => t.core === i + 1).length,
+                      ),
+                      kid === i + 1,
+                    ),
+                  ]
+                : [],
+            )
+        ).join("") || '<p class="empty">未找到匹配项</p>'
+      );
+    }
+    function workspace() {
+      return (
+        '<div class="split"><article><div class="pad stack"><div class="bar">' +
+        pill(
+          locked ? "已发布 · 只读" : "草稿 · 仅在本页保存",
+          locked ? "ok" : "",
+        ) +
+        (locked ? "" : btn("check", "检查关系")) +
+        '</div><div class="tabs">' +
+        btn("tab:0", "知识 " + kc.length, !mode ? "on" : "") +
+        btn(
+          "tab:1",
+          "任务 " + (locked ? baseline : tasks).length,
+          mode ? "on" : "",
+        ) +
+        '</div><div class="row"><input class="fill" id="q" placeholder="搜索' +
+        (mode ? "任务" : "知识") +
+        '" aria-label="搜索列表" value="' +
+        esc(query) +
+        '">' +
+        btn("clear", "清空") +
+        '</div></div><div id="items" class="items">' +
+        listing() +
+        '</div></article><div class="box">' +
+        (trail.length ? btn("back", "‹ 返回上一项") : "") +
+        (mode ? taskDetail(get(tid)) : knowledge()) +
+        "</div></div>"
+      );
+    }
+    function knowledge() {
+      const [name, meaning, limits, p] = kc[kid - 1],
+        list = locked ? baseline : tasks,
+        core = list.filter((t) => t.core === kid),
+        related = list.filter((t) => t.related.includes(kid));
+      return (
+        '<div class="top"><div class="bar space">' +
+        pill("知识") +
+        "<small>第一单元 · 第 " +
+        p +
+        " 页</small></div><h2>" +
+        name +
+        "</h2><p>" +
+        meaning +
+        '</p><p class="small">适用条件　' +
+        limits +
+        "</p></div>" +
+        '<section><div class="bar space"><h3 class="blank">直接考查 · ' +
+        core.length +
+        "</h3>" +
+        (locked ? "" : btn("add", "＋ 添加知识任务", "")) +
+        '</div><p class="small space">选入学习目标后，这些任务决定本知识的掌握情况。</p>' +
+        core
+          .map((t) => entry("t:" + t.id, t.name, t.description, ""))
+          .join("") +
+        "</section><section><h3>教学中运用 · " +
+        related.length +
+        '</h3><p class="small space">教学时可用到这项知识，这些任务的成绩不计入本知识。</p>' +
+        (related
+          .map((t) => entry("t:" + t.id, t.name, t.description, ""))
+          .join("") || '<p class="quiet">暂无关联任务</p>') +
+        "</section>" +
+        "<section><details><summary>入选依据 · 教材第 " +
+        p +
+        " 页</summary><p>" +
+        [
+          "折纸分别展示了平分成两份和三份的意义。",
+          "分三份时教材把五分之四改写为十五分之十二。",
+          "教材从分饼引入份数，又用分割图和倒果汁分别考查解释和应用。",
+          "教材通过分饼归纳计算法则，并给出不同除数的计算练习。",
+          "板书给出等式推导，与计算操作有不同的教学目标。",
+          "从除数在 1 两侧的例子概括商与被除数的关系。",
+          "跳绳例题给出三种解法，均把部分量对应到总量。",
+          "三幅图将计数单位并置，要求概括共同点。",
+        ][kid - 1] +
+        "</p><small>教学推演，未执行双轮审核。</small></details></section>"
+      );
+    }
+    const aspects = (t) =>
+      ["独立", t.u && "理解", t.m && "迁移", "保持"]
+        .filter(Boolean)
+        .join(" · ");
+    function requirement(t) {
+      return (
+        "<section><h3>完成要求</h3><ol>" +
+        t.req.map((r) => "<li>" + esc(r) + "</li>").join("") +
+        '</ol></section><section><h3>评估要求</h3><div class="inset"><p><b>独立</b>　一次作答满足全部完成要求。</p><p><b>理解</b>　' +
+        esc(
+          t.u ||
+            (t.explains ? "完成要求已考查原理，不重复评价。" : "不单独评估。"),
+        ) +
+        "</p><p><b>迁移</b>　" +
+        esc(t.m || "不单独评估。") +
+        "</p><p><b>保持</b>　随时间更新，按需复测。</p></div></section>"
+      );
+    }
+    function taskDetail(t) {
+      const row = (label, values) =>
+        "<div><small>" +
+        label +
+        '</small><div class="row">' +
+        (values.join("") || "无") +
+        "</div></div>";
+      return (
+        '<div class="top"><div class="bar space"><div class="row">' +
+        pill(t.core ? "知识任务" : "综合任务") +
+        "<small>第 " +
+        t.pages +
+        " 页</small></div>" +
+        (locked ? "" : btn("edit", "编辑任务", "main")) +
+        "</div><h2>" +
+        esc(t.name) +
+        "</h2><p>" +
+        esc(t.description) +
+        "</p></div>" +
+        requirement(t) +
+        '<section class="stack"><h3 class="blank">任务关系</h3>' +
+        (t.core ? row("直接考查", [btn("goK:" + t.core, title(t.core))]) : "") +
+        row(
+          "关联知识",
+          t.related.map((k) => btn("goK:" + k, title(k))),
+        ) +
+        row(
+          "前置任务",
+          t.pre.map((p) => btn("goT:" + p, get(p).name)),
+        ) +
+        (t.reason ? "<p>" + esc(t.reason) + "</p>" : "") +
+        '<p class="small">关联与前置用于教学建议，不限制解法或学习顺序。</p><details><summary>哪些任务把它作为前置</summary>' +
+        ((locked ? baseline : tasks)
+          .filter((x) => x.pre.includes(t.id))
+          .map((x) => btn("goT:" + x.id, x.name))
+          .join("") || "暂无") +
+        "</details></section>" +
+        (locked
+          ? ""
+          : '<section class="bar">' +
+            btn("delete", "移除任务", "danger") +
+            "</section>")
+      );
+    }
+    function invalid(list) {
+      for (let i = 1; i <= kc.length; i++)
+        if (!list.some((t) => t.core === i))
+          return (
+            "《" + title(i) + "》仅剩这一项直接考查任务，请先为它补建任务。"
+          );
+      const done = new Set(),
+        pending = new Set();
+      function check(t) {
+        if (done.has(t.id)) return "";
+        if (pending.has(t.id))
+          return "出现循环前置，请检查《" + t.name + "》的前置任务。";
+        pending.add(t.id);
+        for (const key of t.pre) {
+          const dep = list.find((x) => x.id === key);
+          if (!dep) return "请先调整《" + t.name + "》对本任务的前置引用。";
+          const err = check(dep);
+          if (err) return err;
+        }
+        pending.delete(t.id);
+        done.add(t.id);
+        return "";
+      }
+      for (const t of list) {
+        if (t.related.includes(t.core))
+          return "核心知识已直接考查，请从关联知识中去除重复项。";
+        if (t.explains && t.u) return "完成要求已评价理解，请移除重复要求。";
+        const err = check(t);
+        if (err) return err;
+      }
+      return "";
+    }
+    function editor(add) {
+      const t = add
+        ? {
+            id: Math.max(...tasks.map((t) => t.id)) + 1,
+            core: kid,
+            name: "",
+            description: "",
+            req: [],
+            related: [],
+            pre: [],
+            pages: kc[kid - 1][3],
+            u: "",
+            m: "",
+            explains: false,
+          }
+        : get(tid);
+      const checks = (arr, key) =>
+        arr
+          .map(
+            ([n, l]) =>
+              '<label class="row"><input type="checkbox" name="' +
+              key +
+              '" value="' +
+              n +
+              '" ' +
+              (t[key].includes(n) ? "checked" : "") +
+              ">" +
+              esc(l) +
+              "</label>",
+          )
+          .join("");
+      const field = (key, label, v, req = false) =>
+        '<label class="stack">' +
+        label +
+        '<textarea name="' +
+        key +
+        '" rows="2" ' +
+        (req ? "required" : "") +
+        ">" +
+        esc(v) +
+        "</textarea></label>";
+      openDialog(
+        add ? "添加知识任务" : "编辑任务",
+        '<div class="stack"><label class="stack">任务名称<input name="name" required maxlength="95" value="' +
+          esc(t.name) +
+          '"></label>' +
+          (t.core
+            ? '<label class="stack">直接考查<select name="core">' +
+              opts(
+                kc.map((k, i) => [i + 1, k[0]]),
+                t.core,
+              ) +
+              "</select></label>"
+            : pill("综合任务")) +
+          field("description", "任务描述", t.description, true) +
+          field("req", "完成要求（每行一项）", t.req.join("\n"), true) +
+          '<section><h3>评估要求</h3><p class="small space">独立和保持始终启用。理解、迁移留空表示不单独评估。</p>' +
+          '<label class="row space"><input name="explains" type="checkbox" ' +
+          (t.explains ? "checked" : "") +
+          ">完整作答已要求解释底层原理</label>" +
+          field("u", "理解", t.u) +
+          field("m", "迁移", t.m) +
+          "</section>" +
+          '<details id="relations"><summary>调整关联知识与前置任务</summary><h3>关联知识</h3>' +
+          checks(
+            kc.map((k, i) => [i + 1, k[0]]),
+            "related",
+          ) +
+          "<h3>前置任务</h3>" +
+          checks(
+            tasks
+              .filter((x) => x.id !== t.id && (t.core === 0 || x.core))
+              .map((x) => [x.id, x.name]),
+            "pre",
+          ) +
+          field("reason", "关系调整说明", t.reason || "") +
+          "</details>" +
+          '<p class="small">教学样例沿用第 ' +
+          t.pages +
+          " 页的来源。实际版本还须逐条核对出处。</p></div>",
+        "保存草稿",
+        (data) => {
+          const next = {
+            ...t,
+            name: data.get("name").trim(),
+            core: +data.get("core"),
+            description: data.get("description").trim(),
+            req: data
+              .get("req")
+              .split("\n")
+              .map((r) => r.trim())
+              .filter(Boolean),
+            explains: data.has("explains"),
+            u: data.get("u").trim(),
+            m: data.get("m").trim(),
+            reason: data.get("reason").trim(),
+            pre: data.getAll("pre").map(Number),
+            related: data.getAll("related").map(Number),
+          };
+          if (!next.name || !next.description || !next.req.length)
+            return "请填写任务名称、描述和完成要求。";
+          if (
+            tasks.some(
+              (x) =>
+                x.id !== t.id &&
+                x.name === next.name &&
+                x.description === next.description &&
+                x.req.join() === next.req.join(),
+            )
+          )
+            return "已存在相同任务，请核对名称和完成要求。";
+          const updated = add
+            ? [...tasks, next]
+            : tasks.map((x) => (x.id === t.id ? next : x));
+          const err = invalid(updated);
+          if (err) return err;
+          if (
+            (next.pre.join() !== t.pre.join() ||
+              next.related.join() !== t.related.join() ||
+              t.core !== next.core) &&
+            (!next.reason || next.reason === t.reason)
+          ) {
+            $("#relations").open = true;
+            return "请更新关系调整说明，写明本次变动的教学依据。";
+          }
+          tasks = updated;
+          notice = "已保存在本页草稿中。";
+          if (add) trail.push([mode, kid, tid, query]);
+          tid = t.id;
+          mode = 1;
+          query = "";
+        },
+      );
+      const flag = dlg.querySelector("[name=explains]"),
+        u = dlg.querySelector("[name=u]");
+      flag.onchange = () => {
+        u.readOnly = flag.checked && !u.value.trim();
+        u.placeholder = flag.checked ? "已由完整作答考查" : "";
+      };
+      flag.onchange();
+    }
+    function claims() {
+      const t = get(tid);
+      return (
+        '<div class="split"><article><div class="pad"><h2>按任务核对</h2><small>同一知识下的判据分别维护</small></div><div class="items">' +
+        baseline
+          .map((x) =>
+            entry("claim:" + x.id, x.name, aspects(x), "", tid === x.id),
+          )
+          .join("") +
+        '</div></article><div class="box"><div class="top"><h2>' +
+        t.name +
+        '</h2><p class="small">' +
+        (t.core ? "直接考查 · " : "") +
+        title(t.core) +
+        "</p></div>" +
+        requirement(t) +
+        "<section><h3>核对评分边界</h3><p>单项反馈保留，独立按整项任务判断。" +
+        (t.id === 8
+          ? "允许用归一法、方程或分数除法。不能只因没有写分数除法就判错。"
+          : "不能把教学建议追加成评分条件。") +
+        "</p></section></div></div>"
+      );
+    }
+    function targets() {
+      const list = selected();
+      return (
+        '<div class="split"><article><div class="bar pad"><h2>选择任务 · ' +
+        list.length +
+        "</h2>" +
+        btn(
+          "toggle",
+          list.length === baseline.length ? "清空选择" : "全部选择",
+        ) +
+        '</div><div class="items">' +
+        baseline
+          .map(
+            (t) =>
+              '<label class="item choose"><input type="checkbox" name="goal" value="' +
+              t.id +
+              '" ' +
+              (goal.has(t.id) ? "checked" : "") +
+              "><span>" +
+              t.name +
+              "<small>" +
+              aspects(t) +
+              "</small></span></label>",
+          )
+          .join("") +
+        '</div></article><div class="box"><h2>本目标直接考查的知识</h2><p class="small space">这里只统计已选知识任务。同一知识可对应多项任务。</p>' +
+        (kc
+          .map(([k], i) => {
+            const ts = list.filter((t) => t.core === i + 1);
+            return ts.length
+              ? '<section><div class="bar"><h3>' +
+                  k +
+                  "</h3>" +
+                  pill(ts.length + " 项") +
+                  "</div>" +
+                  ts
+                    .map((t) => btn("read:" + t.id, t.name, "block link"))
+                    .join("") +
+                  "</section>"
+              : "";
+          })
+          .join("") || '<p class="empty">尚未选择知识任务</p>') +
+        "<section><h3>综合任务 · 单独评价</h3>" +
+        (list
+          .filter((t) => !t.core)
+          .map((t) => btn("read:" + t.id, t.name, "link block"))
+          .join("") || "未选择") +
+        '</section><section><p class="small space">前置任务不会自动勾选。预览只影响本地模拟数据。</p>' +
+        btn("preview", "预览学生端", "main", !list.length ? "disabled" : "") +
+        "</section></div></div>"
+      );
+    }
+    function result(t) {
+      if (!goal.has(t.id) || (scene === 5 && t.core === 3)) return null;
+      const value = [89, 87, 96, 84, 97, 86, 94, 92, 93, 91][t.id - 1];
+      if (scene === 2 || (scene === 1 && t.id === 4)) return ["未测", null];
+      if (scene === 3) return ["评价处理中", null];
+      if (scene === 4 && t.id === 4) return ["定义缺失", null];
+      if (scene === 6 && t.id === 4) return ["已达标", 94];
+      if (scene === 7) return ["评价失败", null];
+      if (scene === 6 && t.id === 3) return ["待复测", 89.6];
+      return [value >= 90 ? "已达标" : "待加强", value];
+    }
+    function summary(rows) {
+      if (!rows.length) return ["本目标不评价", null];
+      for (const state of ["定义缺失", "评价失败", "评价处理中"])
+        if (rows.some(([s]) => s === state)) return [state, null];
+      const states = rows.map((r) => r[0]),
+        all = rows.every((r) => r[1] != null);
+      const state =
+        ["待加强", "待复测", "未测"].find((s) => states.includes(s)) ||
+        "已达标";
+      return [
+        state === "未测" && states.some((s) => s !== "未测")
+          ? "部分未测"
+          : state,
+        all
+          ? Math.round(
+              (rows.reduce((acc, r) => acc + r[1], 0) / rows.length) * 100,
+            ) / 100
+          : null,
+      ];
+    }
+    const status = ([s]) =>
+      pill(
+        s,
+        s === "已达标"
+          ? "ok"
+          : ["未测", "本目标不评价"].includes(s)
+            ? ""
+            : "warn",
+      );
+    function progress() {
+      const student = page === 4;
+      const panel = kc
+        .map((k, i) => {
+          const ts = baseline.filter((t) => t.core === i + 1 && result(t));
+          if (!ts.length && i !== 2) return "";
+          const r = summary(ts.map(result)),
+            count = ts.filter((t) => result(t)[0] === "已达标").length;
+          return (
+            '<section><div class="bar"><h2>' +
+            k[0] +
+            "</h2>" +
+            status(r) +
+            "</div>" +
+            (ts.length
+              ? '<div class="bar space"><small>' +
+                count +
+                " / " +
+                ts.length +
+                " 项已达标</small>" +
+                (r[1] != null
+                  ? '<span class="score"><small>' +
+                    (ts.length === 1 ? "掌握度" : "平均掌握度") +
+                    '</small>　<span class="number">' +
+                    r[1] +
+                    "%</span></span>"
+                  : "") +
+                "</div>" +
+                (r[1] != null && r[0] !== "已达标" && ts.length > 1
+                  ? '<p class="note space">' +
+                    (r[1] >= 90
+                      ? "平均值达到 90%，仍有任务未达标。"
+                      : "每项任务都达标后，这项知识才达标。") +
+                    "</p>"
+                  : "") +
+                ts
+                  .map((t) =>
+                    entry(
+                      "score:" + t.id,
+                      t.name,
+                      result(t)[0] === "待加强" ? "建议先练这一项" : aspects(t),
+                      '<span class="score">' +
+                        (result(t)[1] === null ? "" : result(t)[1] + "% ") +
+                        "</span>" +
+                        status(result(t)),
+                    ),
+                  )
+                  .join("")
+              : '<p class="small">本目标没有选择直接考查这项知识的任务。</p>') +
+            "</section>"
+          );
+        })
+        .join("");
+      return (
+        '<div class="' +
+        (student ? "paper " + (width ? "narrow" : "") : "") +
+        '"><div class="box"><div class="top"><h2>' +
+        (student ? "我掌握了哪些知识" : "按知识查看") +
+        "</h2><small>每个任务只计算一次，平均值不替代逐项达标。</small></div>" +
+        panel +
+        "<section><h3>综合任务 · 单独评价</h3>" +
+        (selected()
+          .filter((t) => !t.core)
+          .map((t) =>
+            entry(
+              "score:" + t.id,
+              t.name,
+              "不计入知识平均值",
+              status(result(t)),
+            ),
+          )
+          .join("") || "未选综合任务") +
+        "</section></div></div>"
+      );
+    }
+    function showScore(t) {
+      const [s, p] = result(t);
+      const evidence = {
+        3: [
+          "2 张饼，每 2/3 张分一份。算式里的 3 表示什么？",
+          "3 表示能分成 3 份，每份 2/3 张，合起来刚好是 2 张。",
+          "已说明每份量、份数和总量之间的关系。",
+        ],
+        4: [
+          "4 瓶果汁，每半瓶倒一杯。请列式并求能倒几杯。",
+          "4 ÷ 1/2 = 2 杯。",
+          "每杯半瓶，1 瓶可倒 2 杯。列式正确，结果应为 8 杯。",
+        ],
+        8: [
+          "跳绳的 6 人占总人数的 2/9。请列式求总人数。",
+          "6 ÷ 2 × 9 = 27 人。",
+          "份数对应和计算正确，归一法有效。",
+        ],
+        10: [
+          "孩子身高 150 cm，是妈妈的 15/16，妈妈是爸爸的 8/9。写出关系并求两人身高。",
+          "妈妈是 150 ÷ (15/16) = 160 cm，妈妈的 160 cm 又是爸爸的 8/9，爸爸是 180 cm。",
+          "两段关系相连，中间量和结果均正确。",
+        ],
+      }[t.id];
+      openDialog(
+        t.name,
+        '<div class="bar space">' +
+          status([s]) +
+          (p == null ? "" : "<b>掌握度 " + p + "%</b>") +
+          "</div>" +
+          (s === "定义缺失" ? "" : requirement(t)) +
+          "<section><h3>评价依据</h3>" +
+          (p == null
+            ? "<p>" +
+              {
+                未测: "暂时没有可用的独立作答。",
+                定义缺失: "暂时无法读取本任务的定义，请联系管理员。",
+                评价失败: "评价没有完成，不能据此判断对错。",
+                评价处理中: "作答已记录，请稍后查看。",
+              }[s] +
+              "</p>"
+            : evidence
+              ? '<p class="small">以下摘录用于说明一次表现，掌握度综合了历次有效作答。</p><details><summary>回看活动 · 分数除法检测</summary><div class="inset"><p><b>题目</b>　' +
+                evidence[0] +
+                "</p><p><b>作答</b>　" +
+                evidence[1] +
+                "</p><p><b>反馈</b>　" +
+                evidence[2] +
+                "</p></div></details>"
+              : '<p class="quiet">此模拟任务未附活动样本。</p>') +
+          "</section>",
+        "",
+      );
+    }
+    document.addEventListener("change", (e) => {
+      if (e.target.name === "goal") {
+        scene = 0;
+        const n = Number(e.target.value);
+        e.target.checked ? goal.add(n) : goal.delete(n);
+        const y = $(".items").scrollTop;
+        render();
+        $(".items").scrollTop = y;
+        $('[name=goal][value="' + n + '"]').focus({ preventScroll: true });
+      }
+    });
+    document.onclick = (e) => {
+      const b = e.target.closest("[data-action]");
+      if (!b) return;
+      const [op, arg] = b.dataset.action.split(":"),
+        id = Number(arg);
+      if (op === "nav") {
+        mode = 0;
+        query = "";
+        page = id;
+        trail = [];
+        window.scrollTo(0, 0);
+        if (!get(tid)) tid = (page === 0 && !locked ? tasks : baseline)[0].id;
+      }
+      if (op === "tab") {
+        mode = id;
+        query = "";
+        trail = [];
+      }
+      if (op === "clear") query = "";
+      if (op === "lock") {
+        locked = !locked;
+        trail = [];
+        query = "";
+        mode = 0;
+        if (!get(tid)) tid = (locked ? baseline : tasks)[0].id;
+      }
+      if (op === "k" || op === "goK" || op === "t" || op === "goT") {
+        if (b.closest("#items")) trail = [];
+        else trail.push([mode, kid, tid, query]);
+        mode = +(op === "t" || op === "goT");
+        if (mode) tid = id;
+        else kid = id;
+        query = "";
+      }
+      if (op === "back") {
+        [mode, kid, tid, query] = trail.pop();
+      }
+      if (op === "claim") tid = id;
+      if (op === "add" || op === "edit") return editor(op === "add");
+      if (op === "check")
+        return openDialog(
+          "草稿关系检查",
+          "<p>" +
+            (esc(invalid(tasks)) ||
+              "核心知识覆盖完整，未发现缺失的前置引用、前置循环或重复核心关联。") +
+            '</p><p class="small">这里只检查样例结构，不代替教材依据审核和发布检查。</p>',
+          "",
+        );
+      if (op === "delete") {
+        const t = get(tid),
+          arr = tasks.filter((x) => x.id !== tid),
+          msg = invalid(arr);
+        return openDialog(
+          "移除任务",
+          msg
+            ? '<div class="note">' + esc(msg) + "</div>"
+            : "移除《" +
+                esc(t.name) +
+                "》？同一知识的其他任务和教材出处仍会保留。",
+          msg ? "" : "确认移除",
+          msg
+            ? null
+            : () => {
+                tasks = arr;
+                trail = [];
+                tid = tasks[0].id;
+                kid = t.core || 3;
+                mode = 0;
+                notice = "已从本页草稿移除任务，已发布版本未改变。";
+              },
+        );
+      }
+      if (op === "toggle") {
+        scene = 0;
+        goal =
+          goal.size === baseline.length
+            ? new Set()
+            : new Set(baseline.map((t) => t.id));
+      }
+      if (op === "preview") {
+        page = 4;
+        scene = 0;
+        window.scrollTo(0, 0);
+      }
+      if (op === "width") width = 1 - width;
+      if (op === "read") {
+        const t = get(id);
+        return openDialog(
+          t.name,
+          '<p class="space">' + t.description + "</p>" + requirement(t),
+          "",
+        );
+      }
+      if (op === "score") return showScore(get(id));
+      render();
+      if (
+        ["t", "goT", "k", "goK", "claim", "back"].includes(op) &&
+        window.innerWidth <= 780
+      )
+        main.querySelector(".box").scrollIntoView({ block: "start" });
+    };
+    init();
+  </script>
+</html>

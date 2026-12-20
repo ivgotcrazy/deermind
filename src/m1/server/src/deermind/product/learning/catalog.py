@@ -74,7 +74,7 @@ class Catalog:
         async with self.materials.engine.connect() as db:
             rows = await db.execute(
                 text("""
-                SELECT c.course_id,c.domain_id,c.name,c.deleted,b.textbook_id,
+                SELECT c.course_id,c.domain_id,c.name,c.remark,c.created_at,c.deleted,b.textbook_id,
                        b.metadata->>'title' AS textbook_title
                 FROM product.course c LEFT JOIN (
                     SELECT t.* FROM product.textbook t JOIN product.material_import i
@@ -138,7 +138,7 @@ class Catalog:
                 )
                 if old and old["domain_id"] != cmd.domain_id:
                     raise RequestError(409, "course_domain", "课程所属领域已固定。")
-                if old and old["name"] == cmd.name and old["deleted"] == cmd.deleted:
+                if old and all(old[k] == v for k, v in value.model_dump().items()):
                     return
                 if old and old["deleted"] or not old and cmd.deleted:
                     raise RequestError(404, "not_found", "课程不存在。")
@@ -159,10 +159,12 @@ class Catalog:
                 ):
                     raise RequestError(409, "name_taken", "本领域已有同名课程。")
                 statement = (
-                    "INSERT INTO product.course SELECT * FROM "
+                    "INSERT INTO product.course "
+                    "(course_id,domain_id,name,remark,deleted,source_event_id) "
+                    "SELECT course_id,domain_id,name,remark,deleted,source_event_id FROM "
                     "jsonb_populate_record(NULL::product.course,CAST(:body AS jsonb)) "
                     "ON CONFLICT(course_id) DO UPDATE SET "
-                    "name=excluded.name,deleted=excluded.deleted,source_event_id=excluded.source_event_id"
+                    "name=excluded.name,remark=excluded.remark,deleted=excluded.deleted,source_event_id=excluded.source_event_id"
                 )
             else:
                 # 同一指引的两个新版本使用不同的行 ID，必须按 family 加锁才能排定版本号。

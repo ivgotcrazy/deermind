@@ -1,7 +1,7 @@
 """教材登记、补件与回读，文件核验在教材提交事务外完成。"""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import BinaryIO
@@ -47,7 +47,7 @@ from deermind.product.public.materials import (
     TextbookMetadata,
     TextbookRow,
 )
-from deermind.spaces.domain.public import BookDomainService, DomainDetail
+from deermind.spaces.domain.public import BookDomainService, DomainDetail, TaskDefinition, TaskRef
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -65,6 +65,26 @@ _SOURCE_VIEW = (
     "SELECT s.source_id,s.original_name,s.source_order,jsonb_array_length(s.pages) AS page_count,"
     "s.file_id,s.sha256 FROM product.material_source s WHERE s.import_id=:id"
 )
+
+
+async def deletion_block(db: AsyncConnection, book: UUID, active: bool) -> str | None:
+    """详情与写入共用同一删除条件，写入时在导入锁内重读。"""
+    if active:
+        return "教材正在处理，请等待处理结束。"
+    return await db.scalar(
+        text("""
+        SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM product.material_edition WHERE textbook_id=:book
+                       AND status='processing') THEN '教材正在解析，请等待处理结束。'
+          WHEN EXISTS (SELECT 1 FROM product.material_edition WHERE textbook_id=:book
+                       AND kind='tree' AND status<>'discarded')
+            THEN '请先删除该教材下的所有教材内容版本。'
+          WHEN EXISTS (SELECT 1 FROM product.learning_space WHERE textbook_id=:book)
+            THEN '教材已关联学习空间，无法删除。'
+        END
+    """),
+        {"book": book},
+    )
 
 
 def import_ref(identity: UUID) -> Ref:
@@ -116,6 +136,20 @@ class MaterialReceiving:
         reader: EventReader,
         attachments: FactAttachments,
         open_file: Callable[[FileBytes, int], BinaryIO],
+        publish_assessment: Callable[
+            [
+                AsyncConnection,
+                EventStore,
+                FactAttachments,
+                Ref,
+                UUID,
+                UUID,
+                UUID,
+                dict[TaskRef, TaskDefinition],
+            ],
+            Awaitable[None],
+        ]
+        | None = None,
     ) -> None:
         self.engine = engine
         self.domain = domain
@@ -124,6 +158,7 @@ class MaterialReceiving:
         self.reader = reader
         self.attachments = attachments
         self.open_file = open_file
+        self.publish_assessment = publish_assessment
 
     @staticmethod
     def administrator(session: SessionView) -> UUID:
@@ -150,9 +185,7 @@ class MaterialReceiving:
         """核对管理员、领域以及补件所属导入，使上传用途与教材一致。"""
         self.administrator(session)
         try:
-            detail = await self.domain.read_object(
-                session, domain.object_id, domain.object_id, domain.version
-            )
+            detail = await self.domain.read_object(session, domain.object_id, domain.object_id)
         except RequestError as error:
             if error.status != 404:
                 # 非 404 错误原样上抛，仅把领域不存在转为引用无效。
@@ -561,7 +594,7 @@ class MaterialReceiving:
                     await connection.execute(
                         text(
                             "SELECT to_jsonb(t)-'source_event_id' AS book, "
-                            "i.revision,i.source_revision,i.content_revision "
+                            "i.revision,i.source_revision,i.content_revision,i.active_request_ref "
                             "FROM product.textbook t "
                             "JOIN product.material_import i USING(import_id) "
                             "WHERE t.textbook_id=:id AND i.status='active'"
@@ -586,6 +619,19 @@ class MaterialReceiving:
                 {"id": book.import_id, "after": after, "limit": limit + 1},
             )
             sources = result.mappings().all()
+            blocked = await deletion_block(
+                connection, book.textbook_id, row["active_request_ref"] is not None
+            )
+            stats = (
+                await connection.execute(
+                    text(
+                        "SELECT min(created_at),count(*), "
+                        "coalesce(sum(jsonb_array_length(pages)),0) "
+                        "FROM product.material_source WHERE import_id=:id"
+                    ),
+                    {"id": book.import_id},
+                )
+            ).one()
         views: list[MaterialSourceView] = []
         for source in sources[:limit]:
             file = await self.uploads.registry.by_id(source["file_id"])
@@ -612,6 +658,10 @@ class MaterialReceiving:
             )
         return MaterialDetail(
             material=MaterialView(
+                imported_at=stats[0],
+                source_count=stats[1],
+                total_pages=stats[2],
+                deletion_block=blocked,
                 textbook=book,
                 revision=row["revision"],
                 source_revision=row["source_revision"],

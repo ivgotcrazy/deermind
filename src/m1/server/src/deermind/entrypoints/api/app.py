@@ -186,6 +186,8 @@ def create_app(
 
                 assistant = configure_material_assistant(engine, settings, materials)
                 app.state.material_assistant = assistant
+                if assistant.config:
+                    app.state.material_editions.queue_question = assistant.queue_question
                 deletion = configure_material_deletion(assistant)
                 app.state.material_deletion = deletion
                 chapters = configure_chapter_associations(materials)

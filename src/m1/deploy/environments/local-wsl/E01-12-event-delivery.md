@@ -46,7 +46,7 @@
 | 核对 | 每30秒；只保存缺失/异常依据，不自动重做业务 |
 | 凭据 | maintenance负责初始化；application只可发布、查询、拉取和确认本环境消息，无建删资源权限 |
 
-详细配置和处理口径见[基础设施§4.2—4.3](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。这些是功能测试配置，不代表100人容量或恢复SLA。
+详细配置和处理口径见[基础设施§4.2—4.3](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#42-消息交接参数)。这些是功能测试配置，不代表100人容量或恢复SLA。
 
 ## 4. 部署与复核
 

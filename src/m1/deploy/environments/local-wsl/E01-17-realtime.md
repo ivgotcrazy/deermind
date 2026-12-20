@@ -6,7 +6,7 @@
 
 ## 1. 实施范围
 
-浏览器通过同源 `/ws` 和 `deermind.v1` 与 API 连接。会话、订阅、命令和发送采用服务端授权。S01–S07 在[基础设施设计](../../../../../doc/mvp/m1/engineering/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)维护。
+浏览器通过同源 `/ws` 和 `deermind.v1` 与 API 连接。会话、订阅、命令和发送采用服务端授权。S01–S07 在[基础设施设计](../../../../../doc/mvp/m1/engineering/architecture/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)维护。
 
 数据所有者在提交后发出 Core NATS 事件 ID。各 API 据正式事件和连接授权提示刷新；查询走现有 HTTP。客户端保留未知受理的原请求身份，重连恢复订阅后补读。发送缓冲按连接限额，健康连接可继续接收。
 

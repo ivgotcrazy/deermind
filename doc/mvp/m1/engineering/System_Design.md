@@ -1,11 +1,45 @@
 # M1 系统总体设计
 
-> **版本**：v0.63<br>
+> **版本**：v0.64<br>
 > **状态**：课程评价设计已同步，实际覆盖见实施计划，本批待评审<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计写作规范](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：修订教材与模型时序、学习目标快照、动态用题、单项证据和保持复测。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：增加跨模块总览图，区分本轮设计、前批工程机制与交付证据。<br>
+
+## 工程总体视图
+
+用第一单元《分数除法》看各模块怎样配合。学生先问「昨天第二问我是怎么写的」，再说「换一道题测测我」。回看时，交互空间按当次提交找回原答。换题时，领域空间按当前可用题版、目标要求和学生接触记录核验新题。评估空间依据实际出示的题、原答和帮助记录判断本次表现能否作为证据。教师据此安排接下来的学习。
+
+```mermaid
+flowchart TB
+  admin["管理端"] -->|"核对教材、确认题卡、发布课程"| product
+  student["学生端"] -->|"提问、确认开测、提交"| interaction
+  subgraph backend["模块化后端 · API 与 Worker 分别运行"]
+    product["产品业务<br/>教材、草稿、发布与学习空间"]
+    domain["领域空间<br/>正式定义、题库与供题核验"]
+    interaction["交互空间<br/>教学、检测与本人交互记录"]
+    evaluation["评估空间<br/>证据、掌握度与目标结果"]
+    product -->|"发布领域定义与题版"| domain
+    product -->|"发布时按最终要求派生 Claim"| evaluation
+    interaction -->|"提出用题需求"| domain
+    interaction -->|"出示、帮助与提交事实"| evaluation
+    evaluation -->|"供教学读取的评价结果"| interaction
+    subgraph shared["业务模块按需共用"]
+      runtime["公共运行<br/>事件、派发与恢复"]
+      ai["AI 底座<br/>模型与工具执行"]
+      retrieval["检索底座<br/>索引与候选检索"]
+    end
+  end
+```
+
+箭头表示业务交接。代码依赖见[§3 分层与数据所有权](#3-分层模块与数据所有权)，进程分工见[§5 运行单元](#5-源码组织与运行单元)。检索底座提供候选，业务模块按权限回查原件并决定是否采用。
+
+**从总体设计查到实现**
+
+- **看目标。** [产品设计](../design/README.md)说明业务规则。[联合实施设计](implementation/Joint_Implementation_Design.md)把规则落实到发布、供题、评价的交接条件，[学生交互实施](implementation/student_interaction/Student_Interaction_Implementation.md)展开一次学习中的接口、数据和 AI 变更。
+- **查细节。** 按[工程目录](README.md#1-文档分工)找到模块和底座分册，核对处理、权限与失败恢复。传输字段查 [API 与消息总册](API_and_Message_Design.md)，表和约束查[数据库总册](Database_Design.md)。
+- **核实交付。** [实施计划 §1.13](Delivery_Plan.md#m1-roadmap)按日期记录各阶段的证据与待验项。下文保留前批设计，涉及新旧流程差异时查[设计基线审查](../validation/Design_Baseline_Review.md)，再按版本核对[部署与验证记录](../../../../src/m1/deploy/environments/local-wsl/README.md)。离线样本和隔离验证只覆盖各自记录的范围。
 
 M1采用**一个代码仓库、一套模块化后端，API与Worker分别运行**；后端使用Python＋FastAPI，前端使用Vue 3＋TypeScript＋Vite，见[登记§61](../../DECISIONS.md#61-m1代码组织与前后端框架)。产品业务与核心Space分别组织代码；AI底座提供模型、工具及上下文处理的通用能力，公共运行底座负责接入、路由、派发、运行保障、事件和输出回传。Space边界是代码与数据所有权边界，M1不按Space分别部署微服务。
 
@@ -128,8 +162,8 @@ flowchart TB
 
 | 模块及建议代码名 | 定义／可复用内容 | 运行记录与写入责任 | 主要公开入口建议 |
 | --- | --- | --- | --- |
-| 产品业务 `product` | 账号、课程、教材原件、内容版本、模型草稿、目标与发布 | 课程工作台、空间采用、授权聚合查询 | 课程与学习目标的管理入口见[产品业务设计](Product_Application_Design.md) |
-| Domain `domain` | 本课程发布的 Task、KC、任务依赖及课程题库 | 核对内容版本、题内解法、候选与本次供题，学生作答由 Interaction 保存 | [领域空间](Domain_Space_Design.md)定义发布与供题的交接 |
+| 产品业务 `product` | 账号、课程、教材原件、内容版本、模型草稿、目标与发布 | 课程工作台、空间采用、授权聚合查询 | 课程与学习目标的管理入口见[产品业务设计](modules/Product_Application_Design.md) |
+| Domain `domain` | 本课程发布的 Task、KC、任务依赖及课程题库 | 核对内容版本、题内解法、候选与本次供题，学生作答由 Interaction 保存 | [领域空间](modules/Domain_Space_Design.md)定义发布与供题的交接 |
 | Interaction `interaction` | 四类活动指引与所选版本，旧蓝图和规则按历史版本读取 | 活动森林、消息、对话记忆与摘要、检测轮、实际帮助、主动任务 | `handle_input`、`submit_answer`、`record_presentation`、`continue_after_result`等 |
 | Evaluation `evaluation` | Task Claim、判据、试用数值参数 | 评价处理记录、Evidence、Belief、目标结果及只读发布 | `manage_claim`、`evaluate_submission`、`apply_learning_opportunity`、`reassess_target`、`query_basis` |
 | AI底座 `ai` | 调用协议、工具描述、通用材料处理与预算机制 | 模型调用、工具结果及本次调用的材料清单；业务记忆归所属模块 | `execute_ai_task`、`assemble_context`为既有工具草案；按调用方要求执行，不自行取材或保存业务记忆 |
@@ -137,7 +171,7 @@ flowchart TB
 
 目录用`module.verb_snake`定位所属合同，其中只有AI业务能力称为Operation；普通API、消息处理和只读查询另列，见[工程入口§5](README.md#5-m1-operation总目录)。标识不预定HTTP路径或消息Schema。`product`内部按业务拆模块，不建立拥有所有数据的“大服务”。
 
-**Operation是一项AI业务能力**，例如教材解析、智能供题、学习交流或证据解释。它组织上下文、模型／工具、业务步骤及结果校验；一次执行记录为OperationRun。普通查询、保存、活动控制及确定性目标对照通过API或消息处理，不因多步骤、异步或使用Temporal就成为Operation。AI能力内部可有确定性步骤和结果复用，不要求每次都调用LLM。蓝图节点、解法步骤、单次模型调用和持久Step不一一对应，共同边界见[公共运行§1.3](System_Foundation_Design.md#13-operationstep与operationrun)。
+**Operation是一项AI业务能力**，例如教材解析、智能供题、学习交流或证据解释。它组织上下文、模型／工具、业务步骤及结果校验；一次执行记录为OperationRun。普通查询、保存、活动控制及确定性目标对照通过API或消息处理，不因多步骤、异步或使用Temporal就成为Operation。AI能力内部可有确定性步骤和结果复用，不要求每次都调用LLM。蓝图节点、解法步骤、单次模型调用和持久Step不一一对应，共同边界见[公共运行§1.3](foundations/System_Foundation_Design.md#13-operationstep与operationrun)。
 
 领域下的课程各有一本教材、独立模型和独立题库。知识任务直接配对 KC，前置依赖指向同版 Task。解法归题。Evaluation 为已发布的模型创建整套 Task Claim。Product 选用完整任务并固定版本。运行时由 Domain 按用途核实实际题面，Interaction 记录提供和作答，Evaluation 解释该次表现并派生当前达成情况。
 
@@ -172,9 +206,9 @@ flowchart LR
     V -.-> U
 ```
 
-图2B：事件与本模块投影在一个业务PG短事务提交；跨模块加工继续异步。完整字段见[事件正文合同](contracts/Event_Facts.md)，通用事件与维护记录见[公共运行§2](System_Foundation_Design.md#2-全局事件的追加与查询)。
+图2B：事件与本模块投影在一个业务PG短事务提交；跨模块加工继续异步。完整字段见[事件正文合同](contracts/Event_Facts.md)，通用事件与维护记录见[公共运行§2](foundations/System_Foundation_Design.md#2-全局事件的追加与查询)。
 
-**同库提交边界。** Product、Domain、Interaction、Evaluation和正式事件使用同一业务PostgreSQL，所有者只操作自己的schema。入库保护教材来源；目标结果提交保护空间当前采用指向，防止旧目标结果成为当前判断。正式定义、已应用记录和历史结果不覆盖，计算及外部调用在事务外，通知在提交后。具体合同见[Domain§6.5](Domain_Space_Design.md#65-短事务与来源并发保护)、[Evaluation§6.4](Evaluation_Space_Design.md#64-目标结果存储与原子提交)及[底座§4.1.1](System_Foundation_Design.md#411-同库事务适配)；确认见登记§71、§74。
+**同库提交边界。** Product、Domain、Interaction、Evaluation和正式事件使用同一业务PostgreSQL，所有者只操作自己的schema。入库保护教材来源；目标结果提交保护空间当前采用指向，防止旧目标结果成为当前判断。正式定义、已应用记录和历史结果不覆盖，计算及外部调用在事务外，通知在提交后。具体合同见[Domain§6.5](modules/Domain_Space_Design.md#65-短事务与来源并发保护)、[Evaluation§6.4](modules/Evaluation_Space_Design.md#64-目标结果存储与原子提交)及[底座§4.1.1](foundations/System_Foundation_Design.md#411-同库事务适配)；确认见登记§71、§74。
 
 ### 3.3 全局事件与可靠交接
 
@@ -200,7 +234,7 @@ flowchart LR
 
 全局事件记录事实，持久任务表达“还要做什么”。作答事件由Evaluation订阅后建立一份评价工作；事件查询、结果读取和等待登记均不触发第二份评价。订阅的事件类型由模块声明，不能把Belief更新事件再次当作新作答评价。
 
-事件信封至少承载身份、生产方、类型、资源归属、发生／记录时间和因果引用；完整字段及追加权限在[公共运行§2–4](System_Foundation_Design.md#2-全局事件的追加与查询)定义。事件只追加；模块当前状态可按合法操作改变。M1无人工改概率或改达标结果入口。
+事件信封至少承载身份、生产方、类型、资源归属、发生／记录时间和因果引用；完整字段及追加权限在[公共运行§2–4](foundations/System_Foundation_Design.md#2-全局事件的追加与查询)定义。事件只追加；模块当前状态可按合法操作改变。M1无人工改概率或改达标结果入口。
 
 ### 3.4 Agent、上下文和记忆
 
@@ -219,7 +253,7 @@ flowchart LR
 
 三者共享执行框架，历史与摘要按各自授权范围取用。Operation保留摘要来源；原始事件只追加，摘要可更新或重建，不能代替正式状态。由Operation保证本次所需规则与事实进入上下文；必需材料缺失或容量不足时，由其补取、澄清或缩小处理范围，不能静默删掉强制规则。结构化显示、公式和图表按内容合同渲染，LLM输出不能直接作为可执行页面代码。
 
-Evaluation将Belief发布为“学习者掌握状态”的只读快照，仍是唯一写入者；目标达成结果单独发布。Interaction按当前任务取相关分项，保存所用快照引用；不在记忆库维护第二套概率。快照内容及发布合同见[Evaluation§5](Evaluation_Space_Design.md#5-评价数据与公开接口)，取用与刷新见[Interaction§3](Interaction_Space_Design.md#3-学习助手的决策与提交)。
+Evaluation将Belief发布为“学习者掌握状态”的只读快照，仍是唯一写入者；目标达成结果单独发布。Interaction按当前任务取相关分项，保存所用快照引用；不在记忆库维护第二套概率。快照内容及发布合同见[Evaluation§5](modules/Evaluation_Space_Design.md#5-评价数据与公开接口)，取用与刷新见[Interaction§3](modules/Interaction_Space_Design.md#3-学习助手的决策与提交)。
 
 同一学生可以同时有学习助手等待、评价解释运行及教材后台处理。执行资源只在实际运行时占用；等待依赖时保存位置并释放执行槽，恢复后可以由另一执行器承接。M1暂不建设动态插件市场，工具以程序注册且授权的操作进入框架；替换模型连接不等于放宽工具权限。
 
@@ -241,7 +275,7 @@ Evaluation将Belief发布为“学习者掌握状态”的只读快照，仍是�
 
 M1只保留预置并统一发放的试用账号、简单登录、固定学生／管理员角色、本人空间隔离及后台受限执行身份。产品业务维护账号和必要确认记录，Space定义资源规则，底座执行授权检查。自助注册、完整亲子关系管理、自定义角色／权限配置、复杂找回及单点登录后置；认证组件尚未选定。
 
-职责已确认，路由算法、提交与补发、重复处理和跨层期限的具体机制仍待讨论，见[公共运行§7.2](System_Foundation_Design.md#72-尚待落实的技术设计)。
+职责已确认，路由算法、提交与补发、重复处理和跨层期限的具体机制仍待讨论，见[公共运行§7.2](foundations/System_Foundation_Design.md#72-尚待落实的技术设计)。
 
 ## 4. 主流程的跨模块协作
 
@@ -359,9 +393,9 @@ sequenceDiagram
 
 学生选用不复制领域模型，也不创建另一套Claim。学习空间绑定学生及教材／目标采用，不设置长期章节范围。Evaluation负责初始目标对照；尚无观测的分项仍为未知，内部先验不能显示为已经掌握。
 
-底座可向已授权且订阅相关资源的浏览器发送“状态已更新”通知，通知本身不是目标展示。页面通过产品业务查询入口读取；产品业务组合目标要求与Evaluation公开结果，不自行比较概率生成达标结论，也不访问Evaluation私有表。当前目标及依据读取见[Evaluation§5.4](Evaluation_Space_Design.md#54-query_basis查询处理情况与判断依据)。这条查询路径不要求启动Interaction活动；页面订阅和刷新协议留到客户端详细设计。
+底座可向已授权且订阅相关资源的浏览器发送“状态已更新”通知，通知本身不是目标展示。页面通过产品业务查询入口读取；产品业务组合目标要求与Evaluation公开结果，不自行比较概率生成达标结论，也不访问Evaluation私有表。当前目标及依据读取见[Evaluation§5.4](modules/Evaluation_Space_Design.md#54-query_basis查询处理情况与判断依据)。这条查询路径不要求启动Interaction活动；页面订阅和刷新协议留到客户端详细设计。
 
-图3A展示首次选用。同一学生重复选用同一课程版本时复用原空间；使用新版时另建空间。发布不更新已有空间。创建空间时 `LearningTargetApplied` 触发初始目标计算，规则见[产品业务§5.1](Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)。名称、生产方和使用方式统一登记在[事件目录](README.md#6-跨模块事件目录)。
+图3A展示首次选用。同一学生重复选用同一课程版本时复用原空间；使用新版时另建空间。发布不更新已有空间。创建空间时 `LearningTargetApplied` 触发初始目标计算，规则见[产品业务§5.1](modules/Product_Application_Design.md#51-productopen_learning_space创建或进入个人空间)。名称、生产方和使用方式统一登记在[事件目录](README.md#6-跨模块事件目录)。
 
 | 中断位置 | 保存的结果与下一步 |
 | --- | --- |
@@ -370,11 +404,11 @@ sequenceDiagram
 | 目标选用或发布失败 | 保留既有发布结果，返回缺失或失效的配置与版本 |
 | 初始目标对照未完成 | 空间已建立，目标显示处理中；完成但无表现时显示待确认，两者分开 |
 
-详细合同归[教材助手](Product_Application_Design.md#3-教材助手与内容准备)、[领域入库](Domain_Space_Design.md#2-定义维护与教材内容入库)、[课程应用](Product_Application_Design.md#4-章节关联目标定义与课程应用)和[个人空间](Product_Application_Design.md#5-学习空间生命周期与核心输入)。
+详细合同归[教材助手](modules/Product_Application_Design.md#3-教材助手与内容准备)、[领域入库](modules/Domain_Space_Design.md#2-定义维护与教材内容入库)、[课程应用](modules/Product_Application_Design.md#4-章节关联目标定义与课程应用)和[个人空间](modules/Product_Application_Design.md#5-学习空间生命周期与核心输入)。
 
 ### 4.3 学习、检测与评价接续
 
-**图3B：从学习输入到可用检测题。** 只读查询由数据所有者授权提供，不触发新的评价或供题裁决。供题统一进入`domain.supply_task`，准备题单不等于开始检测。对应合同为[Domain§5.2](Domain_Space_Design.md#52-domainsupply_task)、[Interaction§4.1](Interaction_Space_Design.md#41-prepare_detection准备本次检测)及[§2.1](Interaction_Space_Design.md#21-control_activity控制活动与检测开始)。AI Operation由Worker执行；确认开测是普通控制请求。Temporal调度路径见§4.5。
+**图3B：从学习输入到可用检测题。** 只读查询由数据所有者授权提供，不触发新的评价或供题裁决。供题统一进入`domain.supply_task`，准备题单不等于开始检测。对应合同为[Domain§5.2](modules/Domain_Space_Design.md#52-domainsupply_task)、[Interaction§4.1](modules/Interaction_Space_Design.md#41-prepare_detection准备本次检测)及[§2.1](modules/Interaction_Space_Design.md#21-control_activity控制活动与检测开始)。AI Operation由Worker执行；确认开测是普通控制请求。Temporal调度路径见§4.5。
 
 ```mermaid
 sequenceDiagram
@@ -516,7 +550,7 @@ Interaction通常读取已有有效掌握状态。若接下来要按刚才作答
 
 内部候选、正式提供和浏览器显示分别记录。展示、讲解及教学机会可帮助解释作答条件，只有合格作答触发新 Task 的概率更新。
 
-详细行为与数值合同见[Interaction§3–6](Interaction_Space_Design.md#3-学习助手的决策与提交)及[Evaluation§2–5](Evaluation_Space_Design.md#2-原始事实到evidence)。
+详细行为与数值合同见[Interaction§3–6](modules/Interaction_Space_Design.md#3-学习助手的决策与提交)及[Evaluation§2–5](modules/Evaluation_Space_Design.md#2-原始事实到evidence)。
 
 ### 4.4 主动任务
 
@@ -530,7 +564,7 @@ Interaction通常读取已有有效掌握状态。若接下来要按刚才作答
 4. **处理学生选择。** 接受后重查必要性并沿§4.3准备活动；暂缓当天不再催，次日或之后再次进入空间且仍有必要时最多提示一次；拒绝不记答错、不降Belief，只有新表现、目标或延迟条件才重新考虑。
 5. **任务结束后对照结果。** 执行完成与评价完成分别记录。评价未完成不催学生重做；有有效结果后，Interaction判断原任务目的是否已解决。
 
-已受理的解析或评价可在浏览器离线后继续运行，这与离线主动扫描不同。再次进入恢复既有记录和合法待办；到达的旧结果仍由当前活动判断是否采用。提醒和接续的具体合同归[Interaction§5](Interaction_Space_Design.md#5-主动任务的触发与接续)。
+已受理的解析或评价可在浏览器离线后继续运行，这与离线主动扫描不同。再次进入恢复既有记录和合法待办；到达的旧结果仍由当前活动判断是否采用。提醒和接续的具体合同归[Interaction§5](modules/Interaction_Space_Design.md#5-主动任务的触发与接续)。
 
 ### 4.5 从求助请求到前端回显
 
@@ -602,11 +636,11 @@ sequenceDiagram
 
 ### 5.1 已确认的源码组织
 
-正式工程位于`src/m1/`，后端Python＋FastAPI，客户端Vue 3＋TypeScript＋Vite。API和一个共享Worker共用后端包、分别启动；前端一个工程、管理员与学生两个入口。目录方向及OpenAPI使用已确认，完整展开见[源码与工程资产组织](Source_Organization.md)，实际交付状态见实施计划。
+正式工程位于`src/m1/`，后端Python＋FastAPI，客户端Vue 3＋TypeScript＋Vite。API和一个共享Worker共用后端包、分别启动；前端一个工程、管理员与学生两个入口。目录方向及OpenAPI使用已确认，完整展开见[源码与工程资产组织](architecture/Source_Organization.md)，实际交付状态见实施计划。
 
 后端采用`server/src/deermind/`：product承载产品业务，spaces承载Domain/Interaction/Evaluation，abstractions承载独立跨层合同，foundation承载AI和公共运行，infrastructure提供技术适配，bootstrap绑定实现，entrypoints提供API/Worker/维护入口。定义与运行在各模块内部区分，Operation归业务模块，Worker只承载执行。Evolution和独立OCR不建占位。
 
-工程还包含clients、contracts/generated、tests、deploy、scripts和ci。模块表映射归所属persistence，业务Alembic是一条发布链；HTTP合同由Pydantic与FastAPI导出OpenAPI，WS/事件使用各自版本Schema。源码依赖、生成规则和客户端详细结构分别见[组织§4](Source_Organization.md#4-模块依赖与装配)、[API§7](API_and_Message_Design.md#7-openapi与可执行合同)、[客户端§2](Client_Design.md#2-页面组件与状态组织)。模块不得穿透私有存储；公开查询与异步加工的边界保留。
+工程还包含clients、contracts/generated、tests、deploy、scripts和ci。模块表映射归所属persistence，业务Alembic是一条发布链；HTTP合同由Pydantic与FastAPI导出OpenAPI，WS/事件使用各自版本Schema。源码依赖、生成规则和客户端详细结构分别见[组织§4](architecture/Source_Organization.md#4-模块依赖与装配)、[API§7](API_and_Message_Design.md#7-openapi与可执行合同)、[客户端§2](modules/Client_Design.md#2-页面组件与状态组织)。模块不得穿透私有存储；公开查询与异步加工的边界保留。
 
 原型和试验保持独立，复用按清单适配；不把mock数据、预写响应或硬编码概率迁入生产逻辑。具体依赖版本、路由/状态库、生成器与既有资源候选仍按责任文档接收，不由目录文件名自动批准。后续阶段演进本工程，不复制M2工程。
 
@@ -621,7 +655,7 @@ sequenceDiagram
 | 公共运行底座 | 接入、路由、上下文准备、派发、事件、运行保障与回传 | API／Worker使用共用适配；普通处理按登记执行，AI Operation由Temporal调度Worker运行，NATS通知，底座提供技术重复识别和授权检查，业务去重归所有者 |
 | AI底座 | 模型调用、工具执行及通用上下文支持 | 使用Pydantic AI承接调用，需要持久执行时接入Temporal；业务Operation决定取材、组装及记忆保存 |
 
-M1先使用一个共享应用Worker进程及一条Temporal逻辑执行队列，承接各模块AI工作和普通后台工作，见[登记§89](../../DECISIONS.md#89-共享worker与执行队列接线)。不同工作可以并行，共用资源；不按学生、学习空间或Space分别部署Worker。执行登记见[公共运行§3.3.1](System_Foundation_Design.md#331-入口与worker注册对应)，装配见[基础设施§4.4](Infrastructure_and_Deployment_Design.md#44-共享worker与temporal队列)。
+M1先使用一个共享应用Worker进程及一条Temporal逻辑执行队列，承接各模块AI工作和普通后台工作，见[登记§89](../../DECISIONS.md#89-共享worker与执行队列接线)。不同工作可以并行，共用资源；不按学生、学习空间或Space分别部署Worker。执行登记见[公共运行§3.3.1](foundations/System_Foundation_Design.md#331-入口与worker注册对应)，装配见[基础设施§4.4](architecture/Infrastructure_and_Deployment_Design.md#44-共享worker与temporal队列)。
 
 Worker不只执行LLM调用，API也不是“所有非LLM逻辑”的模块。工作根据处理时长、等待和恢复要求选择执行方式，代码始终保留在责任模块：
 
@@ -684,7 +718,7 @@ stateDiagram-v2
 
 状态、依赖及恢复输入持久保存，等待时不依赖存活的协程。登记等待和发现已有结果须防止竞态，通知丢失后也能查回；具体合同见公共运行§3–4。执行器故障后，具备所需数据访问条件的执行器可接续同一任务；初期需要教材文件的Worker受§5.3同节点约束，不承诺节点故障后的自动跨节点接续。提交时检查执行权、当前状态及去重身份，过期执行器不能写入。外部模型请求可能重复且产生费用，业务效果不重复不代表外部调用恰好一次。
 
-Interaction按学习空间串行处理消息，当前消息处理结束后才处理下一条，完整边界见§7.2.1二。公共运行底座保障这一顺序及当前处理的等待恢复；Interaction负责活动迁移和提交校验，保持一个进行中的叶活动。等待释放执行资源，不表示可以开始处理下一条消息。Evaluation、Domain及其他学习空间仍可并行；同一Belief分项的有序更新由[Evaluation](Evaluation_Space_Design.md#6-处理顺序提交与恢复)负责。已确认忙时不受理新输入、不排队，保留草稿；停止本次回复例外。提交与占用由Interaction控制，底座恢复已受理工作，后台评价不占入口。
+Interaction按学习空间串行处理消息，当前消息处理结束后才处理下一条，完整边界见§7.2.1二。公共运行底座保障这一顺序及当前处理的等待恢复；Interaction负责活动迁移和提交校验，保持一个进行中的叶活动。等待释放执行资源，不表示可以开始处理下一条消息。Evaluation、Domain及其他学习空间仍可并行；同一Belief分项的有序更新由[Evaluation](modules/Evaluation_Space_Design.md#6-处理顺序提交与恢复)负责。已确认忙时不受理新输入、不排队，保留草稿；停止本次回复例外。提交与占用由Interaction控制，底座恢复已受理工作，后台评价不占入口。
 
 ### 5.3 文件存储与初期部署
 
@@ -695,7 +729,7 @@ Interaction按学习空间串行处理消息，当前消息处理结束后才处
 - **后续替换：** 可改用共享文件存储或对象存储，业务调用保持稳定；切换时仍需迁移已有文件并核对引用。不要求M1初期同时部署三种存储或建设迁移平台。
 - **限制与恢复：** 同节点约束仅适用于本批API／Worker文件访问，不指定PostgreSQL、Temporal、NATS的节点或卷布局。节点或磁盘故障时不能假定文件会自动迁到其他节点；既定原件备份与恢复要求继续生效。
 
-具体挂载、调度、文件接口和备份配置由[基础设施§2.1](Infrastructure_and_Deployment_Design.md#21-文件存储隔离与切换)承接，当前不展开参数或Schema。
+具体挂载、调度、文件接口和备份配置由[基础设施§2.1](architecture/Infrastructure_and_Deployment_Design.md#21-文件存储隔离与切换)承接，当前不展开参数或Schema。
 
 ## 6. 技术选择与系统质量
 
@@ -735,13 +769,13 @@ M1 由 AI 底座统一接入模型服务。当前部署为教材、供题、学�
 
 共用模型时，各用途仍有自己的指引、上下文、工具权限、额度、运行记录和输出约束。业务 Operation 决定取材与提交。模型连接由服务端控制，学生输入和模型输出都不能变更连接或取得凭据。
 
-早期接线采用 DeepSeek Flash。供应商以实际部署为准，接线成功不能证明教学效果。具体接线和参数建议见[AI底座§2.4](AI_Foundation_Design.md#24-首轮模型与接线候选)，环境与部署边界见[基础设施§1.1](Infrastructure_and_Deployment_Design.md#11-本机wsl测试与适用范围)，决定见[登记§84](../../DECISIONS.md#84-首轮模型本机环境与可切换部署)。教材解析与对话修正按§6.1.2执行；不单独接入OCR，不宣称多模态模型已通过整册识别验证。
+早期接线采用 DeepSeek Flash。供应商以实际部署为准，接线成功不能证明教学效果。具体接线和参数建议见[AI底座§2.4](foundations/AI_Foundation_Design.md#24-首轮模型与接线候选)，环境与部署边界见[基础设施§1.1](architecture/Infrastructure_and_Deployment_Design.md#11-本机wsl测试与适用范围)，决定见[登记§84](../../DECISIONS.md#84-首轮模型本机环境与可切换部署)。教材解析与对话修正按§6.1.2执行；不单独接入OCR，不宣称多模态模型已通过整册识别验证。
 
 ### 6.1.2 教材Agent解析与对话修正
 
 M1不单独接入OCR或专用文档识别服务。教材Agent通过AI底座调用具备多模态输入能力的现成模型API，读取教材原页并提取内容。工作台支持管理员直接编辑草稿，早期助手另有对话修正路径，见[登记§64](../../DECISIONS.md#64-m1教材agent解析与对话修正)。
 
-教材工作台允许管理员对照原页，直接修订草稿节点、层级和截图选区。教材助手也可依据原页、现有解析与明确指令生成候选。程序检查变更范围、结构和来源，管理员核对后采用。具体处理见 §4.2 和[产品业务 §3](Product_Application_Design.md#3-教材助手与内容准备)。
+教材工作台允许管理员对照原页，直接修订草稿节点、层级和截图选区。教材助手也可依据原页、现有解析与明确指令生成候选。程序检查变更范围、结构和来源，管理员核对后采用。具体处理见 §4.2 和[产品业务 §3](modules/Product_Application_Design.md#3-教材助手与内容准备)。
 
 教材助手只提交候选。已发布教材内容保留稳定版本，发布时按来源收录教材原题，领域模型另从该版内容提炼。章节归属与引用随来源保存，修订教材不改写已发布模型或学习空间。
 
@@ -795,7 +829,7 @@ M1不单独接入OCR或专用文档识别服务。教材Agent通过AI底座调�
 
 “不重复生效”不等于执行代码、事件传输或外部LLM调用只能发生一次；检查的是业务结果。浏览器只发出请求但未收到受理确认时，不能据此认定服务端未受理，重连核对与重发方式待设计。正常等待学生输入与任务故障分别表示；消费方等待超时不证明生产任务失败，沿用§7.2.1三。
 
-**M1可用性与备份。** 首版允许服务故障造成短暂停机，不将持续不中断作为交付要求；运行环境恢复后按上述目标及既定机制接续任务。恢复检查覆盖业务PostgreSQL、Temporal执行数据、NATS消息交接数据和教材原件，见[基础设施§6](Infrastructure_and_Deployment_Design.md#6-监控备份与故障恢复)。用户已确认维护窗口暂停写入后整批备份和恢复；具体方法与引用核对见基础设施§6.2—6.3，不在恢复时重发全部历史事件。
+**M1可用性与备份。** 首版允许服务故障造成短暂停机，不将持续不中断作为交付要求；运行环境恢复后按上述目标及既定机制接续任务。恢复检查覆盖业务PostgreSQL、Temporal执行数据、NATS消息交接数据和教材原件，见[基础设施§6](architecture/Infrastructure_and_Deployment_Design.md#6-监控备份与故障恢复)。用户已确认维护窗口暂停写入后整批备份和恢复；具体方法与引用核对见基础设施§6.2—6.3，不在恢复时重发全部历史事件。
 
 允许停机不撤销进程重启时已受理输入不丢、结果不重复生效的要求。持久存储损坏后的恢复另按备份方案验收；具体恢复时长、允许的数据损失窗口、备份频率、保留范围和部署配置后续确认，本轮不承诺灾难场景零丢失，也不固定单副本或多副本方案。
 
@@ -870,7 +904,7 @@ M1不单独接入OCR或专用文档识别服务。教材Agent通过AI底座调�
 | AI底座 | 按Operation授权调用模型和工具，只访问本次获准资源 | 保存调用技术记录，受控业务写入仍经所有者校验；不能接受模型文本扩权或修改正式评价结果 |
 | 获授权的运行维护执行 | 查询失败交接、执行及关联日志，按所属模块校验结果重试未完成工作 | 仅进行获准恢复，不改正式业务结论；具体维护身份及入口在详细设计确认，不新增产品角色或权限配置页 |
 
-原文读取按事实引用限定本次任务所需范围，不能借一个来源事件遍历整个学习空间；聊天查询也不能默认覆盖答题区原文。公开读取不启动新的业务计算，不占学生输入入口。接线方式由Interaction、Evaluation和公共运行共同确认，见[Interaction§2.3](Interaction_Space_Design.md#23-评价原文的授权读取边界)。
+原文读取按事实引用限定本次任务所需范围，不能借一个来源事件遍历整个学习空间；聊天查询也不能默认覆盖答题区原文。公开读取不启动新的业务计算，不占学生输入入口。接线方式由Interaction、Evaluation和公共运行共同确认，见[Interaction§2.3](modules/Interaction_Space_Design.md#23-评价原文的授权读取边界)。
 
 事件读取的细化授权见[正文用途矩阵](contracts/Event_Facts.md#22-原文读取用途与权限)：由处理器指定用途，所有者限制资源及字段，底座逐级检查。事件中的业务ID可在同事务预分配，原文读取不得以该ID反查投影代替事实；正文及映射见事件合同。
 
@@ -883,7 +917,7 @@ M1用详细日志和事件记录实现运行追溯，见[登记§59](../../DECIS
 | 运行日志 | 当前执行了什么、执行到哪里、结果是什么、为何失败或停止；保留定位所需的关联信息、耗时和调用用量 | 公共运行记录接入、路由、派发、等待恢复与回传；AI底座记录模型及工具调用；所属模块记录普通处理及AI Operation的业务校验与提交结果 |
 | 事件记录 | 发生了什么事实、属于哪个范围、由什么触发、关联哪些结果；学习空间内的事实可查询、过滤和追溯 | 业务模块定义事件含义并提供归属与关联；业务入口限定可见范围，公共运行底座追加保存并按条件查询 |
 
-**日志质量。** 关键正常路径与失败路径都要留有必要记录，不能只有异常堆栈或一句“处理失败”。日志应包含可检索的结构化信息和可直接读懂的说明，让人能分清请求未受理、执行失败、业务未提交及结果已提交但回传失败。记录点和字段见[公共运行§6.1](System_Foundation_Design.md#61-必记日志与存储)，输出与保留边界见[基础设施§6.1](Infrastructure_and_Deployment_Design.md#61-日志事件及运行检查)；服务凭据不进入日志。
+**日志质量。** 关键正常路径与失败路径都要留有必要记录，不能只有异常堆栈或一句“处理失败”。日志应包含可检索的结构化信息和可直接读懂的说明，让人能分清请求未受理、执行失败、业务未提交及结果已提交但回传失败。记录点和字段见[公共运行§6.1](foundations/System_Foundation_Design.md#61-必记日志与存储)，输出与保留边界见[基础设施§6.1](architecture/Infrastructure_and_Deployment_Design.md#61-日志事件及运行检查)；服务凭据不进入日志。
 
 **事件查询。** 事件应能直接按学习空间查询，并能进一步筛选所需记录，不能靠人工翻看全部事件或解析一大段正文。字段设计须承接范围、事件类别、时间及关联信息的查询需要；完整筛选项、字段名称、类型、分页与索引在详细设计中逐项确认。业务提供学习空间等资源归属，底座按通用资源范围执行过滤，不据此接管Space语义。
 
@@ -927,14 +961,14 @@ M1用详细日志和事件记录实现运行追溯，见[登记§59](../../DECIS
 | AI职责 | 教材助手、学习助手和证据解释分属各自业务；新课程受所选活动指引和业务规则约束，历史蓝图按原版本解释；数值更新由程序完成 | §3.4、§6.1；框架、固定入口及上下文记忆职责已定；具体取材、摘要和工具接线见模块详细稿，仍待审 |
 | 跨Space协作 | Interaction负责当题反馈及教学接续；Evaluation按原始作答和关联事实更新掌握状态；公共运行底座负责查询、投递、调度与唤醒 | §3.3／4.3；[登记§41](../../DECISIONS.md#41-跨space评价接续的职责分工)、[§42](../../DECISIONS.md#42-当题反馈与掌握状态评价的分工及事件取材)；结果合同及异常恢复接线仍待审；运行组件见下方已定技术 |
 | 入口路由 | M1现有入口直接派发；聊天语义及澄清由已选中的业务Operation处理，不另设前置LLM路由 | §7.2.1一；[登记§52](../../DECISIONS.md#52-m1入口路由方案)；本批简化见[登记§83](../../DECISIONS.md#83-固定入口与跨模块合同核对)，接线见公共运行§1.5和Interaction§3.3.1 |
-| Interaction处理顺序 | 同空间busy时不受理新输入、不排队，保留草稿；允许停止本次回复，已提交作答及Evaluation不取消 | [Interaction§2.4、§3.6](Interaction_Space_Design.md#24-输入消息与活动引用)及登记§76；提交令牌及恢复接线待审 |
-| 正式回复与评价事实 | 检查保存后整条显示；教学机会依据服务端正式提供及收束，浏览器回执不驱动评价 | [Interaction§3.5—3.7](Interaction_Space_Design.md#35-ai候选与正式回复)及登记§76；不把已提供当作已理解 |
+| Interaction处理顺序 | 同空间busy时不受理新输入、不排队，保留草稿；允许停止本次回复，已提交作答及Evaluation不取消 | [Interaction§2.4、§3.6](modules/Interaction_Space_Design.md#24-输入消息与活动引用)及登记§76；提交令牌及恢复接线待审 |
+| 正式回复与评价事实 | 检查保存后整条显示；教学机会依据服务端正式提供及收束，浏览器回执不驱动评价 | [Interaction§3.5—3.7](modules/Interaction_Space_Design.md#35-ai候选与正式回复)及登记§76；不把已提供当作已理解 |
 | 发布与等待 | 生产方独立发布事件；消费方定义等待条件、期限及超时处理；底座提供订阅、匹配、计时和唤醒 | §7.2.1三；[登记§50](../../DECISIONS.md#50-生产方独立发布与消费方等待边界)；具体事件合同及机制待细化 |
 | 上下文与记忆 | Operation决定取材、组装和记忆保存；AI底座只提供通用能力；摘要先作为Operation内部步骤 | §3.4、§7.2.1四；[登记§51](../../DECISIONS.md#51-operation负责上下文与记忆)；取材细则、摘要时机及存取机制待设计 |
 | 事件事实源与投影 | 事件及附件保存原始事实；生产模块同事务生成业务投影；消费者异步加工；查询数据可重建 | §3.2.1及登记§96；替代§60旧口径，执行控制及秘密不作为业务投影重建 |
 | 同库事务 | Product、Domain、Interaction、Evaluation及事件共用业务库，按schema分开；短事务保护来源或当前目标引用，分别写各自数据；计算及AI在事务外 | §3.2.1；[登记§71](../../DECISIONS.md#71-domain存储接口与同库短事务)、[§74](../../DECISIONS.md#74-evaluation定义目标计算与结果保存)；数据库工具采用SQLAlchemy 2＋psycopg 3、Alembic，装配见基础设施§2.2／5.3；字段及参数待审 |
-| 事件与评价 | 事件只追加；Evidence、Belief及目标结果由Evaluation维护；同空间按来源记录顺序评价，前序技术失败暂停后续能力更新，学生仍可学习 | §3.2–3.3；[Evaluation§6.7](Evaluation_Space_Design.md#67-按空间顺序评价)及登记§75；沿用已定算法及参数，效果仍需验证 |
-| 评价时间 | 服务端确认时间为准，UTC保存、北京时间显示；未知不猜，记录顺序与发生时间分开 | [公共运行§2.2—2.3](System_Foundation_Design.md#22-空间事件顺序与有界读取)、[Evaluation§6.8](Evaluation_Space_Design.md#68-保持及资格时间)；校时及偏差检查仍待部署设计 |
+| 事件与评价 | 事件只追加；Evidence、Belief及目标结果由Evaluation维护；同空间按来源记录顺序评价，前序技术失败暂停后续能力更新，学生仍可学习 | §3.2–3.3；[Evaluation§6.7](modules/Evaluation_Space_Design.md#67-按空间顺序评价)及登记§75；沿用已定算法及参数，效果仍需验证 |
+| 评价时间 | 服务端确认时间为准，UTC保存、北京时间显示；未知不猜，记录顺序与发生时间分开 | [公共运行§2.2—2.3](foundations/System_Foundation_Design.md#22-空间事件顺序与有界读取)、[Evaluation§6.8](modules/Evaluation_Space_Design.md#68-保持及资格时间)；校时及偏差检查仍待部署设计 |
 | 实时传输 | 前后端实时交互统一WebSocket，普通业务及文件传输保留HTTPS；后台业务事件由NATS JetStream投递 | [登记§37](../../DECISIONS.md#37-总体架构覆盖检查与实时通信方向)；连接接线与故障恢复待验证 |
 | 运行与部署选型 | Temporal持久执行、Pydantic AI智能体执行、NATS JetStream业务事件、PostgreSQL持久化；生产Kubernetes部署 | §5.2／6.1；[登记§44](../../DECISIONS.md#44-m1执行框架与事件组件选型)；不另设选型PoC，实现测试保留，版本、资源及部署细节未定 |
 | 文件存储 | 初期API与Worker同节点共用local-path＋PVC，统一文件接口保留后续替换能力 | §5.3；[登记§62](../../DECISIONS.md#62-m1初期文件存储与同节点部署)；文件与挂载详细稿见基础设施§2.3—2.5，资源和备份参数待审 |
@@ -976,7 +1010,7 @@ M1用详细日志和事件记录实现运行追溯，见[登记§59](../../DECIS
 
 本节展开入口路由、同空间消息串行、生产方发布与消费方等待、Operation上下文记忆的行为边界；确认状态和未决项统一见§7.2，不在此另维护一份进度清单。
 
-**一、M1怎样分派普通请求和AI请求（A02／A05）。** 当前入口按登记直接映射目标，见[公共运行§1.5](System_Foundation_Design.md#15-接入路由上下文与派发)及[登记§83](../../DECISIONS.md#83-固定入口与跨模块合同核对)。
+**一、M1怎样分派普通请求和AI请求（A02／A05）。** 当前入口按登记直接映射目标，见[公共运行§1.5](foundations/System_Foundation_Design.md#15-接入路由上下文与派发)及[登记§83](../../DECISIONS.md#83-固定入口与跨模块合同核对)。
 
 - 普通请求交所属处理器；教材聊天交教材助手，学生聊天交handle_input，明确检测入口可交prepare_detection，事件按订阅登记处理。先检查权限和输入，不让模型重猜入口。
 - 学生想讲解、答疑还是检测，由handle_input结合活动及规则判断；含义不清先保存澄清，下一条输入再继续。技术故障和权限拒绝不混作澄清。
@@ -1121,3 +1155,4 @@ V01–V08仍待实现验证。消息／事件分存须证明聊天能读原文�
 | v0.61 | 2026-11-22 | 明确事件取材授权归业务入口 |
 | v0.62 | 2026-11-24 | 明确发布课程、创建新版空间与初始化评价之间的触发关系 |
 | v0.63 | 2026-12-11 | 修订教材与模型时序、学习目标快照、动态用题、单项证据和保持复测。 |
+| v0.64 | 2026-12-20 | 增加跨模块总览图，区分本轮设计、前批工程机制与交付证据。 |

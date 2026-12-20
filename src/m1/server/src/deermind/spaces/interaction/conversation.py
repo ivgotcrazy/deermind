@@ -15,6 +15,7 @@ from deermind.abstractions.events import (
     ProducerAccess,
     Ref,
 )
+from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.query import EventReader
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.foundation.system.public.errors import RequestError
@@ -231,12 +232,14 @@ class Conversation:
         reader: EventReader,
         receipts: ReceiptCommands[AsyncConnection],
         authorize: Authorize,
+        attachments: FactAttachments,
     ) -> None:
         self.engine = engine
         self.events = events
         self.reader = reader
         self.receipts = receipts
         self.authorize = authorize
+        self.attachments = attachments
 
     async def append(
         self,
@@ -250,8 +253,11 @@ class Conversation:
     ) -> None:
         """在业务锁内分配事件顺序并同步投影。"""
         key = (SCOPE, scope)
-        sequence = await lock_scope_sequence(db, *key)
         access = event_access(scope, principal, source_events)
+        # 发题及历史回看保存同一份题卡，原图较大时由事件层按记录外置。
+        if not isinstance(drafts, PreparedEvents):
+            drafts = await self.attachments.prepare(self.events, access, tuple(drafts))
+        sequence = await lock_scope_sequence(db, *key)
         for item in await self.events.append(
             db,
             access,

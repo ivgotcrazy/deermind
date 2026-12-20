@@ -72,7 +72,10 @@ watch(
         <h4>请核对</h4>
         <p>
           {{
-            check.instruction || '对照' + check.location + '，检查「' + check.subject + '」的内容。'
+            check.figure_box && check.evidence.startsWith('现有裁图可能截断原图')
+              ? '对照橙色虚线，检查蓝框内是否保留了完整的条件、图示和推导。若只少了装饰，可标记原内容正确。'
+              : check.instruction ||
+                '对照' + check.location + '，检查「' + check.subject + '」的内容。'
           }}
         </p>
       </section>

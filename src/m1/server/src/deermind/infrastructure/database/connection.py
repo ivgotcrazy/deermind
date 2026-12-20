@@ -3,7 +3,7 @@
 from sqlalchemy import URL, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-EXPECTED_REVISION = "0054_task_item_matching"
+EXPECTED_REVISION = "0059_anchors"
 # 迁移及投影维护互斥；普通业务不取得此锁。
 MAINTENANCE_LOCK = 47001004
 SCHEMAS = ("product", "domain", "interaction", "evaluation", "runtime", "ai")
@@ -44,6 +44,9 @@ async def check_database(engine: AsyncEngine) -> None:
         if list(versions) != [EXPECTED_REVISION]:
             # 数据库迁移版本与应用期望不一致，拒绝启动。
             raise DatabaseNotReady("Database revision does not match this application")
+
+        if not await connection.scalar(text("SELECT to_regtype('public.vector') IS NOT NULL")):
+            raise DatabaseNotReady("pgvector is missing")
 
         names = await connection.scalars(
             text("SELECT nspname FROM pg_namespace WHERE nspname = ANY(:names)"),

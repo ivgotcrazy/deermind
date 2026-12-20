@@ -7,6 +7,7 @@ export const states = {
   strengthen: '待加强',
   observed: '已有评价依据',
   unknown: '暂无达标结论',
+  untested: '未测',
   unprepared: '评价条件未齐',
   optional: '可选学习',
 } as const;
@@ -28,10 +29,16 @@ export function resultFor(item: BookTypes['GoalItem'], current?: BookTypes['Goal
       r.claim_ref.revision === item.claim_ref.revision,
   );
 }
-export function attainment(value?: Pick<BookTypes['AspectDecision'], 'readiness' | 'attainment'>) {
+export function attainment(
+  value?: BookTypes['AspectDecision'] | BookTypes['MethodDecision'] | BookTypes['ItemDecision'],
+) {
   if (value?.readiness === 'unprepared') return states.unprepared;
   if (value?.attainment === 'met') return states.met;
   if (value?.attainment === 'needs_strengthening') return states.strengthen;
+  if (value?.attainment === 'unknown' && 'evidence_refs' in value)
+    return value.evidence_refs.length || value.reasons.includes('condition_unknown')
+      ? '作答依据不足'
+      : states.untested;
   return states.unknown;
 }
 /** 仅汇总对应方法版本的服务端结论。全部必需项达标才显示已达标，仅有证据的项目仍可显示“已有评价依据”。 */
@@ -61,5 +68,7 @@ export function taskProgress(
     )
   )
     state = 'observed';
+  else if (results.every((v) => v?.attainment === 'unknown' && v.aspects?.length))
+    state = 'untested';
   return { required, state };
 }

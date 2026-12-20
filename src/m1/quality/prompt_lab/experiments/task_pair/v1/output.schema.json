@@ -1,0 +1,91 @@
+{
+  "type": "object",
+  "properties": {
+    "a_target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "b_target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "a_nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "b_nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "conflict": {
+      "type": "string",
+      "enum": [
+        "有",
+        "无",
+        "不确定"
+      ]
+    },
+    "issue": {
+      "type": "string",
+      "minLength": 1
+    },
+    "witness": {
+      "type": "string",
+      "minLength": 1
+    },
+    "relation": {
+      "type": "string",
+      "enum": [
+        "相同",
+        "甲更窄",
+        "乙更窄",
+        "不同",
+        "不确定"
+      ]
+    },
+    "dedicated": {
+      "type": "string",
+      "enum": [
+        "是",
+        "否",
+        "不确定",
+        "不适用"
+      ]
+    },
+    "extension": {
+      "type": "string",
+      "enum": [
+        "是",
+        "否",
+        "不确定",
+        "不适用"
+      ]
+    },
+    "special_reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "a_target",
+    "b_target",
+    "a_nodes",
+    "b_nodes",
+    "conflict",
+    "issue",
+    "witness",
+    "relation",
+    "dedicated",
+    "extension",
+    "special_reason"
+  ],
+  "additionalProperties": false
+}

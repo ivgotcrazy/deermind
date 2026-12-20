@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID, uuid5
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -13,6 +13,8 @@ from deermind.abstractions.task_supply import SuppliedTask, TaskSupplyRequested
 from deermind.spaces.domain.analysis_facts import AnalysisArtifact
 from deermind.spaces.domain.public import TaskInstance, TaskRef
 from deermind.spaces.domain.rich_content import paragraph
+
+USE_PAYLOAD = TypeAdapter(dict[str, JsonValue])
 
 
 def question_snapshot(task: TaskRef, title: str, prompt: str, answer: str | None) -> TaskInstance:
@@ -24,6 +26,11 @@ def question_snapshot(task: TaskRef, title: str, prompt: str, answer: str | None
         reference_solutions=[],
         source_refs=[],
     )
+
+
+def use_check_id(trigger: UUID, item_id: UUID, version: int, unit_key: str) -> UUID:
+    """生成题与当次供题记录共用同一核验身份。"""
+    return uuid5(trigger, f"question:{item_id}:{version}:{unit_key}")
 
 
 def freeze_question(
@@ -49,7 +56,7 @@ def freeze_question(
     generated = generated_by is not None
     if requested.purpose == "example" and solution:
         task = task.model_copy(update={"answer_basis": paragraph(solution, "reference")})
-    identity = uuid5(trigger, f"question:{item_id}:{version}:{unit_key}")
+    identity = use_check_id(trigger, item_id, version, unit_key)
     check = Ref(owner="domain", type="use_check", id=str(identity))
     fixed = Ref(
         owner="domain",
@@ -149,7 +156,9 @@ async def read_use_review(db: AsyncConnection, fixed: Ref) -> dict[str, JsonValu
     }
 
 
-async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
+async def read_use_payload(db: AsyncConnection, fixed: Ref) -> dict[str, JsonValue] | None:
+    if fixed.owner != "domain" or fixed.type not in {"generated_item", "bank_item"}:
+        return None
     if not fixed.path or not fixed.path.startswith("/supply/"):
         return None
     try:
@@ -158,7 +167,7 @@ async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
         return None
     body = await db.scalar(
         text("""
-        SELECT payload->'question' FROM domain.artifact
+        SELECT payload FROM domain.artifact
         WHERE artifact_id=:id AND kind='use_check' AND payload->>'item_id'=:item
           AND payload->>'item_version'=:version AND payload->>'generated'=:generated
     """),
@@ -169,6 +178,12 @@ async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
             "generated": "true" if fixed.type == "generated_item" else "false",
         },
     )
+    return USE_PAYLOAD.validate_python(body, strict=True) if body else None
+
+
+async def read_snapshot(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
+    payload = await read_use_payload(db, fixed)
+    body = payload.get("question") if payload else None
     return TaskInstance.model_validate_json(canonical_json(body)) if body else None
 
 

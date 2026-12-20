@@ -69,6 +69,18 @@
 .claim-layout aside li button {
   border: 0;
 }
+/* 行内链接和相邻按钮自带的边距会叠加到面包屑的 8px 间距上。 */
+.admin-crumb .el-button,
+.admin-crumb .el-link {
+  margin: 0;
+  padding: 0;
+  line-height: inherit;
+  font-size: inherit;
+}
+.admin-crumb [aria-current='page'] {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
 .admin-crumb button {
   padding: 0;
   min-height: 20px;
@@ -149,36 +161,7 @@
 .target-editor button {
   justify-self: start;
 }
-.admin-sidebar nav {
-  position: sticky;
-  top: calc(var(--admin-topbar-height) + 20px);
-}
 @media (max-width: 760px) {
-  .admin-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 60px auto 1fr;
-  }
-  .admin-sidebar {
-    padding: 6px 12px;
-    border-right: 0;
-    border-bottom: 1px solid var(--el-border-color);
-    overflow-x: auto;
-  }
-  .admin-sidebar nav,
-  .admin-sidebar .admin-nav-group {
-    display: flex;
-    position: static;
-    align-items: center;
-  }
-  .admin-sidebar .admin-nav-group p,
-  .admin-sidebar .admin-nav-group + .admin-nav-group::before {
-    display: none;
-  }
-  .admin-sidebar .admin-nav-group .el-button {
-    width: auto;
-    height: 36px;
-    white-space: nowrap;
-  }
   .admin-main {
     padding: 16px;
   }

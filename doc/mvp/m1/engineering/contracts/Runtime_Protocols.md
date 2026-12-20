@@ -1,18 +1,18 @@
 # M1 运行接口与 WebSocket 协议
 
-> **版本**：v0.10<br>
+> **版本**：v0.11<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-11<br>
-> **修订说明**：对齐课程题库、目标、作答和复测的请求收据范围，区分 WebSocket 声明与已接线动作。<br>
+> **更新日期**：2026-12-20<br>
+> **修订说明**：同步 M1 目录调整后的文档引用。<br>
 
 公共运行只提供通用认证、收据、派发、等待与回传；所有者仍决定业务处理和可展示内容。HTTP路径相对/api/m1，WebSocket /ws使用deermind.v1。底层订阅与发布格式见[事件分册](Event_Messages.md)。
 
 <a id="r01"></a>
 ## R01 登记文件上传
 
-`POST /file-uploads` → `infrastructure.files/register_upload`。权限：管理员教材用途；本人学习附件用途。处理规则：[文件处理规则](../Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
+`POST /file-uploads` → `infrastructure.files/register_upload`。权限：管理员教材用途；本人学习附件用途。处理规则：[文件处理规则](../architecture/Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -60,7 +60,7 @@ E02-07仅接线`material_source`。重查同一登记返回当前UploadView，�
 <a id="r02"></a>
 ## R02 上传完整字节
 
-`PUT /file-uploads/{id}/content` → `infrastructure.files/write_upload`。权限：原上传者，重新核对用途权限。处理规则：[文件处理规则](../Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
+`PUT /file-uploads/{id}/content` → `infrastructure.files/write_upload`。权限：原上传者，重新核对用途权限。处理规则：[文件处理规则](../architecture/Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -91,7 +91,7 @@ E02-07仅接线`material_source`。重查同一登记返回当前UploadView，�
 <a id="r03"></a>
 ## R03 上传查询
 
-`GET /file-uploads/{id}` → `infrastructure.files/read_upload`。权限：原上传者。处理规则：[文件处理规则](../Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
+`GET /file-uploads/{id}` → `infrastructure.files/read_upload`。权限：原上传者。处理规则：[文件处理规则](../architecture/Infrastructure_and_Deployment_Design.md#23-文件对象与上传合同)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -129,7 +129,7 @@ E02-07仅接线`material_source`。重查同一登记返回当前UploadView，�
 
 无收据返回 200/not_found，越权返回 404，未知动作返回 400，失效登录返回 401，读取故障返回 503 或 500。网页仅可补读已登记的原请求。
 
-`GET /requests/receipt` → `runtime.read_request_receipt`。权限：原请求人，并通过所有者当前权限。处理规则：[恢复规则](../System_Foundation_Design.md#55-重连与通知遗漏)。
+`GET /requests/receipt` → `runtime.read_request_receipt`。权限：原请求人，并通过所有者当前权限。处理规则：[恢复规则](../foundations/System_Foundation_Design.md#55-重连与通知遗漏)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -181,7 +181,7 @@ Domain和Product分别提供[D13](Domain_API.md#d13)、[P26](Product_API.md#p26)
 <a id="r05"></a>
 ## R05 空间事件列表
 
-`GET /learning-spaces/{scope_id}/events` → `runtime.query_events`。权限：本人可见内容/获授权管理员；补齐既有空间事件查询。处理规则：[事件查询规则](../System_Foundation_Design.md#25-查询与读取边界)。
+`GET /learning-spaces/{scope_id}/events` → `runtime.query_events`。权限：本人可见内容/获授权管理员；补齐既有空间事件查询。处理规则：[事件查询规则](../foundations/System_Foundation_Design.md#25-查询与读取边界)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -226,7 +226,7 @@ EventSummaryView包含event_id、event_type、schema_version、scope_kind、scop
 <a id="r06"></a>
 ## R06 精确事件读取
 
-`GET /learning-spaces/{scope_id}/events/{event_id}` → `runtime.query_events/read_event`。权限：本人可见内容/获授权管理员。处理规则：[事件查询规则](../System_Foundation_Design.md#25-查询与读取边界)。
+`GET /learning-spaces/{scope_id}/events/{event_id}` → `runtime.query_events/read_event`。权限：本人可见内容/获授权管理员。处理规则：[事件查询规则](../foundations/System_Foundation_Design.md#25-查询与读取边界)。
 
 除路径与共同认证头外，无业务请求字段。
 
@@ -250,7 +250,7 @@ EventSummaryView包含event_id、event_type、schema_version、scope_kind、scop
 <a id="r07"></a>
 ## R07 授权读取文件
 
-`GET /resource-files` → `owner.query_file → infrastructure.files/read_file`。权限：当前资源有权读取者；补齐基础设施§2.4既有所有者查询入口。处理规则：[文件展示规则](../Infrastructure_and_Deployment_Design.md#24-授权展示与派生资源)。
+`GET /resource-files` → `owner.query_file → infrastructure.files/read_file`。权限：当前资源有权读取者；补齐基础设施§2.4既有所有者查询入口。处理规则：[文件展示规则](../architecture/Infrastructure_and_Deployment_Design.md#24-授权展示与派生资源)。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -330,7 +330,7 @@ EventSummaryView包含event_id、event_type、schema_version、scope_kind、scop
 | learning.presentation | [I06](Interaction_API.md#i06) | 本人；request_id与presentation_id保持同一重试身份 |
 | material.input | [P09](Product_API.md#p09) | 管理员；resource.kind=material_import |
 
-同一动作同时支持 HTTP 和 WS 时使用相同业务大小校验：将输入投影为本册command，计量时frame_id固定取request_id，其余action、resource和payload完整保留；采用无多余空白、不转义非ASCII字符的UTF-8 JSON计量。投影总字节不得超过[基础设施§4.5 S03](../Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)。HTTP仍须符合H02，实际WS消息还须符合S03的传输限制；额外空白或过长frame_id不能绕过传输检查。
+同一动作同时支持 HTTP 和 WS 时使用相同业务大小校验：将输入投影为本册command，计量时frame_id固定取request_id，其余action、resource和payload完整保留；采用无多余空白、不转义非ASCII字符的UTF-8 JSON计量。投影总字节不得超过[基础设施§4.5 S03](../architecture/Infrastructure_and_Deployment_Design.md#45-首轮入口与执行参数建议)。HTTP仍须符合H02，实际WS消息还须符合S03的传输限制；额外空白或过长frame_id不能绕过传输检查。
 
 超限在受理前拒绝：HTTP返回413，WS返回error.code=payload_too_large、acceptance=not_accepted；无法安全解析超大消息时可关闭连接。客户端保留草稿，文件沿上传接口；不截断正文、不自动改走HTTP。H02 的 2 MiB 和 S03 的 64 KiB 已确认。
 
@@ -389,16 +389,16 @@ watch的最小view登记：learning_space允许conversation、activity_tree、go
 
 ## 内部运行端口
 
-下列不是HTTP接口。字段保持[公共运行§1—4](../System_Foundation_Design.md#1-共用合同与调用边界)的唯一执行合同，本分册登记调用边界；不会在事件payload中传执行函数。
+下列不是HTTP接口。字段保持[公共运行§1—4](../foundations/System_Foundation_Design.md#1-共用合同与调用边界)的唯一执行合同，本分册登记调用边界；不会在事件payload中传执行函数。
 
 | 端口 | 使用者及作用 | 唯一字段与执行合同 |
 | --- | --- | --- |
-| read_result / read_publication / publish_result | 注册生产者及获授权消费者 | [公共运行§1.2](../System_Foundation_Design.md#12-公开操作) |
-| register_wait / cancel_wait | 消费模块 | [公共运行§3.1](../System_Foundation_Design.md#31-等待记录) |
-| append_events / read_facts / apply_projection / rebuild_projection | 注册生产者、获授权读取方或维护处理器；不开放任意事件写HTTP入口 | [公共运行§2](../System_Foundation_Design.md#2-全局事件的追加与查询)、[正文合同](Event_Facts.md) |
-| query_metadata / scan_scope | 获授权读取方；完整扫描与界面筛选分开 | [公共运行§2.2](../System_Foundation_Design.md#22-各范围事件顺序与有界读取)、[§2.5](../System_Foundation_Design.md#25-查询与读取边界) |
-| read_operation_run | 原工作授权读取方 | [公共运行§1.3](../System_Foundation_Design.md#13-operationstep与operationrun) |
-| read_execution / retry_execution / read_handoffs / retry_handoff | 受控维护入口；不新增浏览器任意执行权限 | [公共运行§4.5](../System_Foundation_Design.md#45-失败收尾停止与授权恢复) |
+| read_result / read_publication / publish_result | 注册生产者及获授权消费者 | [公共运行§1.2](../foundations/System_Foundation_Design.md#12-公开操作) |
+| register_wait / cancel_wait | 消费模块 | [公共运行§3.1](../foundations/System_Foundation_Design.md#31-等待记录) |
+| append_events / read_facts / apply_projection / rebuild_projection | 注册生产者、获授权读取方或维护处理器；不开放任意事件写HTTP入口 | [公共运行§2](../foundations/System_Foundation_Design.md#2-全局事件的追加与查询)、[正文合同](Event_Facts.md) |
+| query_metadata / scan_scope | 获授权读取方；完整扫描与界面筛选分开 | [公共运行§2.2](../foundations/System_Foundation_Design.md#22-各范围事件顺序与有界读取)、[§2.5](../foundations/System_Foundation_Design.md#25-查询与读取边界) |
+| read_operation_run | 原工作授权读取方 | [公共运行§1.3](../foundations/System_Foundation_Design.md#13-operationstep与operationrun) |
+| read_execution / retry_execution / read_handoffs / retry_handoff | 受控维护入口；不新增浏览器任意执行权限 | [公共运行§4.5](../foundations/System_Foundation_Design.md#45-失败收尾停止与授权恢复) |
 
 受理、重试、恢复、停止、投递和清理仍沿公共运行/基础设施实现合同。未新增开放给浏览器的任意执行启动、概率写入或后台维护接口。
 
@@ -418,3 +418,4 @@ HTTP请求收据中的action采用登记的所有者入口名；WS动作名先�
 | v0.8 | 2026-11-22 | 登记 E02-01 新建领域收据的原请求、账号范围和结果 |
 | v0.9 | 2026-11-22 | 落实教材范围的文件上传、状态查询和原件回读 |
 | v0.10 | 2026-12-11 | 对齐课程题库、目标、作答和复测的请求收据范围，区分 WebSocket 声明与已接线动作。 |
+| v0.11 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |

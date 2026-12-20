@@ -85,7 +85,7 @@ async function run() {
     const expanded = async (check) => {
       for (let i = 0; i <= pending.length; i++) {
         if (await item(check).locator('.check-detail').isVisible()) return;
-        const next = page.getByRole('button', { name: /^(?:下一项待核对|定位待核对)/ });
+        const next = page.getByRole('button', { name: /^(?:下一处核对|下一项待核对|定位待核对)/ });
         await next.click();
       }
       assert.fail('没能从树中定位核对项 ' + check.key);
@@ -106,7 +106,9 @@ async function run() {
       await detail.getByRole('button', { name: '展开原页依据' }).click();
       const text = await detail.innerText();
       assert(text.includes(candidate.evidence) && text.includes(candidate.location));
-      if (candidate.instruction) assert(text.includes(candidate.instruction));
+      if (candidate.figure_box && candidate.evidence.startsWith('现有裁图可能截断原图'))
+        assert(text.includes('若只少了装饰'));
+      else if (candidate.instruction) assert(text.includes(candidate.instruction));
       await detail.getByRole('button', { name: '收起原页依据' }).click();
       await item(candidate).getByRole('button', { name: '对照原页' }).click();
       const source = before.pages.find((p) => p.page_id === candidate.page_id);
@@ -143,16 +145,29 @@ async function run() {
       { timeout: 3500 },
     );
     if (check.figure_box) {
-      const left = await page
-        .locator('.original-view .source-mark')
-        .evaluate((mark) => mark.style.left);
-      assert.equal(parseFloat(left), check.figure_box[0] / 10);
+      const mark = page.locator('.original-view .reference-mark');
+      const left = await mark.evaluate((el) => {
+        const img = el.parentElement.querySelector('img').getBoundingClientRect();
+        return Math.round((1000 * (el.getBoundingClientRect().left - img.left)) / img.width);
+      });
+      assert.equal(left, check.figure_box[0]);
+      const fits = await mark.evaluate((el) => {
+        const pane = el.closest('.original-view');
+        const top = pane.querySelector('.paging').getBoundingClientRect().bottom;
+        const bottom = pane.getBoundingClientRect().bottom;
+        const rect = el.getBoundingClientRect();
+        return rect.top >= top - 1 && (rect.height > bottom - top || rect.bottom <= bottom + 1);
+      });
+      assert(fits, '核对区域应自动滚动到翻页栏下方的可见范围');
     }
     if (process.env.M1_REVIEW_SCREENSHOT)
       await page.screenshot({ path: process.env.M1_REVIEW_SCREENSHOT });
     await page.setViewportSize({ width: 1050, height: 850 });
     const card = item(check);
     await card.getByRole('button', { name: '展开原页依据' }).click();
+    assert(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    // 侧栏在 900px 折叠，略高于断点才能测到不足 300px 的双栏卡片。
+    await page.setViewportSize({ width: 920, height: 850 });
     assert(
       await card.evaluate((el) => el.clientWidth < 300 && el.scrollWidth <= el.clientWidth + 1),
     );
