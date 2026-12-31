@@ -1,0 +1,164 @@
+/* The approved reader, dialogue, quiz and response editor styles are inherited from the student prototype. */
+:root{--correct:#137758;--incorrect:#b74b2e;--quiet:#637695}
+.thread>.tutorMsg:first-child .exercise{margin:0}
+.exercise{padding:17px 20px 16px}
+.practicePurpose{margin:0 0 9px;flex-wrap:wrap}
+.kind{margin-left:auto;color:#3862b8;font-size:13px}
+.intro{display:flex;align-items:center;gap:18px;margin:0 0 13px}
+.introText{font-size:17px;line-height:1.95;text-wrap:pretty;flex:1;min-width:0}
+.intro .sceneArt{width:clamp(118px,26%,183px);margin:-4px 0 -5px}
+.story .sceneArt{width:92%;max-width:365px;align-self:center;margin:auto 0 6%}
+.ask{min-width:0;scroll-margin:20px}
+.askTitle{font-weight:600;text-wrap:pretty}
+.askTitle:has(.frac){align-items:center}
+.exercise .ask+.ask,.recordSheet .ask+.ask{margin-top:18px;padding-top:16px;border-top:1px solid #dfe8fa}
+.ask .editor:empty:before{content:attr(data-hint)}
+.ask .editor{font-size:17px}
+.ask .entry{margin-top:12px;overflow:visible}
+.photoOnly .aTools{padding:3px 0 0;gap:8px}
+.photoOnly .aTools button,.photoOnly .aTools button:hover{font-size:14px;min-height:38px}
+.photoOnly .aTools button:first-child{margin-left:-6px}
+.capacity{color:var(--quiet);margin-left:auto}
+.thumbs:not(:empty){align-items:center;padding-block:14px 7px;gap:14px}
+.attachment+small{color:var(--quiet)}
+.scopeBtn{font-size:14px;gap:4px;color:var(--blue)}
+.pickGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.pickOption{font-weight:500;font-size:18px;justify-content:flex-start;gap:13px;border-radius:14px;border:1.5px solid #cddaf0;background:#fff;min-height:72px;padding:10px 15px;line-height:1.5;transition:background .12s,border-color .12s;min-width:0}
+.pickOption:disabled{cursor:default;opacity:1;color:var(--ink)}
+.pickOption[aria-pressed=true]{border-color:var(--blue);background:#edf3ff;color:#214bbb;box-shadow:inset 0 0 0 .5px var(--blue)}
+.ab,.tick{display:grid;place-items:center;flex:none}
+.ab{font-size:15px;font-weight:650;border:1.4px solid #d2ddf0;color:#51688a;border-radius:50%;width:31px;height:31px}
+.many .ab{border-radius:8px}
+.pickOption[aria-pressed=true] .ab{color:white;background:var(--blue);border-color:var(--blue)}
+.tick{margin-left:auto;color:var(--blue)}
+.tick .ico{width:18px;height:18px;stroke-width:2.8}
+.judge .pickOption{justify-content:center;min-height:56px;gap:9px}
+.judge .tick{display:none}
+.judge .pickOption>.ico{width:22px;height:22px;stroke-width:2.4}
+.pickOption:focus-visible,.slot:focus{outline:3px solid #8db1ff66;outline-offset:2px;border-color:var(--blue)}
+@media(hover:hover){.pickOption:not(:disabled):hover{border-color:#648cea;background:#f1f6ff}.reportRow:hover,.gallery .option:hover{background:#f4f7ff}}
+.submitDock{margin-top:10px;background:#f5f8ff;padding-top:10px;border-top:1px solid #dfe8fa}
+.dialogue>.submitDock{flex:none;padding:9px 18px;margin:0;background:white;box-shadow:0 -5px 14px #29457206}
+.thread{scroll-padding-bottom:14px}
+.slotBox{display:inline-grid;place-items:center;vertical-align:middle;position:relative}
+.slotBox>span{position:absolute;font:400 17px "Microsoft YaHei",sans-serif;color:#7892ba;pointer-events:none}
+.slotBox>input:not(:placeholder-shown)+span,.slotBox>input:focus+span{display:none}
+#panel button[hidden]{display:none}
+.submitDock .primary{margin-left:auto;min-width:124px}
+.exercise:has(.editor) .submitDock{border:0;padding-top:6px;margin-top:7px}
+.photoOnly .submitDock{position:static;margin-top:14px}
+.photoOnly .submitDock .aTools{margin-right:auto;padding-top:0}
+.photoOnly .submitDock .aTools button{margin-left:0}
+.photoOnly .submitDock .aTools button:first-child{padding-left:0}
+.photoOnly .submitDock #qCount{display:none}
+.pickGrid+.given,.paperTask+.given{margin-top:10px}
+.submitDock #qCount.bad{color:var(--incorrect)}
+.formula,.axisFill,.formula>.frac,.axisFill label{display:flex;align-items:center}
+.formula,.axisFill,.paperTask,.lineTask{background:#fff;border:1px solid #dde7fa;border-radius:14px}
+.formula{justify-content:center;gap:clamp(23px,3vw,42px);padding:23px 12px;font:500 25px/1.1 'Segoe UI',sans-serif}
+.formula>.frac{flex-direction:column;margin:0;font-size:1em;vertical-align:middle;line-height:1.1}
+.formula .frac>span{display:grid;place-items:center;width:100%;min-width:40px;min-height:54px;padding:5px 3px}
+.formula .frac>span:first-child{border-bottom:2px solid #2d3d5a}
+.slot{display:inline-grid;place-items:center;box-sizing:border-box;border:1.5px solid #adc4ed;border-radius:8px;text-align:center;color:var(--blue);font:600 20px/1.2 'Segoe UI',sans-serif;background:#f5f8ff;width:77px;height:44px;outline:none;min-width:0}
+input.slot{display:inline-block;padding:0;text-align:center}
+.slot::placeholder{font-weight:400;color:#7892ba;font-size:17px;text-align:center}
+.slot:focus{background:white}
+.slot.saved{height:auto;min-height:44px;overflow-wrap:anywhere}
+.slot.muted{font-size:14px;color:var(--quiet)}
+.axis{display:block;width:min(100%,470px);margin:0 auto}
+.axisFill{gap:28px;justify-content:center;border:none;margin-top:12px}
+.axisFill label{gap:10px;font-weight:500}
+.lineTask{padding:12px 14px 17px}
+.paperTask{padding:16px 20px 5px}
+.gridPaper{position:relative;display:flex;aspect-ratio:400/116;margin:0 auto;width:100%;max-width:400px}
+.gridPaper>span{width:20%;border:1px solid #5c8cf0;border-right:0;background:#cfdeff}
+.gridPaper>span:nth-child(5){border-right:1px solid #5c8cf0;background:white}
+.ink{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none;pointer-events:all}
+.ink polyline{pointer-events:none}
+.drawTools{color:var(--quiet);font-size:14px}
+.drawTools>span{display:inline-flex;align-items:center;gap:6px}
+.drawTools .ico{width:17px}
+.recordSheet .ink,.exercise:not(:has(.entry)) .ink{pointer-events:none}
+.given{white-space:pre-wrap;overflow-wrap:anywhere;font-size:17px;line-height:1.85;padding:12px 16px;background:white;border-radius:12px;border:1px solid var(--line)}
+.recordSheet .given{background:#f7f9fe}
+.muted,.subtle{color:var(--quiet);font-size:14px}
+.verdict{margin-top:10px;line-height:1.75;font-size:15px}
+.verdict strong,.verdict summary,.verdict details[open] summary{display:flex;align-items:center;gap:6px}
+.verdict strong{font-weight:600}
+.verdict svg{width:17px}
+.verdict summary{cursor:pointer;color:var(--blue);font-size:14px;width:max-content;list-style:none;min-height:36px}
+.verdict details[open] svg{transform:rotate(180deg)}
+.verdict div{color:#405474}
+.good{color:var(--correct)}.bad{color:var(--incorrect)}.wait,.miss{color:#6a5d39}
+.reply{font-size:16px;line-height:1.7}
+.reply button{margin-left:8px}
+.studentLine{display:flex;gap:11px;justify-content:flex-end;margin:15px 0}
+.studentLine>div{max-width:82%;overflow-wrap:anywhere;line-height:1.85;background:#e9f1ff;padding:9px 15px;border-radius:14px 3px 14px 14px}
+.studentLine>svg,.deerBadge{width:35px;height:35px}
+.gapList{padding:12px 18px 12px 36px;background:#f3f6fd;color:#325088;border-radius:12px;margin:0 0 16px;line-height:1.9}
+.gallery .option{padding-block:12px;width:100%}
+.gallery .order{color:#7285a2;display:inline-block;width:32px;font-variant-numeric:tabular-nums;font-size:14px}
+.gallery small{padding-left:32px}
+.galleryFoot,.recordFoot{display:flex;justify-content:space-between;align-items:center;position:sticky;bottom:0;background:white;border-top:1px solid var(--line);padding:16px 0;gap:10px}
+.drawer .box:has(.gallery){padding-bottom:0}
+#panel:has(.recordSheet){width:min(690px,94%)}
+#panel:has(.recordSheet) .box{padding-bottom:0}
+.recordSheet .intro{margin:16px 0}
+.recordSheet .recordFoot{margin-top:22px}
+.reviewPage{padding:27px 12px}
+.reviewPage h1{font-size:24px;margin-bottom:9px}
+.reviewPage .report>.row{margin-bottom:16px}
+.deerBadge{width:64px;height:64px}
+.reportRow{display:flex;align-items:center;gap:16px;width:100%;border-top:1px solid #e8eef7;text-align:left;justify-content:flex-start;padding:14px 8px;font-size:15px}
+.reportRow .itemTitle{flex:1;font-size:16px;font-weight:600}
+.reportRow small{display:block;font-weight:400;color:#657791;margin-top:5px;font-size:14px}
+.reportRow .rank{font-size:15px;color:#325ed9;background:#eef4ff;border-radius:7px;display:grid;place-items:center;width:28px;height:28px}
+.reportRow>.ico{color:#8496b1}
+.report .empty{padding:40px 0;text-align:center;color:var(--quiet)}
+.quiz .answerPane>.ask:nth-child(2):last-child:has(.pickGrid,.paperTask) .editor{min-height:94px}
+.quiz .pickOption{min-height:86px}
+.quiz .judge .pickOption{min-height:56px}
+.quiz .photoOnly{margin-top:8px}
+.quiz .askTitle{margin-bottom:16px}
+.quiz .qfoot{z-index:3}
+@media(max-width:1150px),(max-height:820px){
+ .exercise{padding:14px 17px}
+ .exercise .intro{margin-bottom:10px;gap:10px}
+ .exercise .introText{font-size:16px}
+ .exercise .sceneArt{max-width:138px}
+ .exercise .pickGrid{gap:9px}
+ .exercise .pickOption{min-height:62px;font-size:17px;padding:9px 12px;gap:10px}
+ .exercise .judge .pickOption{min-height:48px}
+ .exercise .askTitle{margin-bottom:10px}
+ .exercise .formula{padding-block:13px}
+ .exercise .ask+.ask{margin-top:12px;padding-top:13px}
+ .exercise .editor{min-height:70px;padding:12px 14px}
+ .quiz .pickOption:not(.judge *){min-height:73px}
+ .quiz .askTitle{margin-bottom:10px}
+ .quiz .photoOnly{margin-top:2px}
+}
+@media(max-width:1120px){
+ .desk[data-layout="1"] .pickOption{gap:8px;padding:8px 10px;font-size:16px}
+ .desk[data-layout="1"] .ab{width:27px;height:27px}
+ .desk[data-layout="1"] .pickOption:not(.judge *) .tick{display:none}
+ .intro .sceneArt{width:25%}
+ .exercise .practicePurpose{font-size:13px}
+}
+@media(max-width:920px) and (orientation:portrait){
+ .quiz .story{position:relative;padding-right:33%}
+ .quiz .story.noFig{padding-right:24px}
+ .story .sceneArt{position:absolute;max-width:26%;right:25px;top:50%;transform:translateY(-50%);margin:0}
+ .desk[data-layout="2"] .thread{padding-top:24px}
+ .desk[data-layout="2"] .exercise{padding:20px}
+ .desk[data-layout="2"] .exercise .pickOption{min-height:78px;font-size:18px}
+ .desk[data-layout="2"] .exercise .intro{margin:7px 0 20px}
+ .desk[data-layout="2"] .exercise .sceneArt{max-width:176px}
+}
+@media(pointer:coarse){
+ .aTools button,.drawTools button,.scopeBtn,.verdict summary,.suggest button{min-height:44px}
+ .photoOnly .aTools button{min-height:44px}
+}
+@media(max-width:730px){
+ .axisFill{gap:10px}.slot{width:65px}.intro .sceneArt{max-width:120px}
+}
+

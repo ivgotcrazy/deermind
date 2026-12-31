@@ -154,7 +154,9 @@ def main() -> int:
     if group == "content":
         environment.append({"name": "M1_TEST_CONTENT_OUTPUT", "value": POD_CONTENT_OUTPUT})
     if group == "domain":
-        # 领域回归会加载完整 API 和领域模型，独立测试容器需要足够内存。
+        # 领域测试允许执行 600 秒，Pod 另预留启动和回收时间。
+        pod["spec"]["activeDeadlineSeconds"] = 690
+        pod["spec"]["containers"][0]["command"] = ["sleep", "690"]
         pod["spec"]["containers"][0]["resources"]["limits"]["memory"] = "512Mi"
     if group == "payload":
         # 同一测试容器运行调用端和独立Worker子进程，分别采集峰值。
@@ -216,7 +218,7 @@ with tempfile.TemporaryDirectory() as directory:
             [*target, "exec", "-i", name, "--", "python", "-c", driver, pattern],
             input=json.dumps(inputs),
             text=True,
-            timeout=300 if group == "payload" else 150,
+            timeout=600 if group == "domain" else 300 if group == "payload" else 150,
         )
         if group == "content" and result.returncode == 0:
             restored = subprocess.run(

@@ -124,6 +124,7 @@ def reviews(
         item = pending_review(
             edition,
             ReviewFinding(
+                category="coverage",
                 title="核对教学覆盖" + (f" · {aim.ability}" if aim else " · 教材中的其他教学内容"),
                 detail=detail,
                 kind="model",

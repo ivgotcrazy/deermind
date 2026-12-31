@@ -57,7 +57,7 @@ const issue = computed(() =>
 // 只有未挂任务的教学缺口可以就地补建。已关联的合并争议仍从任务本身编辑。
 const supplement = computed(() => {
   const r = current.value;
-  return r.kind === 'model' && !r.task_keys.length && r.title.startsWith('核对教学覆盖')
+  return r.kind === 'model' && !r.task_keys.length && r.category === 'coverage' && !r.resolution
     ? coverageSources(props.tree.nodes, r.node_ids)
     : undefined;
 });
@@ -156,6 +156,14 @@ const bankLink = computed(() => {
         {{ sourcePages(current) }}
       </div>
       <p class="detail">{{ formatReason(current.detail) }}</p>
+      <div
+        v-for="k in model?.knowledge.filter((x) => current.knowledge_keys?.includes(x.key))"
+        :key="k.key"
+      >
+        <ElButton link type="primary" @click="emit('edit', { kind: 'knowledge', key: k.key })">{{
+          k.name
+        }}</ElButton>
+      </div>
       <div v-if="current.node_ids?.length" class="sources">
         <b>教材出处</b>
         <ElButton
@@ -258,12 +266,12 @@ const bankLink = computed(() => {
               plain
               :disabled="saving || busy"
               @click="emit('supplement', 'knowledge', supplement)"
-              >补建知识任务</ElButton
+              >补建知识理解任务</ElButton
             >
             <ElButton
               :disabled="saving || busy"
               @click="emit('supplement', 'composite', supplement)"
-              >补建综合任务</ElButton
+              >补建知识运用任务</ElButton
             >
           </div>
           <ElButton
@@ -273,10 +281,26 @@ const bankLink = computed(() => {
             @click="emit('correct')"
             >编辑任务</ElButton
           >
-          <ElButton type="primary" plain :disabled="saving || busy" @click="start('resolve')"
+          <p
+            v-if="current.category === 'missing_understanding' && !current.allowed_actions?.length"
+            role="status"
+          >
+            请在对应知识的「直接考查」中补建知识理解任务，保存后再核对。
+          </p>
+          <ElButton
+            v-if="current.allowed_actions?.includes('resolved')"
+            type="primary"
+            plain
+            :disabled="saving || busy"
+            @click="start('resolve')"
             >确认已解决</ElButton
           >
-          <ElButton :disabled="saving || busy" @click="start('keep')">保留现状…</ElButton>
+          <ElButton
+            v-if="current.allowed_actions?.includes('kept')"
+            :disabled="saving || busy"
+            @click="start('keep')"
+            >保留现状…</ElButton
+          >
           <ElButton
             v-if="removable"
             link

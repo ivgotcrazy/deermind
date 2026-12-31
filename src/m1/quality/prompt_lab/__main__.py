@@ -18,6 +18,19 @@ from .runner import ROOT, Row, dump, execute, inputs, instructions, name, plan, 
 def parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(description="DeerMind Prompt Lab · 本地独立实验")
     actions = cli.add_subparsers(dest="action", required=True)
+    workbench = actions.add_parser("workbench", help="本地回放提炼并展示同版实验差异")
+    workbench.add_argument("--source", type=Path, required=True)
+    workbench.add_argument("--other", type=Path)
+    workbench.add_argument("--output", type=Path, required=True)
+    questions = actions.add_parser("verify-questions", help="离线重放教材原题的双轮识别与装配")
+    questions.add_argument("--source", type=Path, required=True)
+    questions.add_argument("--original", type=Path, required=True)
+    originals = actions.add_parser("verify-originals", help="按顺序重放单份原件 PDF 与裁图")
+    originals.add_argument("--source", type=Path, required=True)
+    originals.add_argument("--original", type=Path, required=True)
+    replay = actions.add_parser("verify-extraction", help="离线比对正式提炼快照与自动原稿")
+    replay.add_argument("--source", type=Path, required=True)
+    replay.add_argument("--original", type=Path, required=True)
     make = actions.add_parser("snapshot", help="从本地同版教材和任务导出制作样本")
     make.add_argument("--source", type=Path, required=True)
     make.add_argument("--dataset", required=True)
@@ -70,6 +83,23 @@ def main() -> int:
     os.umask(0o077)
     os.environ["M1_MATERIAL_MODEL_ENABLED"] = "true"
     args = parser().parse_args()
+    if args.action == "workbench":
+        from .extraction import local_encode
+        from .workbench import report as workbench
+
+        return workbench(args.source, args.other, args.output, local_encode())
+    if args.action == "verify-questions":
+        from .questions import verify as verify_questions
+
+        return verify_questions(args.source, args.original)
+    if args.action == "verify-originals":
+        from .originals import verify as verify_originals
+
+        return verify_originals(args.source, args.original)
+    if args.action == "verify-extraction":
+        from .extraction import verify
+
+        return verify(args.source, args.original)
     if args.action == "snapshot":
         data = samples(
             args.source, dict(subject=args.subject, grade=args.grade, chapter=args.chapter)
@@ -153,7 +183,9 @@ def main() -> int:
     if args.provider:
         os.environ["M1_MODEL_PROVIDER"] = args.provider
     if args.model:
-        os.environ["M1_" + os.getenv("M1_MODEL_PROVIDER", "openai").upper() + "_MODEL"] = args.model
+        os.environ["M1_" + os.getenv("M1_MODEL_PROVIDER", "deepseek").upper() + "_MODEL"] = (
+            args.model
+        )
     if args.case:
         data = [r for r in data if r["case"] in args.case]
     version = args.version or "current"

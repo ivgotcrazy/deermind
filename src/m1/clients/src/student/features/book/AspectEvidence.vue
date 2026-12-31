@@ -8,8 +8,7 @@ import { Button } from '../../components/ui/button';
 const props = defineProps<{
   space: string;
   session: BookSession;
-  refs: BookTypes['Ref'][];
-  aspect: string;
+  decision: BookTypes['AspectDecision'];
 }>();
 defineEmits<{ review: [path: BookTypes['ActivityView'][]] }>();
 type Row = { detail: BookTypes['EvidenceView']; path: BookTypes['ActivityView'][] };
@@ -26,7 +25,14 @@ const date = new Intl.DateTimeFormat('zh-CN', {
   day: 'numeric',
 });
 watch(
-  [open, limit, () => props.space, () => props.refs.map((r) => r.id).join(','), retry],
+  [
+    open,
+    limit,
+    () => props.space,
+    () => props.decision.aspect_code,
+    () => props.decision.evidence_refs.map((r) => r.id).join(','),
+    retry,
+  ],
   async (_, __, cleanup) => {
     if (!open.value) return;
     const controller = new AbortController();
@@ -59,14 +65,18 @@ watch(
         return [];
       }
       const found = await Promise.all(
-        props.refs.slice(0, limit.value).map(async (ref) => {
+        props.decision.evidence_refs.slice(0, limit.value).map(async (ref) => {
           const result = await get('/api/m1/evaluation/spaces/{scope_id}/basis', {
             ...options,
             query: { view: 'evidence', evidence_id: ref.id },
           });
           const detail = result.evidence;
           // 同一空间内也可能查到其他方面的证据，先核对引用与评价方面再展示原文。
-          if (!detail || detail.evidence_id !== ref.id || detail.aspect_code !== props.aspect)
+          if (
+            !detail ||
+            detail.evidence_id !== ref.id ||
+            detail.aspect_code !== props.decision.aspect_code
+          )
             throw new Error('未取得本项的评价依据。');
           const activity = detail.activity_ref;
           let path: BookTypes['ActivityView'][] = [];
@@ -103,7 +113,7 @@ watch(
 </script>
 <template>
   <Button class="book-link" variant="ghost" size="sm" :aria-expanded="open" @click="open = !open"
-    >{{ open ? '收起依据' : '查看依据' }}（{{ refs.length }}）</Button
+    >{{ open ? '收起依据' : '查看依据' }}（{{ decision.evidence_refs.length }}）</Button
   >
   <div v-if="open" ref="note" class="evidence">
     <p v-if="busy" role="status">正在读取依据…</p>
@@ -140,7 +150,7 @@ watch(
       <small v-else>暂无可回看的来源活动</small>
     </article>
     <Button
-      v-if="!busy && !error && limit < refs.length"
+      v-if="!busy && !error && limit < decision.evidence_refs.length"
       variant="outline"
       size="sm"
       @click="limit += 3"

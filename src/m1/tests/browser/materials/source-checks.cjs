@@ -184,22 +184,22 @@ async function run() {
       await item(check).getByText('已保留', { exact: true }).waitFor();
       await save(item(check).getByRole('button', { name: '重新核对' }));
       await item(check).getByRole('button', { name: '编辑节点' }).click();
-      const dialog = page.getByRole('dialog');
-      await dialog.getByLabel('目录短标题').fill('孵化期的数量关系');
-      await save(dialog.getByRole('button', { name: '保存并完成核对' }));
+      const editor = page.locator('.node-editor');
+      await editor.getByLabel('目录短标题').fill('孵化期的数量关系');
+      await save(editor.getByRole('button', { name: '保存并完成核对' }));
       await item(check).getByText('已校正', { exact: true }).waitFor();
       const missing = before.source_checks.find((c) => c.key === 'missing-question');
       await expanded(missing);
       await item(missing).getByRole('button', { name: '补内容节点' }).click();
-      await dialog
+      await editor
         .locator('.el-form-item')
         .filter({ has: page.getByText('类型', { exact: true }) })
         .locator('.el-select__wrapper')
         .click();
       await page.getByRole('option', { name: '练习', exact: true }).click();
-      await dialog.getByLabel('目录短标题').fill('长颈鹿的饮水量');
-      await dialog.getByLabel('正文', { exact: true }).fill(missing.fact);
-      await save(dialog.getByRole('button', { name: '保存并完成核对' }));
+      await editor.getByLabel('目录短标题').fill('长颈鹿的饮水量');
+      await editor.getByLabel('正文', { exact: true }).fill(missing.fact);
+      await save(editor.getByRole('button', { name: '保存并完成核对' }));
       await item(missing).getByText('已校正', { exact: true }).waitFor();
       await page.reload();
       const after = await read();

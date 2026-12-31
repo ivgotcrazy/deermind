@@ -67,22 +67,31 @@ _SOURCE_VIEW = (
 )
 
 
+_DELETION_BLOCK = """
+    CASE
+      WHEN i.active_request_ref IS NOT NULL THEN '教材正在处理，请等待处理结束。'
+      WHEN EXISTS (SELECT 1 FROM product.material_edition e WHERE e.textbook_id=t.textbook_id
+                   AND e.status='processing') THEN '教材正在解析，请等待处理结束。'
+      WHEN EXISTS (SELECT 1 FROM product.material_edition e WHERE e.textbook_id=t.textbook_id
+                   AND e.kind='tree' AND e.status<>'discarded')
+        THEN '请先删除该教材下的所有教材内容版本。'
+      WHEN EXISTS (SELECT 1 FROM product.learning_space s WHERE s.textbook_id=t.textbook_id)
+        THEN '教材已关联学习空间，无法删除。'
+    END
+"""
+
+
 async def deletion_block(db: AsyncConnection, book: UUID, active: bool) -> str | None:
-    """详情与写入共用同一删除条件，写入时在导入锁内重读。"""
+    """列表、详情与写入共用同一删除条件，写入时在导入锁内重读。"""
     if active:
         return "教材正在处理，请等待处理结束。"
     return await db.scalar(
-        text("""
-        SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM product.material_edition WHERE textbook_id=:book
-                       AND status='processing') THEN '教材正在解析，请等待处理结束。'
-          WHEN EXISTS (SELECT 1 FROM product.material_edition WHERE textbook_id=:book
-                       AND kind='tree' AND status<>'discarded')
-            THEN '请先删除该教材下的所有教材内容版本。'
-          WHEN EXISTS (SELECT 1 FROM product.learning_space WHERE textbook_id=:book)
-            THEN '教材已关联学习空间，无法删除。'
-        END
-    """),
+        text(
+            "SELECT "
+            + _DELETION_BLOCK
+            + " FROM product.textbook t JOIN product.material_import i USING(import_id)"
+            " WHERE t.textbook_id=:book"
+        ),
         {"book": book},
     )
 
@@ -555,6 +564,10 @@ class MaterialReceiving:
                 await connection.scalars(
                     text(
                         "SELECT (to_jsonb(t)-'source_event_id') || jsonb_build_object("
+                        "'course_name', c.name, 'deletion_block', "
+                        + _DELETION_BLOCK
+                        + ", 'has_sources', EXISTS (SELECT 1 FROM product.material_source s "
+                        "WHERE s.import_id=i.import_id), "
                         "'processing', CASE WHEN i.active_request_ref IS NOT NULL "
                         "THEN 'processing' "
                         "WHEN last_turn.state IN ('failed','needs_input') THEN last_turn.state "
@@ -564,6 +577,7 @@ class MaterialReceiving:
                         "b.decision_state='pending') THEN 'review' "
                         "WHEN i.content_revision>0 THEN 'adopted' ELSE 'ready' END) "
                         "FROM product.textbook t JOIN product.material_import i USING(import_id) "
+                        "LEFT JOIN product.course c ON c.course_id=t.course_id AND NOT c.deleted "
                         "LEFT JOIN LATERAL (SELECT state FROM product.material_turn "
                         "WHERE import_id=i.import_id ORDER BY created_at DESC LIMIT 1) "
                         "last_turn ON true WHERE i.status='active' "

@@ -54,7 +54,7 @@ class RoundStarted(EventPayload):
 class RoundClosed(EventPayload):
     round_ref: Ref
     revision_ref: Ref
-    reason: Literal["submitted", "help_requested", "finished"]
+    reason: Literal["submitted", "help_requested", "finished", "skipped"]
     submission_ref: Ref | None
 
 
@@ -89,6 +89,7 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         or revision["state"] != "open"
         or progress["current_round_ref"] != payload.round_ref.id
         or progress["status"] != "confirmed"
+        or progress["detection_id"] != identity["activity_id"]
     ):
         raise ValueError("Round records conflict with opening event")
 
@@ -145,7 +146,7 @@ async def close_payload(
     db: AsyncConnection,
     opened: DetectionRoundView,
     input_id: UUID,
-    reason: Literal["submitted", "help_requested", "finished"],
+    reason: Literal["submitted", "help_requested", "finished", "skipped"],
     submission: Ref | None,
     now: datetime,
 ) -> tuple[RoundClosed, bool]:
@@ -154,7 +155,7 @@ async def close_payload(
     state = (
         await db.execute(
             text(
-                "SELECT p.confirmed_by_input, "
+                "SELECT p.confirmed_by_input,p.system_unmeasured_items, "
                 "(SELECT count(*) FROM interaction.detection_rounds r "
                 "WHERE (r.plan_id,r.plan_revision)=(p.plan_id,p.plan_revision)) AS used, v.items "
                 "FROM interaction.plan_progress p JOIN interaction.plan_revisions v "
@@ -164,21 +165,19 @@ async def close_payload(
             {"id": fixed.plan_id, "version": fixed.revision},
         )
     ).one()
-    remaining = state.items[state.used :]
-    # 尚有剩余项且为提交完成，题单继续；否则按原因收尾。
-    continuing = bool(remaining) and reason == "submitted"
-    # 非提交原因时，剩余项全部记为取消；提交完成则不产生取消项。
+    remaining = state.items[state.used + len(state.system_unmeasured_items) :]
+    advance = reason in {"submitted", "skipped"}
+    continuing = bool(remaining) and advance
     cancelled = (
-        [{"item_id": item["item_id"], "reason": reason} for item in remaining]
-        if reason != "submitted"
-        else []
+        [] if advance else [{"item_id": item["item_id"], "reason": reason} for item in remaining]
     )
     progress = PlanProgress(
         plan_id=fixed.plan_id,
         plan_revision=fixed.revision,
         confirmed_by_input=state.confirmed_by_input,
+        system_unmeasured_items=state.system_unmeasured_items,
         # 继续为 confirmed；提交完成且无剩余为 finished；其余原因整体 cancelled。
-        status="confirmed" if continuing else "finished" if reason == "submitted" else "cancelled",
+        status="confirmed" if continuing else "finished" if advance else "cancelled",
         cancelled_items=cancelled,
         current_round_ref=None,
     )
@@ -207,6 +206,50 @@ async def close_payload(
     )
     return body, continuing
 
+
+UNMEASURED = "DetectionItemUnavailable"
+
+
+class Unmeasured(EventPayload):
+    plan_ref: Ref
+    item_id: str
+    reason: Literal["unavailable", "already_seen"]
+    source_input_ref: Ref
+
+
+def validate_unmeasured(draft: EventDraft, payload: EventPayload) -> None:
+    if (
+        not isinstance(payload, Unmeasured)
+        or draft.owner_ref != payload.plan_ref
+        or len(payload.records) != 1
+    ):
+        raise ValueError("Missing plan for unmeasured item")
+    row = payload.records[0]
+    if row.record_type != PROGRESS or not isinstance(row.content, InlineContent):
+        raise ValueError("Missing unmeasured plan progress")
+    progress = PlanProgress.model_validate_json(canonical_json(row.content.value))
+    omitted = progress.system_unmeasured_items
+    if (
+        not omitted
+        or omitted[-1] != payload.item_id
+        or len(set(omitted)) != len(omitted)
+        or progress.status not in {"confirmed", "finished"}
+        or progress.current_round_ref
+        or str(progress.plan_id) != payload.plan_ref.id
+        or progress.plan_revision != payload.plan_ref.revision
+    ):
+        raise ValueError("Unmeasured item differs from the plan")
+
+
+UNMEASURED_REGISTRATION = EventRegistration(
+    UNMEASURED,
+    1,
+    "interaction",
+    "learning_space",
+    Unmeasured,
+    validate_unmeasured,
+    {(PROGRESS, 1): PlanProgress},
+)
 
 CANCELLED_PLAN = "DetectionPlanCancelled"
 
@@ -257,12 +300,14 @@ async def cancel_remaining(
         await db.execute(
             text(
                 "SELECT p.plan_id,p.plan_revision,p.confirmed_by_input,v.items, "
+                "p.system_unmeasured_items, "
                 "ARRAY(SELECT r.item_id FROM interaction.detection_rounds r "
                 "WHERE r.plan_id=p.plan_id "
                 "AND r.plan_revision=p.plan_revision) AS used FROM interaction.detection_plans h "
                 "JOIN interaction.plan_progress p USING(plan_id) JOIN interaction.plan_revisions v "
                 "ON (v.plan_id,v.revision)=(p.plan_id,p.plan_revision) WHERE h.scope_id=:scope "
-                "AND h.activity_id=:activity AND p.status IN ('prepared','confirmed') "
+                "AND COALESCE(p.detection_id,h.activity_id)=:activity "
+                "AND p.status IN ('prepared','confirmed') "
                 "ORDER BY h.created_at DESC,p.plan_revision DESC LIMIT 1 FOR UPDATE OF p"
             ),
             {"scope": activity.scope_id, "activity": activity.activity_id},
@@ -274,12 +319,14 @@ async def cancel_remaining(
         plan_id=row.plan_id,
         plan_revision=row.plan_revision,
         confirmed_by_input=row.confirmed_by_input,
+        system_unmeasured_items=row.system_unmeasured_items,
         status="cancelled",
         current_round_ref=None,
         cancelled_items=[
             {"item_id": item["item_id"], "reason": "finished"}
             for item in row.items
             if item["item_id"] not in row.used
+            and item["item_id"] not in row.system_unmeasured_items
         ],
     )
     return PlanCancelled(
@@ -329,7 +376,9 @@ async def project_progress(db: AsyncConnection, body: dict[str, JsonValue]) -> N
         text(
             "UPDATE interaction.plan_progress p SET status=x.status, "
             "confirmed_by_input=x.confirmed_by_input, "
+            "detection_id=COALESCE(p.detection_id,x.detection_id), "
             "current_round_ref=x.current_round_ref, "
+            "system_unmeasured_items=x.system_unmeasured_items, "
             "source_event_id=x.source_event_id, cancelled_items=x.cancelled_items "
             "FROM jsonb_populate_record(NULL::interaction.plan_progress, "
             "CAST(:body AS jsonb)) x "
@@ -337,3 +386,45 @@ async def project_progress(db: AsyncConnection, body: dict[str, JsonValue]) -> N
         ),
         {"body": canonical_json(body)},
     )
+
+
+async def overview(db: AsyncConnection, activity: UUID) -> str:
+    """按实际出示顺序汇总已保存反馈。跳过、缺少反馈和未提交不得视为答错。"""
+    rows = (
+        await db.execute(
+            text("""
+    SELECT rr.reason, r.round_id, f.verdict,
+           f.feedback #>> '{blocks,0,payload,spans,0,text}' AS response
+    FROM interaction.plan_progress p
+    JOIN interaction.plan_revisions v ON (v.plan_id,v.revision)=(p.plan_id,p.plan_revision)
+    CROSS JOIN LATERAL jsonb_array_elements(v.items) WITH ORDINALITY AS slot(item,n)
+    LEFT JOIN interaction.detection_rounds r
+        ON (r.plan_id,r.plan_revision)=(p.plan_id,p.plan_revision)
+        AND r.item_id=slot.item->>'item_id'
+    LEFT JOIN interaction.round_revisions rr ON rr.round_id=r.round_id AND rr.state='closed'
+    LEFT JOIN LATERAL (
+        SELECT verdict, feedback FROM interaction.answer_feedback
+        WHERE submission_id=rr.submission_ref ORDER BY created_at DESC, feedback_id DESC LIMIT 1
+    ) f ON true
+    WHERE p.detection_id=:a ORDER BY slot.n
+    """),
+            {"a": activity},
+        )
+    ).all()
+    lines = ["检测已完成。以下是逐题反馈，能力评价以学习记录为准。"]
+    for n, row in enumerate(rows, 1):
+        if row.round_id is None:
+            detail = "题目无法出示，系统未测。"
+        elif row.reason == "skipped" or row.reason is None:
+            # 最后一题直接跳过时，关闭事件与汇总同事务写入。
+            detail = "已跳过，未评价。"
+        else:
+            # 这里只展示该次作答的核对结果，不能替代能力达标判定。
+            label = {"correct": "正确", "incorrect": "有误", "partial": "部分正确"}.get(
+                row.verdict, "待确认"
+            )
+            detail = (
+                f"【{label}】{row.response}" if row.response else "已提交，请在原题卡中查看反馈。"
+            )
+        lines.append(f"第 {n} 题 · {detail}")
+    return "\n\n".join(lines)

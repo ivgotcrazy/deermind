@@ -1,6 +1,6 @@
 """活动和正式消息的事实合同。交互模块拥有投影与当前行更新。"""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from deermind.spaces.interaction.public import (
     ActivityType,
     LearningInputAcceptance,
     LearningTurnResult,
+    LessonProgress,
     MessagePart,
     RunState,
 )
@@ -39,6 +40,7 @@ ASSIGNMENT = "interaction.message_assignments"
 CONTEXT = "interaction.context_bundles"
 DECISION = "interaction.decision_records"
 
+DAILY = "DailyChallengeArranged"
 ACCEPTED = "InteractionInputAccepted"
 COMPLETED = "InteractionInputCompleted"
 RECORDED = "ChatMessageRecorded"
@@ -121,6 +123,7 @@ class ReturnPoint(FactModel):
 
 
 class RevisionFact(FactModel):
+    lesson: LessonProgress | None = None
     activity_id: UUID
     revision: int
     node_id: str
@@ -194,6 +197,19 @@ class DecisionRecorded(EventPayload):
     reason_code: str | None
 
 
+class DailyChallenge(EventPayload):
+    day: date
+    challenge_ref: UUID
+    checked_at: datetime
+    adoption_ref: UUID
+    source_kind: Literal["recent", "weak", "mistake"] | None = None
+    content_key: str | None = None
+    topic: str | None = None
+    fixed: Ref | None = None
+    activity_id: UUID | None = None
+    invalid: bool = False
+
+
 class InputAccepted(EventPayload):
     input_ref: Ref
     adoption_ref: Ref
@@ -257,6 +273,10 @@ def record(table: str, key: UUID | str, value: FactModel) -> FactRecord:
 def validate(draft: EventDraft, payload: EventPayload) -> None:
     """验明每条记录的空间、业务身份以及本事件携带的记录组合。"""
     expected: dict[str, tuple[Ref, str]] = {}
+    if isinstance(payload, DailyChallenge):
+        if draft.owner_ref != ref("daily_challenge", payload.challenge_ref) or payload.records:
+            raise ValueError("Invalid challenge reference")
+        return
     if isinstance(payload, InputAccepted):
         # 输入受理：记录输入事实。
         expected[INPUT] = (payload.input_ref, "input_id")
@@ -331,6 +351,7 @@ REGISTRATIONS = [
         {(table, 1): MODELS[table] for table in tables},
     )
     for event, model, tables in (
+        (DAILY, DailyChallenge, ()),
         (ACCEPTED, InputAccepted, (INPUT,)),
         (COMPLETED, InputCompleted, (RESULT,)),
         (RECORDED, MessageRecorded, (MESSAGE,)),
@@ -350,6 +371,30 @@ async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
         # 事件已投影过，重复应用直接返回。
         if not needed:
             return
+        if isinstance(saved.payload, DailyChallenge):
+            await connection.execute(
+                text("""
+                INSERT INTO interaction.daily_challenge
+                SELECT * FROM jsonb_populate_record(NULL::interaction.daily_challenge,
+                    CAST(:body AS jsonb))
+                ON CONFLICT(scope_id,day) DO UPDATE SET
+                  challenge_ref=excluded.challenge_ref,checked_at=excluded.checked_at,
+                  adoption_ref=excluded.adoption_ref,source_kind=excluded.source_kind,
+                  content_key=excluded.content_key,topic=excluded.topic,fixed=excluded.fixed,
+                  activity_id=excluded.activity_id,invalid=excluded.invalid,
+                  source_event_id=excluded.source_event_id
+            """),
+                {
+                    "body": canonical_json(
+                        {
+                            **saved.payload.model_dump(mode="json", exclude={"records"}),
+                            "scope_id": str(saved.draft.scope_id),
+                            "source_event_id": str(saved.draft.event_id),
+                        }
+                    )
+                },
+            )
+            return
         for item in saved.payload.records:
             body = item.content
             table = item.record_type
@@ -367,6 +412,16 @@ async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
                     )
                 },
             )
+            if table in (ASSIGNMENT, DECISION):
+                await connection.execute(
+                    text("SELECT product.record_participation(:msg,:decision,NULL)"),
+                    {
+                        "msg": UUID(str(body.value["message_id"])) if table == ASSIGNMENT else None,
+                        "decision": UUID(str(body.value["input_ref"]))
+                        if table == DECISION
+                        else None,
+                    },
+                )
             # 修订记录落表后，同步推进活动头指针到当前 revision。
             if table == REVISION:
                 await connection.execute(

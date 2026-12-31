@@ -20,6 +20,8 @@ def select_instances(
     requested: TaskSupplyRequested, instances: Iterable[InstanceView]
 ) -> tuple[list[EligibleInstance], UnfilledSupply | None]:
     """只交付条件已能判定的题。自然语言范围尚未核实时保留缺口。"""
+    if not requested.task_ref:
+        raise ValueError("按解法选题需要任务")
     if requested.exposed_instances is None:
         # 既往接触不可考，无法筛题，记不可重试缺口。
         return [], UnfilledSupply(

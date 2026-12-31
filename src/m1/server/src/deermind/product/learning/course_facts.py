@@ -1,6 +1,6 @@
 """保存课程与空间采用事实，按事件顺序更新 Product 的查询表。"""
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
 from deermind.abstractions.encoding import canonical_json
@@ -28,6 +28,8 @@ CREATED = "LearningSpaceCreated"
 ADOPTION = "LearningSpaceAdoptionChanged"
 TARGET_APPLIED = "LearningTargetApplied"
 ENTERED = "LearningSpaceEntered"
+DEFERRED = "RetestDeferred"
+BADGES_SHOWN = "GrowthBadgesShown"
 CHECK = "product.application_check"
 BASIS = "product.target_basis"
 COURSE = "product.course_application"
@@ -134,6 +136,18 @@ class LearningTargetApplied(EventPayload):
     cause_ref: Ref
 
 
+class GrowthBadgesShown(EventPayload):
+    badges: list[str]
+    request_ref: UUID
+    shown_at: datetime
+
+
+class RetestDeferred(EventPayload):
+    day: date
+    reminder_id: UUID
+    request_ref: UUID
+
+
 class LearningSpaceEntered(EventPayload):
     adoption_ref: Ref
     application_ref: Ref
@@ -149,6 +163,8 @@ SHAPES: dict[str, tuple[type[EventPayload], dict[str, type[FactModel]]]] = {
     ADOPTION: (LearningSpaceAdoptionChanged, {SPACE: SpaceHead, SPACE_ADOPTION: AdoptionRow}),
     TARGET_APPLIED: (LearningTargetApplied, {}),
     ENTERED: (LearningSpaceEntered, {}),
+    DEFERRED: (RetestDeferred, {}),
+    BADGES_SHOWN: (GrowthBadgesShown, {}),
 }
 
 
@@ -218,6 +234,35 @@ def event(
 
 async def project(db: AsyncConnection, saved: StoredEvent) -> None:
     """按同批外键依赖应用课程事实，进入事件只更新空间最近进入时间。"""
+    if isinstance(saved.payload, GrowthBadgesShown):
+        await db.execute(
+            text("""
+            INSERT INTO product.badge_notice(space_id,badge,request_ref,shown_at)
+            SELECT :scope,badge,:ref,:stamp FROM unnest(CAST(:badges AS text[])) badge
+            ON CONFLICT (space_id,badge) DO NOTHING
+        """),
+            {
+                "scope": saved.draft.scope_id,
+                "ref": saved.payload.request_ref,
+                "stamp": saved.payload.shown_at,
+                "badges": saved.payload.badges,
+            },
+        )
+        return
+    if isinstance(saved.payload, RetestDeferred):
+        await db.execute(
+            text("""
+            INSERT INTO product.retest_deferral(space_id,day,reminder_id,source_event_id)
+            VALUES (:id,:day,:reminder,:event) ON CONFLICT (space_id,day) DO NOTHING
+        """),
+            {
+                "id": saved.draft.scope_id,
+                "day": saved.payload.day,
+                "reminder": saved.payload.reminder_id,
+                "event": saved.draft.event_id,
+            },
+        )
+        return
     if saved.draft.event_type == ENTERED:
         # 进入事件只刷新空间最近进入时间，不写事实行。
         await db.execute(

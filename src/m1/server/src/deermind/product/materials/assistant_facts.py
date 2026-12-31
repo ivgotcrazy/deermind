@@ -26,6 +26,7 @@ TURN = "product.material_turn"
 BATCH = "product.material_candidate_batch"
 CANDIDATE = "product.material_candidate"
 RECEIVED = "MaterialAssistantMessageReceived"
+RESUMED = "MaterialAssistantTurnResumed"
 FINISHED = "MaterialAssistantTurnFinished"
 PROPOSED = "MaterialCandidatePrepared"
 
@@ -87,6 +88,11 @@ class CandidatePrepared(EventPayload):
     batch_ref: Ref
 
 
+class TurnResumed(EventPayload):
+    import_id: UUID
+    request_ref: UUID
+
+
 class TurnFinished(EventPayload):
     import_id: UUID
     request_ref: UUID
@@ -99,6 +105,7 @@ class TurnFinished(EventPayload):
 
 _MATRICES = {
     RECEIVED: {MESSAGE: 1, TURN: 1, IMPORT: 1},
+    RESUMED: {TURN: 1, IMPORT: 1},
     FINISHED: {MESSAGE: 1, TURN: 1, IMPORT: 1},
     PROPOSED: {BATCH: 1, IMPORT: 1},
 }
@@ -106,7 +113,9 @@ _MATRICES = {
 
 def validate(draft: EventDraft, payload: EventPayload) -> None:
     """只接受登记的记录组合与导入身份。"""
-    if not isinstance(payload, (AssistantMessageReceived, CandidatePrepared, TurnFinished)):
+    if not isinstance(
+        payload, (AssistantMessageReceived, CandidatePrepared, TurnResumed, TurnFinished)
+    ):
         raise ValueError("Unknown material assistant fact")
     if draft.scope_id != payload.import_id:
         # 事件作用域须指向本批导入。
@@ -159,6 +168,7 @@ REGISTRATIONS = [
     EventRegistration(kind, 1, "product", "material_import", model, validate, _MODELS)
     for kind, model in (
         (RECEIVED, AssistantMessageReceived),
+        (RESUMED, TurnResumed),
         (FINISHED, TurnFinished),
         (PROPOSED, CandidatePrepared),
     )

@@ -1,5 +1,6 @@
 """校验教材教学图，在发布时为该版本构造领域定义及直接检验路径。"""
 
+import re
 from graphlib import CycleError, TopologicalSorter
 from uuid import UUID, uuid5
 
@@ -39,10 +40,96 @@ def belongs_to_chapter(source: UUID, chapter: UUID, parents: dict[UUID, UUID | N
     return False
 
 
+def validate_sources(model: TeachingModel, nodes: list[ContentNode]) -> None:
+    """校验本版意图、正文和逐条要求。跨节同号的意图不能互换。"""
+    sections = {n.node_id for n in nodes if n.node_kind == "section"}
+    parents = {n.node_id: n.parent_id for n in nodes}
+    sources = {
+        n.node_id
+        for n in nodes
+        if n.content and n.node_kind not in {"book", "unit", "chapter", "section", "heading"}
+    }
+    intents: dict[tuple[UUID, str], set[UUID]] = {}
+    for intent in model.intents:
+        key = (intent.section_id, intent.id)
+        cited = set(intent.source_nodes)
+        if (
+            key in intents
+            or intent.section_id not in sections
+            or len(cited) != len(intent.source_nodes)
+            or not cited <= sources
+            or not all(belongs_to_chapter(s, intent.section_id, parents) for s in cited)
+        ):
+            raise invalid(f"教学意图 {intent.id} 编号重复或教材出处与本节不符。")
+        intents[key] = cited
+    for obj in [*model.knowledge, *model.tasks]:
+        main = obj.chapter_id
+        refs = {(r.section_id, r.id) for r in obj.intent_refs}
+        if (
+            not main
+            or main not in sections
+            or not refs
+            or len(refs) != len(obj.intent_refs)
+            or not refs <= intents.keys()
+        ):
+            raise invalid(f"《{obj.name}》主节或教学意图缺失、重复或不在本版。")
+        cited = set(obj.source_nodes + obj.reuse_nodes)
+        if (
+            not obj.source_nodes
+            or not cited <= sources
+            or len(cited) != len(obj.source_nodes) + len(obj.reuse_nodes)
+            or not all(belongs_to_chapter(s, main, parents) for s in obj.source_nodes)
+            or any(belongs_to_chapter(s, main, parents) for s in obj.reuse_nodes)
+            or not any(section == main for section, _ in refs)
+            or any(not intents[r].intersection(cited) for r in refs)
+            or any(
+                not any(belongs_to_chapter(s, section, parents) for section, _ in refs)
+                for s in obj.reuse_nodes
+            )
+        ):
+            raise invalid(f"《{obj.name}》教材出处与主节、复用节或教学意图不符。")
+    for task in model.tasks:
+        rows = task.capability_requirements
+        profile = task.assessment_requirements
+        if (
+            not rows
+            or len({r.text.strip() for r in rows}) != len(rows)
+            or not task.description.strip()
+        ):
+            raise invalid(f"《{task.name}》须填写描述和不重复的能力要求。")
+        if profile is None or (
+            task.knowledge_key and (profile.understanding or task.related_knowledge)
+        ):
+            raise invalid(f"《{task.name}》缺少评估要求，或理解任务另设了理解专项或运用关系。")
+        allowed = set(task.source_nodes + task.reuse_nodes)
+        for row in rows:
+            if (
+                not re.fullmatch(r"R[1-9][0-9]*", row.id)
+                or row.id in model.retired_requirements.get(task.key, [])
+                or not row.source_nodes
+                or len(set(row.source_nodes)) != len(row.source_nodes)
+                or not set(row.source_nodes) <= allowed
+            ):
+                raise invalid(f"《{task.name}》能力要求 {row.id} 编号或教材出处无效。")
+        for link in [*task.prerequisites, *task.related_knowledge]:
+            if (
+                not link.source_nodes
+                or not set(link.source_nodes) <= sources
+                or not link.reason.strip()
+            ):
+                raise invalid(f"《{task.name}》教学关系缺少理由或教材正文依据。")
+
+
 def validate_model(
-    model: TeachingModel, nodes: list[ContentNode], *, previous: TeachingModel | None = None
+    model: TeachingModel,
+    nodes: list[ContentNode],
+    *,
+    previous: TeachingModel | None = None,
+    pending: set[str] | None = None,
 ) -> list[str]:
     """校验同版知识配对、章节依据和必备先修，返回先修在前的任务键。"""
+    if model.intents or any(o.intent_refs for o in [*model.knowledge, *model.tasks]):
+        validate_sources(model, nodes)
     tasks = {t.key: t for t in model.tasks}
     knowledge = {k.key for k in model.knowledge}
     if len(tasks) != len(model.tasks) or len(knowledge) != len(model.knowledge):
@@ -55,12 +142,14 @@ def validate_model(
     for task in tasks.values():
         if task.methods:
             raise invalid(f"《{task.name}》含旧版任务方法，请核对任务要求并将具体解法收录到题目。")
-        if len({r.id for r in task.requirements}) != len(task.requirements):
+        if len({r.id for r in task.capability_requirements}) != len(task.capability_requirements):
             raise invalid(f"《{task.name}》的完成要求编号重复。")
         key = task.knowledge_key
-        if task.task_type == "knowledge":
+        if task.task_type == "knowledge_understanding":
             if not key or key not in knowledge:
                 raise invalid(f"《{task.name}》须直接考查本版的一个知识。")
+            if key in paired:
+                raise invalid(f"《{task.name}》重复直接考查同一知识，请保留一个知识理解任务。")
             paired.add(key)
         elif key is not None:
             raise invalid(f"应用任务《{task.name}》不能直接绑定知识。")
@@ -97,12 +186,10 @@ def validate_model(
             target = tasks.get(dep.task_key)
             if not target or target.key == task.key or target.key in deps:
                 raise invalid(f"《{task.name}》的前置任务缺失、重复或引用自身。")
-            if task.task_type == "knowledge" and target.task_type != "knowledge":
-                raise invalid(f"知识任务《{task.name}》只能依赖知识任务。")
             deps.add(target.key)
         edges[task.key] = deps
-    if paired != knowledge:
-        raise invalid("每个知识至少需要一个直接考查它的知识任务。")
+    if not knowledge - paired <= (pending or set()):
+        raise invalid("每个知识须有且仅有一个知识任务直接考查。")
     seen_links: set[tuple[str, UUID, int, str]] = set()
     # 旧草稿在首次编辑时保留未经逐项判定的练习关系，发布仍执行全部覆盖检查。
     legacy: set[tuple[str, UUID, int, str]] = (
@@ -126,11 +213,11 @@ def validate_model(
             and not link.rationale
         ):
             continue
-        if previous and link.can_assess and not tasks[link.task_key].requirements:
+        if previous and link.can_assess and not tasks[link.task_key].capability_requirements:
             raise invalid("请先填写任务完成要求，再登记可评价配题。")
         try:
             check_requirement_coverage(
-                tasks[link.task_key].requirements,
+                tasks[link.task_key].published_requirements(),
                 link.requirement_ids,
                 link.rationale,
                 link.can_assess,
@@ -144,6 +231,10 @@ def validate_model(
         raise invalid(f"前置任务形成循环：{chain}") from exc
 
 
+def published_kc_id(edition: UUID, key: str) -> UUID:
+    return uuid5(edition, "kc:" + key)
+
+
 def published_task_id(edition: UUID, key: str) -> UUID:
     """在提炼版本的命名空间内由草稿局部键派生任务身份。"""
     return uuid5(edition, "task:" + key)
@@ -152,6 +243,17 @@ def published_task_id(edition: UUID, key: str) -> UUID:
 def published_method_id(task_id: UUID, key: str) -> UUID:
     """在所属任务的命名空间内由方法局部键派生正式身份。"""
     return uuid5(task_id, key)
+
+
+def is_teaching_text(node: ContentNode) -> bool:
+    return bool(node.content) and node.node_kind not in {
+        "book",
+        "unit",
+        "chapter",
+        "section",
+        "heading",
+        "group",
+    }
 
 
 def build_teaching(
@@ -169,11 +271,18 @@ def build_teaching(
     if len(concepts) != len(model.knowledge):
         raise invalid("本版有名称、含义和适用条件全部相同的知识，请合并并保留复用出处。")
     signatures = {
-        (t.name, t.description.strip(), t.expected_output.strip(), t.completion_conditions.strip())
+        (
+            t.name,
+            t.description.strip(),
+            tuple(sorted(r.text.strip() for r in t.capability_requirements))
+            or (t.expected_output.strip(), t.completion_conditions.strip()),
+        )
         for t in model.tasks
     }
     if len(signatures) != len(model.tasks):
         raise invalid("本版有名称、能力目标及合格要求相同的任务，请合并并保留复用出处。")
+    if model.intents or any(o.intent_refs for o in [*model.knowledge, *model.tasks]):
+        validate_sources(model, nodes)
     tasks = {t.key: t for t in model.tasks}
     refs = {
         key: TaskRef(kind="task", object_id=published_task_id(edition, key), version=1)
@@ -181,7 +290,7 @@ def build_teaching(
     }
     members: list[tuple[MemberRef, DefinitionContent]] = []
     kcs = {
-        k.key: KnowledgeRef(kind="kc", object_id=uuid5(edition, "kc:" + k.key), version=1)
+        k.key: KnowledgeRef(kind="kc", object_id=published_kc_id(edition, k.key), version=1)
         for k in model.knowledge
     }
     names = {k.key: k.name for k in model.knowledge}
@@ -201,18 +310,19 @@ def build_teaching(
     entries: list[MapTask] = []
     sections = {n.node_id for n in nodes if n.node_kind in {"chapter", "section", "unit"}}
     parents = {n.node_id: n.parent_id for n in nodes}
-    content = {
-        n.node_id
-        for n in nodes
-        if n.node_kind not in {"book", "unit", "chapter", "section", "heading", "group"}
-        and n.content
-    }
+    content = {n.node_id for n in nodes if is_teaching_text(n)}
+    groups = {n.node_id for n in nodes if n.node_kind == "group" and n.content}
     for key in order:
         task = tasks[key]
         if not any(s in content for s in task.source_nodes) or not all(
-            x.strip() for x in (task.description, task.expected_output, task.completion_conditions)
+            x.strip()
+            for x in (
+                task.description,
+                "；".join(r.text for r in task.capability_requirements)
+                or task.completion_conditions,
+            )
         ):
-            raise invalid(f"请补全《{task.name}》的教材正文依据、能力目标、预期作品和合格要求。")
+            raise invalid(f"请补全《{task.name}》的教材正文依据、能力目标和能力要求。")
         for edge in [*task.prerequisites, *task.related_knowledge]:
             if not set(edge.source_nodes) <= content:
                 raise invalid(f"请为《{task.name}》的教学关系选择教材正文作为依据。")
@@ -247,20 +357,29 @@ def build_teaching(
                         for k in task.related_knowledge
                     ],
                     responsibility=paragraph(task.description, "definition"),
-                    expected_output=paragraph(task.expected_output, "definition"),
-                    completion_conditions=paragraph(task.completion_conditions, "definition"),
-                    requirements=task.requirements,
+                    capability_requirements=task.published_requirements(),
                     assessment_requirements=assessment,
                     prerequisites=prerequisites,
                 ),
             )
         )
         sources = {task.chapter_id: task.source_nodes.copy()}
+        # 栏目总问可与其下的正文一起保留。仅有标题或其他栏目的正文均不足以作证。
+        reused_content = content.intersection(task.reuse_nodes)
         for node in task.reuse_nodes:
             chapter: UUID | None = node
-            while chapter is not None and chapter not in sections:
+            seen: set[UUID] = set()
+            while chapter is not None and chapter not in sections and chapter not in seen:
+                seen.add(chapter)
                 chapter = parents.get(chapter)
-            if chapter is None or node not in content:
+            supported_group = node in groups and any(
+                belongs_to_chapter(child, node, parents) for child in reused_content
+            )
+            if (
+                chapter is None
+                or chapter not in sections
+                or (node not in reused_content and not supported_group)
+            ):
                 raise invalid(f"请为《{task.name}》选择有章节归属的复用正文。")
             sources.setdefault(chapter, []).append(node)
         for chapter, chapter_sources in sources.items():

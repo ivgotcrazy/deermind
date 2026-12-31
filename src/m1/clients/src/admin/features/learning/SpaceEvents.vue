@@ -20,7 +20,12 @@ import { get } from '../../../shared/api/http';
 import type { DomainSession } from '../domain/api';
 import { eventNames, rememberSpace, spacePosition, type AuditEvent } from './spaceLocation';
 
-const props = defineProps<{ session: DomainSession; space: string; position: number }>();
+const props = defineProps<{
+  session: DomainSession;
+  space: string;
+  position: number;
+  tracing: boolean;
+}>();
 const emit = defineEmits<{ trace: [id: string, title: string] }>();
 const type = ref(''),
   day = ref(''),
@@ -138,8 +143,18 @@ function filter() {
   });
   applyFilters();
 }
+let origin = '';
+function restoreFocus() {
+  if (!eventId.value && origin) document.getElementById('event-open-' + origin)?.focus();
+}
+function closeEvent() {
+  void open('', false);
+  rememberSpace({ event: undefined });
+}
+defineExpose({ eventId, closeEvent, restoreFocus });
 async function open(id: string, push = true) {
   const ticket = ++detailRequest;
+  if (id) origin = id;
   eventId.value = id;
   detail.value = undefined;
   detailError.value = '';
@@ -157,14 +172,24 @@ async function open(id: string, push = true) {
 }
 watch(
   () => [props.space, props.position],
-  () => {
+  (_, prior) => {
     const q = spacePosition();
     type.value = q.get('type') || '';
     day.value = q.get('day') || '';
     activity.value = q.get('activity') || '';
     number.value = q.get('number') || '';
-    applyFilters();
-    void open(q.get('event') || '', false);
+    // 抽屉前进、后退保持原页和序号上界，只有空间或筛选条件变化才重查。
+    const last = applied.value;
+    if (
+      prior?.[0] !== props.space ||
+      type.value !== last.type ||
+      day.value !== last.day ||
+      activity.value !== last.activity ||
+      number.value !== last.number
+    )
+      applyFilters();
+    const id = q.get('event') || '';
+    if (id !== eventId.value || prior?.[0] !== props.space) void open(id, false);
   },
   { immediate: true },
 );
@@ -244,8 +269,11 @@ function percent(value: unknown) {
     <label>事件编号<ElInput v-model="number" clearable placeholder="输入序号或事件编号" /></label
     ><ElButton native-type="submit" type="primary">筛选</ElButton>
   </form>
-  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-if="error" role="alert">
+    {{ error }} <ElButton link type="primary" @click="list">重新读取</ElButton>
+  </p>
   <PagedTable
+    v-else
     v-model:page="page"
     :total="total"
     :loading="busy"
@@ -276,17 +304,25 @@ function percent(value: unknown) {
     >
     <ElTableColumn label="操作" width="100"
       ><template #default="{ row }"
-        ><ElButton link type="primary" @click="open(row.event_id)">查看详情</ElButton></template
+        ><ElButton
+          :id="'event-open-' + row.event_id"
+          link
+          type="primary"
+          @click="open(row.event_id)"
+          >查看详情</ElButton
+        ></template
       ></ElTableColumn
     >
   </PagedTable>
   <ElDrawer
+    v-if="!tracing"
     :model-value="!!eventId"
     title="事件详情"
     size="min(620px, 95vw)"
+    @closed="restoreFocus"
     @update:model-value="
       (v) => {
-        if (!v) open('');
+        if (!v) closeEvent();
       }
     "
   >
@@ -359,8 +395,9 @@ function percent(value: unknown) {
           </ElDescriptions>
         </ElCollapseItem>
       </ElCollapse>
-    </template></ElDrawer
-  >
+    </template>
+    <template #footer><ElButton @click="closeEvent">关闭</ElButton></template>
+  </ElDrawer>
 </template>
 <style scoped>
 .admin-list-toolbar {

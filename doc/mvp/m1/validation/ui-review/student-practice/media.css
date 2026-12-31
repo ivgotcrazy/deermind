@@ -1,0 +1,27 @@
+.frame .mp-tools,.frame .mp-actions,.frame .mp-item,.frame .mp-choices{display:flex;align-items:center;gap:0 16px;flex-wrap:wrap}
+.frame .mp-tools .link,.frame .mp-actions .link{min-height:44px;font-size:16px}
+.frame .mp-figure{display:block;max-width:100%;width:350px;padding:6px 10px;color:var(--blue);background:white;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+.frame .mp-figure svg,.mp-large svg,#mpBoard svg{width:100%;height:auto}
+.frame .mp-figure span{display:flex;align-items:center;justify-content:center;gap:6px;font-size:16px}
+.frame .mp-figure span svg{width:18px}
+.frame .mp-item{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;margin:8px 0;gap:4px 12px;font-size:16px;line-height:24px}
+.frame .mp-thumb img,.frame .mp-copy img{display:block;width:76px;height:56px;border:1px solid var(--line);border-radius:8px;object-fit:cover}
+.frame .mp-detail{flex:1 1 132px}
+.frame .mp-detail small,.frame .mp-layer small{display:block;margin-top:3px}
+.frame .mp-item[data-ready=false] small,#mpErr{color:var(--ochre)}
+.frame .mp-layer .actions{gap:8px 16px;flex-wrap:wrap;margin-top:16px}
+.frame .mp-choices label,.frame .mp-copy{display:flex;align-items:center;gap:8px;min-height:44px}
+.frame .mp-choices{margin:8px 0}
+.frame .mp-choices input{width:20px;height:20px;margin:0;accent-color:var(--blue)}
+.frame .mp-camera,.frame .mp-copy,.frame .mp-preview,.frame .mp-picker,#mpBoard,.mp-large{width:100%;border:1px solid var(--line);margin:12px auto;border-radius:12px}
+.frame .mp-copy,.frame .mp-picker{padding:12px;color:var(--blue);background:var(--soft);width:100%}
+.frame .mp-picker{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px}
+.frame .mp-picker input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.frame .mp-picker:focus-within{outline:3px solid var(--blue)}
+.frame .mp-camera{background:#26395a;padding:24px}
+.frame .mp-preview,.frame .mp-camera img{width:100%;display:block;object-fit:contain;max-height:34cqh}
+.frame .wide .mp-preview{max-height:60cqh}
+#mpBoard{border-color:var(--edge);overflow:hidden}
+#mpBoard svg{touch-action:none;cursor:crosshair;user-select:none}
+.frame .mp-large{overflow:hidden}
+

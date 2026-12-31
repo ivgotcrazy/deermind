@@ -52,6 +52,8 @@ async def write_snapshot(db: AsyncConnection, value: Edition, event_id: UUID) ->
     data = value.model_dump(mode="json", exclude={"nodes", "issues"})
     data["pending"] = {
         "correction": data["pending"],
+        "original_event_id": data.pop("original_event_id"),
+        "extraction_execution_id": data.pop("extraction_execution_id"),
         "base_edition_id": data.pop("base_edition_id"),
         "issues": value.issues,
         "reviews": data.pop("reviews"),

@@ -157,6 +157,23 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(
                     json.load(too_large.exception)["error"]["code"], "payload_too_large"
                 )
+                # 只探测图片上传的代理限额，不发送文件，也不创建识别批次。
+                key = "00000000-0000-4000-8000-000000000001"
+                images = f"/api/m1/learning-spaces/{key}/mistakes/batches/{key}/images"
+                for method, path, size, status in (
+                    ("PUT", f"{images}/{key}", 8 * 1024 * 1024, b"100"),
+                    ("PUT", f"{images}/{key}", 8 * 1024 * 1024 + 1, b"413"),
+                    ("POST", images, 2 * 1024 * 1024 + 1, b"413"),
+                ):
+                    with self.subTest(path=path, size=size):
+                        request = (
+                            f"{method} {path} HTTP/1.1\r\nHost: {headers['Host']}\r\n"
+                            f"Content-Length: {size}\r\nExpect: 100-continue\r\n\r\n"
+                        )
+                        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+                            conn.sendall(request.encode("ascii"))
+                            with conn.makefile("rb") as stream:
+                                self.assertEqual(stream.readline().split()[1], status)
                 with self.assertRaises(urllib.error.HTTPError) as missing:
                     urllib.request.urlopen(base + "/assets/missing.js", timeout=5)
                 self.assertEqual(missing.exception.code, 404)

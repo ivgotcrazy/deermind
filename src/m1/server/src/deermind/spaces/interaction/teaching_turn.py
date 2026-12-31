@@ -21,7 +21,12 @@ from deermind.spaces.interaction.conversation import (
     revise,
     store_position,
 )
-from deermind.spaces.interaction.public import BlueprintNode, ConfigView, StudentInput
+from deermind.spaces.interaction.public import (
+    BlueprintNode,
+    ConfigView,
+    LessonProgress,
+    StudentInput,
+)
 from deermind.spaces.interaction.reply_candidate import ReplyCandidate
 from deermind.spaces.interaction.teaching_flow import TeachingDecision, decide
 from sqlalchemy import text
@@ -166,12 +171,7 @@ async def apply_teaching_turn(
         # 活动已推进，本轮完成。
         reply = candidate.wording
         if ask_feedback and not reply.rstrip().endswith(("？", "?")):
-            prompt = (
-                "这个问题解决了吗？还有哪里想再问问？"
-                if candidate.intent == "question_answer"
-                else "这部分讲清楚了吗？还有哪里想再聊聊？"
-            )
-            reply += "\n\n" + prompt
+            reply += "\n\n这部分讲清楚了吗？还有哪里想再聊聊？"
         return "completed", reply
     if choice.action == "clarify":
         # 需追问：有回退原因时用兜底话术，否则用候选原话。
@@ -288,18 +288,17 @@ async def _apply_lesson(
         return ref("activity", leaf_id, revised.revision), False
     ending = (
         bool(state.identity.guide_ref)
-        and (
-            target == "end"
-            or candidate.ready_for_feedback
-            or (
-                candidate.intent == "question_answer"
-                and not candidate.wording.rstrip().endswith(("？", "?"))
-            )
-        )
+        and (target == "end" or candidate.ready_for_feedback)
         and candidate.question is None
     )
+    progress = candidate.teaching.lesson if candidate.teaching else None
+    previous = state.position.lesson
+    if previous and progress:
+        # 不能用计划更新悄悄更换当前教学目的。
+        progress = progress.model_copy(update={"purpose": previous.purpose})
+    progress = progress or previous or LessonProgress(purpose=state.identity.name)
     pending = state.position.reason == "awaiting_feedback"
-    if (
+    if previous == progress and (
         (pending and choice.transition is None and candidate.question is None)
         or (ending and pending)
         or (not ending and choice.transition is None and not pending)
@@ -318,6 +317,7 @@ async def _apply_lesson(
         datetime.now(UTC),
         input_id=identity,
     )
+    revised = revised.model_copy(update={"lesson": progress})
     await conversation.append(
         db, scope, principal, request, [activity_change(state.identity, revised, request_id)]
     )

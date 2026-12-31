@@ -3,6 +3,7 @@
 import unittest
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from deermind.abstractions.events import Ref
@@ -22,6 +23,7 @@ from deermind.spaces.evaluation.goal_calculation import (
     current_mastery,
     derive_target,
 )
+from deermind.spaces.evaluation.goal_results import GoalResults
 from deermind.spaces.evaluation.public import ClaimRef
 
 
@@ -107,3 +109,19 @@ class GoalCalculationTests(unittest.TestCase):
         }
         self.assertEqual(derive_target([item], gaps, snapshot).readiness, "unprepared")
         self.assertEqual(derive_target([alternative], gaps, snapshot).attainment, "met")
+
+
+class GoalHistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_history_uses_cutoff_and_only_applied_results(self) -> None:
+        stamp = datetime(2026, 12, 1, tzinfo=UTC)
+        scope, basis = uuid4(), uuid4()
+        db = AsyncMock()
+        db.scalar.return_value = None
+        self.assertIsNone(await GoalResults.at_time(db, scope, basis, stamp))
+        query, params = db.scalar.await_args.args
+        self.assertEqual(params, {"scope": scope, "basis": basis, "cutoff": stamp})
+        self.assertIn("g.current_state_applied AND g.created_at<=:cutoff", str(query))
+        self.assertIn("i.mastery_publication_seq DESC", str(query))
+        stored = derive_target([], {}, {}, as_of=stamp)
+        db.scalar.return_value = stored.model_dump(mode="json")
+        self.assertEqual(await GoalResults.at_time(db, scope, basis, stamp), stored)

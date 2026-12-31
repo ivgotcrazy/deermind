@@ -6,19 +6,22 @@ from deermind.abstractions.ai.contracts import ExecutionConfig
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.executions import Execution, RunInput
 from deermind.foundation.system.events.attachments import FactAttachments
-from deermind.foundation.system.executions import store
+from deermind.foundation.system.executions import commands, store
 from deermind.foundation.system.public.errors import RequestError
 from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import (
+    daily,
+    detection_mistakes,
     history,
 )
 from deermind.spaces.interaction.answer_feedback import read_answer_context, save_answer_feedback
 from deermind.spaces.interaction.blueprints import entry_node
-from deermind.spaces.interaction.chat_lifecycle import apply_signal, ask_after_detection
+from deermind.spaces.interaction.chat_lifecycle import apply_signal
 from deermind.spaces.interaction.conversation import (
     Conversation,
 )
 from deermind.spaces.interaction.learning_materials import CourseIndex, ReadCourse
+from deermind.spaces.interaction.practice_requests import next_request, revise
 from deermind.spaces.interaction.public import (
     ConfigView,
 )
@@ -28,6 +31,7 @@ from deermind.spaces.interaction.student_context import (
     ActivityConfig,
     ReadChapter,
     ReadMastery,
+    ReadPageImage,
     ReadQuestion,
     StudentContext,
 )
@@ -35,7 +39,12 @@ from deermind.spaces.interaction.teaching_questions import (
     TeachingCard,
 )
 from deermind.spaces.interaction.teaching_turn import apply_teaching_turn
-from deermind.spaces.interaction.turn_requests import SpaceAdoption, TurnRequests
+from deermind.spaces.interaction.turn_requests import (
+    CheckPage,
+    ReadGoal,
+    SpaceAdoption,
+    TurnRequests,
+)
 from deermind.spaces.interaction.turn_result import Reply, TeachingReply, TurnOutcome, complete_turn
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -57,10 +66,23 @@ class StudentTurns:
         course_index: CourseIndex | None = None,
         read_course: ReadCourse | None = None,
         read_question: ReadQuestion | None = None,
+        check_page: CheckPage | None = None,
+        read_page_image: ReadPageImage | None = None,
+        read_goal: ReadGoal | None = None,
+        challenge_services: tuple[daily.Goal, daily.Stock] | None = None,
     ) -> None:
         self.conversation = conversation
         self.engine = conversation.engine
-        self.requests = TurnRequests(conversation, current_adoption, attachments, queue, config)
+        self.requests = TurnRequests(
+            conversation,
+            current_adoption,
+            attachments,
+            queue,
+            config,
+            check_page,
+            read_goal,
+            challenge_services,
+        )
         self.current_adoption = current_adoption
         self.activity_config = activity_config
         self.read_course = read_course
@@ -69,8 +91,42 @@ class StudentTurns:
         )
         self.registry = self.requests.registry
         self.context_builder = StudentContext(
-            conversation, self.registry, activity_config, read_chapter, read_mastery, course_index
+            conversation,
+            self.registry,
+            activity_config,
+            read_chapter,
+            read_mastery,
+            course_index,
+            read_page_image,
         )
+
+    async def finish_feedback(
+        self,
+        run: RunInput,
+        candidate: ReplyCandidate | None,
+        candidate_id: UUID | None,
+    ) -> None:
+        """检测只补原答反馈。转去新活动后，原检测的反馈仍不能改动当前输入或发送消息。"""
+        async with self.engine.begin() as db:
+            protected = await detection_mistakes.protect_feedback(
+                self.conversation, db, run.execution_id
+            )
+            saved = await store.lock_owned(db, self.registry, run.execution_id)
+            if saved.state == "completed":
+                return
+            work = await store.active(db, self.registry, run, "finish")
+            submission = await read_answer_context(db, UUID(work.input_ref.id))
+            if not submission:
+                raise ValueError("找不到本轮作答。")
+            owner, reply = await save_answer_feedback(
+                self.conversation, db, work, candidate, candidate_id, submission, protected
+            )
+            if submission.round_id:
+                await commands.complete(db, self.registry, run, owner)
+            else:
+                await complete_turn(
+                    self.conversation, db, self.registry, run, work, "completed", Reply(reply)
+                )
 
     async def finish(
         self,
@@ -91,21 +147,7 @@ class StudentTurns:
             current = await history.current(db, original.scope_id)
             leaf = current.current_activity
             requested = candidate.teaching
-            # “换个例子”可能用讲解口吻回答，继续同一活动时仍按当前类型复核。
-            if (
-                requested
-                and requested.placement == "continue"
-                and leaf
-                and leaf.type in {"question_answer", "explanation"}
-                and candidate.intent in {"question_answer", "explanation"}
-                and leaf.type != candidate.intent
-            ):
-                active_state = await history.activity_at(
-                    db, original.scope_id, leaf.activity_ref.activity_id
-                )
-                if active_state.identity.guide_ref:
-                    candidate = candidate.model_copy(update={"intent": leaf.type})
-            if requested and candidate.intent in {"explanation", "question_answer"}:
+            if requested and candidate.intent == "explanation":
                 # 继续当前活动用 current 位置，否则按入口位置生成上下文包标识。
                 position = (
                     "current"
@@ -127,10 +169,9 @@ class StudentTurns:
                     bundle = facts.ContextFact.model_validate_json(canonical_json(raw))
             parent = (
                 await history.activity_at(db, original.scope_id, leaf.activity_ref.activity_id)
-                if leaf and (leaf.type in {"explanation", "question_answer"} or post_close)
+                if leaf and (leaf.type == "explanation" or post_close)
                 else None
             )
-        teaching_intent = ("explanation", "question_answer")
         # 有上下文包时按包内目的取配置；父活动挂子活动时另取父配置。
         if bundle is not None:
             config, _course = await self.activity_config(
@@ -155,22 +196,77 @@ class StudentTurns:
                 # 执行已完成，避免重复收尾。
                 return
             work = await store.active(db, self.registry, run, "finish")
-            practice = await read_answer_context(db, UUID(work.input_ref.id))
             position = await history.current(db, work.scope_id)
-            if practice is not None:
-                if candidate.intent == "feedback" and candidate.verdict is not None:
-                    # 带评价结论的反馈请求，落作答反馈并完成本轮。
-                    await save_answer_feedback(
-                        self.conversation, db, work, candidate, candidate_id, practice
+            from deermind.spaces.interaction.notebook import Notebook
+            from deermind.spaces.interaction.public import StudentInput
+
+            selected = await db.scalar(
+                text("SELECT input FROM interaction.inputs WHERE input_id=:id AND scope_id=:scope"),
+                {"id": UUID(work.input_ref.id), "scope": work.scope_id},
+            )
+            original = (
+                StudentInput.model_validate_json(canonical_json(selected))
+                if selected and (selected.get("mistake") or selected.get("reference"))
+                else None
+            )
+            if original and (action := original.selected_mistake):
+                adopted = await self.conversation.fixed_adoption(
+                    db, work.scope_id, UUID(grant.basis_refs[0].id)
+                )
+                try:
+                    if not adopted.snapshot.course_id:
+                        raise RequestError(409, "revision_conflict", "课程已变化。")
+                    await Notebook(self.conversation).selected(
+                        db,
+                        work.scope_id,
+                        adopted.snapshot.course_id,
+                        action.entry_id,
+                        action.revision,
                     )
-                    outcome, reply = "completed", candidate.wording
-                else:
-                    # 有作答上下文但未带有效评价结论，阻断反馈。
-                    outcome, reply = "blocked", "作答已保存，暂时无法给出本题反馈。"
-                if practice.round_id:
-                    reply = await ask_after_detection(
-                        self.conversation, db, work, reply, practice.request_id
+                except RequestError:
+                    await complete_turn(
+                        self.conversation,
+                        db,
+                        self.registry,
+                        run,
+                        work,
+                        "blocked",
+                        Reply("原题已变化，请回错题本重新选择。"),
                     )
+                    return
+                if (original.intent or getattr(action, "action", None)) in (
+                    "redo",
+                    "practice",
+                ) and not card:
+                    await complete_turn(
+                        self.conversation,
+                        db,
+                        self.registry,
+                        run,
+                        work,
+                        "blocked",
+                        Reply("这道题暂时无法准备好，请回看原题或请老师讲解。"),
+                    )
+                    return
+            active = position.current_activity
+            activity_id = (
+                active.activity_ref.activity_id if active and active.type != "free_chat" else None
+            )
+            if candidate.cancel_practice and not position.current_round and not candidate.question:
+                await revise(db, work.scope_id, activity_id, UUID(work.input_ref.id), [])
+            if card and card.practice_request:
+                expected = await next_request(db, work.scope_id, activity_id)
+                if not expected or expected[0] != card.practice_request:
+                    card = None
+            if (
+                not position.current_round
+                and not card
+                and candidate.intent in {"free_chat", "memory_summary"}
+                and candidate.memory
+                and candidate.memory.scope == "space"
+                and candidate.memory.type == "explicit_preference"
+            ):
+                outcome, reply = "completed", candidate.wording
             elif candidate.intent == "activity_control":
                 try:
                     async with db.begin_nested():
@@ -196,7 +292,7 @@ class StudentTurns:
                 or position.current_round.state != "closed"
                 or requested is None
                 or requested.placement != "child"
-                or candidate.intent not in teaching_intent
+                or candidate.intent != "explanation"
             ):
                 # 检测轮进行中，除已闭环的子活动落点外，先等待提交本题。
                 outcome, reply = (
@@ -212,8 +308,15 @@ class StudentTurns:
                 )
             elif candidate.question and card is None:
                 # 要求出题但尚无可用题卡，阻断并提示继续当前内容。
-                outcome, reply = "blocked", "暂时没有准备好符合要求的题，可以继续当前内容。"
-            elif candidate.intent in teaching_intent:
+                outcome, reply = (
+                    "blocked",
+                    (
+                        "原题当前不能再次出题，可以回看原题或改练同类题。"
+                        if candidate.question.redo
+                        else "暂时没有准备好符合要求的题，可以继续当前内容。"
+                    ),
+                )
+            elif candidate.intent == "explanation":
                 outcome, reply = await apply_teaching_turn(
                     self.conversation,
                     db,
@@ -236,40 +339,31 @@ class StudentTurns:
                 )
             teaching_reply = (
                 outcome == "completed"
-                and practice is None
-                and candidate.intent in teaching_intent
+                and candidate.intent == "explanation"
                 and candidate.question is None
                 and card is None
             )
             # 教学回复携带记忆提议；普通回复附带已完成题卡。
             content = (
-                TeachingReply(reply, candidate.memory)
+                TeachingReply(
+                    reply,
+                    candidate.memory,
+                    tuple(str(m["printed"]) for m in bundle.materials if m.get("printed"))
+                    if bundle
+                    else (),
+                )
                 if teaching_reply
-                else Reply(reply, card if outcome == "completed" else None)
+                else Reply(
+                    reply,
+                    card if outcome == "completed" else None,
+                    memory=candidate.memory
+                    if candidate.intent in {"free_chat", "memory_summary"}
+                    and outcome == "completed"
+                    and not position.current_round
+                    else None,
+                )
             )
             await complete_turn(self.conversation, db, self.registry, run, work, outcome, content)
-
-    async def acknowledge_answer(self, run: RunInput) -> None:
-        """对已受理的检测作答保存回执消息，重复完成时直接返回。"""
-        async with self.engine.begin() as db:
-            existing = await store.lock_owned(db, self.registry, run.execution_id)
-            if existing.state == "completed":
-                # 已完成的作答确认不重复处理。
-                return
-            work = await store.active(db, self.registry, run, "finish")
-            answer = await read_answer_context(db, UUID(work.input_ref.id))
-            if answer is None or answer.round_id is None:
-                # 确认作答必须挂在已受理的检测轮次答案上。
-                raise ValueError("An accepted detection answer is required")
-            await complete_turn(
-                self.conversation,
-                db,
-                self.registry,
-                run,
-                work,
-                "completed",
-                Reply("作答已保存，可以继续下一题。"),
-            )
 
     async def _interpret(
         self,

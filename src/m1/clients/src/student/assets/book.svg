@@ -1,0 +1,5 @@
+<svg width="50" height="60" viewBox="0 0 50 60" aria-hidden="true" class="goal-book" xmlns="http://www.w3.org/2000/svg"><defs></defs>
+ <rect x="3" y="3" width="44" height="54" rx="5" fill="#385dc6"></rect><rect x="5" y="49" width="40" height="6" rx="3" fill="#fff"></rect><rect x="3" y="1" width="44" height="49" rx="5" fill="#678bf4"></rect>
+ <path d="M10 1v49M12 2v47" fill="none" stroke="#385dc6" opacity=".65"></path><path d="M16 50l.2 9 4-3 4 3v-9" fill="#ffcb60"></path>
+ <circle cx="29" cy="25" r="12" fill="#fff" opacity=".96"></circle><path d="M22 25h14" stroke="#385dc6" stroke-width="2.4" stroke-linecap="round"></path>
+ <g fill="#385dc6"><circle cx="29" cy="20" r="1.9"></circle><circle cx="29" cy="30" r="1.9"></circle></g></svg>

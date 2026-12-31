@@ -1,6 +1,6 @@
 """课程检查、版本发布和学习空间采用快照的公开合同。"""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
@@ -15,8 +15,21 @@ from deermind.product.public.chapter_associations import ChapterAssociationView
 from deermind.product.public.learning_targets import GoalItem, TargetRef
 from deermind.product.public.materials import RequestId, Revision
 from deermind.spaces.domain.public import KnowledgeRef
-from deermind.spaces.evaluation.public import GoalEvaluation
-from pydantic import Field, JsonValue
+from deermind.spaces.evaluation.public import GoalEvaluation, ItemDecision
+from pydantic import BeforeValidator, Field, JsonValue
+
+
+def _learning_day(value: object) -> object:
+    """只转换 HTTP 日历日期，数字和日期时间仍由严格校验拒绝。"""
+    if isinstance(value, str):
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError("学习日期须为 YYYY-MM-DD。")
+        return day
+    return value
+
+
+type LearningDay = Annotated[date, BeforeValidator(_learning_day)]
 
 CHECK_COURSE = "product.check_course"
 CONFIRM_COURSE = "product.confirm_course"
@@ -29,14 +42,13 @@ class ChapterSelection(FactModel):
     content_refs: list[Ref]
 
 
-# 教材、目标修订、章节和活动指引一起构成检查输入，发布时须与应用基线复核。
+# 教材、目标修订和章节一起构成检查输入，发布时须与应用基线复核。
 class CourseCheckCommand(FactModel):
     request_id: RequestId
     textbook_id: JsonUUID
     target_ref: TargetRef
     expected_application_ref: Ref | None
     chapters: list[ChapterSelection] = Field(min_length=1)
-    activity_config_refs: list[Ref]
 
 
 class CourseConfirmCommand(FactModel):
@@ -118,6 +130,8 @@ class CourseApplyReceipt(FactModel):
 
 
 class CourseOption(FactModel):
+    course_id: UUID
+    course_name: str
     textbook_id: UUID
     textbook_title: str
     target_ref: TargetRef
@@ -210,6 +224,64 @@ class RetestSuggestion(FactModel):
     title: str
 
 
+class GrowthDay(FactModel):
+    day: date
+    credited: bool
+    roots: list[UUID]
+
+
+class GrowthBadge(FactModel):
+    badge: str
+    category: Literal["days", "redo", "ability"]
+    threshold: int
+    count: int
+    earned_at: datetime | None
+    pending: bool
+
+
+class ChallengeView(FactModel):
+    day: date
+    status: Literal["prepare", "empty", "ready", "doing", "done", "invalid"]
+    challenge_ref: UUID | None = None
+    topic: str | None = None
+    activity_id: UUID | None = None
+
+
+class LearningGrowth(FactModel):
+    as_of: datetime
+    day: date
+    days: int
+    today: bool
+    month: str
+    calendar: list[GrowthDay]
+    badges: list[GrowthBadge]
+    greeting: str | None = None
+    challenge: ChallengeView | None = None
+
+
+class ShowBadges(FactModel):
+    request_id: RequestId
+    badges: list[Annotated[str, Field(pattern=r"^(days|redo|ability)-(1|3|5|10|30)$")]] = Field(
+        min_length=1, max_length=12
+    )
+
+
+class BadgeReceipt(FactModel):
+    request_ref: UUID
+    badges: list[str]
+
+
+class DeferRetest(FactModel):
+    request_id: RequestId
+    reminder_id: JsonUUID
+    day: LearningDay
+
+
+class DeferredRetest(FactModel):
+    request_ref: UUID
+    deferred_on: date
+
+
 class KnowledgeProgress(FactModel):
     """只引用本次目标结果中的任务，未测或资料不全时不发布均值。"""
 
@@ -237,8 +309,12 @@ class SpaceGoalView(FactModel):
     incomplete_item_ids: list[UUID]
     pending: bool
     current: GoalEvaluation | None
+    previous_week: list[ItemDecision] | None = None
     evaluation_processing: Literal["pending", "failed"] | None = None
     retest: RetestSuggestion | None = None
+    due_retests: list[RetestSuggestion] = Field(default_factory=list[RetestSuggestion])
+    learning_day: date | None = None
+    deferred_on: date | None = None
 
 
 class SpaceChapterContent(FactModel):
@@ -295,6 +371,18 @@ class LearningSpaceService(Protocol):
     async def workspace(self, account: AccountView, space_id: UUID) -> SpaceWorkspace:
         """刷新工作区视图，只有显式进入空间才登记进入事实。"""
         ...
+
+    async def growth(
+        self, account: AccountView, space_id: UUID, month: str | None
+    ) -> LearningGrowth: ...
+
+    async def show_badges(
+        self, account: AccountView, space_id: UUID, command: ShowBadges
+    ) -> BadgeReceipt: ...
+
+    async def defer_retest(
+        self, account: AccountView, space_id: UUID, command: DeferRetest
+    ) -> DeferredRetest: ...
 
     async def current_goal(self, account: AccountView, space_id: UUID) -> SpaceGoalView:
         """返回当前采用的目标依据、已发布判断和在办评价状态。"""

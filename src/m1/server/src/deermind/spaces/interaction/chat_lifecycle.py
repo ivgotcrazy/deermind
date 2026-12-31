@@ -7,7 +7,7 @@ from deermind.abstractions.events import EventDraft
 from deermind.abstractions.executions import Execution
 from deermind.foundation.system.executions import store
 from deermind.foundation.system.public.errors import RequestError
-from deermind.spaces.interaction import history, round_facts, teaching_opportunities
+from deermind.spaces.interaction import detection_page, history, round_facts, teaching_opportunities
 from deermind.spaces.interaction.conversation import (
     Conversation,
     activity_change,
@@ -29,23 +29,23 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
-async def ask_after_detection(
+async def finish_detection(
     service: Conversation, db: AsyncConnection, work: Execution, wording: str, request_id: str
 ) -> str:
-    """最后一轮已关闭时，为使用教学指引的活动登记等待反馈的修订。"""
+    """整单结束后统一讲评，交回原活动。"""
     current = await history.current(db, work.scope_id)
     leaf, opened = current.current_activity, current.current_round
-    if not leaf or not opened or opened.state != "closed" or opened.can_continue:
+    if not leaf or not opened or opened.state != "closed":
         return wording
+    if opened.can_continue:
+        return "作答已保存，全部完成后一起看反馈。"
     state = await history.activity_at(db, work.scope_id, leaf.activity_ref.activity_id)
-    if state.identity.guide_ref is None or state.position.reason == "awaiting_feedback":
-        return wording
     grant = await store.authorization(db, work.execution_id)
     change = revise(
         state.position,
-        "active",
-        leaf.node_id,
-        "awaiting_feedback",
+        "completed",
+        "end",
+        "detection_completed",
         datetime.now(UTC),
         input_id=UUID(work.input_ref.id),
     )
@@ -56,7 +56,8 @@ async def ask_after_detection(
         UUID(work.acceptance_key),
         [activity_change(state.identity, change, request_id)],
     )
-    return wording + "\n\n这次检测的题已经做完了。还有想问的地方吗？"
+    await detection_page.release(db, work.scope_id, leaf.activity_ref.activity_id)
+    return await round_facts.overview(db, leaf.activity_ref.activity_id)
 
 
 async def apply_signal(
@@ -99,14 +100,15 @@ async def apply_signal(
     ):
         raise RequestError(409, "clarify", "这个空间沿用创建时的活动设置。")
     if action == "open_round":
-        if not rounds or not leaf or leaf.type != "detection":
+        if not rounds or not leaf or (leaf.type != "detection" and not current.prepared_plan):
             raise RequestError(409, "clarify", "要先准备一份检测题单吗？")
         plan = (
             await db.execute(
                 text(
                     "SELECT p.plan_id,p.plan_revision FROM interaction.detection_plans h "
                     "JOIN interaction.plan_progress p USING(plan_id) WHERE h.scope_id=:scope "
-                    "AND h.activity_id=:activity AND p.status IN ('prepared','confirmed') "
+                    "AND COALESCE(p.detection_id,h.activity_id)=:activity "
+                    "AND p.status IN ('prepared','confirmed') "
                     "ORDER BY h.created_at DESC,p.plan_revision DESC LIMIT 1"
                 ),
                 {"scope": scope, "activity": leaf.activity_ref.activity_id},
@@ -128,27 +130,20 @@ async def apply_signal(
 
     path = await history.lineage(db, scope, leaf.activity_ref.activity_id) if leaf else []
     subject = leaf.activity_ref.activity_id if leaf else None
+    changes: list[tuple[history.ActivityState, RunState, str]]
     if action == "resume":
         options = await history.lifecycle_context(db, scope, current)
         if not any(item["id"] == signal.resume_id for item in options["paused"]):
             raise RequestError(409, "clarify", "你想接着哪个之前的活动？")
         target = await history.lineage(db, scope, UUID(str(signal.resume_id)))
-        previous: list[tuple[history.ActivityState, RunState, str]] = [
-            (
-                s,
-                "completed" if s.identity.type == "free_chat" else "paused",
-                "end" if s.identity.type == "free_chat" else s.position.node_id,
-            )
-            for s in path
-        ]
         command = ActivityCommand(
+            expected_path_revision=current.latest_message_seq,
             request_id=source.request_id,
             action="resume",
             activity_ref=target[-1].view().activity_ref,
             expected_activity_revision=target[-1].position.revision,
         )
-        restored, next_leaf, wording = await control_changes(db, command, target, None)
-        changes: list[tuple[history.ActivityState, RunState, str]] = [*previous, *restored]
+        changes, next_leaf, wording = await control_changes(db, command, target, subject)
         subject = next_leaf
     else:
         if not leaf or not path or (leaf.type == "free_chat" and action in {"confirmed", "pause"}):
@@ -156,6 +151,7 @@ async def apply_signal(
         if action == "confirmed" and path[-1].position.reason != "awaiting_feedback":
             raise RequestError(409, "clarify", "你是想结束这项活动，还是接着往下学？")
         command = ActivityCommand(
+            expected_path_revision=current.latest_message_seq,
             request_id=source.request_id,
             action="pause" if action == "pause" else "finish",
             activity_ref=leaf.activity_ref,

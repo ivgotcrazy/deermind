@@ -1,0 +1,132 @@
+/* 只供组件评审，沿用已确认的基础视觉和全局布局。 */
+.display label {border-right:1px solid #d6deeb;padding-right:10px;color:#576883;font-size:13px}
+.display select {color:#17243b;font-size:14px}
+#preset {min-width:134px}
+@media (max-width:970px){
+  .display label {font-size:0;gap:0;padding:0}
+  .display select {font-size:13px;max-width:150px}
+  #preset {min-width:110px}
+  .bar nav button {padding-inline:8px}
+}
+.components .workArea {position:relative}
+.components .top .toggleNav {display:grid;place-items:center}
+.components .top .toggleNav:after {display:none}
+.components :is(input,textarea,select) {font:400 14px/22px "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--text)}
+.components :is(input,textarea)::placeholder {color:var(--sub)}
+.components :is(button,select,input,textarea):disabled {opacity:1;cursor:not-allowed}
+.components button:disabled,.components button:disabled:hover,.components input:disabled {color:#586983;background:#eff2f7;border-color:#dce3ee}
+.components input:focus-visible,.components textarea:focus-visible,.components select:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+.components .primary {font-weight:600}
+.components button.primary:enabled:hover {background:#2043b5;color:white}
+.components .aux:enabled:hover {border-color:var(--blue)}
+.components .link:enabled:hover,.components button.danger:hover {background:none;text-decoration:underline;text-underline-offset:3px}
+.components .primary:disabled {border:1px solid #dce3ee}
+.components .selectBox {position:relative;min-width:0;display:block;font-weight:400}
+.selectBox>svg {position:absolute;right:10px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--sub)}
+.selectBox select,.components .fields :is(input,textarea),.components .pager input {
+  height:var(--control);width:100%;background:white;border:1px solid #8492a9;border-radius:6px;padding:0 11px;min-width:0
+}
+.selectBox select {appearance:none;padding-right:29px;white-space:nowrap;text-overflow:ellipsis}
+.selectBox select:enabled:hover,.components .fields :is(input,textarea):enabled:hover,.components .searchBox:hover {border-color:var(--blue)}
+.components .searchBox input {background:transparent;outline:none;flex:1;width:100%;min-width:0;border:0;padding:0}
+.components .finder .primary {margin-left:auto}
+.components .finder .link {margin-left:auto}
+.components .finder .link+.primary {margin-left:0}
+.components .finder .searchBox {width:min(400px,54%)}
+.components .applied,.sampleNote {padding:8px var(--cell);font-size:13px;background:var(--tint);color:#324e89;border-top:1px solid #dae6ff}
+.components .applied {margin:0 var(--cell) 16px;border-radius:6px;border:0}
+.components .item.active {font-weight:600}
+.components .danger {color: #b5242a}
+.components .danger:hover {color:#91181f}
+.components .pager {padding:12px var(--cell);gap:8px;min-height:68px}
+.components .pager .selectBox {margin-left:auto;margin-right:8px}
+.components .pager :is(input,button,select) {height:32px}
+.components .pager button {min-width:32px;justify-content:center}
+.components .pager button[aria-current] {background:var(--tint);color:var(--blue);font-weight:600}
+.components .pager input {width:48px;text-align:center;padding:0;appearance:textfield}
+.pager input::-webkit-inner-spin-button {appearance:none}
+.components .pager label {margin-left:6px}
+.components.tablet .pager :is(input,button,select) {height:36px;min-width:36px}
+.components .sheet {overflow:visible}
+.components .domainRow,.modelRow {display:grid;grid-template-columns:1fr 1.6fr 1.35fr 1.4fr 64px;align-items:center;gap:12px;margin-inline:var(--cell);padding:10px var(--table-edge);min-height:60px;border-bottom:1px solid var(--rule)}
+.components .domainRow.heading,.components .modelRow.heading {min-height:44px}
+.components .shortId {display:flex;align-items:center;gap:4px;font-family:Consolas,monospace;font-size:13px}
+.shortId button {width:28px;height:28px;justify-content:center}
+.modelRow small {display:block}
+.modelTabs {padding:0 var(--cell);height:58px;display:flex;align-items:center;gap:28px;border-bottom:1px solid var(--edge)}
+.modelTabs b {color:var(--blue);line-height:56px;border-bottom:3px solid}
+.components .modelHome .field {width:180px}
+.components .modelHome .query {width:280px}
+.components .emptyBox {margin-inline:var(--cell);display:grid;justify-items:center;padding:44px 18px;gap:6px;border-bottom:1px solid var(--rule);color:var(--sub)}
+.emptyBox svg {margin-bottom:8px}
+.emptyBox b {font-size:16px;color:var(--ink)}
+.emptyBox.problem svg {color:#a12c27}
+.emptyBox button {margin-top:8px}
+.components .loading {padding:22px var(--cell);color:var(--sub)}
+.loading i {display:block;height:44px;border-block:14px solid white;background:linear-gradient(to right,#edf1f7 0 19%,white 19% 24%,#edf1f7 24% 42%,white 42% 48%,#edf1f7 48% 74%,white 74% 82%,#edf1f7 82% 96%,white 96%)}
+
+/* 查询、状态、排序与行内操作 */
+.components .states {display:flex;gap:24px;height:100%;min-width:0}
+.components .states button {border-radius:0;position:relative}
+.states small {background:#f0f3f8;font:600 12px/20px "Segoe UI",sans-serif;padding:0 6px;border-radius:5px}
+.components .states [aria-pressed=true] {color:var(--blue);font-weight:600;box-shadow:inset 0 -3px var(--blue)}
+.components .states [aria-pressed=true] small {background:var(--tint);color:var(--blue)}
+.components .states button:hover {background:none}
+.components .states button:focus-visible {outline-offset:-2px}
+.components .bank .bankRow {position:relative;grid-template-columns:minmax(0,1fr) 9% 15% 10% 8% 10% 88px}
+.components .bank .bankRow:not(.heading):hover {background:#f8faff}
+.components .bank .rowTools {gap:8px}
+.components .bank .kebab {justify-content:center;min-width:34px;height:34px}
+.kebab[aria-expanded=true] {background:var(--tint);color:var(--blue)}
+.components .bank .sortBtn {font-weight:600;gap:4px;min-height:28px}
+.components .bank .popover {position:absolute;top:calc(50% + 19px);right:var(--cell);border:1px solid var(--edge);background:white;z-index:5;box-shadow:0 6px 20px #17243b20;border-radius:8px;padding:5px;width:140px}
+.components .bank .above {top:auto;bottom:calc(50% + 19px)}
+.popover button {width:100%;height:36px;padding:0 12px}
+.components .popover button.danger:hover {background:#fff0ee;text-decoration:none}
+.enterTrial {height:48px;margin:auto}
+.components .bank .heading {min-height:44px}
+.tall.components .bank .bankRow {grid-template-columns:minmax(0,1fr) 102px 92px}
+.components.tall .bank .filters {grid-template-columns:repeat(4,1fr) auto auto}
+.tall.components .states {gap:18px}
+.tall.components .bank .selectBox select {padding-left:8px;padding-right:22px}
+.tall.components .bank .selectBox svg {right:6px}
+.components.tall .domainRow {grid-template-columns:112px 1fr 156px 1fr 56px}
+
+.components.tall .bank .searchBox {grid-column:1 / -1}
+.components .searchBox:focus-within {outline:2px solid var(--blue);outline-offset:2px}
+.components .searchBox input:focus-visible {outline:none}
+.components .veil {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.components :is(.drawer,.modal) {display:flex;flex-direction:column;min-height:0;max-height:calc(100% - 48px);background:#fff;width:min(480px,94%);box-shadow:0 12px 36px #17243b24;color:var(--text);overflow:hidden}
+.components .confirmBox {width:min(440px,94%)}
+.components .drawer {justify-self:end;max-height:100%;height:100%;width:min(504px,96%)}
+.components .dialogHeading,.components .actions {flex:none;display:flex;align-items:center;gap:12px;padding:16px 24px;justify-content:flex-end;border-top:1px solid var(--edge)}
+.components .dialogHeading {border:0;border-bottom:1px solid var(--edge);justify-content:space-between;min-height:64px}
+.components .dialogHeading h1 {font-size:18px;line-height:26px;font-weight:600;color:var(--ink);margin:0}
+.components .closeIcon {justify-content:center;height:32px;width:32px}
+.components .fields {padding:20px 24px;overflow:auto;overscroll-behavior:contain;min-height:0;flex:auto}
+.components .fields label {display:block;font-weight:600;color:var(--ink)}
+.fields :is(.optional,.required) {font-weight:400;color:var(--sub);margin-left:8px;font-size:13px}
+.fields input,.fields label textarea,.fields .selectBox {display:block;margin-top:6px}
+.components .fields textarea {padding:8px 11px;height:88px;resize:vertical}
+.components .fields .charCount {color:var(--sub);font-size:13px;line-height:20px;text-align:right;margin-top:4px}
+.fields label+label,.fields .errorText+label,.fields .alert+label {margin-top:16px}
+.fields .errorText {color:#b5242a;margin-top:6px;font-size:13px;line-height:20px}
+.errorText:empty {display:none}
+.components .fields input[aria-invalid=true] {border-color:#b5242a}
+.fields .formGroup+.formGroup {border-top:1px solid var(--rule);padding-top:20px;margin-top:20px}
+.components .fields .formGroup h2 {color:var(--ink);font-size:16px;font-weight:600;line-height:24px;margin:0 0 12px}
+.formGroup>.param+.param {margin-top:14px}
+.paramPair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.formGroup small {display:block;font-size:13px;line-height:20px;color:var(--sub)}
+.paramPair+small,#testNotice {margin-top:10px}
+.components .alert {border-radius:6px;padding:10px 12px;background:var(--tint);color:#274884}
+.alert.warn {background:#fff6e5;color:#804400}
+.alert.success {background:#e9f7ef;color:#14643b}
+.alert.error {background:#ffedee;color:#a12c27}
+.confirmBox .fields p {margin:8px 0 0}
+.components .redBtn {color:#fff;background:#b5242a;font-weight:600;min-height:var(--control);padding:0 16px}
+.components .redBtn:hover {color:#fff;background:#91181f}
+.components .drawer .fields :disabled {color:var(--sub);background:#eff2f7}
+.components.tablet :is(.closeIcon,.shortId button,.bank .kebab) {min-width:40px;min-height:40px}
+.components #toast {position:absolute;bottom:20px;z-index:8;left:50%;transform:translateX(-50%);background:var(--ink);padding:10px 16px;color:#fff;border-radius:6px;pointer-events:none}
+#toast:empty {display:none}

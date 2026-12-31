@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>基准题审核 · DeerMind 管理端交互评审 A41–A44</title>
+<link rel="stylesheet" href="../admin-visual/sample.css">
+<link rel="stylesheet" href="../admin-layout/layout.css">
+<link rel="stylesheet" href="../admin-editions/parsing.css">
+<link rel="stylesheet" href="../admin-editions/versions.css">
+<link rel="stylesheet" href="anchors.css">
+<link rel="stylesheet" href="edit.css">
+</head>
+<body>
+<header id="review">
+ <strong>交互评审　A41–A44</strong>
+ <select id="scene" aria-label="评审场景"></select>
+ <select id="device" aria-label="预览尺寸">
+  <option value="fit">跟随窗口</option><option value="1366">电脑 1366 × 768</option>
+  <option value="1024">横屏 1024 × 768</option><option value="768">竖屏 768 × 1024</option>
+ </select>
+ <button id="restart">重置场景</button><button id="guide">走查提示</button>
+ <button id="pure">纯预览</button><span>本地演示 · 不写入系统</span>
+</header>
+<button id="leavePure" hidden>退出纯预览</button>
+<div id="frame">
+ <main class="sample layout" id="board">
+  <div class="appShell"></div>
+  <div id="layer" hidden></div>
+  <div id="toast" aria-live="polite" role="status" hidden></div>
+ </main>
+</div>
+<link rel="stylesheet" href="../admin-desk.css">
+<script src="../admin-desk.js"></script>
+<script src="../admin-visual/icons.js"></script>
+<script src="../admin-visual/sample.js"></script>
+<script src="shell.js"></script>
+<script src="data.js"></script>
+<script src="queue.js"></script>
+<script src="inspect.js"></script>
+<script src="review.js"></script>
+<script src="edit.js"></script>
+<script src="actions.js"></script>
+</body></html>

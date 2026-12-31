@@ -100,6 +100,9 @@ class TextbookRow(FactModel):
 
 
 class TextbookListItem(TextbookRow):
+    course_name: str | None
+    deletion_block: str | None
+    has_sources: bool
     processing: Literal["ready", "processing", "review", "needs_input", "failed", "adopted"]
 
 

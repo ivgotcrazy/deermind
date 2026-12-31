@@ -1,0 +1,32 @@
+.frame .exercise{padding:16px 18px;border-color:#cfdef7;line-height:1.75}
+.exercise .practice-label,.exercise .submit-row,.feedback-actions,.receipt,.exercise .prompt-row{display:flex;align-items:center;gap:8px}
+.exercise .practice-label{color:#284cae;font-size:16px;font-weight:500}
+.frame .exercise h3{font-size:20px;line-height:1.5;margin-block:10px 8px}
+.exercise .practice-stem{margin:0 0 16px}
+.exercise .part{margin-top:10px;min-width:0;scroll-margin-block:14px}
+.exercise .part+.part{margin-top:22px}
+.exercise .prompt-row{align-items:flex-start;margin-bottom:8px;gap:10px}
+.exercise .prompt-row:has(>div:empty){margin-bottom:0}
+.exercise .number{display:inline-grid;place-content:center;flex:none;border-radius:8px;background:#dce9ff;color:#2447aa;font-weight:650;width:28px;min-height:28px;font-size:16px}
+.exercise .submit-row{border-top:1px solid #d4e1f4;margin-top:14px;padding-top:12px;justify-content:space-between;font-size:16px;color:var(--sub);flex-wrap:wrap}
+.exercise #blockReason:not(:empty){font-size:16px;color:#854700;margin-top:8px}
+.exercise .part .line{flex-wrap:wrap}
+.frame .review-result{display:grid;gap:12px;overflow-wrap:anywhere}
+.frame .feedback-item{padding-left:14px;border-left:3px solid #ccdcff}
+.frame .feedback-item strong{color:#27499d;font-size:16px}
+.frame .feedback-actions{flex-wrap:wrap}
+.frame .review-solution{white-space:normal;margin:0;line-height:1.7}
+.frame .receipt{padding:14px 16px;border-radius:14px;background:#fff5db;font-size:16px;color:#754000;line-height:1.6;flex-wrap:wrap;justify-content:space-between}
+.frame .receipt.sent{color:#264889;background:#edf4ff}
+.frame .receipt .action{background:white}
+.frame .daily-success{color:#006d60;font-size:16px}
+.frame .guide>span{display:block;margin-block:4px}
+#feed .practice-turn{scroll-margin-block:10px}
+#feed .exercise :is(button,input,textarea){scroll-margin-block:16px}
+@container sample (width < 1200px){.frame .exercise{padding:12px 14px}.exercise .part+.part{margin-top:20px}}
+
+
+.sheet .actions .link{min-width:44px}
+.exercise .practice-label{flex-wrap:wrap;gap:4px 8px}
+.exercise .item-type{margin-left:auto;background:white;font-size:14px;padding:1px 10px;border-radius:8px;color:var(--sub);border:1px solid var(--line)}
+.frame .exercise .prompt-row:not(:has(.frac)){line-height:1.6}

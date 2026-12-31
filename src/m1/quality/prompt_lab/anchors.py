@@ -107,7 +107,7 @@ class Sample(FactModel):
                 return "invalid", "小问和命题依据未一一对应"
             if any(not p.evidence for p in design.parts) or {
                 k for p in design.parts for k in p.evidence
-            } != {r.id for r in task.requirements}:
+            } != {r.id for r in task.capability_requirements}:
                 return "invalid", "未逐问覆盖原任务要求编号，或含未知编号"
             output = plain_card(output).model_dump(mode="json")
         rows = reconcile(self.model, self.nodes, [])

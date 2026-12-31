@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeerMind · 学生端基础视觉 v0.3</title>
+<link rel="stylesheet" href="review.css">
+<link rel="stylesheet" href="sample.css">
+<body>
+<header class="review">
+  <div class="head">
+    <h1>学生端基础视觉 <small>v0.3</small></h1>
+    <div role="group" aria-label="场景" id="scene"></div>
+    <div role="group" aria-label="设备" id="device"></div>
+    <div role="group" aria-label="对照方式" id="mode"></div>
+    <button id="zoom" aria-pressed="false">原尺寸</button>
+  </div>
+  <div class="notes">
+    <p id="brief"></p>
+    <div role="group" aria-label="首页示例数据" id="state"></div>
+    <div role="group" aria-label="建议稿正文字号" id="type"></div>
+  </div>
+</header>
+<div id="stage"></div>
+<footer class="info"><div id="description"></div><div id="palette"></div><p>调整前取自历史验收截图，调整后为静态设计稿。可切换场景、尺寸、对照方式及首页数据，讲解和长题可滚动。画面内的业务按钮仅示意外观。</p></footer>
+<script src="symbols.js"></script>
+<script src="sample.js"></script>
+<script src="review.js"></script>
+</body>
+</html>

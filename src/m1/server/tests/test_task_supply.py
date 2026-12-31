@@ -7,10 +7,11 @@ from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventPayload, InlineContent, PreparedEvents, Ref
-from deermind.abstractions.task_supply import TaskSupplyRequested
+from deermind.abstractions.question import ResponseItem
+from deermind.abstractions.task_supply import NotebookTarget, TaskSupplyRequested
 from deermind.bootstrap.events import event_store
 from deermind.foundation.system.events.attachments import FactAttachments
-from deermind.spaces.domain import supply_facts
+from deermind.spaces.domain import analysis_facts, supply_facts
 from deermind.spaces.domain.bank_queries import BankSupplyUnit
 from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
 from deermind.spaces.domain.generated_tasks import (
@@ -21,29 +22,43 @@ from deermind.spaces.domain.generated_tasks import (
     IndependentSolutions,
     QualityChecks,
     QuestionCheck,
+    SolvedResponse,
+    SolvedUnit,
     accepted_numbers,
     materialize,
 )
 from deermind.spaces.domain.item_bank import facts as bank_facts
-from deermind.spaces.domain.item_bank.public import GeneratedOrigin
-from deermind.spaces.domain.public import InstanceView
+from deermind.spaces.domain.item_bank.public import CleanQuestion, GeneratedOrigin
+from deermind.spaces.domain.public import InstanceView, QuestionCard
+from deermind.spaces.domain.question_matching.public import card_fingerprint, card_keys
 from deermind.spaces.domain.supply_generation import (
     Basis,
     GenerateSupply,
+    bank_decisions,
     bind_review_lines,
     coverage_passes,
+    matches_format,
     question_lines,
     review_snapshot,
     reviewed_bank,
     verified_questions,
 )
 from deermind.spaces.domain.supply_selection import select_instances
+from deermind.spaces.interaction.conversation import draft
+from deermind.spaces.interaction.supply_facts import REGISTRATION as REQUEST_REGISTRATION
 from deermind.spaces.interaction.task_facts import assessment_conditions
 from pydantic import JsonValue
 
 TASK = UUID(int=1)
 METHOD = UUID(int=2)
 SCOPE = UUID(int=3)
+
+
+def free_answers(*values: str) -> list[SolvedUnit]:
+    return [
+        SolvedUnit(unit_key=str(i), responses=[SolvedResponse(response_key="a", value=value)])
+        for i, value in enumerate(values, 1)
+    ]
 
 
 def ref(kind: str, identity: UUID) -> Ref:
@@ -111,11 +126,68 @@ def request() -> TaskSupplyRequested:
 
 
 class TaskSupplyTests(TestCase):
-    def test_course_item_freezes_the_actual_unit_and_only_assessable_practice_counts(self) -> None:
+    def test_practice_format_and_blank_count_are_hard_constraints(self) -> None:
+        dual = QuestionCard.model_validate(
+            {
+                "stem": "平均分。",
+                "question_type": "fill",
+                "questions": [
+                    {
+                        "key": "1",
+                        "prompt": "4/5 是 {{a}} 个 1/5，平均分成两份后每份是 {{b}}。",
+                        "draw": False,
+                        "responses": [{"kind": "blank", "key": k} for k in ("a", "b")],
+                    }
+                ],
+            }
+        )
+        practice = request().model_copy(
+            update={
+                "purpose": "practice",
+                "question_type": "fill",
+                "assessment_constraints": "同一个小问填两个空",
+            }
+        )
+        self.assertTrue(matches_format(practice, dual))
+        for body in ("只填一个空", "判断对错并写出理由", "先选正确或错误再写理由"):
+            changed = practice.model_copy(update={"assessment_constraints": body})
+            self.assertFalse(matches_format(changed, dual))
+        choice = practice.model_copy(update={"question_type": "choice"})
+        self.assertFalse(matches_format(choice, dual))
+        self.assertTrue(matches_format(choice.model_copy(update={"purpose": "assessment"}), dual))
+
+    def test_topic_only_question_cannot_collect_evidence(self) -> None:
+        raw = request().model_dump(mode="json")
+        raw.update(
+            course_id=str(SCOPE),
+            task_ref=None,
+            purpose="practice",
+            assessment_constraints="分蛋糕",
+            allowed_method_refs=[],
+            method_source_refs=[],
+        )
+        req = TaskSupplyRequested.model_validate_json(canonical_json(raw))
+        self.assertEqual(req.target.type, "course")
+        REQUEST_REGISTRATION.validate(
+            draft(SCOPE, "TaskSupplyRequested", req.request_ref, req, "topic"), req
+        )
+        for change in (
+            {"purpose": "assessment"},
+            {"course_id": None},
+            {"assessment_constraints": " "},
+            {"claim_aspects": [raw["request_ref"]]},
+            {"allowed_method_refs": [raw["request_ref"]]},
+        ):
+            with self.assertRaises(ValueError):
+                TaskSupplyRequested.model_validate_json(canonical_json({**raw, **change}))
+        q = question_snapshot(None, "练习", "如何平均分？", "等分")
+        self.assertIsNone(q.task_ref)
+
+    def test_course_item_freezes_the_actual_unit_and_only_detection_counts(self) -> None:
         req = request().model_copy(
             update={
                 "course_id": UUID(int=14),
-                "purpose": "practice",
+                "purpose": "assessment",
                 "claim_aspects": [
                     Ref(
                         owner="evaluation",
@@ -127,6 +199,13 @@ class TaskSupplyTests(TestCase):
                 ],
             }
         )
+        for purpose in ("practice", "example"):
+            invalid = req.model_copy(update={"purpose": purpose})
+            with self.assertRaises(ValueError):
+                REQUEST_REGISTRATION.validate(
+                    draft(SCOPE, "TaskSupplyRequested", invalid.request_ref, invalid, "test"),
+                    invalid,
+                )
         task = instance(10).content.task_ref
         fixed = question_snapshot(task, "求全班人数", "6 人占全班 2/9，全班有多少人？", "27 人")
         for allowed in (True, False):
@@ -208,7 +287,7 @@ class TaskSupplyTests(TestCase):
             methods=[],
             existing=[],
             remaining=1,
-            task_text={"requirements": [{"id": "r1"}, {"id": "r2"}]},
+            task_text={"capability_requirements": [{"id": "r1"}, {"id": "r2"}]},
             method_text=[],
             seen_statements=[],
             bank_units=[unit],
@@ -235,6 +314,26 @@ class TaskSupplyTests(TestCase):
         )
         self.assertEqual(unscored.checks[0].coverage, {})
         self.assertTrue(reviewed_bank(practice, unscored))
+        self.assertIsNone(practice.question_context()["active_aspect"])
+        self.assertEqual(practice.question_context()["required_coverage_keys"], [])
+        self.assertEqual(practice.question_context()["task_text"], basis.task_text)
+        self.assertFalse(reviewed_bank(basis, unscored))
+        lookup = basis.model_copy(update={"bank_units": [unit] * 6, "allow_generation": False})
+        batch = QualityChecks(
+            checks=[
+                result.model_copy(update={"question_number": n, "judgment": "fail"})
+                for n in range(1, 6)
+            ]
+        )
+        with self.assertRaises(ValueError):
+            bank_decisions(lookup, [QualityChecks(checks=[result] * 5)])
+        prefix, window_checks = bank_decisions(lookup, [batch])
+        self.assertFalse(reviewed_bank(prefix, window_checks))
+        checked_basis, window_checks = bank_decisions(
+            lookup, [batch, QualityChecks(checks=[result])]
+        )
+        self.assertEqual(reviewed_bank(checked_basis, window_checks)[0][1].question_number, 6)
+
         self.assertEqual(checked.checks, [result])
         self.assertFalse(coverage_passes(basis, checked.checks[0], unit.question_text() + "已换题"))
         self.assertEqual(reviewed_bank(basis, QualityChecks(checks=[result])), [(unit, result)])
@@ -276,7 +375,7 @@ class TaskSupplyTests(TestCase):
                 task_text["assessment_requirements"],
                 {aspect: "解释机制" if aspect == "understanding" else "改变关系"},
             )
-            self.assertEqual("requirements" in task_text, aspect != "understanding")
+            self.assertEqual("capability_requirements" in task_text, aspect != "understanding")
             self.assertFalse(coverage_passes(fixed, result, unit.question_text()))
             quotes = (
                 {**result.coverage, aspect: [first]} if aspect == "transfer" else {aspect: [first]}
@@ -293,7 +392,14 @@ class TaskSupplyTests(TestCase):
             title="旧题",
             stem="",
             units=[
-                GeneratedUnit(prompt="求甲", answer="3", answer_basis="结果正确", solution="除法")
+                GeneratedUnit(
+                    responses=[ResponseItem(key="a", kind="free")],
+                    answer_key={},
+                    prompt="求甲",
+                    answer="3",
+                    answer_basis="结果正确",
+                    solution="除法",
+                )
             ],
         )
         next_one = old.model_copy(
@@ -309,9 +415,6 @@ class TaskSupplyTests(TestCase):
                 for i in (1, 2, 3)
             ]
         )
-        old_statement = question_snapshot(
-            task, old.title, old.statement, old.answer_basis
-        ).statement
         basis = Basis(
             scope_id=SCOPE,
             trigger_event_id=SCOPE,
@@ -322,12 +425,25 @@ class TaskSupplyTests(TestCase):
             remaining=1,
             task_text={},
             method_text=[],
-            seen_statements=[canonical_json(old_statement.model_dump(mode="json"))],
+            seen_statements=[card_fingerprint(old.card())],
         )
         self.assertEqual(verified_questions(basis, batch, checks), ([], [next_one]))
-        self.assertEqual(verified_questions(basis, batch, checks, banked={"求乙"}), ([], [extra]))
         self.assertEqual(
-            verified_questions(basis, batch, checks, banked={"求乙", "求丙"}), ([], [])
+            verified_questions(basis, batch, checks, banked={card_fingerprint(next_one.card())}),
+            ([], [extra]),
+        )
+        self.assertEqual(
+            verified_questions(basis, batch, checks, banked={card_fingerprint(next_one.card())}),
+            ([], [extra]),
+        )
+        self.assertEqual(
+            verified_questions(
+                basis,
+                batch,
+                checks,
+                banked={card_fingerprint(next_one.card()), card_fingerprint(extra.card())},
+            ),
+            ([], []),
         )
 
     def test_generation_cannot_choose_method_outside_fixed_request(self) -> None:
@@ -340,6 +456,8 @@ class TaskSupplyTests(TestCase):
             method_number=1,
             units=[
                 GeneratedUnit(
+                    responses=[ResponseItem(key="a", kind="free")],
+                    answer_key={},
                     prompt="20 增加四分之一是多少？",
                     answer="25",
                     answer_basis="25",
@@ -384,9 +502,144 @@ class TaskSupplyTests(TestCase):
 
 
 class GeneratedIntakeTests(IsolatedAsyncioTestCase):
+    async def test_similar_rechecks_source_before_banking(self) -> None:
+        course, item, entry = UUID(int=24), UUID(int=25), UUID(int=26)
+        proposal = GeneratedQuestion(
+            title="分巧克力",
+            stem="半块分三份。",
+            units=[
+                GeneratedUnit(
+                    responses=[ResponseItem(key="a", kind="free")],
+                    answer_key={},
+                    prompt="每份多大？",
+                    answer="1/6 块",
+                    answer_basis="按整块计算",
+                    solution="1/2 ÷ 3 = 1/6",
+                )
+            ],
+        )
+        original = proposal.card().model_copy(update={"stem": "半块分五份。"})
+        target = NotebookTarget(
+            action="similar",
+            entry_id=entry,
+            revision="1",
+            item_id=item,
+            version=2,
+            strict_key=card_keys(original)[0],
+        )
+        basis = Basis(
+            scope_id=SCOPE,
+            trigger_event_id=UUID(int=27),
+            task=None,
+            methods=[],
+            existing=[],
+            remaining=1,
+            task_text={},
+            method_text=[],
+            seen_statements=[],
+            similar_source=original,
+            requested=request().model_copy(
+                update={
+                    "course_id": course,
+                    "purpose": "practice",
+                    "task_ref": None,
+                    "notebook": target,
+                    "allowed_method_refs": [],
+                    "method_source_refs": [],
+                    "assessment_constraints": "我是小明，给我同类题",
+                }
+            ),
+        )
+        work = Mock(scope_id=SCOPE, input_ref=ref("supply_input", SCOPE), state="running")
+        proposed = GeneratedQuestions(questions=[proposal])
+        checks = QualityChecks(
+            checks=[QuestionCheck(question_number=1, judgment="pass", reason="已核对")]
+        )
+        module = "deermind.spaces.domain.supply_generation"
+        for case in ("removed", "retired", "allowed"):
+            events, sources, engine = event_store(), AsyncMock(), MagicMock()
+            db = engine.begin.return_value.__aenter__.return_value
+            content = CleanQuestion(title="原题", card=original).content()
+            row = Mock(
+                content=content.model_dump(mode="json"),
+                selected_version=None,
+                answers=None,
+                approved=None,
+            )
+            result = Mock()
+            result.one_or_none.return_value = None if case == "retired" else row
+            db.execute = AsyncMock(return_value=result)
+            authorize = AsyncMock(return_value=case != "removed")
+            generation = GenerateSupply(
+                engine,
+                events,
+                FactAttachments(Mock(), Mock()),
+                "test",
+                None,
+                sources,
+                authorize_notebook=authorize,
+            )
+            trace = Mock()
+            trace.attach_mock(sources.domain, "course")
+            trace.attach_mock(authorize, "authorize")
+            with (
+                self.subTest(case=case),
+                patch(f"{module}.store.load", return_value=work),
+                patch(f"{module}.store.lock_owned", return_value=work),
+                patch(f"{module}.store.active"),
+                patch(f"{module}.commands.complete"),
+                patch(f"{module}.previously_banked_statements", return_value=set()),
+                patch(f"{module}.lock_scope_sequence", return_value=0) as lock,
+                patch.object(generation, "_basis", return_value=basis),
+                patch.object(events, "append", return_value=[]) as append,
+            ):
+                trace.attach_mock(lock, "sequence")
+                await generation.save(Mock(execution_id=SCOPE), proposed, checks, item)
+                assert append.await_args is not None
+                prepared = append.await_args.args[2]
+                assert isinstance(prepared, PreparedEvents)
+                self.assertEqual(
+                    set(append.await_args.kwargs["expected_seq"]), prepared.access.scopes
+                )
+                if case != "allowed":
+                    self.assertEqual(len(prepared.drafts), 1)
+                    self.assertEqual(prepared.access.scopes, {("learning_space", SCOPE)})
+                else:
+                    checked, queued, _ = prepared.drafts
+                    self.assertEqual(queued.scope_id, course)
+                    self.assertNotIn(str(entry), str(queued.payload))
+                    self.assertNotIn("小明", str(queued.payload))
+                    record = supply_facts.SupplyPrepared.model_validate_json(
+                        canonical_json(checked.payload)
+                    ).records[0]
+                    assert isinstance(record.content, InlineContent)
+                    artifact = analysis_facts.AnalysisArtifact.model_validate_json(
+                        canonical_json(record.content.value)
+                    )
+                    self.assertEqual(
+                        artifact.payload["derivation"],
+                        {
+                            "item_id": str(item),
+                            "version": 2,
+                            "purpose": "similar",
+                            "question_type": None,
+                        },
+                    )
+                sources.domain.assert_awaited_once_with(db, course, lock=True)
+                authorize.assert_awaited_once_with(db, SCOPE, course, target)
+                self.assertEqual(
+                    [c[0] for c in trace.mock_calls][:4],
+                    ["course", "sequence", "sequence", "authorize"],
+                )
+
     def test_ambiguous_structure_and_conflicting_answers_block_supply(self) -> None:
         unit = GeneratedUnit(
-            prompt="算出正确的商。", answer="10/9", answer_basis="等值即可", solution="5/6 × 4/3"
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="算出正确的商。",
+            answer="10/9",
+            answer_basis="等值即可",
+            solution="5/6 × 4/3",
         )
         q = GeneratedQuestion(title="分数除法", stem="5/6 ÷ 3/4", units=[unit])
         for stem in (unit.prompt, "(1) 找错 (2) 改正"):
@@ -394,51 +647,164 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
                 GeneratedQuestion(title=q.title, stem=stem, units=q.units)
         with self.assertRaises(ValueError):
             GeneratedQuestion(
-                title=q.title, stem="", units=[unit.model_copy(update={"depends_on": [1]})]
+                title=q.title,
+                stem="",
+                units=[unit.model_copy(update={"prompt": "填入{{missing}}"})],
             )
         solved = IndependentAnswer(
-            question_number=1, solvable=True, answers=["20/18"], reasoning="乘倒数"
+            question_number=1,
+            solvable=True,
+            units=free_answers("20/18"),
+            reasoning="乘倒数",
         )
         proof = IndependentSolutions(results=[solved])
         self.assertTrue(proof.accepts(1, q))
         for result in (
             [],
             [solved, solved],
-            [solved.model_copy(update={"answers": ["16/15"]})],
+            [solved.model_copy(update={"units": free_answers("16/15")})],
             [solved.model_copy(update={"solvable": False})],
-            [solved.model_copy(update={"answers": []})],
+            [solved.model_copy(update={"units": []})],
         ):
             self.assertFalse(IndependentSolutions(results=result).accepts(1, q))
-        self.assertFalse(proof.accepts(1, q.model_copy(update={"stem": "根据下图作答"})))
 
-    def test_generated_card_preserves_dependency_and_hides_private_fields(self) -> None:
+    def test_explicit_part_count_checks_delivered_card_and_generated_units(self) -> None:
+        # 即便检索只命中第一问，也须回源整题后核对问数。
         first = GeneratedUnit(
-            prompt="错在哪一步？", answer="第一步", answer_basis="说明理由", solution="错取倒数"
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="原来有多少米？",
+            answer="20",
+            answer_basis="20 米",
+            solution="12 ÷ 3/5 = 20",
         )
         second = GeneratedUnit(
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="还剩多少米？",
+            answer="8",
+            answer_basis="8 米",
+            solution="20 - 12 = 8",
+        )
+        question = GeneratedQuestion(
+            title="绳长", stem="用去了全长的 3/5，即 12 米。", units=[first, second]
+        )
+        content = question.content(SCOPE, UUID(int=95))
+        req = request().model_copy(
+            update={"course_id": SCOPE, "purpose": "practice", "part_count": 2}
+        )
+        basis = Basis(
+            scope_id=SCOPE,
+            trigger_event_id=SCOPE,
+            requested=req,
+            task=instance(1).content.task_ref,
+            methods=[],
+            existing=[],
+            remaining=1,
+            task_text={},
+            method_text=[],
+            seen_statements=[],
+        )
+        checks = QualityChecks(
+            checks=[QuestionCheck(question_number=1, judgment="pass", reason="符合主题")]
+        )
+        for key, n in [("1", 1), ("2", 2)]:
+            bank = BankSupplyUnit(
+                item_id=SCOPE,
+                item_version=1,
+                unit_key=key,
+                title=question.title,
+                statement=question.stem,
+                prompt=first.prompt,
+                answer_basis=first.answer_basis,
+                solution=first.solution,
+                generated_from=None,
+                card=content.card(),
+            )
+            selected = reviewed_bank(basis.model_copy(update={"bank_units": [bank]}), checks)
+            self.assertTrue(selected)
+            proposed = GeneratedQuestions(
+                questions=[question.model_copy(update={"units": question.units[:n]})]
+            )
+            self.assertEqual(bool(verified_questions(basis, proposed, checks)[1]), n == 2)
+
+    def test_student_drawing_is_not_a_missing_illustration(self) -> None:
+        draw = GeneratedUnit(
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="请画图，图中要能看出平均分成的两份。",
+            answer="两份",
+            answer_basis="等分",
+            solution="对半分",
+        )
+        calc = GeneratedUnit(
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="根据上图，写出每份占整张纸的几分之几。",
+            answer="3/8",
+            answer_basis="等值即可",
+            solution="3/4 ÷ 2",
+        )
+        q = GeneratedQuestion(
+            title="平均分", stem="把一张纸的 3/4 平均分成 2 份。", units=[draw, calc]
+        )
+        solved = IndependentAnswer(
+            question_number=1,
+            solvable=True,
+            units=free_answers("画图表示等分", "3/8"),
+            reasoning="等分后取一份",
+        )
+        self.assertTrue(IndependentSolutions(results=[solved]).accepts(1, q))
+        for stem in ("根据下图作答。", "根据统计表回答。"):
+            missing = solved.model_copy(
+                update={"solvable": False, "reasoning": "题面未提供所需材料"}
+            )
+            self.assertFalse(
+                IndependentSolutions(results=[missing]).accepts(
+                    1, q.model_copy(update={"stem": stem})
+                )
+            )
+
+    def test_generated_card_preserves_whole_question_and_hides_private_fields(self) -> None:
+        first = GeneratedUnit(
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
+            prompt="错在哪一步？",
+            answer="第一步",
+            answer_basis="说明理由",
+            solution="错取倒数",
+        )
+        second = GeneratedUnit(
+            responses=[ResponseItem(key="a", kind="free")],
+            answer_key={},
             prompt="写出正确等式。",
-            depends_on=[1],
             answer="10/9",
             answer_basis="正确的商",
             solution="乘倒数",
         )
         q = GeneratedQuestion(title="纠错", stem="5/6 ÷ 3/4 = 6/5 × 4/3", units=[first, second])
         short = IndependentAnswer(
-            question_number=1, solvable=True, answers=["第一步"], reasoning="误取倒数"
+            question_number=1,
+            solvable=True,
+            units=free_answers("第一步"),
+            reasoning="误取倒数",
         )
         split = IndependentSolutions(
-            results=[short, short.model_copy(update={"question_number": 2, "answers": ["10/9"]})]
+            results=[
+                short,
+                short.model_copy(update={"question_number": 2, "units": free_answers("10/9")}),
+            ]
         )
         self.assertFalse(split.accepts(1, q))
         combined = IndependentSolutions(
-            results=[short.model_copy(update={"answers": ["第一步", "10/9"]})]
+            results=[short.model_copy(update={"units": free_answers("第一步", "10/9")})]
         )
         self.assertTrue(combined.accepts(1, q))
         content = q.content(SCOPE, UUID(int=95))
-        self.assertEqual(content.card(None), content.card("2"))
-        self.assertEqual(len(content.card("1").questions), 1)
-        self.assertNotIn("10/9", content.card(None).model_dump_json())
-        self.assertEqual(content.solutions[1].unit_keys, ["2"])
+        self.assertEqual(content.card(), q.card())
+        self.assertEqual(len(content.card().questions), 2)
+        self.assertNotIn("10/9", content.card().model_dump_json())
+        self.assertEqual(content.units[1].solutions[0].content, "乘倒数")
 
     async def test_first_issue_stores_pending_item_and_original_use_in_one_event_batch(
         self,
@@ -465,6 +831,8 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
             stem="半块分三份。",
             units=[
                 GeneratedUnit(
+                    responses=[ResponseItem(key="a", kind="free")],
+                    answer_key={},
                     prompt="每份多大？",
                     answer="1/6 块",
                     answer_basis="按整块计算",
@@ -511,7 +879,7 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
         self.assertEqual(pending.content.statement, proposal.stem)
         self.assertEqual(pending.content.units[0].prompt, "每份多大？")
         self.assertEqual(pending.content.units[0].answer_basis, proposal.units[0].answer_basis)
-        self.assertEqual(pending.content.solutions[0].content, proposal.method_body)
+        self.assertEqual(pending.content.units[0].solutions[0].content, proposal.method_body)
         result = EventPayload.model_validate_json(
             canonical_json({"records": supplied.payload["records"]})
         ).records[0]

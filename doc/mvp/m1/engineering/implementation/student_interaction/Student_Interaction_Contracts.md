@@ -1,14 +1,14 @@
 # M1 学生交互实施设计 · 客户端 API 与消息变更
 
-> **版本** v0.5<br>
+> **版本** v0.9<br>
 > **状态** 客户端合同待联调。原页机制已在 Chrome 和模拟触控环境试验，真实平板和相机待验。[各阶段进度](../../Delivery_Plan.md#m1-roadmap)<br>
 > **维护与评审** Codex 编写及自检，用户审阅<br>
 > **写作规范** [系统设计文档规范 v1.0](../../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-20<br>
-> **修订说明**：归入 engineering/implementation/student_interaction，补充职责与相关分册，更新引用。<br>
+> **更新日期** 2026-12-27<br>
+> **修订说明**：同步错题本讲练入口。<br>
 > **查阅路径**：[系统总册](../../System_Design.md) · [工程目录](../../README.md)。本册列出拟议的接口与消息变更。对照对应工程基线核实落地情况。 [学生交互实施](Student_Interaction_Implementation.md) · [接口总册](../../API_and_Message_Design.md) · [实施与验收](../../Delivery_Plan.md#m1-roadmap)。
 
-本分册配合[统一实施设计](Student_Interaction_Implementation.md)评审。业务依据为[交互专项 v0.119 §8.11–8.16](../../../design/interaction/Interaction_Activities.md#811-原型通过后哪些设计还不能直接实施)、[学生体验 §9](../../../design/interaction/Interaction_Activities.md#9-学生端功能与交互原型评审通过)、[实施与验收 §10–11](../../../design/interaction/Interaction_Activities.md#10-从原型到正式系统的实施设计)及[检索专项 v0.43 §14](../../../design/Retrieval_Scenarios.md#141-哪些地方需要接入)。
+本分册配合[统一实施设计](Student_Interaction_Implementation.md)评审。业务依据为[交互专项 v0.120 §8.11–8.16](../../../design/interaction/Interaction_Activities.md#811-原型通过后哪些设计还不能直接实施)、[学生体验 §9](../../../design/interaction/Interaction_Activities.md#9-学生端功能与交互原型评审通过)、[实施与验收 §10–11](../../../design/interaction/Interaction_Activities.md#10-从原型到正式系统的实施设计)及[检索专项 v0.44 §14](../../../design/Retrieval_Scenarios.md#141-哪些地方需要接入)。
 
 ## 1. 现有合同与变更范围
 
@@ -19,7 +19,7 @@
 | [会话和历史](../../../../../../src/m1/server/src/deermind/entrypoints/api/conversation.py#L46) | 回看按活动匹配，当前视图没有待续位置和原页核验 | §3 以根活动组织记录，区分原页与占用提示 |
 | [输入和控制](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L263) | 输入只带请求号和内容，开测依赖活动引用 | §4–5 固定发言入口、来源活动、准备修订与确认对象 |
 | [HTTP 和实时接入](../../../../../../src/m1/server/src/deermind/entrypoints/api/conversation.py#L172) | 两路进入同一受理服务。实时入口只注册 `learning.input` | §2 保留两路普通输入。需要原页凭据时仅用 HTTP |
-| [回答与准备](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L327) | 答案只有文本，准备只区分未限定或目标项加方面 | §5–7 支持范围、轮次互斥、逐问内容和共用照片 |
+| [回答与准备](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L327) | 当时答案只有文本，准备只区分未限定或目标项加方面 | 现行 `blocks` 已有问级原答，题型目标见 §7.2，按项保存原值及照片范围 |
 | [收据读取](../../../../../../src/m1/server/src/deermind/spaces/interaction/turn_requests.py#L412) | 对话执行结束前可能只有受理状态 | §8 让已交原答和提交编号先于教师反馈可查 |
 
 ## 2. 身份、请求与实时通道
@@ -150,7 +150,7 @@
 
 ## 7. 逐问作答、拍照与提交
 
-沿用[题卡小问键](../../../../../../src/m1/server/src/deermind/spaces/domain/public.py#L910)和 `task_use_ref`。同一道题再次出示有不同使用引用。实际需作答的小问放在 `card.questions`，仅供参考的材料归题干。示范和只反馈练习可无 Task，只有示范可随题出示解法。取证必须有目标内一个 Task 和一个已启用方面。选题和实际出示前均核对图像及作答渠道，纯文字渠道不出必须自行画图的题。检测中已开轮才发现必要图像不可用时按 §5 处理。
+沿用[题卡小问键](../../../../../../src/m1/server/src/deermind/spaces/domain/public.py#L910)和 `task_use_ref`。同一道题再次出示有不同使用引用。按原顺序将全部小问及各自的公开作答配置放在 `card.questions`，按整题保留 `question_type`。只交付学生可见的材料。示范和只反馈练习可无 Task，只有示范可随题出示解法。取证必须有目标内一个 Task 和一个已启用方面。选题和实际出示前均核对图像及作答渠道，纯文字渠道不出必须自行画图的题。检测中已开轮才发现必要图像不可用时按 §5 处理。 按[题型工程设计 §4](../Question_Types_Implementation.md)核对图内多空的编号或唯一顺序、结构与输入容量。对应不明或答卷放不下时整题不可供选。
 
 ### 7.1 图片入口
 
@@ -172,24 +172,25 @@
 
 ### 7.2 作答数据
 
-`POST /answers` 沿用[AnswerCommand](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L331)的请求号、`submission_id:UUID`、使用引用、活动引用和轮次。增加预期路径修订，检测另传检测 ID、预期进度及原页头。用下表替换单个 `answer.text`。
+`POST /answers` 沿用[AnswerCommand](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L525)的请求号、`submission_id:UUID`、使用引用、活动引用和轮次。增加预期路径修订，检测另传检测 ID、预期进度及原页头。本次题型增量见[题型工程设计 §4.2](../Question_Types_Implementation.md)。下表说明整题提交时如何引用每个位置。服务端与客户端按同一紧凑 UTF-8 JSON 样例校验整题 24,000 字节上限，结构计入字节，学生文字及笔迹另限 4096 字符。超限保留草稿，不删项。
 
 | 字段 | 类型与要求 | 校验 |
 | --- | --- | --- |
-| `answer.parts` | 必填非空数组 | 与本次实际出示的问一一对应，顺序相同。不接受未出示、重复或缺失的问 |
+| `answer.parts` | 必填非空数组 | 与整题全部小问一一对应，顺序相同。不接受未出示、重复或缺失的问 |
 | `parts[].unit_key` | 必填非空字符串 | 对应 `card.questions[].key`，单问亦有键。显示序号不能作身份 |
-| `parts[].blocks` | 必填有序数组 | 空数组表示该问留空。每个块以 `type` 判别，按原顺序回显 |
-| `text`、`formula` | 对应块必填 `value:string` | 保存原文或公式输入。纯空白不计作答，公式只按允许的数学表达渲染 |
-| `ink` | 必填 `picture_index:非负整数` 和 `strokes` | 对应该问的画布图，从 0 开始。笔画为有序点列，每点为两个 0–999 整数。至少一笔有两个不同点 |
-| `image` | 必填 `image_id:UUID` | 必须已上传、可读取、归属本人和本次使用。多问复用同一图片只存一份原图 |
-| `answer.confirmed_blank_keys` | 字符串数组，缺省空 | 部分留空时须与实际空问按出示顺序一致。整题为空一律拒绝 |
-| `answer.confirmed_digest` | 部分留空必填，其他情况省略 | 取确认时的 `{task_use_ref,parts,confirmed_blank_keys}` 原始字段，按[规范编码](../../../../../../src/m1/server/src/deermind/abstractions/encoding.py#L7)取 UTF-8 的 SHA-256 小写十六进制。客户端与服务端共用样例验证 |
+| `parts[].responses[]` | 必填有序数组 | 按该问作答项键给出 `key` 和 `value`。选项键、选项键数组、布尔、填空文本或自由作答块分别校验。未输入时值为 `null` |
+| 自由作答内的 `text`、`formula` | 对应块必填 `value:string` | 保存原文或公式输入。纯空白不计作答，公式只按允许的数学表达渲染 |
+| 自由作答内的 `ink` | 必填 `picture_index:非负整数` 和 `strokes` | 对应该问的画布图，从 0 开始。笔画为有序点列，每点为两个 0–999 整数。至少一笔有两个不同点 |
+| `parts[].image_ids[]` | 已上传图片 UUID，缺省空 | 核对本人及本次用题。多问复用同一图片只存一份原图 |
+| `parts[].image_targets` | 可选，图片 ID 到本问作答项键数组的映射，缺省空 | 图片须已列在本问 `image_ids` 中。数组非空、键唯一，不得跨问。某图未指定范围时覆盖本问。跨问引用分别校验 |
+| `answer.confirmed_blanks` | 位置数组，缺省空 | 按出示顺序列出可确认的空缺，每项含 `unit_key` 和 `response_key`。整题为空一律拒绝 |
+| `answer.confirmed_digest` | 有确认位置时必填，否则为 `null` | 仅取规范化的 `{task_use_ref,parts,confirmed_blanks}`，按[规范编码](../../../../../../src/m1/server/src/deermind/abstractions/encoding.py#L7)计算 UTF-8 字节的 SHA-256 小写十六进制。摘要不包含自身 |
 
-**确认与冻结。** 客户端先列出空问，取消时定位首个空问。学生确认只针对所见整份快照，改动任意内容后清除确认。服务端重新计算空问和确认摘要，确认缺失或不符返回 `422 blank_confirmation_required`。上传中、失败或无权读取均不得降为留空。若需移除，学生明确操作后重新检查再提交。
+**确认与冻结。** 两端校验类型后补齐未传的 `image_ids=[]`、`image_targets={}`、`confirmed_blanks=[]`，未输入的值用 `null`，保留 `false`、文本「0」与原数组顺序。计算摘要后以同一编码统计完整 `answer`（含摘要）的字节数。客户端先列出未答的小问或作答项，取消时定位首处空缺。按照片范围并集排除已被图片覆盖的位置，仍提示其他空项。`false` 和文本「0」均算已答。照片范围属于 `parts`，关联变化也须重新确认。学生确认只针对所见整份快照，改动任意内容后清除确认。服务端重新计算空缺位置和确认摘要，确认缺失或不符返回 `422 blank_confirmation_required`。上传中、失败或无权读取均不得降为留空。若需移除，学生明确操作后重新检查再提交。
 
-整题受理时绑定附件、冻结原答和截至当时的相关帮助，写提交并关检测轮。每个使用最多一份原答。另一请求号抢交同一使用不得新增提交。200 返回 [AnswerReceipt](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L354)，反馈尚未安排时 `feedback_runtime_ref` 可空。检测仅显示已收到。原答回显按 `submission_ref` 返回同一 `answer` 和 `submitted_at`，评价引用定位到实际小问与内容块。
+整题受理时绑定附件、冻结原答和截至当时的相关帮助，写提交、收据并关检测轮，推进原检测进度。每个使用最多一份原答。另一请求号抢交同一使用不得新增提交。200 返回 [AnswerReceipt](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L549)，`feedback_runtime_ref` 键必返，未安排时为 `null`。非末题收到受理回执即可等学生点下一题，反馈不占用下一轮。迟到结果按原提交回填。原答回显按 `submission_ref` 返回同一 `answer` 和 `submitted_at`，评价引用定位到小问、作答项及相关附件。
 
-**本地草稿。** 按账号、空间、活动、使用和小问分开暂存文字、公式、笔迹、照片及引用。提交未知先冻结请求号、提交号和原快照，查明结果再清理。教学暂停、回首页和阅读换页尽量保留。检测跳过、中断和教学结束只清对应草稿，不影响父教学。账号切换立即隔离，换设备不承诺草稿同步。已交事实始终从服务端读取。
+**本地草稿。** 按账号、空间、活动、使用、小问和作答项暂存各项输入。照片在所属小问下引用，保存明确的作答项范围。提交未知先冻结请求号、提交号和原快照，查明结果再清理。教学暂停、回首页和阅读换页尽量保留。检测跳过、中断和教学结束只清对应草稿，不影响父教学。账号切换立即隔离，换设备不承诺草稿同步。已交事实始终从服务端读取。
 
 ## 8. 原操作核验和失败恢复
 
@@ -252,8 +253,8 @@ HTTP 202 回执示例。该请求响应丢失后，改用同号实时输入只�
   "round_ref": null,
   "answer": {
     "parts": [
-      {"unit_key": "mother", "blocks": [{"type": "text", "value": "160厘米"}, {"type": "image", "image_id": "00000000-0000-4000-8000-000000000024"}]},
-      {"unit_key": "father", "blocks": [{"type": "image", "image_id": "00000000-0000-4000-8000-000000000024"}]}
+      {"unit_key": "mother", "responses": [{"key": "r1", "value": [{"type": "text", "value": "160厘米"}]}], "image_ids": ["00000000-0000-4000-8000-000000000024"]},
+      {"unit_key": "father", "responses": [{"key": "r1", "value": null}], "image_ids": ["00000000-0000-4000-8000-000000000024"]}
     ]
   }
 }
@@ -274,6 +275,8 @@ HTTP 202 回执示例。该请求响应丢失后，改用同号实时输入只�
 
 ## 10. 管理端、生成合同与验收
 
+按[四专项结项表](../../Delivery_Plan.md#m1-closeout)，阶段七交付管理端、电脑与平板的实际操作记录。至少能从一次页面操作关联到请求、回执、最终状态和故障后的回读。阶段八在整册数据下复验分页、跨章切换及断线重试，不把模拟触控记作平板实测。
+
 **移除人工指引。** 同批移除 [GET、POST /api/m1/activity-guides](../../../../../../src/m1/server/src/deermind/entrypoints/api/book_editions.py#L44)、[GET、PUT /api/m1/interaction/activity-configs/{activity_type}](../../../../../../src/m1/server/src/deermind/entrypoints/api/activity_configs.py#L16) 及其收据注册、结果联合类型、管理菜单和路由。移除[目标读写](../../../../../../src/m1/server/src/deermind/product/public/learning_targets.py#L67)的 `activity_guides` 与[课程检查及快照](../../../../../../src/m1/server/src/deermind/product/public/courses.py#L33)的 `activity_guides`、`activity_config_refs`。同步修改[目标工作区](../../../../../../src/m1/clients/src/admin/features/learning/TargetWorkspace.vue#L341)和[课程发布](../../../../../../src/m1/clients/src/admin/features/learning/CourseApplication.vue#L163)，不再发送空列表代替删除。保留教材、领域版、目标和评价依据核验。管理员在教材内容与领域模型已发布版本旁查看索引进度。拟在现有详情读回中附带授权范围内的应建对象、当前已写对象、需编码片段、编码就绪片段和失败数，各自注明单位。统计不可用显示「进度暂不可查」，不影响发布结果。详见[检索底座 §4](../../foundations/Retrieval_Foundation_Design.md)。内置指引实际版本只记录在运行依据中。
 
 **实施后的生成检查。** 按[导出流程](../../API_and_Message_Design.md#73-变更与兼容检查)同步服务端公开类型、路由响应联合、错误与二进制媒体类型。用 `src/m1/scripts/export-openapi.py` 导出，在 `src/m1/clients` 运行 `npm run generate:api`、`npm run check:api`。核对[共享 HTTP 包装](../../../../../../src/m1/clients/src/shared/api/http.ts#L19)对专用头、图片流和错误的支持。实时帧另验编解码与服务端接线。不得手改生成文件。
@@ -285,10 +288,16 @@ HTTP 202 回执示例。该请求响应丢失后，改用同号实时输入只�
 | 0 设备样例 | 电脑、平板逐项记录刷新、复制、关页重进、崩溃恢复、断网开新窗和相机拒绝。核对是否误放行、误中断、是否多一次确认和草稿缺失 |
 | 1c 首次进入 | 双窗口只建一个默认交谈。首页两次主动同文新开两次。同一请求跨 HTTP 与实时仅一条原话。使用 1b 已发布模型，无指引配置也能发布目标并开通 |
 | 2 续学与教材 | 第 2 页点选和框选后翻页仍查到原图。第 5 页补讲返回原待办。根记录不重复，空交谈不显示，结束后无写入口 |
-| 3 作答 | 第 8 页共图、全空、部分留空、改后再确认、迟到上传、跨题跨账号、上传断流与受理未知。原答与照片回看一致，关键帮助后不计独立 |
+| 3 作答 | 第 8 页共图、全空、部分留空、改后再确认、迟到上传、跨题跨账号、上传断流与受理未知。原答与照片回看一致，照片明确只关联第一空时仍提示第二空。补测结构超限和跨场迟到反馈，按[题型工程验收](../Question_Types_Implementation.md#review-cases)记录。关键帮助后不计独立 |
 | 4a 准备 | 限定范围、无交集、准备时并发拒绝、预览后放弃或改范围和首轮失败均不多出题，不提前暴露题目或推进迁移轮换 |
 | 4b 检测 | 丢弃开测、换代、提交三类响应。并发换代、交答与中断只接受有效操作。核对四种结果、第二题未开轮即失败、原页及旧页隔离 |
 | 5 联合验证 | 隔离演练通过后按[重建顺序](../../../design/interaction/Interaction_Activities.md#114-一次性重建与发布检查)在指定实例复验。对照浏览器可见内容、原业务收据和服务端事实。重启后查回原答及迟到评价。重复曝光、错误归属、越权读取或重复评价均拦截发布 |
+
+## 错题本讲练入口
+
+从[错题本](../Mistake_Notebook_Implementation.md#clients)新开讲解、重做或同构练习，通过首页输入命令的 `mistake` 指定当前入口和修订号。可指明讲解的小问，出题仍交付整题。学生只提交动作和自己的要求，题面、图片及题版由服务端授权读取。重做先准备判据，再提交原输入。等待期间不重复创建讲练，失败保留原题回看。
+
+按实际供题用途展示随堂练习，不能依据模型建议直接附上解法。答后只显示本轮反馈，检测记录与原错题均保留。详细字段见[交互 API](../../contracts/Interaction_API.md)。
 
 ## 修订记录
 
@@ -299,3 +308,7 @@ HTTP 202 回执示例。该请求响应丢失后，改用同号实时输入只�
 | v0.3 | 2026-12-16 | 区分发布结果与索引进度，明确检索受阻后的题单反馈和重试入口。 |
 | v0.4 | 2026-12-20 | 补齐题单和题卡的基准核验与出示条件，纳入原页试验反例，区分浏览器试验和目标设备验收。 |
 | v0.5 | 2026-12-20 | 归入 engineering/implementation/student_interaction，补充职责与相关分册，更新引用。 |
+| v0.6 | 2026-12-22 | 同步交互和检索依据，明确两端实机验收与交接范围。 |
+| v0.7 | 2026-12-26 | 同步整题题卡与按项提交，修订共用照片示例及部分留空确认。 |
+| v0.8 | 2026-12-26 | 补充照片关联范围、确认摘要、容量检查和检测提交回执。 |
+| v0.9 | 2026-12-27 | 同步错题本讲练入口。 |

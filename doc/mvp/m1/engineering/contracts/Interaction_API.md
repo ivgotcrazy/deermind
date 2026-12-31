@@ -1,11 +1,11 @@
 # M1 Interaction API
 
-> **版本**：v0.12<br>
+> **版本**：v0.16<br>
 > **状态**：已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：同步 M1 目录调整后的文档引用。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：同步错题定位与随堂练习。
 
 学生推进交流的入口按空间串行。查询、教材浏览和呈现回执不占聊天入口；stop_reply是忙时唯一学生控制例外。所有入口共用[总册](../API_and_Message_Design.md)认证、回执和错误。运行配置、消息与活动的业务语义仍由Interaction维护。
 
@@ -21,7 +21,7 @@
 | CurrentView | current:CurrentConversation、retryable_work:RetryableWork 或 null | 当前交流查询结果。可重试信息仅给仍有权限的原发起人 |
 | MessageView | message_id、message_seq、role、parts、activity_ref、committed_at | parts 可为文字、活动提示、题卡或待确认题单。学生本人回看时按出示身份附上已提交答案 |
 | StudentInput | text:string或null、attachment_refs:ID[]、explicit_refs:Ref[] | 当前提交文字，attachment_refs 留空。浏览位置不自动进入 explicit_refs |
-| AnswerInput | text:string | 当前只接收实际作答文本。需绘图、上传图片等超出作答渠道的要求，应在供题时检查 |
+| AnswerInput | `parts[]`、`confirmed_blanks`、`confirmed_digest` | 按本次出示的全部小问与作答项提交，见 [I05](#i05) |
 
 Activity与Message的显示字段由所有者投影，不能让浏览器读数据库后自行拼装。教学意图由handle_input解释，前端不得声称“已独立完成”或“已关闭检测轮”。
 
@@ -197,9 +197,7 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 <a id="i05"></a>
 ## I05 提交作答
 
-`POST /learning-spaces/{scope_id}/answers` → `interaction.submit_answer`。权限：本人。处理规则：[Interaction处理规则](../modules/Interaction_Space_Design.md#42-submit_answer提交实际作答)。
-
-请求字段（路径字段不重复放入正文）：
+`POST /learning-spaces/{scope_id}/answers` → `interaction.submit_answer`。仅本人可交当前练习或检测题。检测沿用原页请求头 `X-Study-Page` 和当前轮引用。字段见 [AnswerCommand、AnswerInput 和 AnswerReceipt](../../../../../src/m1/server/src/deermind/spaces/interaction/public.py)，实际路由见[学生交互入口](../../../../../src/m1/server/src/deermind/entrypoints/api/conversation.py)。
 
 | 字段 | 类型 | 必填／缺省 | 含义与约束 |
 | --- | --- | --- | --- |
@@ -208,8 +206,27 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 | `task_use_ref` | Ref | 是 | 实际题目使用，不是仅题目模板 |
 | `activity_ref` | ActivityRef | 是 | 本活动 |
 | `round_ref` | Ref或null | 是 | 正式轮必填；练习明确null，空字符串非法；保存为SQL NULL |
-| `expected_round_revision` | Revision | 正式轮是 | 提交前轮修订 |
-| `answer` | AnswerInput | 是 | 原始内容；不接受概率/得分结论 |
+| `expected_round_revision` | Revision 或 null | 正式轮是 | 与当前 `round_ref.revision` 一致，练习省略或填 null |
+| `expected_path_revision` | 非负整数 | 是 | 取当前会话的 `latest_message_seq` |
+| `answer` | AnswerInput | 是 | 完整提交以下原答字段，不接受判题结果或掌握度 |
+
+**作答位置和取值**
+
+`answer.parts[]` 按出示顺序覆盖全部 1–100 问。每问以 `unit_key` 对应题卡的 `questions[].key`，`responses[]` 按原顺序交齐各项 `{key,value}`。留空也保留位置。不得按题型猜测某个作答项的类型，按[作答项配置](Domain_API.md#整题与作答项)编码。
+
+| 作答项 | `value` 非空时的类型 |
+| --- | --- |
+| `single`、`multiple` | 本项的一个选项键，或多个选项键组成的不重复数组 |
+| `boolean`、`blank` | 分别为布尔值、字符串。`false` 和 `"0"` 有效 |
+| `free` | 1–64 个内容块。文字和公式用 `{type: text 或 formula, value}`，笔迹用 `{type: ink, picture_index, strokes}`。画图问的底图按本问图片下标定位，无底图时取 0。笔画内的点为两个 0–999 的整数 |
+
+**照片、漏答与容量**
+
+1. 在本空间 `POST /learning-spaces/{scope_id}/answer-images` 登记 `request_id`、`task_use_ref`、`unit_key`、`media_type`、`byte_count`、`sha256`，检测带 `round_ref`。向返回的 `/{image_id}` 子路径 PUT 原始 JPEG 或 PNG，单图最多 32 MiB。GET 同一路径取图片，加 `?view=status` 查状态。只提交本人在本次出示下已 `ready` 的照片。
+2. 每问 `image_ids` 默认 `[]`，同问不得重复，跨问可复用，整题最多六张不同照片。`image_targets` 默认 `{}`，按图片 ID 指定本问非空、不重复的作答项键数组。未指定范围的图片覆盖本问全部项。照片覆盖仅代表已交材料。
+3. 空白文字、空数组归一为 `null`。无值且未被照片覆盖的项按问、项原顺序列入 `confirmed_blanks`，每项为 `{unit_key,response_key}`。整题无作答不可提交。无漏答时传 `[]` 和 `confirmed_digest=null`。
+4. 有漏答须先确认。将 `task_use_ref`（省略值为 null 的引用字段）、补全默认字段的 `parts`（保留 null）和 `confirmed_blanks` 组成一个对象。按[规范 JSON](../../../../../src/m1/server/src/deermind/abstractions/encoding.py)对键排序、保留数组顺序，以 UTF-8 紧凑编码计算 SHA-256，小写十六进制写入 `confirmed_digest`。改答或变更照片范围后重新确认。
+5. 填空、文字、公式与笔迹坐标合计最多 4,096 字符。坐标写作 `x,y`，点间用空格，笔画间用分号。含默认字段和摘要的整个 `answer` 最多 24,000 字节。
 
 成功返回 200 AnswerReceipt，以下字段位于回执顶层。
 
@@ -220,13 +237,13 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
 | `event_ref` | ID | 是 | AnswerSubmitted |
 | `round_state` | closed或null | 否，默认 null | 检测关闭，练习无轮 |
 | `result_keys` | Ref[] | 否，默认空数组 | 可查询的结果引用 |
-| `feedback_runtime_ref` | ID | 是 | 原反馈工作的执行引用 |
+| `feedback_runtime_ref` | ID 或 null | 键必返 | 合同允许空值。当前流程返回受理时的 `execution_ref`，不能据此判定反馈已完成 |
 
-200 代表作答已受理。后台反馈和评价分别推进，反馈失败时沿 I03 恢复。评价按该次用题固定的 Task、Claim 和方面读取题面、作答及帮助记录。只作教学练习时可以给反馈，缺少评价资格时不更新掌握度。一次作答只按该次明确提交的内容判断。
+200 代表作答已受理。按 `submission_ref` 查已交事实。检测关轮后非末题等待学生点下一题，无需等待教师反馈或评价。响应未知先查原收据，反馈失败只恢复原反馈。迟到结果仅补原提交。评价按冻结的 Task、Claim、方面、原答及帮助记录另行取证。只反馈练习不更新掌握度。
 
-错误：共同错误见[总册§2](../API_and_Message_Design.md#2-认证回执与错误)；round_closed；revision_conflict；identity_conflict。
+轮次、路径、作答身份冲突分别返回 `409 round_closed`、`revision_conflict`、`identity_conflict`。同次用题另交返回 `409 already_submitted`。题卡核对发现项键或顺序不符、漏答未确认、确认摘要已变化等，返回 `422 invalid_answer`。响应未知先按原 `request_id` 查收据，未找到时保持请求号、提交号和载荷不变重试。
 
-请求／查询参数（示意数据）：
+以下为检测提交示例。判断值 `false` 表示选择「错误」。
 
 ```json
 {
@@ -244,11 +261,15 @@ Activity与Message的显示字段由所有者投影，不能让浏览器读数�
   "round_ref": {
     "owner": "interaction",
     "type": "round",
-    "id": "00000000-0000-4000-8000-000000000013"
+    "id": "00000000-0000-4000-8000-000000000013",
+    "revision": 1
   },
+  "expected_path_revision": 7,
   "expected_round_revision": 1,
   "answer": {
-    "text": "120×1/4+120=150"
+    "parts": [{"unit_key": "q1", "responses": [{"key": "r1", "value": false}], "image_ids": []}],
+    "confirmed_blanks": [],
+    "confirmed_digest": null
   }
 }
 ```
@@ -326,7 +347,11 @@ E04 接入聊天和历史消息呈现，片段使用 `/parts/{index}` 指向已�
 
 处理边界：回看不恢复活动；current分支不返回items，其他分支不返回current。树按开始时间及稳定ID排序。目录响应以has_children标识可展开节点，指定活动后读取直接子活动。消息视图省略活动编号时读取全空间，指定活动时只纳入本活动及全部后代。首屏默认从范围内最早的消息起，按 `message_seq` 升序排列。续页沿用该活动范围与首屏上界。目录展开状态不参与查询。
 
-题卡标识该次 task_use_ref。消息查询仅向空间所属学生补入 `submitted_answers[]` 的 text 和 submitted_at。历史题面继续按出示时内容读取，重复查看不产生作答。示例可带 worked_solution，练习和检测不得带私有解法或答案判据。管理员从空间的授权事件与证据入口回查。
+学生题卡 `card` 从本次出示快照读取，含 `question_type`、`stem`、`pictures`、`questions[]`。每问含 `key`、`prompt`、`draw`、`pictures` 和公开 `responses`。仅示例可带 `worked_solution`，练习与检测不下发答案键、解法或判据。
+
+本人回看时按消息和 `task_use_ref` 补读 `submitted_answers[]`，每次含 `text`（显示摘要）、`parts`（保留逐项原值和照片范围）、`submitted_at`、`unit_results[]`。每个结果含 `unit_key`、`status`、`missing_keys`、`incorrect_keys`、`reason`。状态为 `correct`、`incorrect`、`unknown`、`unanswered`。漏答和错误分别记录，`correct` 且有漏答仅表示已答部分正确。
+
+检测须等原场完成或中断，且当前不处于另一场检测，才能返回逐问结果。保密期间返回空数组。可见后先返回已判问，迟到的反馈补在原卡，不要求新增消息。若反馈执行失败，待判问显示 `unknown`，已交原答仍可回看。
 
 错误：共同错误见[总册§2](../API_and_Message_Design.md#2-认证回执与错误)；invalid_cursor；forbidden。
 
@@ -369,7 +394,7 @@ Evaluation读取原文必须沿已授权源事件；直接给任意message_id不
 
 ## 已提交不等于已评价
 
-I05 受理后的响应如下。评价消费对应事件，作答的接收时间与后续反馈时间分别记录。
+以下为 I05 已受理且已安排反馈执行的示例。评价消费原提交事件，接收时间与反馈时间分别记录。
 
 ```json
 {
@@ -388,6 +413,20 @@ I05 受理后的响应如下。评价消费对应事件，作答的接收时间�
 
 实际字段以I05响应表为准；聊天收到changed后重新读取已保存消息，不把通知里的状态显示成“已掌握”。
 
+## 错题本的学生查询和移出
+
+当前学生由会话和空间授权。`GET /api/m1/learning-spaces/{scope_id}/mistakes` 按关键词、来源与整题题型筛选，`limit` 为 1–100，默认 20。`items` 返回条目入口、修订号、题面摘要、题型、来源和最近收录时间。`counts` 在关键词与题型筛选后按来源分别计数，`next_cursor` 为空表示末页。`GET .../entries/{entry_id}` 返回展示题版公开卡、停用状态及本人来源，检测记录用 `activity_id` 和 `message_id` 回看。
+
+`POST .../entries/{entry_id}/remove` 携带 `request_id` 和 `revision`，只移出整题。复用同一请求只返回原回执。修订不符或检测独占返回 409，无访问权的条目不可见。检测准备及进行中禁止从其他窗口提前查看错题。
+
+## 错题定位与随堂练习
+
+错题列表的关键词覆盖标题、公共题干、小问和选项。选项命中不改变列表摘要。学生在详情操作时携带当前展示版的 `entry_id` 和 `revision`。上传识别、批次确认和归属进度见[错题本接口](../implementation/Mistake_Notebook_Implementation.md#clients)。
+
+`POST .../entries/{entry_id}/prepare` 带 `request_id` 与 `revision`，返回 `status`、`message`。`pending` 可用同一请求查询，`blocked` 不发题，`ready` 才提交重做意图。准备本身不出示题目。
+
+学习输入命令新增可选的 `mistake`，与 `input` 同级。首页入口一次指定一个条目，`action` 取 `explain`、`redo`、`practice`。只有讲解可带 `focus_unit_key`。整题重做与另练一题走普通 `answers`，不授予检测权限。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -404,3 +443,7 @@ I05 受理后的响应如下。评价消费对应事件，作答的接收时间�
 | v0.10 | 2026-11-30 | 明确 I07 子树消息按空间序号升序读取，续页沿用固定上界 |
 | v0.11 | 2026-12-11 | 补齐复测、重试与已提交答案回看，修订作答回执及题卡可见内容。 |
 | v0.12 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
+| v0.13 | 2026-12-26 | 区分当前作答接口与题型目标合同，明确反馈执行引用、原答与回看。 |
+| v0.14 | 2026-12-26 | 同步练习与正式检测的整题提交、漏答确认、照片范围、受理回执及逐问反馈。 |
+| v0.15 | 2026-12-27 | 同步阶段 1 的错题本的学生查询和移出。 |
+| v0.16 | 2026-12-27 | 同步错题定位与随堂练习。 |

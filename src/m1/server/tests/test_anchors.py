@@ -4,12 +4,14 @@ import json
 from unittest import TestCase
 from uuid import uuid4
 
+from deermind.abstractions.question import ResponseItem
 from deermind.foundation.system.public.errors import RequestError
-from deermind.product.materials.anchor_jobs import revise
+from deermind.product.materials.anchor_jobs import confirmation_block, revise
 from deermind.product.materials.anchor_release import verify
 from deermind.product.materials.anchors import (
     Step,
     apply_step,
+    approval_key,
     change_error,
     checks,
     decisions,
@@ -30,7 +32,7 @@ from deermind.product.public.anchors import (
     Solve,
 )
 from deermind.product.public.material_editions import (
-    CompletionRequirement,
+    CapabilityRequirement,
     ContentNode,
     DraftAssessment,
     ModelKnowledge,
@@ -47,9 +49,9 @@ class AnchorTests(TestCase):
             description="已知部分量与分率求整体量",
             chapter_id=uuid4(),
             source_nodes=[uuid4()],
-            task_type="composite",
+            task_type="knowledge_application",
             knowledge_key=None,
-            requirements=[CompletionRequirement(id="R1", text="列式并计算")],
+            capability_requirements=[CapabilityRequirement(id="R1", text="列式并计算")],
             assessment_requirements=DraftAssessment(understanding=None, transfer_constraint=None),
         )
         self.model = TeachingModel(knowledge=[], tasks=[self.task])
@@ -58,6 +60,8 @@ class AnchorTests(TestCase):
             stem="故事书24本，占总数的3/8。",
             parts=[
                 Part(
+                    responses=[ResponseItem(key="r1", kind="free")],
+                    answer_key={},
                     prompt="列式计算共有多少本。",
                     answer="64本",
                     basis="算式与结果",
@@ -65,7 +69,7 @@ class AnchorTests(TestCase):
                 )
             ],
         )
-        self.blind = Solve(answers=["64本"], issue="")
+        self.blind = Solve(answers=["64本"], responses={"1": {"r1": "64本"}}, issue="")
         self.rows = reconcile(self.model, [], [])
         self.audit = AnchorAudit(
             change=None,
@@ -82,6 +86,9 @@ class AnchorTests(TestCase):
                 "audit": self.audit,
                 "blind": self.blind,
             }
+        )
+        self.rows[0] = self.rows[0].model_copy(
+            update={"reviewer": str(uuid4()), "approval": approval_key(self.rows[0])}
         )
         self.rows = reconcile(self.model, [], self.rows)
 
@@ -110,8 +117,8 @@ class AnchorTests(TestCase):
         with self.assertRaises(RequestError):
             verify(self.model, self.rows[:-1])
 
-    def test_first_unit_needs_current_card_approval(self) -> None:
-        """同册两个单元仅首单元阻止自动通过，修订答案后原确认无效。"""
+    def test_every_unit_needs_current_card_approval(self) -> None:
+        """同册两个单元都阻止自动通过，修订答案后原确认无效。"""
         unit = ContentNode(
             node_id=uuid4(),
             parent_id=None,
@@ -150,6 +157,12 @@ class AnchorTests(TestCase):
         )
         with self.assertRaises(RequestError):
             revise(rows, cmd.model_copy(update={"card": changed}), uuid4())
+        self.assertEqual(confirmation_block(rows[0]), "")
+        for key in ("blind", "audit", "card"):
+            incomplete = rows[0].model_copy(update={key: None})
+            self.assertTrue(confirmation_block(incomplete))
+            with self.assertRaises(RequestError):
+                revise([incomplete], cmd, uuid4())
         revise(rows, cmd, uuid4())
         rows = reconcile(self.model, nodes, rows)
         self.assertEqual(rows[0].status, "accepted")
@@ -162,7 +175,9 @@ class AnchorTests(TestCase):
             verify(self.model, self.rows)
         self.assertNotEqual(reconcile(self.model, nodes, self.rows)[0].status, "accepted")
         later = section.model_copy(update={"parent_id": other.node_id})
-        self.assertFalse(reconcile(self.model, [unit, other, later], [])[0].requires_confirmation)
+        self.assertTrue(
+            all(a.requires_confirmation for a in reconcile(self.model, [unit, other, later], []))
+        )
 
     def test_counterexample_and_uncertainty_both_trigger_generation(self) -> None:
         for decision in ("try", "uncertain"):
@@ -273,10 +288,18 @@ class AnchorTests(TestCase):
         step = next_step(self.model, [], self.rows)
         assert step
         self.assertEqual(step.purpose, "anchor_solve")
-        self.assertEqual(set(json.loads(step.prompt)), {"questions", "stem", "question_count"})
+        self.assertEqual(
+            set(json.loads(step.prompt)),
+            {"questions", "stem", "question_count", "question_type", "pictures"},
+        )
         self.assertNotIn("64", step.prompt)
         with self.assertRaises(ValueError):
-            apply_step(self.model, self.rows, step, Solve(answers=[], issue="").model_dump_json())
+            apply_step(
+                self.model,
+                self.rows,
+                step,
+                Solve(answers=[], responses={}, issue="").model_dump_json(),
+            )
 
     def test_change_requires_new_verbatim_evidence(self) -> None:
         proof = ChangeProof(
@@ -297,6 +320,7 @@ class AnchorTests(TestCase):
 
     def test_duplicate_card_and_stale_proof_block_publish(self) -> None:
         self.rows[1] = self.rows[0].model_copy(update={"role": "A"})
+        self.rows[1] = self.rows[1].model_copy(update={"approval": approval_key(self.rows[1])})
         with self.assertRaises(RequestError) as exc:
             decisions(self.rows, ["t"])
         self.assertIn("兼任", str(exc.exception))
@@ -373,8 +397,8 @@ class AnchorTests(TestCase):
             ("0÷3/5", "review"),
             ("(-6)÷1", "review"),
             ("8/11÷(-1/2)", "review"),
-            ("10÷0.5", "accepted"),
-            ("6÷3/5", "accepted"),
+            ("10÷0.5", "confirmation"),
+            ("6÷3/5", "confirmation"),
         ):
             rows = reconcile(model, [], [])
             rows[0] = rows[0].model_copy(
@@ -387,3 +411,106 @@ class AnchorTests(TestCase):
                 expected,
                 text,
             )
+
+    def test_transfer_needs_separate_approval_and_unchanged_evidence(self) -> None:
+        choices = self.exclude()
+        choices[0] = choices[0].model_copy(
+            update={"decision": "try", "reason": "表格中提取必要分率"}
+        )
+        self.advance(choices)
+        self.advance(choices[1:])
+        card = self.card.model_copy(
+            update={"stem": "故事书24本，表中故事书占全部图书的比例为3/8。"}
+        )
+        self.rows[1] = self.rows[1].model_copy(update={"card": card, "blind": self.blind})
+        step = next_step(self.model, [], self.rows)
+        assert step
+        audit = AnchorAudit(
+            change=ChangeProof(
+                kind="representation", quote="表中故事书", test="移去表格", consequence="无法求分率"
+            ),
+            issue="",
+            findings=[
+                Finding(code=c, verdict="pass", evidence="从表格找出分率")
+                for c in checks(self.task, "A", card)
+            ],
+        )
+        rows = apply_step(self.model, self.rows, step, audit.model_dump_json())
+        self.assertEqual(rows[1].status, "confirmation")
+        with self.assertRaises(RequestError):
+            verify(self.model, rows)
+        cmd = AnchorCommand(
+            request_id=uuid4(),
+            revision=1,
+            generation=1,
+            task="t",
+            role="A",
+            action="confirm",
+            card=card,
+        )
+        revise(rows, cmd, uuid4())
+        self.assertEqual(verify(self.model, rows), {"t": True})
+        rows[1] = rows[1].model_copy(
+            update={"initial": choices[0].model_copy(update={"reason": "变化依据已更新"})}
+        )
+        with self.assertRaises(RequestError):
+            verify(self.model, rows)
+
+    def test_formal_prompts_are_role_specific_and_all_parts_resolve(self) -> None:
+        from deermind.bootstrap.book_operation import ANCHORS, anchor_parts
+        from deermind.bootstrap.prompts import configure_prompts
+
+        library = configure_prompts()
+        for purpose in ANCHORS:
+            values: set[str] = set()
+            for role in ("independent", "A", "B", "C"):
+                body = library.read(purpose.prompt_ref, anchor_parts(purpose.name, role))
+                self.assertNotIn("<!-- shared:", body)
+                values.add(body)
+            self.assertEqual(
+                len(values), 4 if purpose.name in {"anchor_generate", "anchor_review"} else 1
+            )
+        self.assertEqual(anchor_parts("anchor_generate", "independent", 1), ["instructions"])
+
+    def test_drawing_channel_bound_to_preview_and_approval(self) -> None:
+        from deermind.product.materials.anchors import card_blocker, public_card
+
+        card = self.card.model_copy(
+            update={"parts": [self.card.parts[0].model_copy(update={"prompt": "请画图说明。"})]}
+        )
+        self.assertTrue(card_blocker(card))
+        marked = card.model_copy(
+            update={"parts": [card.parts[0].model_copy(update={"draw": True})]}
+        )
+        self.assertFalse(card_blocker(marked))
+        self.assertTrue(public_card(marked).questions[0].draw)
+        before = self.rows[0].model_copy(update={"card": card})
+        self.assertNotEqual(
+            approval_key(before), approval_key(before.model_copy(update={"card": marked}))
+        )
+
+    def test_exact_numeric_comparison_in_worked_answer(self) -> None:
+        self.assertTrue(wrong_arithmetic("9/20<3/10"))
+        self.assertFalse(wrong_arithmetic("9/20>3/10"))
+        self.assertFalse(wrong_arithmetic("x>3/10"))
+
+    def test_source_enumeration_does_not_invalidate_confirmation(self) -> None:
+        first = ContentNode(
+            node_id=self.task.source_nodes[0],
+            parent_id=self.task.chapter_id,
+            node_kind="example",
+            sibling_order=1,
+            content={"text": "全书有多少本"},
+            covered_page_ids=[],
+        )
+        second = first.model_copy(
+            update={"node_id": uuid4(), "parent_id": uuid4(), "content": {"text": "对应总量的分率"}}
+        )
+        reused = self.task.model_copy(update={"reuse_nodes": [second.node_id]})
+        model = self.model.model_copy(update={"tasks": [reused]})
+        rows = reconcile(model, [first, second], [])
+        rows[0] = self.rows[0].model_copy(update={"fingerprint": rows[0].fingerprint})
+        rows[0] = rows[0].model_copy(update={"approval": approval_key(rows[0])})
+        self.assertEqual(reconcile(model, [second, first], rows)[0].status, "accepted")
+        edited = second.model_copy(update={"content": {"text": "分率对应另一个量"}})
+        self.assertEqual(reconcile(model, [first, edited], rows)[0].status, "waiting")

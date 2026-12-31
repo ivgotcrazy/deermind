@@ -21,8 +21,18 @@ class AISchemaTests(DatabaseTestCase):
                 text("SELECT tablename FROM pg_tables WHERE schemaname='ai' ORDER BY tablename")
             ).all()
             self.assertEqual(
-                set(names), {name.split(".")[1] for name in MODELS} | {"execution_usage"}
+                set(names),
+                {name.split(".")[1] for name in MODELS}
+                | {"execution_usage", "model_settings", "model_changes", "model_probes"},
             )
+            # 管理配置独立于可重建的执行投影，审计记录只允许追加。
+            for privilege in ("UPDATE", "DELETE"):
+                self.assertFalse(
+                    connection.scalar(
+                        text("SELECT has_table_privilege('deermind_app','ai.model_changes',:p)"),
+                        {"p": privilege},
+                    )
+                )
             for name, model in MODELS.items():
                 with self.subTest(table=name):
                     columns = set(

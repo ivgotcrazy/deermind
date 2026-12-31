@@ -1,0 +1,7 @@
+<svg width="76" height="80" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="gold" x2=".46" y2="1"><stop stop-color="#FFEF92"/><stop offset="1" stop-color="#FFB22D"/></linearGradient><symbol id="medal" viewBox="0 0 100 104"><g stroke-linejoin="round"><path d="M29 59L17 96l16-6 9 10 11-35 12 35 8-11 14 5-15-37" fill="#F08034" stroke="#DB6926" stroke-width="2"></path>
+<path d="M36 72l-5 14 5-2 3 6 6-16M59 74l6 16 4-7 6 2-6-15" fill="#FFB449"></path>
+<circle cx="50" cy="43" r="36" fill="#E59220"></circle><circle cx="50" cy="40" r="36" fill="url(#gold)" stroke="#FFD055" stroke-width="2"></circle>
+<circle cx="50" cy="40" r="29" stroke="#FFFABE" stroke-width="2" fill="#FFB630"></circle>
+<circle cx="50" cy="40" r="26" fill="#FFCB4E"></circle>
+<path d="M50 17l7 14 16 3-12 12 3 15-14-7-14 7 3-15-12-12 16-3Z" fill="#FFF6BB" stroke="#F0921B" stroke-width="2.5"></path><path d="M39 39l8 7 14-14" stroke="#CE7319" stroke-width="5" fill="none" stroke-linecap="round"></path>
+<path d="M11 9l2 6 7 2-7 2-2 6-2-6-7-2 7-2zm81 42 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#FBB32A"></path></g></symbol></defs><use href="#medal"></use></svg>

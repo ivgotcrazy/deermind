@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -139,12 +140,34 @@ async def seed(accounts: dict[str, str]) -> None:
         await app.dispose()
 
 
+def business_files() -> list[Path]:
+    """只允许重建固定附件卷中的 M1 Blob，遇到其他对象立即停止。"""
+    root = Path("/data/files")
+    if root.resolve(strict=True) != root or not root.is_mount() or not os.access(root, os.W_OK):
+        raise RuntimeError("业务附件卷未正确挂载或不可写")
+    files = list(root.iterdir())
+    if any(
+        f.is_symlink() or not f.is_file() or not re.fullmatch(r"[0-9a-f]{32}\.blob", f.name)
+        for f in files
+    ):
+        raise RuntimeError("附件卷存在非 M1 文件，拒绝清理")
+    return files
+
+
 async def main() -> None:
     action = sys.argv[1]
     if action == "check":
         path = migration_config().get_main_option("script_location")
         if not path or migration_digest(Path(path) / "versions") != sys.argv[2]:
             raise RuntimeError("部署镜像与工作树的迁移不同，请先部署对应服务端镜像")
+        business_files()
+    elif action == "clear-files":
+        files = business_files()
+        for blob in files:
+            blob.unlink()
+        if business_files():
+            raise RuntimeError("附件卷清理不完整")
+        print(f"已移除 {len(files)} 个旧附件")
     elif action == "queues":
         async with asyncio.timeout(timedelta(minutes=4).total_seconds()):
             await reset_temporal()

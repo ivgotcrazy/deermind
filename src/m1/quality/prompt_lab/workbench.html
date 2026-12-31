@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>提炼回放 · DeerMind Prompt Lab</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f6fb;
+        color: #152b50;
+        font:
+          14px/1.65 'Segoe UI',
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      header,
+      main {
+        max-width: 1600px;
+        margin: auto;
+        padding: 18px 3vw;
+      }
+      header {
+        display: flex;
+        gap: 28px;
+        align-items: center;
+        background: white;
+        border-bottom: 1px solid #dde4ef;
+      }
+      header strong {
+        font-size: 19px;
+      }
+      header span {
+        margin-left: auto;
+        color: #14675d;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        border-radius: 7px;
+        padding: 8px 12px;
+        cursor: pointer;
+        border: 1px solid #d5dfef;
+        background: white;
+      }
+      button:hover,
+      button[aria-current='true'] {
+        color: #1745bb;
+        background: #eef4ff;
+        border-color: #93aceb;
+      }
+      input {
+        cursor: text;
+        width: 100%;
+      }
+      nav {
+        display: flex;
+        gap: 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 14px;
+      }
+      h3 {
+        font-size: 14px;
+        color: #476789;
+      }
+      p {
+        overflow-wrap: anywhere;
+      }
+      article {
+        padding: 19px;
+        background: white;
+        border: 1px solid #dae3ef;
+        border-radius: 12px;
+        min-width: 0;
+      }
+      section {
+        display: grid;
+        grid-template-columns: 255px minmax(0, 1fr) 270px;
+        gap: 14px;
+        align-items: start;
+      }
+      #list {
+        display: grid;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      #list button {
+        text-align: left;
+      }
+      section article {
+        max-height: 78vh;
+        overflow: auto;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font:
+          14px/1.7 'Segoe UI',
+          'Microsoft YaHei',
+          sans-serif;
+        background: #f6f8fc;
+        padding: 12px;
+        border-radius: 8px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: bold;
+        color: #2753a9;
+        padding: 8px 0;
+      }
+      details {
+        border-top: 1px solid #edf1f7;
+      }
+      #info {
+        margin: 0 0 12px;
+        color: #52637b;
+      }
+      @media (max-width: 1020px) {
+        section {
+          grid-template-columns: 220px minmax(0, 1fr);
+        }
+        section article:last-child {
+          grid-column: 1/-1;
+        }
+        header {
+          flex-wrap: wrap;
+          gap: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>DeerMind · Prompt Lab</strong>
+      <nav><button>解析记录</button><button>执行详情</button><button>实验对照</button></nav>
+      <span>本地回放 · 不调用模型</span>
+    </header>
+    <main>
+      <p id="info"></p>
+      <div id="view"></div>
+    </main>
+    <script type="application/json" id="trace">
+      __TRACE__
+    </script>
+    <script>
+      const { base, other, result } = JSON.parse(document.getElementById('trace').textContent);
+      const view = document.getElementById('view');
+      const names = {
+        book_section_intent: '教学意图',
+        book_section_kc: '知识',
+        book_section_application: '运用任务',
+        book_kc_pair: '知识归并',
+        book_application_pair: '任务归并',
+        book_kc_understanding: '理解任务',
+        book_teaching_use: '预期运用',
+        book_prerequisite: '前置判断',
+        book_understanding_overlap: '理解重叠',
+      };
+      const tabs = [...document.querySelectorAll('nav button')];
+      function el(parent, tag, text = '') {
+        const node = document.createElement(tag);
+        node.textContent = text;
+        parent.append(node);
+        return node;
+      }
+      function button(parent, text, fn) {
+        const b = el(parent, 'button', text);
+        b.onclick = fn;
+        return b;
+      }
+      function show(parent, label, value, open = false) {
+        const d = el(parent, 'details');
+        el(d, 'summary', label);
+        el(d, 'pre', typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+        d.open = open;
+      }
+      function pretty(text) {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      }
+      function page(i) {
+        tabs.forEach((button, j) => button.setAttribute('aria-current', String(i === j)));
+        view.replaceChildren();
+      }
+      let selected = base;
+      function records() {
+        page(0);
+        for (const [key, label] of [
+          [base, '基线'],
+          [other, '实验副本'],
+        ]) {
+          if (!key) continue;
+          const row = el(view, 'article');
+          el(row, 'h2', label + ' · 教材内容修订 ' + key.revision);
+          el(row, 'p', '教材版本 ' + key.source + '　提炼版 ' + key.identity);
+          el(
+            row,
+            'p',
+            key.steps.length +
+              ' 步 · ' +
+              (key.problem ||
+                '回放完整 · ' + Object.keys(key.objects).length + ' 项对象及核对记录'),
+          );
+          button(row, '查看执行详情', () => {
+            selected = key;
+            detail();
+          });
+        }
+        el(
+          view,
+          'p',
+          '快照只含业务步骤。原执行的补答、费用及用量以执行账单为准，未附账单时无法推断。',
+        );
+      }
+      function detail(index = 0) {
+        page(1);
+        const grid = el(view, 'section'),
+          left = el(grid, 'article'),
+          body = el(grid, 'article'),
+          right = el(grid, 'article');
+        el(left, 'h2', selected === base ? '基线步骤' : '实验步骤');
+        const search = el(left, 'input');
+        search.placeholder = '节点、任务编号或正文';
+        search.setAttribute('aria-label', '搜索步骤');
+        const list = el(left, 'div');
+        list.id = 'list';
+        const links = [];
+        function render(i) {
+          links.forEach((b, j) => b.setAttribute('aria-current', String(i === j)));
+          const s = selected.steps[i];
+          body.replaceChildren();
+          body.scrollTop = 0;
+          right.replaceChildren();
+          if (!s) {
+            el(body, 'p', '无匹配步骤');
+            return;
+          }
+          el(body, 'h2', i + 1 + ' · ' + (names[s.purpose] || s.purpose));
+          show(body, '业务输入', pretty(s.prompt));
+          show(body, '模型响应', s.response, true);
+          show(body, '执行指令', s.instructions);
+          el(right, 'h2', '离线实验范围');
+          el(
+            right,
+            'p',
+            selected.problem || '回放完整。固定本步之前的响应，从本步起重新核对输入。',
+          );
+          el(right, 'p', '本次模型调用 0 次。正式出题和发布不受影响。');
+          if (other) button(right, '对照本步', () => compare(i));
+          el(right, 'h3', '本次回放的对象与裁决');
+          const term = search.value.trim();
+          for (const [id, obj] of Object.entries(selected.objects)) {
+            if (!term || JSON.stringify([id, obj]).includes(term))
+              show(right, id + ' ' + (obj.title || obj.name || ''), obj);
+          }
+        }
+        selected.steps.forEach((s, i) =>
+          links.push(
+            button(list, i + 1 + ' · ' + (names[s.purpose] || s.purpose), () => render(i)),
+          ),
+        );
+        search.oninput = () => {
+          const term = search.value.trim();
+          links.forEach(
+            (b, i) =>
+              (b.hidden =
+                !JSON.stringify(selected.steps[i]).includes(term) && !b.textContent.includes(term)),
+          );
+          render(links.findIndex((b) => !b.hidden));
+        };
+        render(index);
+      }
+      function compare(index) {
+        page(2);
+        const row = el(view, 'article');
+        if (!other) {
+          el(row, 'p', '本次只导入了基线。使用 --other 指定同版实验副本。');
+          return;
+        }
+        const first = result.differences[0];
+        el(
+          row,
+          'h2',
+          first ? '首次差异 · 第 ' + first.step + ' 步 · ' + first.field : '逐步对照一致',
+        );
+        el(
+          row,
+          'p',
+          base.problem ||
+            other.problem ||
+            '两份记录均已回放。仅按相同对象键比较，改名与未记录的差异需另行核对。',
+        );
+        for (const diff of result.differences)
+          button(row, '第 ' + diff.step + ' 步 ' + diff.field, () => compare(diff.step - 1));
+        const i = index ?? (first?.step || 1) - 1;
+        const l = base.steps[i],
+          r = other.steps[i];
+        el(row, 'h3', '第 ' + (i + 1) + ' 步');
+        for (const [key, label] of [
+          ['purpose', '用途'],
+          ['instructions', '指令'],
+          ['prompt', '业务输入'],
+          ['response', '模型响应'],
+        ]) {
+          const a = l?.[key],
+            b = r?.[key];
+          const changed = JSON.stringify(a) !== JSON.stringify(b);
+          show(
+            row,
+            label + (changed ? ' · 有变化' : ' · 一致'),
+            { 基线: key === 'prompt' ? pretty(a) : a, 实验: key === 'prompt' ? pretty(b) : b },
+            changed,
+          );
+        }
+        el(row, 'h3', '对象与核对记录变化');
+        if (base.problem || other.problem) el(row, 'p', '输入已失配或缺少响应，后续裁决未知。');
+        else if (!Object.keys(result.changes).length) el(row, 'p', '没有差异');
+        for (const [id, change] of Object.entries(result.changes))
+          show(row, id + ' · ' + change, { 基线: base.objects[id], 实验: other.objects[id] });
+      }
+      document.getElementById('info').textContent =
+        '教材内容修订 ' + base.revision + '　/　' + base.identity;
+      tabs[0].onclick = records;
+      tabs[1].onclick = () => detail();
+      tabs[2].onclick = () => compare();
+      records();
+    </script>
+  </body>
+</html>

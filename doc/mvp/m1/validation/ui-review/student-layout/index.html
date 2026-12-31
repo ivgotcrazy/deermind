@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind · 学生端全局布局评审 v0.4</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../student-foundations/sample.css">
+<link rel="stylesheet" href="layout.css">
+</head>
+<body>
+<header class="control">
+ <div class="rbar"><h1>学生端布局 <small>v0.4</small></h1>
+ <div id="scenes" role="group" aria-label="场景"></div>
+ <div id="sizes" role="group" aria-label="设备"></div>
+ <div id="modes" role="group" aria-label="前后对照"></div>
+ <button type="button" id="zoom">原尺寸</button></div>
+ <div class="rbar secondary"><span id="help"></span><div id="variants" role="group" aria-label="场景状态"></div><button id="reset">还原样例</button></div>
+</header>
+<main id="stage" aria-label="页面对照"></main>
+<footer class="explain"><b id="reason"></b><span id="fact"></span><p>调整前为本地历史验收截图，调整后为布局原型。可切换顶栏、阅读材料、查看明细、试填草稿和模拟键盘。仅演示版面，未接入教学、判题、上传或账号服务。</p></footer>
+<script src="../student-foundations/symbols.js"></script>
+<script src="../student-foundations/sample.js"></script>
+<script src="pages.js"></script>
+<script src="review.js"></script>
+</body>
+</html>

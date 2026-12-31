@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { BookSession, BookTypes } from './editions';
 const props = defineProps<{
-  pages: BookTypes['BookPage'][];
+  pages: BookTypes['ReadingPage'][];
   url: string;
   session: BookSession;
   highlight?: [number, number, number, number];
@@ -14,8 +14,9 @@ const props = defineProps<{
 const pageId = defineModel<string>({ required: true });
 const image = ref(''),
   error = ref('');
+const retry = ref(0);
 watch(
-  [pageId, () => props.url, () => props.session.session_id],
+  [pageId, () => props.url, () => props.session.session_id, retry],
   async (_, __, cleanup) => {
     const controller = new AbortController();
     let objectUrl = '';
@@ -38,8 +39,8 @@ watch(
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
       image.value = objectUrl;
-    } catch (e) {
-      if (!controller.signal.aborted) error.value = String(e);
+    } catch {
+      if (!controller.signal.aborted) error.value = '原页暂不可用。';
     }
   },
   { immediate: true },
@@ -76,7 +77,8 @@ function move(by: number) {
 </script>
 <template>
   <section ref="pane" class="original-view">
-    <div class="paging">
+    <slot v-if="$slots.page && image" name="page" :image="image" />
+    <div v-if="!$slots.page" class="paging">
       <Action
         class="page-step"
         aria-label="上一页"
@@ -103,7 +105,7 @@ function move(by: number) {
       </Action>
       <slot name="legend" />
     </div>
-    <a v-if="image" :href="image" target="_blank" rel="noopener" title="打开原图"
+    <a v-if="image && !$slots.page" :href="image" target="_blank" rel="noopener" title="打开原图"
       ><img :src="image" alt="所选教材原页" @load="reveal" />
       <slot name="reference" />
       <span
@@ -118,10 +120,23 @@ function move(by: number) {
         }"
       ></span>
     </a>
-    <p v-else role="status">{{ error || (pages.length ? '正在读取原页…' : '尚无原页') }}</p>
+    <p v-else-if="!image" role="status" class="page-status">
+      {{ error || (pages.length ? '正在读取原页…' : '尚无原页') }}
+      <Action v-if="error" type="button" @click="retry++">重新读取</Action>
+    </p>
   </section>
 </template>
 <style scoped>
+.page-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 24px 12px;
+}
+.page-status :deep(button) {
+  min-height: 44px;
+}
 .paging {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

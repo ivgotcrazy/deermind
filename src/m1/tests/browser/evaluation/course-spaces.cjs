@@ -53,6 +53,7 @@ async function run() {
     if (student.account.usage_gaps.length) {
       const consent = student.page.getByRole('button', { name: '我愿意参与测试' });
       await consent.click();
+      await student.page.getByRole('button', { name: '确认参与', exact: true }).click();
       await student.page.getByRole('heading', { name: '选择学习目标' }).waitFor();
     }
     const read = (route) => admin.call('GET', route);
@@ -266,10 +267,11 @@ async function run() {
     await student.page.goto(origin + '/student/?space=' + space);
     const switcher = student.page.getByRole('button', { name: '切换学习空间' });
     await switcher.click();
-    const picker = student.page.getByRole('dialog', { name: '切换学习空间' });
+    const picker = student.page.getByRole('dialog');
+    await picker.getByRole('button', { name: '查看可选目标' }).click();
     await picker
       .getByRole('button', {
-        name: '创建空间 ' + target.title + ' 课程 v2',
+        name: '创建空间，' + target.title + ' · 采用版本 v2 · 目标修订 v3',
         exact: true,
       })
       .waitFor();
@@ -287,13 +289,13 @@ async function run() {
     );
     await picker
       .getByRole('button', {
-        name: '创建空间 ' + target.title + ' 课程 v2',
+        name: '创建空间，' + target.title + ' · 采用版本 v2 · 目标修订 v3',
         exact: true,
       })
       .click();
     await picker.getByRole('button', { name: '查询本次结果' }).click();
     await picker.waitFor({ state: 'hidden' });
-    await switcher.getByText('v2', { exact: true }).waitFor();
+    await switcher.getByText('采用版本 v2', { exact: true }).waitFor();
     const newerSpace = new URL(student.page.url()).searchParams.get('space');
     assert.ok(newerSpace && newerSpace !== space);
     const fromSameVersion = (
@@ -310,14 +312,14 @@ async function run() {
     await switcher.click();
     await picker
       .getByRole('button', {
-        name: '进入空间 ' + target.title + ' 课程 v1',
+        name: '进入空间，' + target.title + ' · 采用版本 v1 · 目标修订 v2',
         exact: true,
       })
       .click();
-    await switcher.getByText('v1', { exact: true }).waitFor();
+    await switcher.getByText('采用版本 v1', { exact: true }).waitFor();
     assert.equal(new URL(student.page.url()).searchParams.get('space'), space);
     await student.page.goto(origin + '/student/');
-    await switcher.getByText('v1', { exact: true }).waitFor();
+    await switcher.getByText('采用版本 v1', { exact: true }).waitFor();
     assert.equal(new URL(student.page.url()).searchParams.get('space'), space);
     const oldWorkspace = await student.call('GET', `/learning-spaces/${space}/workspace`);
     assert.deepEqual(oldWorkspace.adoption, opened.result.adoption);

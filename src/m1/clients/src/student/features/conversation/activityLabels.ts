@@ -24,3 +24,8 @@ export function activityDay(value: string) {
   if (label === day.format(yesterday)) return '昨天';
   return label;
 }
+
+// 题库标题可能附带命题角色，学生看到的是题目主题。
+export function studyTitle(title: string) {
+  return title.replace(/\s*[（(](独立|理解|迁移|保持)(检测)?题[）)]\s*$/u, '').trim() || '学习题目';
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DeerMind · 管理端通用组件评审</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../admin-visual/review.css">
+  <link rel="stylesheet" href="../admin-visual/sample.css">
+  <link rel="stylesheet" href="../admin-layout/layout.css">
+  <link rel="stylesheet" href="components.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="identity">通用组件评审 <small>v0.3</small></div>
+    <nav id="pages" aria-label="选择评审页面">
+      <button data-scene="bank">课程题库</button><button data-scene="domain">领域管理</button><button data-scene="space">学习空间</button><button data-scene="model">AI 模型管理</button>
+    </nav>
+    <button id="open" aria-haspopup="dialog">设计说明</button>
+  </header>
+  <div class="tools">
+    <div id="modes" class="switch" role="group" aria-label="对照方式">
+      <button data-mode="before">调整前</button><button data-mode="after">调整后</button><button data-mode="compare">并排对照</button>
+    </div>
+    <div class="display">
+      <label>试用状态<select id="preset"></select></label>
+      <select id="device" aria-label="画面尺寸"></select>
+      <button id="zoom" aria-pressed="false">原尺寸</button>
+    </div>
+  </div>
+  <main>
+    <div class="caption"><span id="message" aria-live="polite"></span><span id="scale"></span></div>
+    <div id="stage"></div>
+    <div class="hint"><span id="takeaway"></span></div>
+  </main>
+  <dialog id="note" aria-labelledby="heading">
+    <div class="noteTitle"><h2 id="heading">通用组件建议</h2><button id="close" aria-label="关闭设计说明"></button></div>
+    <div class="noteBody">
+      <h3 id="topic"></h3><p id="detail"></p>
+      <h3>先看同一页，再试不同状态</h3>
+      <p>「原始场景」按留档可见内容重排。切换「试用状态」可直接查看输入出错、加载失败、待确认等情况。选择「原始场景」可重新开始。</p>
+      <h3>共用规则</h3>
+      <p>局部结果即时更新，服务端搜索有明确的提交动作。主要操作只突出一个，禁用时就近说明原因。按钮写出操作后果。列表优先保留名称、状态、常用操作和统一分页。</p>
+      <h3>材料范围</h3>
+      <p>题库、领域和学习空间使用阶段 1 走查留档。模型抽屉单独使用早期 1440 × 940 留档。缺少同尺寸原图或切换到模拟状态时，只展示建议稿。</p>
+      <p>题库原图有 78 题，互动筛选、排序和翻页只使用两张桌面图中能核对的 13 道题。搜索仅限可见字段。抽屉、提示和按钮的响应均为本地演示。不会访问业务服务或模型，刷新还原。</p>
+    </div>
+  </dialog>
+  <script src="../admin-visual/icons.js"></script>
+  <script src="../admin-visual/sample.js"></script>
+  <script src="components.js"></script>
+</body>
+</html>

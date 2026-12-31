@@ -1,0 +1,36 @@
+/* 已评审的解析双栏与竖屏切换保持不变。 */
+.layout .branchCount{font-size:12px;background:#fff5e6;color:#854d0e;font-weight:600;padding:0 8px;min-height:32px}
+.layout .branchCount:hover,.layout .pairs button[aria-pressed=true]{background:var(--tint);color:var(--blue)}
+.layout .pairs{margin:0 0 10px;border-bottom:1px solid var(--rule);padding-bottom:8px}
+.line .branchCount{margin-left:4px;flex:none}
+.layout .branchCount:focus-visible{outline-offset:0}
+.layout .line .twisty{min-width:32px}
+.layout .card .notice{margin-top:12px}
+.layout .inbox{min-height:32px}
+.layout.tablet :is(.branchCount,.inbox,.toggleNav,.line .twisty,.scaleCtrl button,.closeX,.pages button){min-width:40px;min-height:40px}
+.layout.tablet .line i{width:40px}
+.layout.tablet .keys,.layout.tablet .rowActions{flex-wrap:wrap}
+.layout .scaleCtrl button{justify-content:center}
+.layout .field:focus-visible{outline-offset:1px}
+.layout .card .evidence{grid-template-columns:1fr;overflow-wrap:anywhere}
+.layout .card .evidence .clipWindow{margin-top:6px}
+.layout .notice,.layout .admin,.layout .parseBar,.layout .panelTop,.layout .pageBar,.layout .keys,.layout .flip{flex:none}
+.layout .card .trace{display:block;margin-top:12px}
+.layout .treeBody .lineText:focus-visible{outline-offset:-2px}
+.layout.tablet .filtersHere button{font-size:13px}
+.layout .treeBody .card{scroll-margin:12px}
+.layout .crop-key,.layout .noClip{white-space:normal}
+.layout .editBody,.layout .treeBody{overflow-y:auto;scrollbar-gutter:stable}
+#review select{max-width:clamp(190px,27vw,390px)}
+#layer .modalBody{overflow-wrap:anywhere}
+#layer[hidden]{display:none}
+@media(max-width:1180px){#review span{display:none}}
+@media(max-width:930px){#review strong{display:none}}
+
+#layer{grid-template-rows:minmax(0,1fr)}
+
+.layout .pages button{min-height:32px}
+.layout.tablet .pages button{min-height:40px}
+.layout .card .notice{justify-content:space-between}
+.layout .issueHead{flex-wrap:wrap}
+#board .lineText .kind{flex:none}

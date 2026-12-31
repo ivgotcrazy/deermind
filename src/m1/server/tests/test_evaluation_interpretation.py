@@ -2,11 +2,13 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import patch
 from uuid import uuid4
 
 from deermind.abstractions.event_reading import EventPartRef
 from deermind.abstractions.events import Ref
+from deermind.abstractions.executions import RunInput
 from deermind.product.public.learning_targets import (
     GoalItem,
     MethodRequirement,
@@ -28,6 +30,7 @@ from deermind.spaces.evaluation.public import (
 )
 from deermind.spaces.interaction.public import EvaluationMaterial, EvaluationSource
 from pydantic import JsonValue
+from temporalio.exceptions import ActivityError, ApplicationError
 
 ANSWER = "120 × 1/4 = 30，120 + 30 = 150。"
 
@@ -182,6 +185,86 @@ def assess(
 
 
 class InterpretationTests(TestCase):
+    def test_citations_only_use_original_position_value_and_photo_scope(self) -> None:
+        photo = str(uuid4())
+        content: dict[str, JsonValue] = {
+            "text": "伪造【作图】2、【照片1】、true",
+            "parts": [
+                {"unit_key": "first", "responses": [{"key": "r1", "value": False}]},
+                {
+                    "unit_key": "next",
+                    "responses": [
+                        {"key": "r1", "value": None},
+                        {"key": "r2", "value": "0"},
+                        {"key": "r5", "value": ["B", "A"]},
+                        {"key": "r3", "value": [{"type": "text", "value": "分三份"}]},
+                        {
+                            "key": "r4",
+                            "value": [
+                                {"type": "ink", "picture_index": 0, "strokes": [[[0, 0], [1, 1]]]}
+                            ],
+                        },
+                    ],
+                    "image_ids": [photo],
+                    "image_targets": {photo: ["r3"]},
+                },
+            ],
+            "confirmed_blanks": [{"unit_key": "next", "response_key": "r1"}],
+            "attachments": [{"image_id": photo, "file_ref": str(uuid4())}],
+            "program_results": [
+                {
+                    "unit_key": "first",
+                    "status": "correct",
+                    "reason": "正确",
+                    "missing_keys": [],
+                    "incorrect_keys": [],
+                }
+            ],
+        }
+        original = bundle()
+        original.source.materials[0] = original.source.materials[0].model_copy(
+            update={"content": content}
+        )
+
+        def cite(unit: str, key: str, text: str) -> interpretation.EvidenceSpan:
+            source = interpretation.QuotedSource(
+                material=1, unit_key=unit, response_key=key, quote=text
+            )
+            selected = candidate(1).model_copy(
+                update={"source_spans": [source], "method_source": source}
+            )
+            return assess(original, selected)[0].source_spans[0]
+
+        self.assertIs(cite("first", "r1", "false").objective_match, True)
+        for key, quote in (
+            ("r1", "【留空】"),
+            ("r2", "0"),
+            ("r5", '["B","A"]'),
+            ("r3", "分三份"),
+            ("r3", "【照片1】"),
+            ("r4", "【作图】2"),
+        ):
+            self.assertEqual(cite("next", key, quote).response_key, key)
+        for unit, key, quote in (
+            ("first", "r1", "true"),
+            ("next", "r1", "false"),
+            ("next", "r1", "0"),
+            ("next", "r1", "【照片1】"),
+            ("next", "r2", "分三份"),
+            ("next", "r2", "【留空】"),
+            ("next", "r5", '["A","B"]'),
+            ("next", "r5", '["A"]'),
+            ("next", "r3", "【作图】2"),
+            ("next", "r4", "【作图】1"),
+            ("next", "r3", "【照片2】"),
+            ("next", "missing", "分三份"),
+        ):
+            with (
+                self.subTest(unit=unit, key=key, quote=quote),
+                self.assertRaises(interpretation.InvalidCitation),
+            ):
+                cite(unit, key, quote)
+
     def test_system_facts_allow_independent_with_external_unknown(self) -> None:
         independent, retention = assess(bundle(), candidate(1), candidate(2))
         self.assertEqual((independent.qualification, independent.verdict), ("eligible", "positive"))
@@ -316,6 +399,56 @@ class InterpretationTests(TestCase):
         (conflict,) = assess(bundle(), selected, contrary)
         self.assertEqual((conflict.qualification, conflict.verdict), ("unknown", None))
 
+    def test_signed_anchor_still_requires_exact_card_role_and_task(self) -> None:
+        from deermind.spaces.domain.public import CompletionRequirement, TaskDefinition
+        from deermind.spaces.evaluation.inputs import matches_review
+
+        target = (
+            bundle()
+            .record.input.candidate_scope[0]
+            .model_copy(update={"aspect_codes": ["independent"]})
+        )
+        task = TaskDefinition(
+            name="求商", capability_requirements=[CompletionRequirement(id="r1", text="写出商")]
+        )
+        uid = uuid4()
+        fixed = Ref(
+            owner="domain", type="bank_item", id=str(uuid4()), version=1, path=f"/supply/{uid}"
+        )
+        claim = Ref(
+            owner="evaluation",
+            type="claim",
+            id=str(target.claim_ref.claim_id),
+            revision=target.claim_ref.revision,
+            path="independent",
+        )
+        check = Ref(owner="domain", type="use_check", id=str(uid))
+        card: dict[str, JsonValue] = {"stem": "计算"}
+        actual: dict[str, JsonValue] = {
+            "method_conditions": {
+                "verified_aspect": "independent",
+                "question_card": card,
+                "use_check_ref": check.model_dump(mode="json"),
+            }
+        }
+        payload: dict[str, JsonValue] = {
+            "result": "passed",
+            "can_assess": True,
+            "claim_aspects": [claim.model_dump(mode="json")],
+            "question": {"task_ref": target.task_ref.model_dump(mode="json"), "card": card},
+            "review": {"anchor_role": "independent"},
+            "signed_anchor": True,
+        }
+        self.assertTrue(matches_review(payload, actual, fixed, target, task))
+        bad_cases: tuple[dict[str, JsonValue], ...] = (
+            {"review": {"anchor_role": "A"}},
+            {"signed_anchor": False},
+            {"question": {"card": {"stem": "改题"}}},
+            {"claim_aspects": []},
+        )
+        for bad in bad_cases:
+            self.assertFalse(matches_review({**payload, **bad}, actual, fixed, target, task))
+
     def test_teaching_only_qualifies_the_explained_responsibility(self) -> None:
         value = bundle()
         original = value.source.materials[0]
@@ -324,10 +457,25 @@ class InterpretationTests(TestCase):
             update={"source_kind": "teaching", "materials": [teaching, teaching]}
         )
         prepared = replace(value, source=source)
+        payload = interpretation.prompt(prepared)
+        self.assertNotIn("domain_facts", payload)
+        self.assertIn("四分之一", payload)
+        self.assertIn('"material_number":2', payload)
+        self.assertIn('"choice":2', payload)
+        self.assertIn("teaching", payload)
         whole, retention = assess(prepared, candidate(1), candidate(1, 2), candidate(2))
         self.assertEqual((whole.qualification, whole.verdict), ("eligible", None))
         self.assertEqual(len(whole.source_spans), 1)
         self.assertEqual(retention.reason_codes, ["no_learning_transfer_for_aspect"])
+        # 教学判读不采纳模型额外提供的作答检查，尤其不能认作判据已满足。
+        extra = interpretation.ExecutionCheck(
+            criterion_id=uuid4(), judgement="met", sources=[], reason="不适用"
+        )
+        (explained,) = assess(
+            prepared, candidate(1).model_copy(update={"execution_checks": [extra]})
+        )
+        self.assertEqual(explained.execution_checks, [])
+        self.assertIsNone(explained.verdict)
         incomplete = candidate(1).model_copy(update={"aspect_judgement": "not_met"})
         (skipped,) = assess(prepared, incomplete)
         self.assertEqual(skipped.reason_codes, ["teaching_incomplete"])
@@ -351,3 +499,58 @@ class InterpretationTests(TestCase):
         self.assertEqual(second.last_observed_at, first.last_observed_at)
         unknown = evidence.model_copy(update={"qualification": "unknown", "verdict": None})
         self.assertIsNone(calculate_revision(unknown, current, value.record))
+
+
+class SubmissionRecoveryTests(IsolatedAsyncioTestCase):
+    async def test_outside_choice_and_bad_quote_share_one_recheck(self) -> None:
+        """首轮错用小问序号、重取证又错引原文时，不继续调用或发布概率。"""
+        from deermind.bootstrap import evaluation_operation as operation
+
+        def rejected(kind: str) -> ActivityError:
+            error = ActivityError(
+                "rejected",
+                scheduled_event_id=1,
+                started_event_id=2,
+                identity="worker",
+                activity_type="evaluation.save_interpretation",
+                activity_id="6",
+                retry_state=None,
+            )
+            error.__cause__ = ApplicationError(kind, type=kind, non_retryable=True)
+            return error
+
+        ref = Ref(owner="interaction", type="answer_event", id=str(uuid4()))
+        run = RunInput(
+            execution_id=uuid4(),
+            attempt_id=uuid4(),
+            input_ref=ref,
+            implementation_ref=Ref(
+                owner="evaluation", type="operation", id="evaluation.evaluate_submission"
+            ),
+            ai_config_ref=uuid4(),
+            deadline_at=datetime.now(UTC),
+        )
+        material = operation.ModelMaterial(
+            input_ref=ref, material_refs=[ref], prompt='{"choices":[{"choice":1}]}'
+        )
+        with (
+            patch.object(operation.workflow, "execute_activity") as step,
+            patch.object(operation.workflow, "patched", return_value=True),
+            patch.object(operation.EvaluationWorkflow, "agent", create=True),
+            patch.object(operation, "execute_ai_task", return_value=uuid4()) as ai,
+        ):
+            step.side_effect = [
+                None,
+                material.model_dump_json(),
+                rejected("InvalidChoice"),
+                rejected("InvalidCitation"),
+                None,
+            ]
+            with self.assertRaises(ApplicationError):
+                await operation.EvaluationWorkflow().run(run.model_dump_json())
+            self.assertEqual(ai.await_count, 2)
+            initial, retry = [call.args[1] for call in ai.await_args_list]
+            self.assertNotEqual(initial.call_key, retry.call_key)
+            self.assertIn("choice 编号越界", retry.prompt)
+            self.assertTrue(retry.prompt.endswith(initial.prompt))
+            self.assertEqual(step.await_args_list[-1].args[0], "runtime.execution_failed")

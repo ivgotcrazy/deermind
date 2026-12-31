@@ -72,7 +72,7 @@ def target_check_prompt(
                     "goal": t.description,
                     "expected_output": t.expected_output,
                     "conditions": t.completion_conditions,
-                    "requirements": {r.id: r.text for r in t.requirements},
+                    "requirements": {r.id: r.text for r in t.capability_requirements},
                 }
                 for t in tasks
                 if t.key in selected
@@ -123,7 +123,7 @@ def checked_assignments(
                 and check.production in {"produce", "complete", "explain"}
                 and same_kind
             ):
-                official = next(r.text for r in task.requirements if r.id == key)
+                official = next(r.text for r in task.capability_requirements if r.id == key)
                 student = source_quote(check.question_quote, unit.prompt, item.content.statement)
                 if student is None:
                     raise quote_error(
@@ -146,7 +146,7 @@ def checked_assignments(
                 reason = "所问对象或作答方式与要求不一致。"
             reasons.append(f"[{key}] {reason}")
         if ids:
-            missing = [r.id for r in task.requirements if r.id not in ids]
+            missing = [r.id for r in task.capability_requirements if r.id not in ids]
             retained.append(
                 link.model_copy(
                     update={
@@ -158,7 +158,7 @@ def checked_assignments(
                             and unit.answer_basis
                             and item.status == "approved"
                             and item.selected_version == item.version
-                            and item.content.text_presentable(unit.key)
+                            and item.content.text_presentable()
                         ),
                     }
                 )

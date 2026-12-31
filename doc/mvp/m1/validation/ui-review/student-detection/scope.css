@@ -1,0 +1,31 @@
+.scope-box{display:grid;gap:14px;color:var(--ink);min-width:0}
+.scope-box h3{padding-bottom:12px;border-bottom:1px solid var(--line)}
+.scope-box :is(.scope-top,.scope-actions,.scope-tabs,.scope-query,.scope-aspects){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.scope-box .scope-top{justify-content:space-between;margin-block:-6px;color:var(--sub)}
+.scope-box .scope-tabs{border-bottom:1px solid var(--line);gap:22px}
+.frame .scope-tabs button{border-radius:0;border-bottom:3px solid transparent;padding-inline:4px}
+.scope-box .scope-tabs button[aria-pressed=true]{border-color:var(--blue);font-weight:700;color:var(--blue)}
+.scope-box .scope-query input{flex:1}
+.scope-box input{font-size:18px}
+.scope-box .scope-aspects button{padding:0 14px}
+.scope-box .scope-aspects button[aria-pressed=true]{font-weight:700;color:var(--blue);background:var(--soft);box-shadow:inset 0 0 0 2px var(--blue)}
+#scope-results{max-height:min(365px,40cqh);overflow:auto;overscroll-behavior:contain}
+.frame .scope-row{display:flex;width:100%;justify-content:flex-start;gap:12px;padding:9px 12px;border-radius:12px;line-height:1.6}
+.scope-row small{display:block;margin-top:2px}
+.scope-mark{display:grid;place-items:center;flex:none;width:22px;height:22px;border:1.5px solid var(--edge);border-radius:6px}
+.scope-row:not([aria-checked=false]){background:#f0f6ff;color:var(--blue)}
+.scope-row:not([aria-checked=false]) .scope-mark{background:var(--blue);border-color:var(--blue);color:white;font-weight:700}
+.frame .scope-row:focus-visible{outline-offset:-3px}
+.scope-list>div{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.scope-list b{color:var(--blue);font-weight:500;flex:none}
+.scope-box .scope-note{background:var(--soft);padding:12px 16px;border-radius:12px;line-height:1.75}
+.scope-box .scope-note.warn{background:var(--amber);color:var(--ochre)}
+.scope-box .scope-actions{justify-content:flex-end;padding-top:6px;gap:16px}
+.scope-box .scope-actions>span,.scope-box .scope-actions [data-scope=edit]{margin-right:auto}
+.scope-box .scope-actions>span{color:var(--sub)}
+.scope-box .link{padding-inline:8px}
+.scope-box button:disabled,.scope-box button:disabled:hover{background:#e4ebf5;color:var(--sub);opacity:1}
+@container sample (height < 660px){
+ #scope-results{max-height:210px}
+ .scope-box{gap:10px}
+}

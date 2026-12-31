@@ -14,6 +14,7 @@ export function useSession(onSignOut?: () => void) {
   const phase = ref<Phase>('checking');
   const busy = ref(false);
   const error = ref('');
+  const retryAt = ref(0);
   let epoch = 0;
   let read: AbortController | undefined;
   let channel: BroadcastChannel | undefined;
@@ -88,6 +89,7 @@ export function useSession(onSignOut?: () => void) {
     if (busy.value) return;
     const previous = session.value;
     busy.value = true;
+    retryAt.value = 0;
     error.value = '';
     const execute = async () => {
       clear();
@@ -98,6 +100,14 @@ export function useSession(onSignOut?: () => void) {
         else await post('/api/m1/auth/sign-out', undefined, { session: previous ?? undefined });
       } catch (cause) {
         // 登录不使用业务收据；不重发凭据，重新读取当前会话。
+        if (
+          path === 'sign-in' &&
+          cause instanceof ApiError &&
+          cause.status === 429 &&
+          cause.retryAfter
+        ) {
+          retryAt.value = Date.now() + cause.retryAfter * 1000;
+        }
         error.value =
           cause instanceof ApiError
             ? cause.message
@@ -157,6 +167,7 @@ export function useSession(onSignOut?: () => void) {
     phase: readonly(phase),
     busy: readonly(busy),
     error: readonly(error),
+    retryAt: readonly(retryAt),
     refresh,
     signIn: (login: string, password: string) =>
       mutate('sign-in', { login_identifier: login, password }),

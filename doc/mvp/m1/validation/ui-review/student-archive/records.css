@@ -1,0 +1,34 @@
+/* 学习记录共享已确认的月历宽度与 960 px 分界，保持整页单一滚动。 */
+.frame .rec-calendar{padding:16px 15px;text-align:center}
+.frame .rec-calendar .line{justify-content:space-between;margin-bottom:12px}
+.frame .rec-calendar .line button{width:44px}
+.frame .rec-calendar .quiet{color:#738198}
+.frame .rec-calendar>small{display:block;margin:6px auto 2px}
+.frame .rec-layout .history-list{min-width:0}
+.frame .rec-layout .recordfilters{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,130px);gap:10px}
+.frame .rec-layout .recordfilters :is(input,select){width:100%;min-height:44px}
+.frame .rec-layout .record{display:flex;gap:12px;justify-content:flex-start;padding:13px 4px;width:100%;border-radius:0}
+.frame .rec-layout .record i{flex:none}
+.frame .rec-layout .record b{display:block;font-size:18px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.frame .rec-layout .record .link{display:flex;align-items:center;flex:none;font-weight:600}
+.frame .rec-layout .record small{font-size:15px;line-height:1.55}
+.rec-num{font-size:14px;color:var(--sub);margin-bottom:8px}
+.rec-layout .dm-pager{border-top:1px solid var(--line)}
+.rec-blank{display:grid;justify-items:center;gap:12px;padding:30px 12px;line-height:1.65}
+.frame .rec-review{max-width:866px}
+.frame .rec-review .surface{padding:24px 32px;overflow-wrap:anywhere}
+.frame .rec-review .rec-caption{color:var(--sub);font-size:16px;margin:6px 0 16px;border-bottom:1px solid var(--line);padding-bottom:16px}
+.frame .rec-review h4{color:var(--sub);margin:20px 0 10px}
+.frame .rec-review .rec-question{background:#f0f6ff;padding:18px 24px 8px;border-radius:14px;margin-bottom:18px}
+.frame .rec-review .rec-question>b{color:#294eab}
+.frame .rec-review .mine{margin:16px 0 16px auto}
+.frame .rec-shot{display:block;position:relative;width:min(100%,480px);margin:14px 0 26px auto}
+.rec-photo{display:block;width:100%;border:1px solid var(--line);border-radius:14px}
+.rec-shot svg+svg{position:absolute;top:8px;right:8px;color:var(--blue)}
+.frame .sheet.rec-zoom{width:min(100%,880px)}
+@container sample (width < 960px){
+ .frame .rec-calendar{padding:12px 22px}
+ .frame .rec-calendar .line{justify-content:center;gap:36px;margin-bottom:6px}
+ .frame .rec-calendar>small,.frame .rec-calendar .legend{display:inline-flex;margin:8px 8px 0;align-items:center}
+ .frame .rec-review .surface{padding:20px 24px}
+}

@@ -7,6 +7,7 @@ from typing import Literal
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel
+from deermind.abstractions.question import question_type
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.anchors import (
     ROLES,
@@ -18,6 +19,8 @@ from deermind.product.public.anchors import (
     Solve,
 )
 from deermind.product.public.material_editions import ContentNode, ModelTask, TeachingModel
+from deermind.spaces.domain.public import CardQuestion, QuestionCard
+from deermind.spaces.domain.question_matching.public import answers_match, duplicate_keys
 
 
 class Step(FactModel):
@@ -29,7 +32,7 @@ class Step(FactModel):
     prompt: str
 
 
-RULES = "QBS1-ABC1-review3"
+RULES = "QBS1-ABC1-review4"
 
 
 def signature(value: object) -> str:
@@ -41,37 +44,29 @@ def approval_key(a: Anchor) -> str:
     return signature(
         a.model_dump(
             mode="json",
-            include={"task", "role", "fingerprint", "attempt", "card", "blind", "audit", "reason"},
+            include={
+                "task",
+                "role",
+                "fingerprint",
+                "attempt",
+                "initial",
+                "counter",
+                "card",
+                "blind",
+                "audit",
+                "reason",
+            },
         )
     )
 
 
 def confirmed(a: Anchor) -> bool:
     return bool(
-        a.role == "independent"
+        a.requires_confirmation
         and a.reviewer
         and a.approval == approval_key(a)
         and (not a.reason.strip() or a.approval_note.strip())
     )
-
-
-def first_unit_nodes(nodes: list[ContentNode]) -> set[str]:
-    """依照教材树层级，避免依赖任务名、节点返回顺序或教材编号。"""
-    units = [n for n in nodes if n.node_kind == "unit"]
-    if not units:
-        return set()
-    root = min(units, key=lambda n: n.sibling_order)
-    children: dict[str, list[str]] = {}
-    for n in nodes:
-        children.setdefault(str(n.parent_id), []).append(str(n.node_id))
-    pending = [str(root.node_id)]
-    found: set[str] = set()
-    while pending:
-        key = pending.pop()
-        if key not in found:
-            found.add(key)
-            pending.extend(children.get(key, []))
-    return found
 
 
 def context(model: TeachingModel, task: ModelTask, nodes: list[ContentNode]) -> dict[str, object]:
@@ -79,11 +74,16 @@ def context(model: TeachingModel, task: ModelTask, nodes: list[ContentNode]) -> 
 
     keys = {task.knowledge_key, *(k.knowledge_key for k in task.related_knowledge)}
     refs = set(task.source_nodes + task.reuse_nodes)
+    # 与教材版本回读顺序一致，输入枚举顺序不改变命题依据或确认签名。
+    linked = sorted(
+        (n for n in nodes if n.node_id in refs),
+        key=lambda n: (n.parent_id.int if n.parent_id else -1, n.sibling_order, n.node_id),
+    )
     return dict(
         goal=task.description,
-        requirements=[r.model_dump() for r in task.requirements],
+        requirements=[r.model_dump() for r in task.published_requirements()],
         scope=[(k.meaning, k.applicability) for k in model.knowledge if k.key in keys],
-        sources=[(str(n.node_id), passage(n)[:600]) for n in nodes if n.node_id in refs],
+        sources=[(str(n.node_id), passage(n)[:600]) for n in linked],
         rule=RULES,
     )
 
@@ -92,14 +92,12 @@ def reconcile(model: TeachingModel, nodes: list[ContentNode], old: list[Anchor])
     """只复用相同教学语义及参照。改目标保留旧卡重新审核，不复用旧判断。"""
     lookup = {(r.task, r.role): r for r in old}
     result: list[Anchor] = []
-    first = first_unit_nodes(nodes)
     for t in model.tasks:
         base = signature(context(model, t, nodes))
         anchor = lookup.get((t.key, "independent"))
         profile = t.assessment_requirements
         for role in ROLES:
             prior = lookup.get((t.key, role))
-            manual = role == "independent" and str(t.chapter_id) in first
             fp = (
                 base
                 if role == "independent"
@@ -119,8 +117,8 @@ def reconcile(model: TeachingModel, nodes: list[ContentNode], old: list[Anchor])
                 and prior
                 and prior.status != "stale"
                 and prior.fingerprint == fp
-                and prior.requires_confirmation == manual
-                and (not manual or prior.status != "accepted" or confirmed(prior))
+                and prior.requires_confirmation
+                and (prior.status != "accepted" or confirmed(prior))
             ):
                 result.append(prior)
                 continue
@@ -128,29 +126,57 @@ def reconcile(model: TeachingModel, nodes: list[ContentNode], old: list[Anchor])
                 task=t.key,
                 role=role,
                 fingerprint=fp,
-                requires_confirmation=manual,
+                requires_confirmation=True,
                 card=prior.card if prior else None,
                 blind=prior.blind if prior else None,
                 attempt=(prior.attempt + 1) if prior and prior.card else 1,
             )
-            if not profile or not t.description.strip() or not t.requirements or not t.source_nodes:
+            if (
+                not profile
+                or not t.description.strip()
+                or not t.capability_requirements
+                or not t.source_nodes
+            ):
                 row = row.model_copy(
                     update={
                         "status": "stale",
-                        "reason": "请补全任务目标、完成要求、评估要求和来源。",
+                        "reason": "请补全任务目标、能力要求、评估要求和来源。",
                     }
                 )
             result.append(row)
     return result
 
 
+def public_card(card: Card) -> QuestionCard:
+    """基准题的问键从 1 起，与发布时的题版一致。盲解只见完整公开投影。"""
+    return QuestionCard(
+        stem=card.stem,
+        question_type=question_type({r.kind for p in card.parts for r in p.responses}),
+        questions=[
+            CardQuestion(key=str(i), prompt=p.prompt, responses=p.responses, draw=p.draw)
+            for i, p in enumerate(card.parts, 1)
+        ],
+    )
+
+
 def visible(card: Card) -> dict[str, object]:
-    return {"stem": card.stem, "questions": [p.prompt for p in card.parts]}
+    return public_card(card).model_dump(mode="json")
+
+
+def blind_error(card: Card, blind: Solve) -> str:
+    expected = {str(i): part.answer_key for i, part in enumerate(card.parts, 1)}
+    if answers_match(public_card(card), expected, blind.responses):
+        return ""
+    for key, part in zip(expected, card.parts, strict=True):
+        single = public_card(card.model_copy(update={"parts": [part]}))
+        if not answers_match(single, {"1": expected[key]}, {"1": blind.responses.get(key, {})}):
+            return f"第 {key} 问盲解作答项不完整或与客观答案不一致，请对照后修订。"
+    return "盲解包含多余的小问，请重新盲解。"
 
 
 def checks(t: ModelTask, role: Role, card: Card) -> list[str]:
     codes = [f"Q{i}" for i in range(1, 7)] + [f"B{i}" for i in range(1, 6)]
-    codes.extend("要求" + r.id for r in t.requirements)
+    codes.extend("要求" + r.id for r in t.capability_requirements)
     codes.extend(f"删问{i}" for i in range(1, len(card.parts) + 1))
     if role == "independent":
         return codes + ["S1", "S2", "S3", "S4"]
@@ -179,7 +205,7 @@ def next_step(
             if a.status != "waiting" or (role and role != k):
                 continue
             if k != "independent":
-                if ref.status != "accepted" or not ref.card:
+                if ref.status != "accepted" or not ref.card or not confirmed(ref):
                     break
                 ctx.update(
                     reference=visible(ref.card),
@@ -255,7 +281,20 @@ def next_step(
 
 
 def wrong_arithmetic(value: str) -> bool:
-    """只对完整的简单数值等式作确定性检查，带单位、变量和近似值交由逐项审核。"""
+    """仅校验独立的算式或数值比较，带变量和近似值交由逐项审核。"""
+    for statement in re.split(r"[。；，、\n]", value):
+        pair = re.fullmatch(
+            r"([0-9]+(?:/[0-9]+)?)([<>＜＞])([0-9]+(?:/[0-9]+)?)",
+            statement.replace(" ", "").strip(),
+        )
+        if pair:
+            left, sign, right = pair.groups()
+            try:
+                a, b = Fraction(left), Fraction(right)
+            except (ZeroDivisionError, ValueError):
+                return True
+            if not (a < b if sign in "<＜" else a > b):
+                return True
     match = re.fullmatch(
         r"(\d+(?:/\d+)?)([×÷])(\d+(?:/\d+)?)=(\d+(?:/\d+)?)", value.replace(" ", "").rstrip("。")
     )
@@ -274,9 +313,15 @@ def card_blocker(card: Card) -> str:
     """文本基准卡没有附件通道，只拦确定错误和明确引用的缺失底图。"""
     if any(wrong_arithmetic(v) for p in card.parts for v in (p.answer, p.solution)):
         return "参考算式不成立"
+    for i, part in enumerate(card.parts, 1):
+        if not part.draw and re.search(
+            r"(?:^|[，。；、])(?:请|先|请先)?(?:自己|自行)?(?:画图|画一画|画出|画一个|画一张|涂一涂)",
+            part.prompt,
+        ):
+            return f"第 {i} 问需要作图。请启用画图作答，或修订设问。"
     for text in [card.stem, *(p.prompt for p in card.parts)]:
         if re.search(
-            r"(?:各有|附有|配有|已给出|在(?:所给|给出)的)(?:[一二三两\d]+[幅张个])?"
+            r"(?:各有|附有|配有|已给出|在(?:所给|给出|下方|下面)的)(?:[一二三两\d]+[幅张个])?"
             r"(?:方格图|圆形图|底图|线段图|示意图)|!\[[^\]]*\]\(",
             text,
         ):
@@ -355,7 +400,12 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
         solved = Solve.model_validate_json(raw)
         if not a.card or (not solved.issue.strip() and len(solved.answers) != len(a.card.parts)):
             raise ValueError("盲解严格按 questions 的长度逐问作答，每问只返回一个字符串。")
-        group[a.role] = a.model_copy(update={"blind": solved})
+        mismatch = blind_error(a.card, solved)
+        group[a.role] = a.model_copy(
+            update={"blind": solved, "status": "review", "reason": mismatch}
+            if mismatch
+            else {"blind": solved}
+        )
     else:
         assert a.card and a.blind
         audit = AnchorAudit.model_validate_json(raw)
@@ -363,7 +413,9 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
             raise ValueError("审核编号应严格等于" + canonical_json(checks(t, a.role, a.card)))
         failed = [f for f in audit.findings if f.verdict == "fail"]
         uncertain = [f for f in audit.findings if f.verdict == "uncertain"]
-        blocker = card_blocker(a.card) or scope_error(model, t, a.card)
+        blocker = (
+            blind_error(a.card, a.blind) or card_blocker(a.card) or scope_error(model, t, a.card)
+        )
         if len(a.blind.answers) != len(a.card.parts):
             blocker = blocker or "逐问盲解不完整，请修订后重新盲解。"
         reason = audit.issue.strip() or a.blind.issue.strip()
@@ -373,7 +425,7 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
             x.role != a.role
             and x.status == "accepted"
             and x.card
-            and visible(x.card) == visible(a.card)
+            and duplicate_keys(public_card(x.card)) & duplicate_keys(public_card(a.card))
             for x in group.values()
         ):
             blocker = "题干和设问与已有基准完全重复，必须改变指定类型的条件。"
@@ -383,10 +435,9 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
                 "通过的迁移题必须填写 change 对象，参照 change_required_for_pass 的字段逐项填写，"
                 "缺少变化应判 G4 fail。"
             )
-        reason = reason or change_error(a, group["independent"], audit)
-        status = "review" if reason else "accepted"
-        if a.requires_confirmation and not blocker:
-            status = "confirmation"
+        blocker = blocker or change_error(a, group["independent"], audit)
+        reason = blocker or reason
+        status = "review" if blocker else "confirmation"
         group[a.role] = a.model_copy(update={"audit": audit, "status": status, "reason": reason})
     return [group[r.role] if r.task == step.task else r for r in rows]
 
@@ -456,23 +507,17 @@ def decisions(rows: list[Anchor], keys: list[str]) -> dict[str, bool]:
                 or not a.card
                 or card_blocker(a.card)
                 or not a.blind
+                or blind_error(a.card, a.blind)
                 or not a.audit
                 or not a.audit.findings
-                or (
-                    not confirmed(a)
-                    if a.requires_confirmation
-                    else (
-                        a.reason.strip()
-                        or a.audit.issue.strip()
-                        or a.blind.issue.strip()
-                        or any(f.verdict != "pass" for f in a.audit.findings)
-                    )
-                )
+                or not confirmed(a)
             ):
                 raise RequestError(409, "anchors_required", f"{k} · {a.role} 尚未核验通过。")
-            key = signature(visible(a.card))
-            if key in used:
+            fingerprints = duplicate_keys(public_card(a.card))
+            if fingerprints & used:
                 raise RequestError(409, "duplicate_anchor", "同一张卡不能兼任多个基准角色。")
-            used.add(key)
-        result[k] = len(used) > 1
+            used.update(fingerprints)
+        result[k] = any(
+            a.task == k and a.role != "independent" and a.status == "accepted" for a in rows
+        )
     return result

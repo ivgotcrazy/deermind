@@ -22,12 +22,37 @@ from deermind.product.materials.source_checks import (
     compare_page,
     decide_check,
     includes_literal,
+    require_source_review,
 )
-from deermind.product.public.material_editions import ContentNode
+from deermind.product.public.material_editions import ContentNode, SourceCheck
 from PIL import Image, ImageDraw
 
 
 class SourceChecksTest(unittest.TestCase):
+    def test_publication_requires_resolving_every_open_observation(self) -> None:
+        check = SourceCheck(
+            key="page-2",
+            page_id=uuid4(),
+            subject="图示",
+            location="右下",
+            fact="边缘有标注",
+            state="unchecked",
+            node_id=None,
+            evidence="未核实",
+        )
+        require_source_review(None)
+        for state in ("text", "figure", "not_required"):
+            require_source_review([check.model_copy(update={"state": state})])
+        for state in ("unchecked", "conflict", "missing", "unclear", "image_only"):
+            pending = check.model_copy(update={"state": state})
+            with self.assertRaises(RequestError):
+                require_source_review([pending])
+            for resolution in ("kept", "resolved"):
+                done = pending.model_copy(update={"resolution": resolution})
+                require_source_review([done])
+                with self.assertRaises(RequestError):
+                    require_source_review([done, pending])
+
     def test_blank_notebook_and_real_prompt_are_distinct(self) -> None:
         heading = self.node.model_copy(update={"kind": "group", "text": "问题银行"})
         question = self.node.model_copy(update={"key": "q", "text": "小数除法也能这样计算吗？"})

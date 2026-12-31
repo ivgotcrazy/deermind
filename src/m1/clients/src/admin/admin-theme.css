@@ -3,27 +3,27 @@
   font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --el-font-family: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
   --admin-topbar-height: 60px;
+  --admin-pad: 24px;
+  --admin-card-pad: 20px;
+  --admin-cell-pad: 12px;
+  --admin-control: 36px;
+  --admin-hit: 32px;
   --el-color-primary: #2954da;
   --el-text-color-primary: #17243b;
   --el-text-color-regular: #344663;
-  --el-text-color-secondary: #63728c;
+  --el-text-color-secondary: #576883;
   --el-border-color: #d7dfed;
   --el-border-color-light: #e3e9f3;
   --el-fill-color-light: #f6f8fc;
   --admin-selected: #edf3ff;
   --admin-success-bg: #e1f1e7;
   --admin-success-text: #24593b;
-  --el-border-radius-base: 7px;
+  --el-border-radius-base: 6px;
   --color-accent: var(--el-color-primary);
   --color-line: var(--el-border-color);
   --color-muted: var(--el-text-color-secondary);
-  background: #f5f7fb;
+  background: #f4f6fa;
   color: var(--el-text-color-primary);
-}
-
-.admin-app > .auth-card {
-  width: min(100% - 2rem, 40rem);
-  margin: 2rem auto;
 }
 
 .admin-frame {
@@ -38,19 +38,19 @@
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding-inline: clamp(14px, 2.25vw, 32px);
+  gap: 10px;
+  padding-inline: var(--admin-pad);
   border-bottom: 1px solid var(--el-border-color-light);
   background: white;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: 14px;
+  color: var(--el-text-color-primary);
 }
 #admin-path {
   overflow: auto;
   white-space: nowrap;
   scrollbar-width: none;
   border-left: 1px solid var(--el-border-color);
-  padding-left: 16px;
+  padding-left: 10px;
 }
 #admin-path:has(nav) > span {
   display: none;
@@ -62,9 +62,13 @@
   display: contents;
 }
 .admin-topbar > .el-dropdown {
-  margin-inline-start: auto;
+  border-left: 1px solid var(--el-border-color);
+  padding-left: 10px;
+  flex-shrink: 0;
 }
 .admin-topbar .el-button {
+  min-height: 40px;
+  min-width: 40px;
   padding: 5px;
 }
 .admin-sidebar {
@@ -74,7 +78,7 @@
   grid-column: 1;
   height: 100dvh;
   overflow: auto;
-  padding: 0 14px 24px;
+  padding: 0 12px 24px;
   background: white;
   border-right: 1px solid var(--el-border-color-light);
 }
@@ -90,7 +94,7 @@
   font-size: 21px;
   letter-spacing: -0.7px;
   height: 60px;
-  padding: 0 8px;
+  padding: 0 10px;
 }
 .course-card {
   margin: 20px 0 24px;
@@ -128,7 +132,7 @@
   justify-content: flex-start;
   margin: 0;
   padding: 0 14px;
-  height: 42px;
+  height: 44px;
   font-weight: 500;
 }
 .admin-nav-group .el-button[aria-pressed='true'],
@@ -140,7 +144,7 @@
 .admin-main {
   min-width: 0;
   max-width: none;
-  padding: 24px clamp(14px, 2.25vw, 32px);
+  padding: var(--admin-pad);
 }
 .admin-frame.nav-closed {
   grid-template-columns: minmax(0, 1fr);
@@ -148,7 +152,19 @@
 .nav-closed .admin-sidebar {
   display: none;
 }
-@media (max-width: 900px) {
+@media (max-width: 959px) {
+  .admin-topbar .account-label {
+    display: none;
+  }
+}
+@media (max-width: 1199px) {
+  :root {
+    --admin-pad: 16px;
+    --admin-card-pad: 16px;
+    --admin-cell-pad: 8px;
+    --admin-control: 40px;
+    --admin-hit: 40px;
+  }
   .admin-frame {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -215,18 +231,20 @@
   --el-table-header-bg-color: var(--el-fill-color-light);
   --el-table-header-text-color: var(--el-text-color-regular);
   --el-table-row-hover-bg-color: var(--el-fill-color-lighter);
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
+  border: none;
+  border-radius: 0;
 }
 .admin-main .el-table .cell {
-  padding-inline: 16px;
+  padding-inline: var(--admin-cell-pad);
   overflow-wrap: anywhere;
 }
 .admin-main .el-table th.el-table__cell {
-  padding-block: 9px;
+  padding-block: 10px;
+  height: 44px;
   font-size: 13px;
 }
 .admin-main .el-table td.el-table__cell {
+  height: 60px;
   padding-block: 10px;
 }
 .admin-main .el-table .el-button.is-link + .el-button.is-link {
@@ -313,4 +331,110 @@
     border: 0;
     padding: 0;
   }
+}
+
+/* 领域和课程沿用同一张内容卡片，竖屏将时间放在编号下。 */
+.catalog-paper,
+.admin-main .catalog-card {
+  min-width: 0;
+  padding: var(--admin-card-pad);
+  background: white;
+  border: 1px solid #dce3ee;
+  border-radius: 8px;
+}
+.admin-main .catalog-paper .admin-list-toolbar {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+  gap: 12px;
+}
+.catalog-paper .admin-list-toolbar label {
+  font-weight: 400;
+}
+.catalog-paper .admin-list-toolbar .el-input {
+  width: min(344px, 48%);
+  height: var(--admin-control);
+}
+.catalog-paper .el-input__wrapper {
+  box-shadow: 0 0 0 1px #8492a9 inset;
+}
+.catalog-paper .el-input__wrapper.is-focus {
+  box-shadow:
+    0 0 0 1px #2954da inset,
+    0 0 0 2px #dae5ff;
+}
+.catalog-paper .admin-list-toolbar .el-button {
+  margin: 0;
+  height: var(--admin-control);
+}
+.catalog-paper .admin-list-toolbar .el-button:not(.is-link) {
+  margin-left: auto;
+}
+.catalog-paper .admin-list-toolbar .el-button > span {
+  gap: 6px;
+}
+.admin-main .catalog-paper .el-table {
+  border: none;
+  border-radius: 0;
+  --el-table-header-bg-color: #f4f6fa;
+  --el-table-row-hover-bg-color: #f8faff;
+}
+.catalog-paper .el-table small {
+  display: block;
+  font-size: 13px;
+  line-height: 20px;
+  color: #576883;
+  font-weight: 400;
+}
+.catalog-paper .el-table .el-button.is-link {
+  min-height: var(--admin-hit);
+  line-height: 22px;
+  padding-block: 0;
+}
+.catalog-paper .memo {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.catalog-note .el-message-box__message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 959px) {
+  .admin-main .catalog-paper .admin-list-toolbar {
+    gap: 8px;
+  }
+}
+
+.admin-topbar > .el-button:first-child {
+  margin-left: -8px;
+}
+#admin-path > span {
+  font-weight: 600;
+}
+.admin-nav-group .el-button > span {
+  gap: 12px;
+}
+.catalog-paper .el-table th.el-table__cell .cell {
+  line-height: 20px;
+}
+.catalog-paper .el-table td.el-table__cell .cell {
+  line-height: 22px;
+}
+.catalog-paper .el-table .el-button--danger.is-link:not(:disabled) {
+  color: #b62c27;
+}
+.catalog-paper .el-input__wrapper {
+  padding-inline: 12px;
+}
+.catalog-paper .el-input__prefix .el-icon {
+  font-size: 16px;
+}
+.catalog-paper .el-input__inner {
+  height: 24px;
+}
+.catalog-paper .el-table .el-button.is-link:not(.record-id) {
+  padding-inline: 0;
 }

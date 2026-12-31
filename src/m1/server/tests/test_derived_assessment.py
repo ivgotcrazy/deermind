@@ -4,6 +4,7 @@ import unittest
 from itertools import product
 from uuid import uuid4, uuid5
 
+from deermind.abstractions.question import ResponseItem
 from deermind.spaces.domain.course_supply import question_snapshot
 from deermind.spaces.domain.public import (
     CardPicture,
@@ -14,6 +15,7 @@ from deermind.spaces.domain.public import (
     TaskDefinition,
     TaskRef,
 )
+from deermind.spaces.domain.question_matching.public import VisibleQuestion
 from deermind.spaces.domain.rich_content import paragraph
 from deermind.spaces.domain.supply_generation import question_lines
 from deermind.spaces.evaluation.assessment_models import definitions, derive_model
@@ -30,13 +32,22 @@ class DerivedTests(unittest.TestCase):
 
         def shown(key: str, pictures: list[CardPicture]) -> QuestionCard:
             return QuestionCard(
-                stem="看图", questions=[CardQuestion(key=key, prompt="求整体", pictures=pictures)]
+                question_type="solution",
+                stem="看图",
+                questions=[
+                    CardQuestion(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key=key,
+                        prompt="求整体",
+                        pictures=pictures,
+                    )
+                ],
             )
 
         card = shown("a", [first, second])
         other = shown("a", [second, first])
 
-        def identity(value: QuestionCard) -> str:
+        def identity(value: QuestionCard) -> VisibleQuestion:
             return visible_question_key(example.model_copy(update={"card": value}))
 
         self.assertEqual(identity(card), identity(shown("b", [first, second])))
@@ -85,7 +96,7 @@ class DerivedTests(unittest.TestCase):
                 responsibility=paragraph("求整体量", "definition"),
                 assessment_basis="task_requirements",
                 assessment_requirements=profile,
-                requirements=[
+                capability_requirements=[
                     CompletionRequirement(id="R1", text="列式"),
                     CompletionRequirement(id="R2", text="求值"),
                 ],

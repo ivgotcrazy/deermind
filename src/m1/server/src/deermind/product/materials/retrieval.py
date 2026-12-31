@@ -66,7 +66,12 @@ def adopted(tree: Edition, model: Edition, chapter: UUID | None = None) -> Docum
     allowed = {
         "material": keys,
         "task": {t.key for t in tasks},
-        "kc": {t.knowledge_key for t in tasks if t.knowledge_key is not None},
+        "kc": {
+            k.key
+            for k in model.teaching.knowledge
+            if k.chapter_id in nodes
+            or (k.chapter_id is None and any(t.knowledge_key == k.key for t in tasks))
+        },
     }
     return {s: parts for s, parts in docs.items() if s.key in allowed[s.kind]}
 
@@ -101,7 +106,7 @@ def documents(value: Edition) -> Documents:
     elif isinstance(value.teaching, TeachingModel):
         for k in value.teaching.knowledge:
             source = Source("kc", k.key, version, value.revision)
-            refs = tuple(
+            refs = tuple(str(n) for n in [*k.source_nodes, *k.reuse_nodes]) or tuple(
                 dict.fromkeys(
                     str(n)
                     for t in value.teaching.tasks
@@ -115,7 +120,7 @@ def documents(value: Edition) -> Documents:
         for task in value.teaching.tasks:
             source = Source("task", task.key, version, value.revision)
             refs = tuple(str(n) for n in [*task.source_nodes, *task.reuse_nodes])
-            body = [task.name, task.description, task.completion_conditions]
+            body = [task.name, task.description, *(r.text for r in task.capability_requirements)]
             formal = next(
                 (e.assessment_requirements for e in value.entries if e.task_key == task.key), None
             )

@@ -1,0 +1,98 @@
+/* 入口沿用首页字色、图形和触控尺寸。只有评审条位于学生画布之外。 */
+#bench select:first-of-type{width:218px}
+#bench #day[hidden]{display:none}
+#tips{font-size:14px;line-height:22px;max-height:100px;overflow:auto}
+.frame .entry-mast{flex:none;justify-content:space-between}
+.entry-mast .link{color:var(--sub);padding:0 8px}
+.frame .gate{position:relative;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.gate-center{position:relative;display:flex;flex-direction:column;align-items:center;min-height:100%;padding:32px 24px}
+.gate-center>section{margin-block:auto}
+.frame :is(.gate,.entry-dialog) h1{font-size:24px;line-height:34px;color:var(--ink);margin:0;font-weight:700}
+.frame .gate p,.frame .entry-dialog p{font-size:16px;line-height:26px;color:var(--sub);margin:0}
+.frame :is(.gate,.entry-dialog) button{justify-content:center;min-height:44px;min-width:44px}
+.frame .gate .link,.frame .entry-dialog .link{padding-inline:8px}
+.frame .gate input,.frame .gate select,.frame .entry-dialog select{font-size:18px}
+.gate .action.primary,.entry-dialog .action.primary{min-height:48px}
+.frame .gate .action:disabled{color:var(--sub);background:#e4ebf5;opacity:1}
+.frame .gate button[aria-disabled=true],.frame .entry-dialog button[aria-disabled=true]{cursor:wait}
+.gate .panel,.entry-dialog{width:min(100%,660px);padding:28px;box-shadow:0 8px 34px #20467609}
+.frame .login-sky{background:linear-gradient(180deg,#e6f4ff 0%,#f0f8ff 49%,#d9f0ff 100%);isolation:isolate}
+.pasture{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.pasture .scenery{width:100%;height:auto;position:absolute;inset:auto 0 0;min-height:132px;max-height:245px;display:block}
+.pasture:after{position:absolute;inset:0;content:"";background:linear-gradient(#e7f4ff00 0%,#eaf6ff 56%,#eaf6ff00 88%)}
+.pasture:before{position:absolute;inset:7% 8% auto;height:43%;content:"";background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1050 240'%3E%3Cg fill='%23fff' opacity='.77'%3E%3Cpath d='M0 120q12-14 32-14a34 33 0 0 1 62 -13q25-9 34 16 15 0 24 11Z'/%3E%3Cpath d='M184 44q8-9 18-9 18-33 35-1 19-3 24 10Z'/%3E%3Cpath d='M869 72q8-12 24-12 4-14 19-10 24-46 55 1 16-6 26 8 16 1 23 13Z'/%3E%3C/g%3E%3Cpath stroke='%2380b5da' opacity='.74' fill='none' stroke-width='3' stroke-linecap='round' d='M824 122q9-3 16 6 5-12 16-14M865 146q7-2 11 4 6-8 11-8M80 171q7-2 11 4 6-8 11-8'/%3E%3C/svg%3E") no-repeat center top;background-size:contain}
+.frame .sign-card{width:min(448px,100%);box-shadow:0 14px 48px #295e9114;padding:0 28px 28px}
+.login-sky .gate-center{padding-bottom:clamp(38px,12cqh,124px)}
+.welcome-strip{display:flex;align-items:center;gap:16px;margin:0 0 20px;padding-top:20px;border-bottom:1px solid var(--line)}
+.welcome-strip svg{width:116px;height:92px}
+.welcome-strip p,.entry-title p{margin-top:4px!important}
+#loginForm,.login-field{display:grid;gap:18px}
+.login-field{gap:8px}
+.login-field label,.select-row label{font-weight:600}
+.login-field>div{border:1px solid var(--edge);border-radius:14px;display:flex;align-items:center;gap:10px;padding:0 4px 0 14px;height:52px;color:var(--sub)}
+.login-field>div:focus-within{outline:3px solid var(--blue);outline-offset:1px}
+.login-field input{background:none;border:0;flex:1;min-width:0;height:46px;color:var(--ink);outline:none!important}
+.login-field input::placeholder{color:var(--sub);opacity:1}
+.login-field button{display:flex;align-items:center;border-radius:10px}
+.login-field>span:empty{display:none}
+.login-field>span{color:var(--ochre)}
+#loginSubmit{margin-top:4px}
+.entry-title{display:flex;align-items:center;gap:16px}
+.frame .consent-card,.frame .choose-panel{display:grid;gap:20px}
+.frame .terms{display:grid;gap:12px}
+.frame .terms p{font-size:18px;line-height:1.75;color:var(--ink)}
+.entry-actions,.list-bottom{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:16px;padding-top:18px;border-top:1px solid var(--line)}
+.hint{display:flex;gap:10px;border-radius:12px;padding:12px 16px;background:var(--amber);color:var(--ochre);font-size:16px;line-height:24px}
+.hint>svg{margin-top:2px}
+.hint.info{color:#294779;background:var(--soft)}
+.frame .state-panel{display:grid;justify-items:center;text-align:center;gap:14px;width:min(100%,516px)}
+.frame .state-panel p{max-width:420px;overflow-wrap:anywhere;line-height:28px}
+.state-panel strong{display:block;color:var(--ink);margin:0 0 10px}
+.state-panel .entry-actions{border:0;padding-top:6px;justify-content:center}
+.frame .choose-panel{width:min(100%,840px);gap:0}
+.choose-panel .entry-title{margin-bottom:24px}
+.select-row{display:flex;gap:16px;align-items:center;padding:16px 20px;background:#f5f8fe;border-radius:14px;margin-bottom:8px}
+.select-row>div{position:relative;flex:1}
+.select-row svg{position:absolute;pointer-events:none;top:14px;right:14px;color:var(--blue)}
+.select-row select{width:100%;height:48px;appearance:none;border-radius:12px;border:1px solid var(--edge);padding:0 36px 0 14px;background:white;color:var(--ink);cursor:pointer}
+.entries-title{font-weight:600;margin:16px 0 0;color:var(--sub)}
+.goal-item{display:flex;gap:18px;align-items:center;min-height:96px;padding:16px 6px;border-bottom:1px solid var(--line)}
+.goal-item:last-child{border:0}
+.goal-item>div{min-width:0;flex:1}
+.frame .goal-item h3{font-size:18px;line-height:28px;overflow-wrap:anywhere;text-wrap:pretty}
+.editions{font-size:16px;color:var(--sub);margin-top:4px}
+.frame .goal-item .action{gap:6px;min-width:120px}
+.current-tag{display:inline-block;vertical-align:middle;margin-left:10px;padding:1px 9px;font-size:14px;line-height:23px;border-radius:8px;color:var(--teal);background:var(--mint);font-weight:600}
+.frame .current .editions{color:#354e6d}
+.frame .space-card{width:min(100%,744px)}
+.frame .space-card .panel{padding:4px;box-shadow:none;border:0;margin-inline:auto}
+.frame .space-card .choose-panel,.frame .space-card .state-panel{display:flex;flex-direction:column;align-items:stretch}
+.frame .space-card .state-panel{align-items:center}
+.frame .space-card .state-panel p{margin:0}
+.frame .space-card .list-bottom{border-top:0;padding-top:12px}
+.frame .space-card .sheet-head{margin-bottom:0;flex:none}
+.space-list h1{margin-bottom:12px!important}
+.space-list>p{margin-bottom:8px!important}
+.frame .no-options{display:grid;justify-items:center;gap:10px;padding:30px 0}
+.frame .entry-dialog .entry{justify-content:flex-start;gap:12px}
+.frame .entry-dialog button{scroll-margin-top:84px}
+@container sample (width < 960px){
+ .gate-center{padding:24px 20px}
+ .frame .gate h1{font-size:22px;line-height:32px}
+ .entry-mast .brand{display:flex}
+ .goal-item{gap:12px}
+ .frame .gate .choose-panel{padding-inline:20px}
+}
+@container sample (height < 630px){
+ .gate-center,.login-sky .gate-center{padding-block:16px}
+ .welcome-strip{padding-top:4px;margin-bottom:12px}
+ .welcome-strip svg{height:70px;width:92px}
+ .pasture{display:none}
+}
+@media(prefers-reduced-motion:reduce){.frame *{transition:none!important;animation:none!important}}
+
+.signed-in{display:flex;align-items:center;gap:8px}
+.signed-in button{margin-left:12px}
+.frame .list-bottom>span{color:var(--sub);margin-right:auto}
+.frame .space-card .space-list{padding-top:0}
+.frame .space-card .space-list .list-bottom{border-top:1px solid var(--line)}

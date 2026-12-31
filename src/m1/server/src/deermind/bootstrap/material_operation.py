@@ -9,7 +9,7 @@ from typing import Any, ClassVar, TypedDict
 from uuid import UUID
 
 from deermind.abstractions.ai.contracts import (
-    HIGH_REQUEST_SECONDS,
+    FLASH_REQUEST_SECONDS,
     Budget,
     CallHandle,
     ExecutionConfig,
@@ -24,6 +24,8 @@ from deermind.bootstrap.book_operation import (
     ANCHORS,
     ASSESS_V8,
     CHECK_QUESTION,
+    EXTRACTION_LIMITS,
+    EXTRACTION_PURPOSES,
     ITEM_MATCH,
     ITEM_MATCH_CHECK,
     KC_CATALOG,
@@ -48,6 +50,7 @@ from deermind.bootstrap.book_operation import (
     UNIT_REVIEW,
     EditionActivities,
     EditionInput,
+    anchor_parts,
     corrected_outline,
     read_source_page,
 )
@@ -96,6 +99,7 @@ _PAGE_BATCH = 4
 _CONTEXT_PAGES = 2
 # 这些用途只读已发布的教材内容。原页图像和学生交互沿用支持图像的模型。
 _UNIT_PURPOSES = (
+    *EXTRACTION_PURPOSES,
     TEACHING,
     UNIT_EVIDENCE,
     UNIT_OUTLINE,
@@ -115,7 +119,7 @@ def material_config() -> ExecutionConfig | None:
         # 未显式启用教材抽取模型，返回空配置关闭该路径。
         return None
     config = ExecutionConfig(
-        revision="material-unit-teaching-4-coverage-1",
+        revision="material-section-extraction-1-flash",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -151,6 +155,9 @@ def material_config() -> ExecutionConfig | None:
                             "prompt_ref": p.prompt_ref,
                             "schema_ref": p.schema_ref,
                             "profile": teaching if p in _UNIT_PURPOSES else original.profile,
+                            "max_output_tokens": EXTRACTION_LIMITS.get(p.name, 65_536)
+                            if p in _UNIT_PURPOSES
+                            else None,
                         }
                     )
                     for p in (
@@ -350,9 +357,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                         step_key="anchor",
                         call_key=f"anchor-{seq}",
                         purpose=purpose,
-                        prompt_parts=["instructions", role]
-                        if purpose == "anchor_review"
-                        else ["instructions"],
+                        prompt_parts=anchor_parts(purpose, role),
                         prompt=prompt,
                         material_refs=[],
                         tool_grants=[],
@@ -474,6 +479,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                 if mode and mode.purpose in {
                     TEACHING.name,
                     ASSESS_V8.name,
+                    *(p.name for p in EXTRACTION_PURPOSES),
                     UNIT_EVIDENCE.name,
                     UNIT_OUTLINE.name,
                     UNIT_DRAFT.name,
@@ -1119,10 +1125,16 @@ def material_activities(
             agent_name=f"{p.name}_v3"
             if p in (SOURCE_COMPARE, KC_CATALOG, UNIT_DRAFT, UNIT_REVIEW, UNIT_AMEND)
             else None,
-            request_timeout=HIGH_REQUEST_SECONDS
-            if p in _UNIT_PURPOSES
-            else 160
-            if p in (*ANCHORS, ITEM_MATCH, ITEM_MATCH_CHECK, READ_QUESTION, CHECK_QUESTION)
+            request_timeout=FLASH_REQUEST_SECONDS
+            if p
+            in (
+                *_UNIT_PURPOSES,
+                *ANCHORS,
+                ITEM_MATCH,
+                ITEM_MATCH_CHECK,
+                READ_QUESTION,
+                CHECK_QUESTION,
+            )
             else 90,
             allow_repeated_closers=p
             in (
@@ -1158,7 +1170,7 @@ def material_activities(
             calls,
             tools,
             model_credential,
-            request_timeout=160,
+            request_timeout=FLASH_REQUEST_SECONDS,
             allow_repeated_closers=p in (LEGACY_SOURCE_COMPARE, LEGACY_KC_CATALOG),
         )
         for p in prior

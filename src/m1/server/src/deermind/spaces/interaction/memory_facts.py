@@ -23,12 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 SAVED = "InteractionMemorySaved"
 REVISION = "interaction.memory_revisions"
 HISTORY_WINDOW = 12
-Kind = Literal["entries", "summary"]
+Kind = Literal["entries", "summary", "space"]
 
 
 # 候选引用学生原话；保存记忆前还需核对引文和未决条目的身份。
 class Remember(FactModel):
     type: Literal["pending_question", "discussion_point", "explicit_preference"]
+    scope: Literal["activity", "space"] = "activity"
     quote: str
     resolves: str | None = None
 
@@ -127,7 +128,9 @@ def revise(
     """用前一修订派生新的记忆事件，保留该版所依据的消息原文引用。"""
     activity_id = UUID(activity.id)
     saved = MemoryRevision(
-        memory_id=uuid5(activity_id, "interaction-memory:" + kind),
+        memory_id=UUID(str(content["entry_id"]))
+        if kind == "space"
+        else uuid5(activity_id, "interaction-memory:" + kind),
         revision=previous.revision + 1 if previous else 1,
         scope_id=scope,
         activity_id=activity_id,
@@ -190,6 +193,52 @@ def remember(
     ]
 
 
+def space_change(
+    proposal: Remember, student_text: str, source: Ref, current: list[Entry]
+) -> Entry | None:
+    """跨活动约定只认学生原话，撤回须命中本空间的生效条目。"""
+    quote = proposal.quote.strip()
+    if (
+        proposal.scope != "space"
+        or proposal.type != "explicit_preference"
+        or not 1 <= len(quote) <= 240
+        or quote not in student_text
+    ):
+        return None
+    if proposal.resolves:
+        prior = next(
+            (e for e in current if e.entry_id == proposal.resolves and e.state == "open"), None
+        )
+        return (
+            prior.model_copy(update={"state": "resolved", "resolution_refs": [source]})
+            if prior
+            else None
+        )
+    if any(e.text == quote for e in current):
+        return None
+    return Entry(
+        entry_id=str(uuid5(UUID(source.id), "space-preference")),
+        type=proposal.type,
+        text=quote,
+        state="open",
+        source_refs=[source],
+        resolution_refs=[],
+    )
+
+
+async def space_entries(db: AsyncConnection, scope: UUID) -> list[MemoryRevision]:
+    rows = await db.scalars(
+        text(
+            "SELECT to_jsonb(r)-'source_event_id' FROM interaction.space_memory_heads h "
+            "JOIN interaction.space_memory_revisions r USING(scope_id,memory_id,revision) "
+            "WHERE h.scope_id=:scope AND r.content->>'state'='open' "
+            "ORDER BY r.basis_message_seq DESC LIMIT 24"
+        ),
+        {"scope": scope},
+    )
+    return [MemoryRevision.model_validate_json(canonical_json(row)) for row in rows]
+
+
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
     """追加记忆修订并核对前序头，拒绝乱序事件覆盖活动记忆。"""
     async with application(db, "interaction.memory", 1, event.draft.event_id) as apply:
@@ -200,6 +249,28 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
         if not isinstance(item.content, InlineContent):
             raise ValueError("Missing decoded memory revision")
         source = {**item.content.value, "source_event_id": str(event.draft.event_id)}
+        if source["kind"] == "space":
+            saved = MemoryRevision.model_validate_json(canonical_json(item.content.value))
+            entry = Entry.model_validate_json(canonical_json(saved.content))
+            if str(saved.memory_id) != entry.entry_id or (saved.revision == 1) != (
+                entry.state == "open"
+            ):
+                raise ValueError("Invalid space memory entry")
+            changed = await db.scalar(
+                text(
+                    "WITH added AS (INSERT INTO interaction.space_memory_revisions "
+                    "SELECT * FROM jsonb_populate_record("
+                    "NULL::interaction.space_memory_revisions,CAST(:body AS jsonb)) "
+                    "RETURNING scope_id,memory_id,revision) "
+                    "INSERT INTO interaction.space_memory_heads AS h SELECT * FROM added "
+                    "ON CONFLICT(scope_id,memory_id) DO UPDATE SET revision=excluded.revision "
+                    "WHERE h.revision+1=excluded.revision RETURNING 1"
+                ),
+                {"body": canonical_json(source)},
+            )
+            if changed is None:
+                raise ValueError("Space memory changed before projection")
+            return
         await db.execute(
             text(
                 "INSERT INTO interaction.memory_revisions SELECT * FROM jsonb_populate_record("

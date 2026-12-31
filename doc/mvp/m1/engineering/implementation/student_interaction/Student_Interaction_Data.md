@@ -1,18 +1,18 @@
 # M1 学生交互实施设计 · 数据与数据库变更
 
 > **文档性质** M1 学生交互工程设计分册<br>
-> **版本** v0.5<br>
+> **版本** v0.8<br>
 > **状态** 已有课程索引和基准引用。学生侧变更为实施设计，真实联调按[整体规划](../../Delivery_Plan.md#m1-roadmap)验收。<br>
 > **上游依据与基线** [学生交互实施设计](Student_Interaction_Implementation.md)工作稿，专项基线及迁移版本见下文。<br>
 > **维护与评审** Codex 编写及自检，产品负责人评审。<br>
 > **写作规范** [设计文档规范 v1.1](../../../../../top/DeerMind_Design_Document_Standard_v1.1.md)、[系统设计文档规范 v1.0](../../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-20<br>
-> **修订说明**：归入 engineering/implementation/student_interaction，补充职责与相关分册，更新引用。<br>
+> **更新日期** 2026-12-26<br>
+> **修订说明** 补充练习余量、检测备选、按项照片范围和迟到反馈的归属。<br>
 > **查阅路径**：[系统总册](../../System_Design.md) · [工程目录](../../README.md)。本册列出拟议的数据结构变更。对照对应工程基线核实落地情况。 [学生交互实施](Student_Interaction_Implementation.md) · [数据库总册](../../Database_Design.md) · [实施与验收](../../Delivery_Plan.md#m1-roadmap)。
 
 ---
 
-业务依据为[交互活动 v0.119 §8.11–16](../../../design/interaction/Interaction_Activities.md#811-原型通过后哪些设计还不能直接实施)、[§10–11](../../../design/interaction/Interaction_Activities.md#10-从原型到正式系统的实施设计)和[检索 v0.43 §14](../../../design/Retrieval_Scenarios.md#retrieval-implementation)。
+业务依据为[交互活动 v0.121 §8.11–16](../../../design/interaction/Interaction_Activities.md#811-原型通过后哪些设计还不能直接实施)、[§10–11](../../../design/interaction/Interaction_Activities.md#10-从原型到正式系统的实施设计)和[检索 v0.45 §14](../../../design/Retrieval_Scenarios.md#retrieval-implementation)。
 
 迁移链已到 [0059 基准题](../../../../../../src/m1/server/migrations/versions/0059_anchors.py)，前一版为 [0058 课程检索](../../../../../../src/m1/server/migrations/versions/0058_course_retrieval.py)。本册标明可复用结构，其余新增字段、约束及运行参数为设计提案。客户端字段见[交互合同](Student_Interaction_Contracts.md)，模型输入与依据见[AI 分册](Student_Interaction_AI.md)。
 
@@ -98,16 +98,16 @@
 
 ### 5.1 供题及题库
 
-- 调整[供题事件](../../../../../../src/m1/server/src/deermind/abstractions/task_supply.py#L15)及[题目实例](../../../../../../src/m1/server/src/deermind/spaces/domain/public.py#L923)的结构校验。课程场景必带 `course_id`、用途和用题需求。示范、只反馈练习允许 `task_ref`、`assessment_constraints_ref` 为空，方法、方面引用可为空列表。正式评价必须精确指向目标内一个 Task 版本及一个启用方面，取题和采用时均校验。
-- 调整 `domain.object_version.content` 的实例载荷与供题输入工件。[供题批次](../../../../../../src/m1/server/migrations/versions/0031_task_supply.py)按触发事件唯一。`items` 保留实际实例、来源题版、所选问与核验，缺口写 `unfilled`。有取证意图时按已发布的目标及 Task 固定依据。独立与迁移记录实际卡指纹、有效基准角色、修订、题版及同构证据。迁移另存独立参照和相对它的变化，接触记录单独核对。复用 0059 的 `domain.anchor_reference` 查发布引用，`product.anchor_batch` 和 `product.anchor_history` 中的草稿和审核记录不能代替有效引用。按[联合设计 §3](../Joint_Implementation_Design.md#L45)核对发布历史。
+- 调整[供题事件](../../../../../../src/m1/server/src/deermind/abstractions/task_supply.py#L15)及[题目实例](../../../../../../src/m1/server/src/deermind/spaces/domain/public.py#L923)的结构校验。课程场景必带 `course_id`、用途和用题需求。示范、只反馈练习允许 `task_ref`、`assessment_constraints_ref` 为空，方法、方面引用可为空列表。正式评价必须精确指向目标内一个 Task 版本及一个启用方面，取题和采用时均校验。 指定题型和数量的练习在首次索题前以原输入及修订保存各项要求。计划引用同一需求，按需求项与已出示的不同用题 ID 计算剩余量。只计该项的有效练习出示，改口或取消后拒绝旧修订结果。
+- 调整 `domain.object_version.content` 的实例载荷与供题输入工件。[供题批次](../../../../../../src/m1/server/migrations/versions/0031_task_supply.py)按触发事件唯一。`items` 保留首选整题实例、来源题版与核验，缺口写 `unfilled`。检测批次另以有序 `alternative_refs` 指向本组合已核验的备选整卡及依据。备选不计供题数量、已采用题或接触。有取证意图时按已发布的目标及 Task 固定依据。独立与迁移记录实际卡指纹、有效基准角色、修订、题版及同构证据。迁移另存独立参照和相对它的变化，接触记录单独核对。复用 0059 的 `domain.anchor_reference` 查发布引用，`product.anchor_batch` 和 `product.anchor_history` 中的草稿和审核记录不能代替有效引用。按[联合设计 §3](../Joint_Implementation_Design.md#L45)核对发布历史。
 - 新增 `domain.item_derivations`，只记录明确基于某道原题生成的事实。沿用[题库](../../../../../../src/m1/server/migrations/versions/0052_course_item_bank.py#L16)的 `generated_from` 作生成去重依据，不能用它代替原题版。
 
 | 派生关系字段 | 约束 |
 | --- | --- |
 | `course_id uuid, item_id uuid, version bigint, origin_item_id uuid, origin_version bigint` | 主键 `(item_id,version)`。两端分别以课程和题号引用 `domain.bank_entry`，以题号和版本引用 `domain.object_version`。禁止自指 |
-| `origin_unit_keys text[], kind text, change_note text, source_event_id uuid` | 小问非空、无重复且在原版中。`kind` 限 `isomorphic / transfer`。变化说明非空。派生类型只记相对原题的变化，不决定当次计分方面。按 `(course_id,origin_item_id,origin_version,kind)` 索引 |
+| `kind text, change_note text, source_event_id uuid` | 以来源整题题版建立派生关系。`kind` 限 `isomorphic / transfer`。变化说明非空。派生类型只记相对原题的变化，不决定当次计分方面。按 `(course_id,origin_item_id,origin_version,kind)` 索引 |
 
-[生成落库](../../../../../../src/m1/server/src/deermind/spaces/domain/supply_generation.py#L524)针对运行时临时题，在当次核验通过并采用时幂等登记题版、待核验状态和确有的派生关系。经管理员确认的基准题随模型发布即为已核验。来源跟随生成时的版本。后续修订按题目身份追溯，复用须通过题库核验并核对当前供选版的小问和内容。原题可对应多个派生题。跨学生仅共享题目，不附带作答、记忆或评价。
+[生成落库](../../../../../../src/m1/server/src/deermind/spaces/domain/supply_generation.py#L524)针对运行时临时题，在当次核验通过并采用时幂等登记题版、待核验状态和确有的派生关系。经管理员确认的基准题随模型发布即为已核验。来源跟随生成时的版本。后续修订按题目身份追溯，复用须通过题库核验并核对当前供选版的整题内容。原题可对应多个派生题。跨学生仅共享题目，不附带作答、记忆或评价。
 
 ### 5.2 一次用题
 
@@ -115,12 +115,12 @@
 
 | 变更 | 数据与约束 |
 | --- | --- |
-| `task_uses.statement jsonb` | 将[原载荷](../../../../../../src/m1/server/src/deermind/spaces/interaction/teaching_questions.py#L218)的 `question_card` 归入题面。固定当时可见公共题干、有序小问及必要前问、配图和作答渠道。小问键沿用 `questions[].key`，本卡唯一。增设 `(scope_id,activity_id,prepared_at)` 索引 |
+| `task_uses.statement jsonb` | 将[原载荷](../../../../../../src/m1/server/src/deermind/spaces/interaction/teaching_questions.py#L218)的 `question_card` 归入题面。固定整题题型、当时可见的公共题干、原顺序的全部小问、公开作答配置和配图。小问键沿用 `questions[].key`，本卡唯一。增设 `(scope_id,activity_id,prepared_at)` 索引 |
 | `task_uses.feedback_basis jsonb` | 记录题版、判定材料、核验引用及反馈时机。私有解法和答案不进入学生题面 |
 | `task_uses.assessment_target jsonb?` | 为空时不取证。非空时含目标项、Task 版本、方面及依据引用。检测必须有目标，示范不得有目标。保留检测轮次和题项引用的成对约束 |
 | `help_facts` | 沿用[0035](../../../../../../src/m1/server/migrations/versions/0035_detection_help.py)两阶段。`provided` 须指实际回复片段，影响待答题时逐卡登记 `task_use_id`。增加 `unit_keys text[]` 指明范围，整题列全部实际键。尚不能定位的片段保留原话与疑因。保留按使用、阶段与时间的索引 |
 
-以发题事实固定实际提供的可见范围，客户端[显示回执](../../../../../../src/m1/server/migrations/versions/0036_teaching_provision.py#L41)只补充呈现情况。按本空间当次使用与小问查齐接触，核对原题版、规范化可见内容哈希及原文（统一运算符旁排版空白，保留图表布局）、有序图片和已给步骤。只出左问不算见过右问。显示过但没作答的小问仍算接触。按空间、学生和 Task 读取最近实际出示的迁移评价类型作为轮换依据。题单准备和只反馈练习不推进轮换。
+以发题事实固定实际提供的可见范围，客户端[显示回执](../../../../../../src/m1/server/migrations/versions/0036_teaching_provision.py#L41)只补充呈现情况。按本空间当次用题查齐整题接触，核对原题版、规范化可见内容哈希及原文（统一运算符旁排版空白，保留图表布局）、有序图片和已给步骤。整题出示后即使只答左问仍记整题已见，右问漏答单列。旧记录按当时实际展示的范围核对。按空间、学生和 Task 读取最近实际出示的迁移评价类型作为轮换依据。题单准备和只反馈练习不推进轮换。
 
 求助请求与实际帮助分开。补讲返回仍引用原用题。提交按范围事件序号取齐发题至受理间的相关帮助，保留可能相关但尚未分类的片段供评价逐段核对。中性说明不影响独立资格。确有实质帮助或核对后仍存疑仅反馈。提交后讲评不改变此前的帮助依据。
 
@@ -147,13 +147,13 @@
 
 | 位置 | 保存内容 |
 | --- | --- |
-| `answer.parts[]` | 按题卡实际出示顺序，每项含 `unit_key` 和有序 `blocks[]`。文字及公式保留原顺序，笔迹指向本问底图，照片引用 `image_id`。`questions[]` 中各键恰好一次，不能用显示序号替代 |
-| `answer` 的附件和留空信息 | 附件清单按图去重并保留文件引用、摘要、类型、长度及来源小问。空块数组表示留空。保存 `confirmed_blank_keys` 及确认对应的内容摘要。回显仅返回合同内字段 |
+| `answer.parts[]` | 按冻结整卡顺序保存每问的原始作答项值和本问照片引用 `image_ids` 和可选的 `image_targets` 映射。键、值类型及校验沿用[题型专项工程设计 §4.2](../Question_Types_Implementation.md)，不能用显示序号替代键 |
+| `answer` 的附件和留空信息 | 附件清单按图去重并保留文件引用、摘要、类型、长度及来源小问。保存确认的空缺位置及对应提交摘要，摘要覆盖每问的照片范围。共用原图不能覆盖各问自己的关联。回显仅返回合同内字段 |
 | `help_basis jsonb` | 保存截至受理的用题、帮助片段、依据上界及核对结果。依据读取不全时保留原因，不能推定独立完成 |
 
-全空拒绝。部分留空须确认相同快照及空问集合。上传中、失败或外题图片均拒绝，学生明确移除后重新校验。提交和关轮同事务完成。`answer_feedback` 仍按 `(submission_id,run_ref)` 去重，反馈失败只重做反馈。
+全空拒绝。部分留空须确认同一快照及空缺位置。漏答和已答内容错误分别记录。上传中、失败或外题图片均拒绝，学生明确移除后重新校验。提交、收据、关轮及进度同事务完成。未登记反馈执行时回执的 `feedback_runtime_ref` 为 `null`。`answer_feedback` 仍按 `(submission_id,run_ref)` 去重，程序核对的客观结论按原提交和问键固定。反馈失败只重做反馈，迟到结果须匹配原检测、原轮和用题，不能更改当前进度或再发提交事件。
 
-[评价输入](../../../../../../src/m1/server/migrations/versions/0038_evaluation_input.py)按空间和触发事件唯一，输入内固定提交、小问、文字片段或附件引用。照片证据逐项校验，原件加载失败先恢复读取。无法辨认与明确未满足分别判定。沿用[评价顺序](../../../../../../src/m1/server/src/deermind/spaces/evaluation/sequence.py#L16)，无资格也要结束该项处理，不新增掌握证据。晚到评价只补原题结果。
+[评价输入](../../../../../../src/m1/server/migrations/versions/0038_evaluation_input.py)按空间和触发事件唯一，输入内固定提交、小问、作答项原值及相关附件引用。选择和判断从该项原值回读，不从摘要解析选项或布尔值。照片证据按提交时的问及范围校验，原件加载失败先恢复读取。无法辨认与明确未满足分别判定。沿用[评价顺序](../../../../../../src/m1/server/src/deermind/spaces/evaluation/sequence.py#L16)，无资格也要结束该项处理，不新增掌握证据。晚到评价只补原题结果。
 
 ## 7. 题单、轮次和检测页面
 
@@ -166,7 +166,7 @@
 | `detection_plans` | 受理时以 `plan_id` 作为 `preparation_id`，保留 `activity_id` 指来源活动。增加 `source_input_ref uuid UNIQUE` 指首次准备输入。按 `(scope_id,activity_id,created_at)` 查原准备 |
 | `space_runtime` | 新增 `preparation_ref uuid?` 指当前有效准备的 `inputs.input_id`。输入载荷固定 `preparation_id`、正整数修订、原准备引用、来源修订及选择范围。每次改范围登记新输入并推进修订，锁内核对前一引用 |
 | `plan_revisions` | 保留 `(plan_id,revision)` 主键。增加 `source_revision bigint, requested_scope jsonb, selection_basis jsonb`，记录来源活动修订、学生原话、明确限定、目标交集和取舍依据 |
-| `plan_revisions.items` | 有序数组，`item_id text` 在本版内唯一。每项固定一项 Task 版本、一个已启用方面及供题结果。迁移保留本次所选类型以便重试复用，不拆分掌握概率。按任务与方面去重，保持复测沿用原方面。缺口写 `gaps`，不进入题量 |
+| `plan_revisions.items` | 有序数组，`item_id text` 在本版内唯一。每项固定一项 Task 版本、一个已启用方面及最终选中的整题引用。按本版顺序从供题批次选择，保存选中题及其核验引用，备选只在准备记录中回读。迁移保留本次所选类型以便重试复用，不拆分掌握概率。按任务与方面去重，保持复测沿用原方面。缺口写 `gaps`，不进入题量 |
 | `plan_progress` | 增加 `detection_id uuid? UNIQUE, progress_revision bigint, system_unmeasured_items jsonb DEFAULT []`。保留 `(plan_id,plan_revision)` 主键和 `cancelled_items`。外键引用检测活动，应用校验同空间和类型 |
 | `detection_rounds` | `activity_id` 等于进度中的检测编号。沿用 `UNIQUE(plan_id,plan_revision,item_id)` 和 `UNIQUE(task_use_ref)`。按 `activity_id` 索引。题卡到轮次外键仍延迟到提交时检查 |
 | `round_revisions` | `state` 收窄为 `open / closed`。仅提交关闭时 `submission_ref` 非空。按 `round_id` 为 `state='closed'` 建唯一部分索引，禁止两次关闭。关闭后禁止追加修订 |
@@ -226,9 +226,9 @@
 | 来源 | 唯一位置和变更范围 |
 | --- | --- |
 | 教材、KC、Task | 教材按内容版、节点及可独立查找的设问、推导等定位。KC 和 Task 各按模型版及对象一条，返回时补读完整定义。提炼改版后核对知识出处、任务类型、能力要求与正式启用方面。未发布候选仅在有权的执行范围内比较 |
-| 题库 | 按题版、小问键、用途和解法键区分，答案与题面隔离。公共题干、必要前问和图意变化同时更新受影响的所有问。当前答案与解法均只索引文本 |
+| 题库 | 按题版、小问键、用途和解法键区分，答案与题面隔离。题面、作答项配置或图意变化按题版更新检索片段。当前答案与解法均只索引文本 |
 | 空间记忆 | 每条有效记忆及适用情形一条，修订替换，办结或撤销即移除。活动上下文按引用读取 |
-| 交互与题卡 | 按活动和来源输入或触发事件合并本次师生对话。无关联则保留单条。跨活动不合并。按实际用题与小问建题面记录，原答按提交和小问另存引用，迟到反馈保留自己的时间 |
+| 交互与题卡 | 按活动和来源输入或触发事件合并本次师生对话。无关联则保留单条。跨活动不合并。按实际出示的整卡记录接触，保留小问定位。原答按提交和小问另存引用，迟到反馈保留自己的时间 |
 
 课内来源的 `version_key` 包含完整版本身份，不能只用版号。`part_key` 含用途，避免题面与答案互相覆盖。当前题版、权限及检测期间的材料限制在查找和采用时均校验。查全帮助、接触、目标集合或证据时直接走业务关系，不能按排名截断。
 
@@ -263,6 +263,8 @@
 
 ## 10. 数据验收
 
+阶段七按[四专项结项表](../../Delivery_Plan.md#m1-closeout)从学生提交及评价事实核对读模型和检索采纳。阶段八在整册恢复后复查附件引用、重复投递、跨空间隔离与掌握变更，保留恢复前后同一事实的对照。
+
 | 反例 | 核对方法与通过条件 |
 | --- | --- |
 | 同一学生在两个空间同时发起交互，其中一处正在准备题单 | 同一时刻只受理一次推进。拒绝方不获另一空间内容。准备结束后可重新发起。原请求重查不另执行 |
@@ -281,3 +283,6 @@
 | v0.3 | 2026-12-16 | 改为可靠交接后异步写入检索行，分开记忆提交、文本构建和向量领取。 |
 | v0.4 | 2026-12-20 | 迁移基线移至 0059，分清已有课程检索、基准引用和待接入的个人检索、供题与出示事实，校正重建边界。 |
 | v0.5 | 2026-12-20 | 归入 engineering/implementation/student_interaction，补充职责与相关分册，更新引用。 |
+| v0.6 | 2026-12-22 | 同步交互和检索依据，明确联验与整册复验所需的事实证据。 |
+| v0.7 | 2026-12-26 | 派生关系只引用原题版，保留整题出示快照、问内各项原答、按问照片和留空确认。 |
+| v0.8 | 2026-12-26 | 补充练习余量、检测备选、按项照片范围和迟到反馈的归属。 |

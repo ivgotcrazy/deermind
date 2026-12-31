@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind · 管理端教材原件 · 阶段 4 第二批 v0.1</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../admin-visual/sample.css">
+<link rel="stylesheet" href="../admin-entry/entry.css">
+<link rel="stylesheet" href="../admin-entry/forms.css">
+<link rel="stylesheet" href="original.css">
+<link rel="stylesheet" href="reader.css">
+<link rel="stylesheet" href="import.css">
+</head>
+<body>
+<header id="review">
+ <strong>交互评审　A11–A15</strong>
+ <select id="scene" aria-label="评审场景"></select>
+ <select id="device" aria-label="预览尺寸">
+  <option value="fit">跟随窗口</option><option value="1366">电脑 1366 × 768</option>
+  <option value="1024">横屏 1024 × 768</option><option value="768">竖屏 768 × 1024</option>
+ </select>
+ <button id="restart">重置场景</button><button id="guide">走查提示</button>
+ <button id="pure">纯预览</button><span>本地演示 · 不写入系统</span>
+</header>
+<div id="frame">
+ <main id="board" class="sample board">
+
+  <div id="base"></div>
+  <div id="overlay"></div>
+  <div id="formLayer"></div>
+  <div id="importLayer"></div>
+  <div id="notice" role="status" hidden></div>
+ </main>
+</div>
+<link rel="stylesheet" href="../admin-desk.css">
+<script src="../admin-desk.js"></script>
+<script src="../admin-visual/icons.js"></script>
+<script src="../admin-visual/sample.js"></script>
+<script src="../admin-entry/forms.js"></script>
+<script src="reader.js"></script>
+<script src="import.js"></script>
+<script src="original.js"></script>
+</body>
+</html>

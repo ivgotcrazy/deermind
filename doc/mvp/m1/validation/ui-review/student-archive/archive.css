@@ -1,0 +1,60 @@
+/* 以已通过的首页和教材页签为视觉基线。*/
+.frame .destination.shelf{max-width:1120px;width:calc(100% - 48px);margin:20px auto 32px;gap:16px;grid-template-columns:minmax(0,1fr)}
+.archive-top,.arc-tabs,.lesson-choice{display:flex;gap:12px;align-items:center}
+.frame .archive-top h2{margin:0 12px 0 0;font-size:24px;line-height:34px;white-space:nowrap}
+.frame .arc-tabs{gap:4px;position:relative;background:white;padding:4px;border-radius:14px;border:1px solid var(--line)}
+.frame .archive-tab{border-radius:10px;min-height:44px;min-width:88px;white-space:nowrap;padding:0 18px}
+.frame .archive-tab[aria-pressed=true]{color:#244fc6;background:#eaf1ff;font-weight:700}
+.frame .archive-top .link{margin-left:auto}
+.frame .shelf h3{font-size:18px;line-height:27px}
+.frame .shelf .panel{min-width:0}
+.frame .awards{padding:8px 28px}
+.frame .award-error,.frame .award-info{text-align:center;padding:36px 16px}
+.frame .award-info{display:grid;justify-items:center;gap:10px;padding-block:4px}
+.frame .award-info .badge-img svg+svg{left:34px;top:25px}
+.frame .award-info p{margin:0}
+.frame .prize:hover,.frame .archive-tab:hover{background:#f2f6ff}
+.frame .shelf .prize{gap:5px;min-width:0;border-radius:12px}
+.frame .shelf .prize b{font-size:18px}
+.frame .prize small{font-size:14px;line-height:21px}
+.frame .lesson-choice{padding:4px 0 14px 54px}
+.frame .conversation .speech .question{margin-top:10px}
+.frame .conversation .speech .prose{overflow-wrap:anywhere}
+.frame .conversation .line h3{min-width:0;overflow-wrap:anywhere}
+.frame .conversation .line>.link{flex:none}
+.frame .conversation>.line{flex-shrink:0}
+@container sample (width < 1100px){
+ .frame .destination.shelf{width:calc(100% - 40px);margin-top:16px;gap:14px}
+ .frame .archive-top h2{margin-right:4px}
+ .frame .archive-tab{padding-inline:12px}
+}
+@container sample (width < 960px){
+ .frame .destination.shelf{width:calc(100% - 32px)}
+ .frame .archive-tab{padding-inline:6px}
+ .frame .archive-top{gap:8px}
+ .frame .arc-tabs{gap:0}
+ .frame .awards{padding:0 20px}
+ .frame .reward-grid section{row-gap:2px}
+}
+@media(max-width:990px){#bench b{display:none}#bench select:first-of-type{width:174px}}
+
+
+.frame .arc-win{display:flex;align-items:center;gap:10px;white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){
+ .frame .arc-win svg{animation:light-badge .48s ease-out both}
+ @keyframes light-badge{from{transform:scale(.7);opacity:.2}to{transform:scale(1);opacity:1}}
+}
+.frame .guide h3,.frame .also b{overflow-wrap:anywhere}
+.frame .home-scroll .archive-top .arc-tabs button:focus-visible{outline-offset:0}
+
+.frame .nb{height:100%;padding-bottom:16px;margin-bottom:0}
+.frame .nb .qlist .subnav{padding-inline:4px}
+.frame .nb .qlist .subnav button{font-size:15px;white-space:nowrap;min-width:44px}
+.frame .nb .pick{text-align:left;border:1px solid var(--line)}
+.frame .nb .pick[aria-pressed=true]{border-color:#83a4f0}
+.frame .nb .pick .desc{font-size:16px}
+.frame .nb .qbody h3{margin:0 0 16px}
+.frame .nb .noresult{display:grid;place-content:center;text-align:center;margin-block:24px;color:var(--sub)}
+.frame .nb .dm-pager>span{width:100%}
+@container sample (max-width:850px){.frame .nb{width:calc(100% - 32px)}}
+

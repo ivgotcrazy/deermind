@@ -20,10 +20,12 @@ from deermind.abstractions.events import (
     ProducerAccess,
     Ref,
 )
+from deermind.abstractions.retrieval import Encoder
 from deermind.abstractions.task_supply import (
     COMPLETED,
     REQUESTED,
     DomainTaskSupplyCompleted,
+    NotebookTarget,
     SuppliedTask,
     TaskSupplyRequested,
     UnfilledSupply,
@@ -34,18 +36,30 @@ from deermind.foundation.system.events.store import EventStore, lock_scope_seque
 from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain import analysis_facts, supply_facts
 from deermind.spaces.domain.bank_queries import require_course_member, select_bank_units
-from deermind.spaces.domain.course_supply import read_snapshot, seen_questions
+from deermind.spaces.domain.course_supply import (
+    NotebookAuthorization,
+    authorized_original,
+    available_snapshot,
+    notebook_question,
+    read_snapshot,
+    redo_question,
+    repeat_question,
+    seen_questions,
+)
 from deermind.spaces.domain.instances import chapter_methods, require_definition
 from deermind.spaces.domain.public import (
     InstanceRef,
     InstanceView,
+    PresentedQuestion,
     SolutionDefinition,
     SolutionRef,
     TaskDefinition,
     TaskInstance,
     TaskRef,
 )
-from deermind.spaces.domain.supply_generation import Basis, GenerateSupply
+from deermind.spaces.domain.question_matching.public import duplicate_keys
+from deermind.spaces.domain.runtime_anchors import approved_anchors, roles
+from deermind.spaces.domain.supply_generation import BANK_WINDOW, Basis, GenerateSupply
 from deermind.spaces.domain.supply_selection import select_instances
 
 SCOPE = "learning_space"
@@ -76,7 +90,7 @@ def _artifact(
         domain_id=requested.domain_id,
         kind=kind,
         input_ref=requested.supply_input_ref,
-        definition_refs=[requested.task_ref, *requested.allowed_method_refs],
+        definition_refs=[requested.target, *requested.allowed_method_refs],
         payload=payload,
         rule_ref=Ref(owner="domain", type="rule", id="existing_task_supply", version=1),
         model_call_ref=None,
@@ -167,12 +181,18 @@ class TaskSupply:
         sources: CourseBankSources[AsyncConnection] | None = None,
         read_claim_rule: Callable[[AsyncConnection, Ref, TaskRef], Awaitable[dict[str, JsonValue]]]
         | None = None,
+        encoder: Encoder | None = None,
+        allow_generation: bool = True,
+        authorize_notebook: NotebookAuthorization | None = None,
     ) -> None:
         self.events = events
         self.reader = reader
         self.generation = generation
         self.sources = sources
         self.read_claim_rule = read_claim_rule
+        self.encoder = encoder
+        self.allow_generation = allow_generation
+        self.authorize_notebook = authorize_notebook
 
     @staticmethod
     async def read_batch(
@@ -200,20 +220,70 @@ class TaskSupply:
         )
 
     @staticmethod
-    async def read_supplied_question(
+    async def read_detection_candidates(
         db: AsyncConnection, scope: UUID, trigger: UUID
-    ) -> tuple[TaskInstance, SuppliedTask, UUID] | None:
-        """沿本次供题批次读取已选的固定题目版本。"""
+    ) -> list[tuple[PresentedQuestion, SuppliedTask, UUID]]:
+        """在原触发批次内重查供选资格，首选失效仍可使用同批备选。"""
+        batch = await TaskSupply.read_batch(db, scope, trigger)
+        if batch is None or not batch.items:
+            return []
+        first = batch.items[0]
+        result: list[tuple[PresentedQuestion, SuppliedTask, UUID]] = []
+        for candidate in (first, *first.alternative_refs):
+            body = await TaskSupply.read_for_delivery(db, candidate.task_instance_ref)
+            if body:
+                item = SuppliedTask.model_validate(
+                    candidate.model_dump(exclude={"alternative_refs"})
+                )
+                result.append((body, item, batch.completed_event_id))
+        return result
+
+    async def read_supplied_question(
+        self, db: AsyncConnection, scope: UUID, trigger: UUID
+    ) -> tuple[PresentedQuestion, SuppliedTask, UUID, bool] | None:
+        """沿本次供题批次读取固定题版，并从供题输入确认是否为指定错题练习。"""
         batch = await TaskSupply.read_batch(db, scope, trigger)
         if batch is None or not batch.items:
             # 无批次或批次未交付题目。
             return None
         item = batch.items[0]
-        body = await TaskSupply.read_fixed_question(db, item.task_instance_ref)
-        return (body, item, batch.completed_event_id) if body else None
+        request = await db.scalar(
+            text("""
+            SELECT jsonb_build_object('course_id',payload->'course_id',
+                                      'notebook',payload->'notebook')
+            FROM domain.artifact WHERE artifact_id=:id
+                AND kind='input' AND payload ? 'notebook'
+        """),
+            {"id": batch.input_artifact_id},
+        )
+        notebook = False
+        if request and request.get("notebook"):
+            notebook = True
+            target = NotebookTarget.model_validate_json(canonical_json(request["notebook"]))
+            course = UUID(request["course_id"])
+            current = await authorized_original(db, scope, course, target, self.authorize_notebook)
+            if not current:
+                return None
+            if target.action == "redo":
+                fixed = item.task_instance_ref
+                expected = (str(target.item_id), target.version)
+                if not current.ready or (fixed.id, fixed.version) != expected:
+                    return None
+                body = await read_snapshot(db, fixed)
+                if not body or body != notebook_question(current.ready):
+                    return None
+                return body, item, batch.completed_event_id, True
+        body = await TaskSupply.read_for_delivery(db, item.task_instance_ref)
+        return (body, item, batch.completed_event_id, notebook) if body else None
 
     @staticmethod
-    async def read_fixed_question(db: AsyncConnection, fixed: Ref) -> TaskInstance | None:
+    async def read_for_delivery(db: AsyncConnection, fixed: Ref) -> PresentedQuestion | None:
+        if fixed.owner == "domain" and fixed.type in {"bank_item", "generated_item"}:
+            return await available_snapshot(db, fixed)
+        return await TaskSupply.read_fixed_question(db, fixed)
+
+    @staticmethod
+    async def read_fixed_question(db: AsyncConnection, fixed: Ref) -> PresentedQuestion | None:
         """核对题目实例引用的所有者、种类及版本后回读。"""
         if (
             fixed.owner == "domain"
@@ -269,16 +339,24 @@ class TaskSupply:
         requested = TaskSupplyRequested.model_validate_json(
             canonical_json({"records": [], **items[0]["content"]})
         )
-        assert requested.task_ref.version is not None
-        task = TaskRef(
-            kind="task", object_id=UUID(requested.task_ref.id), version=requested.task_ref.version
+        task = (
+            TaskRef(
+                kind="task",
+                object_id=UUID(requested.task_ref.id),
+                version=requested.task_ref.version,
+            )
+            if requested.task_ref and requested.task_ref.version
+            else None
         )
+        if requested.task_ref and not task:
+            raise ValueError("供题必须锁定任务版本")
         methods = [
             SolutionRef(kind="solution", object_id=UUID(method.id), version=method.version)
             for method in requested.allowed_method_refs
             if method.version is not None  # 未锁定版本的方法不纳入核对
         ]
-        await chapter_methods(db, requested.domain_id, task, methods)
+        if task:
+            await chapter_methods(db, requested.domain_id, task, methods)
         if await self._exists(db, trigger, scope):
             # 核对期间并发已落库，再次幂等返回。
             return answer
@@ -302,78 +380,180 @@ class TaskSupply:
                 ],
             )
         when, event_id = datetime.now(UTC), uuid4()
-        if requested.course_id:
+        anchor_refs: dict[str, JsonValue] = {}
+        anchor_missing = False
+        similar_source = None
+        source_diagrams: list[str] = []
+        claim_rule: dict[str, JsonValue] = {}
+        course_id = requested.course_id
+        if course_id:
             if self.sources is None:
                 raise RuntimeError("课程供题未接入课程版本查询。")
-            await require_course_member(db, self.sources, requested.course_id, task)
-            supplied, records = [], []
-            seen = await seen_questions(db, requested.exposed_instances or [])
-            unfilled = UnfilledSupply(
-                count=requested.count,
-                condition=requested.assessment_constraints,
-                reason="exposure_unknown"
-                if requested.exposed_instances is None
-                else "requires_semantic_check",
-                retryable=requested.exposed_instances is not None,
+            if task:
+                await require_course_member(db, self.sources, course_id, task)
+            elif await self.sources.domain(db, course_id, lock=False) != requested.domain_id:
+                raise ValueError("课程与所属领域不符")
+            supplied: list[SuppliedTask] = []
+            records: list[FactRecord] = []
+            history = await seen_questions(
+                db,
+                requested.exposed_instances or [],
+                course=course_id,
+                require_complete=bool(requested.claim_aspects),
+            )
+            if history is None:
+                requested = requested.model_copy(update={"exposed_instances": None})
+            seen = history or []
+            if requested.notebook:
+                target = requested.notebook
+                original = await authorized_original(
+                    db, scope, course_id, target, self.authorize_notebook
+                )
+                if not original:
+                    anchor_missing = True
+                elif target.action == "redo":
+                    if original.ready:
+                        repeated = redo_question(
+                            requested, trigger, _ref("supply_input", input_id), original.ready, when
+                        )
+                        supplied.append(repeated[0])
+                        records.append(
+                            _record(analysis_facts.ARTIFACT, repeated[1].artifact_id, repeated[1])
+                        )
+                    else:
+                        anchor_missing = True
+                else:
+                    similar_source = original.content.card()
+                    source_diagrams = [
+                        f"{p.unit_key or '公共'} / {p.usage}：{p.description}"
+                        for p in original.content.pictures
+                    ]
+                    seen.extend(sorted(duplicate_keys(similar_source)))
+            elif requested.repeat_ref:
+                repeated = await repeat_question(
+                    db, requested, trigger, _ref("supply_input", input_id), when
+                )
+                if repeated:
+                    supplied.append(repeated[0])
+                    records.append(
+                        _record(analysis_facts.ARTIFACT, repeated[1].artifact_id, repeated[1])
+                    )
+                else:
+                    anchor_missing = True
+            elif requested.claim_aspects:
+                if not task or len(requested.claim_aspects) != 1 or self.read_claim_rule is None:
+                    raise ValueError("正式供题须固定一个 Task 和一个 Claim 方面。")
+                claim_rule = await self.read_claim_rule(db, requested.claim_aspects[0], task)
+                cards, anchor_refs = await approved_anchors(
+                    db, requested, task, trigger, _ref("supply_input", input_id), when, seen
+                )
+                anchor_missing = bool(roles(requested.claim_aspects[0].path)) and not anchor_refs
+                for supplied_card, artifact in cards:
+                    supplied.append(supplied_card)
+                    records.append(_record(analysis_facts.ARTIFACT, artifact.artifact_id, artifact))
+            missing = requested.count - len(supplied)
+            unfilled = (
+                UnfilledSupply(
+                    count=missing,
+                    condition=requested.assessment_constraints,
+                    reason="exposure_unknown"
+                    if requested.exposed_instances is None
+                    else "no_eligible_instance"
+                    if anchor_missing
+                    else "requires_semantic_check",
+                    retryable=requested.exposed_instances is not None and not anchor_missing,
+                )
+                if missing
+                else None
             )
         else:
+            assert task
             supplied, records, unfilled, seen = await _method_stock(
                 db, requested, task, trigger, when
             )
         saved_input = requested.model_dump(mode="json", exclude={"records"})
         basis = None
         generation = self.generation
-        if (
-            generation
-            and generation.config
-            and unfilled
-            and requested.exposed_instances is not None
-        ):
-            # 库存不足且可生成：构造生成依据供后续执行补齐。
+        if unfilled and not anchor_missing and requested.exposed_instances is not None:
+            # 按实际授权范围先查询，生成开关不影响题库检索。
             domain = requested.domain_id
-            definition = TaskDefinition.model_validate(await require_definition(db, domain, task))
+            definition = (
+                TaskDefinition.model_validate_json(
+                    canonical_json(await require_definition(db, domain, task))
+                )
+                if task
+                else None
+            )
             solutions = [
                 SolutionDefinition.model_validate(await require_definition(db, domain, method))
                 for method in methods
             ]
             bank_units = []
+            ready = True
             if requested.course_id and not any(
                 a.path == "understanding" for a in requested.claim_aspects
             ):
-                bank_units = await select_bank_units(
+                bank_units, ranked = await select_bank_units(
                     db,
                     requested.course_id,
+                    encoder=self.encoder,
                     can_assess=bool(requested.claim_aspects) or requested.purpose == "assessment",
-                    excluded_ids={UUID(ref.id) for ref in requested.exposed_instances},
+                    excluded_ids={UUID(ref.id) for ref in requested.exposed_instances}
+                    | {UUID(r.task_instance_ref.id) for r in supplied},
                     query=" ".join(
                         [
-                            definition.name,
-                            *(r.text for r in definition.requirements),
+                            definition.name if definition else "",
+                            *(
+                                r.text
+                                for r in (definition.capability_requirements if definition else [])
+                            ),
                             requested.assessment_constraints or "",
+                            *(
+                                [similar_source.stem, *(q.prompt for q in similar_source.questions)]
+                                if similar_source
+                                else []
+                            ),
                         ]
                     ),
-                    limit=max(8, 2 * requested.count),
+                    question_type=requested.question_type
+                    if requested.purpose != "assessment"
+                    else None,
+                    limit=2 * BANK_WINDOW,
                 )
-            claim_rule: dict[str, JsonValue] = {}
-            if requested.course_id and requested.claim_aspects:
-                if len(requested.claim_aspects) != 1 or self.read_claim_rule is None:
-                    raise ValueError("正式供题须固定一个 Task 和一个 Claim 方面。")
-                claim_rule = await self.read_claim_rule(db, requested.claim_aspects[0], task)
-            basis = Basis(
-                scope_id=scope,
-                trigger_event_id=trigger,
-                requested=requested,
-                task=task,
-                methods=methods,
-                existing=supplied,
-                bank_units=bank_units,
-                claim_rule=claim_rule,
-                remaining=unfilled.count,
-                task_text=definition.model_dump(mode="json"),
-                method_text=[item.model_dump(mode="json") for item in solutions],
-                seen_statements=seen,
-            )
-            saved_input["generation"] = basis.model_dump(mode="json")
+                ready = ranked.status == "complete"
+                saved_input["retrieval"] = {
+                    "execution_id": str(ranked.execution_id),
+                    "status": ranked.status,
+                    "reasons": list(ranked.reasons),
+                    "candidates": [
+                        {"item": str(u.item_id), "version": u.item_version, "unit": u.unit_key}
+                        for u in bank_units
+                    ],
+                }
+            if not ready:
+                unfilled = unfilled.model_copy(
+                    update={"reason": "retrieval_incomplete", "retryable": True}
+                )
+            elif generation and generation.config and (self.allow_generation or bank_units):
+                basis = Basis(
+                    allow_generation=self.allow_generation,
+                    scope_id=scope,
+                    trigger_event_id=trigger,
+                    requested=requested,
+                    task=task,
+                    methods=methods,
+                    existing=supplied,
+                    bank_units=bank_units,
+                    claim_rule=claim_rule,
+                    anchor_refs=anchor_refs,
+                    remaining=unfilled.count,
+                    task_text=definition.model_dump(mode="json") if definition else {},
+                    method_text=[item.model_dump(mode="json") for item in solutions],
+                    seen_statements=seen,
+                    similar_source=similar_source,
+                    source_diagrams=source_diagrams,
+                )
+                saved_input["generation"] = basis.model_dump(mode="json")
         required = _artifact(requested, input_id, "input", saved_input, when)
         records.insert(0, _record(analysis_facts.ARTIFACT, input_id, required))
         result = supply_facts.SupplyBatch(

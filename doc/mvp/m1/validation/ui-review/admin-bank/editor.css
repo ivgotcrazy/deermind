@@ -1,0 +1,85 @@
+/* A50–A52 固定标题、分区与操作栏，正文独立滚动。 */
+.be{display:flex;flex:1;flex-direction:column;min-height:0;background:#fff;color:var(--text);text-align:left}
+.be .beHead,.be .beNav,.be .beLine,.be .beCheck,.be .beFoot,.be .beChoice,.be .beAsk{display:flex;align-items:center;gap:12px;flex:none}
+.be .beHead,.be .beNav,.be .beFoot,.be .beNotice{padding:0 var(--cell)}
+.be .beHead{padding-block:14px 6px}
+.be .beHead h2,.be h3,.be p{margin:0;color:var(--ink)}
+.be .beHead h2{font-size:18px;line-height:28px;font-weight:600}
+.be h3{font-size:16px;line-height:24px;font-weight:600}
+.be .beMeta,.be small,.be #beUse{font-size:13px;line-height:20px;color:var(--sub);font-weight:400}
+.be .beSpace{flex:1}
+.be .beHead .beClose{width:var(--control);height:var(--control);justify-content:center}
+.be button.link,.be button.danger{min-height:var(--control);padding:0 4px}
+.be .beNav{border-bottom:1px solid var(--edge);gap:20px}
+.be .beNav button{height:44px;position:relative;border-radius:0;color:var(--text)}
+.be .beNav button[aria-pressed=true]{color:var(--blue);font-weight:600}
+.be .beNav button[aria-pressed=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--blue)}
+.be .beNav b{margin-left:-12px;color:var(--ink)}
+.be .beScroll,.beSettings,.beOriginal{overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;overflow-anchor:none}
+.be .beScroll{flex:1;padding:var(--cell) max(var(--cell),calc(50% - 356px)) 24px;scroll-padding:16px}
+.be .beScroll>*+*,.be .bePart>*+*,.be .beSettings>*+*{margin-top:14px}
+.be .beField{position:relative}
+.be .beField label,.be .beSettings>label,.be .beAnswer b{display:block;color:var(--ink);font-weight:600}
+.be .beField label,.be .beAnswer b{margin-bottom:6px}
+.be .beRequired,.be .beError,.be #beUse.beRequired{color:#a12c27}
+.be .beError{display:block;flex-basis:100%;margin-top:4px;font-size:13px;line-height:20px}
+.be .field{display:block;flex:1;width:100%;font:inherit;font-weight:400;color:var(--text);background:white;border:1px solid #8492a9;border-radius:6px;padding:0 11px;height:var(--control);min-width:0}
+.be .beSettings select{margin-top:6px}
+.be .field[aria-invalid=true]{border-color:#b5242a}
+.be .field[readonly],.be .field:disabled{background:var(--paper);color:var(--text);border-color:var(--edge)}
+.be textarea.field{height:auto;min-height:var(--control);resize:vertical;padding:6px 11px;line-height:22px}
+.be input::placeholder,.be textarea::placeholder{color:#64728b}
+.be .bePart{border-top:1px solid var(--edge);padding-top:16px}
+.be .bePart:first-child{border:0;padding-top:0}
+.be .beResponse{background:#f5f8fc;border-radius:8px;padding:12px 14px}
+.be .beLine{gap:8px;flex-wrap:wrap}
+.be .beLine>label{font-weight:500}
+.be .beLine>select{flex:0 0 130px;margin-right:4px}
+.be .beLine>.beLabel{min-width:132px}
+.be .beOption{margin-top:10px}
+.be .beOption>label{width:26px;text-align:center}
+.be .beOption .field{min-width:150px}
+.be .beResponse>.link{margin:6px 0 -4px 28px}
+.be .beCheck{gap:8px;cursor:pointer;min-height:var(--control);overflow-wrap:anywhere}
+.be .beCheck input{accent-color:var(--blue);width:16px;height:16px;flex:none;margin:0}
+.be .beChoice{gap:4px 24px;flex-wrap:wrap}
+.be .beSolution{position:relative}
+.be .beSolution .danger{height:24px;min-height:24px;position:absolute;top:-2px;right:0}
+.be .beQuestion{background:var(--paper);white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border-radius:6px}
+.be .beHelper{display:block}
+.be .beNotice,.be .beAsk{background:#fdf6ec;color:#77480e;font-size:13px;line-height:20px;padding-block:10px}
+.be .beAsk{border-radius:6px;padding-inline:14px;justify-content:flex-end;margin-top:10px;grid-column:1/-1}
+.be .beAsk span{margin-right:auto}
+.be .beAsk .beRed{background:#b5242a;color:white;height:var(--control);padding:0 14px}
+.be .bePic{display:grid;grid-template-columns:130px minmax(0,1fr) max-content;gap:12px;align-items:center;overflow-wrap:anywhere}
+.be .bePic p{margin-block:4px}
+.be .beThumb,.be #bePreview{overflow:hidden;display:grid;place-items:center;min-width:0}
+.be .beThumb>*{max-width:130px!important}
+.be .beEmpty{background:var(--paper);color:var(--sub);padding:18px;border-radius:6px;text-align:center}
+.be #beCount{float:right}
+.be .beFoot{padding-block:14px;border-top:1px solid var(--edge)}
+.be .beHint{margin-right:auto}
+.be .beCrop{display:grid;grid-template-columns:minmax(0,1fr) 252px;grid-template-rows:100%;border-top:1px solid var(--edge);min-height:0;flex:1;margin-top:10px}
+.be .bePanel{display:flex;flex-direction:column;min-height:0}
+.be .bePanel>.beLine{padding:6px var(--cell)}
+.be .beSettings{padding:16px;border-left:1px solid var(--edge)}
+.be #bePreview>*{max-width:100%!important}
+.be .beOriginal{background:#e9edf4;padding:8px 12px}
+.be .crop-box button{justify-content:center;padding:0}
+.be .beScroll :focus-visible,.be .beSettings :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tall .be .beCrop{grid-template-columns:minmax(0,1fr) 220px}
+.tablet .be .beHead,.tablet .be .beFoot{padding-block:10px}
+.tablet .be .beNav{gap:16px}
+.tablet .be .beScroll{padding:16px}
+.tablet .be .bePic{grid-template-columns:116px minmax(0,1fr) max-content}
+.be .bankClip{width:100%;display:block;position:relative;overflow:hidden}
+.be .bankClip img{position:absolute;max-width:none;height:auto}
+.be .beSettings .bankClip{width:auto;max-width:100%!important;max-height:174px}
+.be #bePreview{display:flex;justify-content:center}
+.be #bePreview .bankClip{width:100%;max-height:none}
+.be .beFoot .beRed{background:#b5242a;color:white;padding:0 14px;height:var(--control)}
+.be .beFoot .beRed:hover{background:#921a23;color:white}
+.be .beCrop .crop-box button{justify-content:center}
+.be .beCrop .crop-box button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.be .beQuestion+.beAnswer{margin-top:12px}
+.be .beQuestion .unitFraction{margin-inline:2px}

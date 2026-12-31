@@ -36,7 +36,7 @@ def reply(output: Row, finish: str = "tool_calls") -> httpx2.Response:
             id="test",
             object="chat.completion",
             created=1,
-            model="deepseek-v4-pro",
+            model="deepseek-flash",
             choices=[dict(index=0, message=message, finish_reason=finish)],
             usage=dict(prompt_tokens=20, completion_tokens=10, total_tokens=30),
         ),
@@ -59,7 +59,7 @@ class ExploreTests(unittest.TestCase):
             id="intent",
             version=1,
             question="能否给出依据？",
-            model=dict(provider="deepseek", name="deepseek-v4-pro", thinking="high"),
+            model=dict(provider="deepseek", name="deepseek-flash", thinking="disabled"),
             limits=dict(max_requests=6, max_output_tokens=4096),
             references=[dict(input="nodes[].id", output="results[].refs[]")],
         )
@@ -100,7 +100,8 @@ class ExploreTests(unittest.TestCase):
         with patch("quality.prompt_lab.transport.model_credential", side_effect=AssertionError):
             self.assertEqual(self.preview("--case", "a"), 0)
         first = records("plan")[0]["attempts"][0]["request"]
-        self.assertEqual(first["reasoning_effort"], "high")
+        self.assertEqual(first["thinking"], {"type": "disabled"})
+        self.assertNotIn("reasoning_effort", first)
         self.assertEqual(first["max_tokens"], 4096)
         self.assertEqual(json.loads(first["messages"][-1]["content"]), dict(nodes=[dict(id="a")]))
         self.folder = self.root / "another"
@@ -128,6 +129,7 @@ class ExploreTests(unittest.TestCase):
         for field, value in [
             ("references", [dict(input="nodes[].id", output="wrong")]),
             ("model", dict(provider="deepseek", name="other", thinking="high")),
+            ("model", dict(provider="deepseek", name="deepseek-v4-pro", thinking="high")),
         ]:
             write(self.folder / "experiment.json", {**self.config, field: value})
             with self.assertRaises(ValueError):
@@ -239,9 +241,11 @@ class ExploreTests(unittest.TestCase):
     def test_x6_diff_and_isolated_reviews(self) -> None:
         self.preview("--case", "a")
         self.run_plan(reply(self.valid))
-        self.config["model"] = dict(provider="deepseek", name="deepseek-flash", thinking="disabled")
+        self.config["model"] = dict(
+            provider="deepseek", name="deepseek-v4-flash", thinking="disabled"
+        )
         self.configure()
-        with patch.dict(os.environ, M1_DEEPSEEK_MODEL="deepseek-flash"):
+        with patch.dict(os.environ, M1_DEEPSEEK_MODEL="deepseek-v4-flash"):
             self.preview("--case", "a", name="flash")
             with (
                 patch.dict(os.environ, M1_DEEPSEEK_MODEL="changed"),
@@ -256,7 +260,7 @@ class ExploreTests(unittest.TestCase):
         self.config["references"] = []
         write(self.folder / "experiment.json", self.config)
         write(self.folder / "cases/a.json", dict(nodes=[dict(id="z")]))
-        with patch.dict(os.environ, M1_DEEPSEEK_MODEL="deepseek-flash"):
+        with patch.dict(os.environ, M1_DEEPSEEK_MODEL="deepseek-v4-flash"):
             self.preview(name="combined")
         for candidate in ("other", "combined"):
             path = report.report(["result", candidate], None)

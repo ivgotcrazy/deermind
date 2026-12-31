@@ -8,6 +8,7 @@ from deermind.abstractions.events import FactModel
 from deermind.spaces.interaction.blueprints import effective_binding
 from deermind.spaces.interaction.public import (
     BlueprintNode,
+    LessonProgress,
     NodeId,
     ResolvedActivityConfig,
     Transition,
@@ -29,6 +30,7 @@ class RuleCheck(FactModel):
 
 # 模型只提出蓝图动作、条件与规则判断；程序逐项复核后才可推进节点。
 class TeachingProposal(FactModel):
+    lesson: LessonProgress | None = None
     action: Literal["reply", "clarify"]
     conditions: list[ConditionCheck]
     rules: list[RuleCheck]

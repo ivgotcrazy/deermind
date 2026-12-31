@@ -18,6 +18,9 @@ const props = defineProps<{ session: DomainSession }>();
 const spaces = ref<Schema['SpaceRow'][]>();
 const search = ref('');
 const appliedSearch = ref('');
+const page = ref(1);
+const reading = ref(false);
+const loadingDetail = ref(false);
 const selected = ref<Schema['SpaceRow']>();
 const adoption = ref<Schema['AdoptionView']>();
 const goal = ref<Schema['SpaceGoalView']>();
@@ -43,6 +46,7 @@ type Chosen =
     }
   | { event_id: string };
 const drawer = ref<InstanceType<typeof EvidenceDrawer>>();
+const eventPanel = ref<InstanceType<typeof SpaceEvents>>();
 const traceTitle = ref('');
 function aspectGroups(item: Schema['ItemDecision']) {
   const groups: { ref?: Schema['SolutionRef']; aspects: Schema['AspectDecision'][] }[] =
@@ -111,6 +115,7 @@ function state(entry: { readiness: string; attainment?: string | null }) {
 let listRequest = 0;
 async function list() {
   const ticket = ++listRequest;
+  reading.value = true;
   error.value = '';
   try {
     const keyword = search.value.trim();
@@ -129,6 +134,8 @@ async function list() {
     spaces.value = found;
   } catch (caught) {
     if (ticket === listRequest) error.value = (caught as Error).message;
+  } finally {
+    if (ticket === listRequest) reading.value = false;
   }
 }
 function searchList() {
@@ -136,6 +143,7 @@ function searchList() {
   void list();
 }
 function leave() {
+  detailRequest++;
   selected.value = undefined;
   goal.value = undefined;
   adoption.value = undefined;
@@ -173,7 +181,7 @@ async function restore() {
       spaces.value?.find((x) => x.space_id === space) ??
       (await get('/api/m1/learning-spaces', { session: props.session, query: { space_id: space } }))
         .items[0];
-    if (!row) {
+    if (!row || row.space_id !== space) {
       error.value = '找不到此学习空间。';
       selected.value = undefined;
       return;
@@ -200,28 +208,13 @@ onBeforeUnmount(() => window.removeEventListener('popstate', restore));
 // 方法名称按空间采用快照的引用读取。切换空间后，晚到的名称不能写入新空间。
 async function enter(space: Schema['SpaceRow'], push = true) {
   selected.value = space;
+  domainId.value = undefined;
   byKnowledge.value = false;
   adoption.value = undefined;
   goal.value = undefined;
   methodLabels.value = {};
   if (push) rememberSpace({ space: space.space_id, tab: 'textbook' }, true);
   await show('textbook', false);
-  if (adoption.value && selected.value?.space_id === space.space_id) {
-    const fixed = adoption.value as Schema['AdoptionView'];
-    const data = await get('/api/m1/learning-spaces/{space_id}/goal', {
-      session: props.session,
-      params: { space_id: space.space_id },
-    });
-    const labels = await methodNames(
-      props.session,
-      data.domain_id,
-      fixed.snapshot.items.flatMap((i) => (i.methods ?? []).map((m) => m.method_ref)),
-    );
-    if (selected.value?.space_id === space.space_id) {
-      domainId.value = data.domain_id;
-      methodLabels.value = labels;
-    }
-  }
 }
 async function show(selection: typeof tab.value, push = true) {
   const request = ++detailRequest;
@@ -240,12 +233,27 @@ async function show(selection: typeof tab.value, push = true) {
       true,
     );
   tab.value = selection;
+  loadingDetail.value = selection !== 'events';
   error.value = '';
   try {
     const options = { session: props.session, params: { space_id } };
     if (selection === 'textbook') {
       const data = await get('/api/m1/learning-spaces/{space_id}', options);
-      if (request === detailRequest && selected.value?.space_id === space_id) adoption.value = data;
+      if (request !== detailRequest || selected.value?.space_id !== space_id) return;
+      adoption.value = data;
+      const methods = data.snapshot.items.flatMap((i) =>
+        (i.methods ?? []).map((m) => m.method_ref),
+      );
+      if (methods.length) {
+        const view = await get('/api/m1/learning-spaces/{space_id}/goal', options);
+        if (view.target_basis_ref.id !== data.target_basis_ref.id)
+          throw new Error('目标版本已变化，请重新进入空间。');
+        const labels = await methodNames(props.session, view.domain_id, methods);
+        if (request === detailRequest && selected.value?.space_id === space_id) {
+          methodLabels.value = labels;
+          domainId.value = view.domain_id;
+        }
+      }
     }
     if (selection === 'goal') {
       const fixed = adoption.value ?? (await get('/api/m1/learning-spaces/{space_id}', options));
@@ -255,7 +263,8 @@ async function show(selection: typeof tab.value, push = true) {
         (data.extraction_id !== undefined &&
           data.extraction_id !== (fixed.snapshot.extraction_id ?? null)) ||
         (data.current &&
-          (data.current.scope_id !== space_id ||
+          (!data.current.current_state_applied ||
+            data.current.scope_id !== space_id ||
             data.current.target_basis_ref !== fixed.target_basis_ref.id))
       )
         throw new Error('目标版本已变化，请重新进入空间。');
@@ -276,31 +285,50 @@ async function show(selection: typeof tab.value, push = true) {
   } catch (caught) {
     if (request === detailRequest && selected.value?.space_id === space_id)
       error.value = (caught as Error).message;
+  } finally {
+    if (request === detailRequest) loadingDetail.value = false;
   }
 }
 </script>
 
 <template>
   <section aria-label="学习空间" class="space-workspace">
-    <p v-if="error" role="alert">{{ error }}</p>
-    <template v-if="!selected">
+    <p v-if="error" role="alert">
+      {{ error }}
+      <ElButton link type="primary" @click="selected ? show(tab, false) : list()"
+        >重新读取</ElButton
+      >
+    </p>
+    <p v-if="selected ? loadingDetail : reading" role="status">
+      {{ selected ? '正在读取空间详情…' : '正在读取学习空间…' }}
+    </p>
+    <section v-if="!selected" class="catalog-paper space-list">
       <form class="admin-list-toolbar" @submit.prevent="searchList">
         <label for="student-search">查找空间</label>
         <ElInput
           id="student-search"
           v-model="search"
-          placeholder="学生姓名、账号、空间名称、教材或目标"
+          placeholder="学生姓名、账号、空间编号、教材或目标"
           clearable
         />
-        <ElButton type="primary" native-type="submit">搜索</ElButton>
+        <ElButton type="primary" native-type="submit" :loading="reading">搜索</ElButton>
+        <ElButton
+          :disabled="reading"
+          @click="
+            search = '';
+            searchList();
+          "
+          >重置</ElButton
+        >
       </form>
       <ElEmpty
-        v-if="spaces && !spaces.length"
+        v-if="spaces && !spaces.length && !error && !reading"
         description="没有符合条件的学习空间。"
         :image-size="72"
       />
       <PagedTable
-        v-else-if="spaces"
+        v-else-if="spaces?.length"
+        v-model:page="page"
         class="admin-list-table"
         :filter-key="appliedSearch"
         :data="spaces"
@@ -319,7 +347,7 @@ async function show(selection: typeof tab.value, push = true) {
         >
         <ElTableColumn label="学习目标" min-width="126"
           ><template #default="{ row: space }"
-            >{{ space.target_title }} · 课程 v{{ space.application_version }} · 目标 v{{
+            >{{ space.target_title }} · 采用版本 v{{ space.application_version }} · 目标修订 v{{
               space.target_revision
             }}</template
           ></ElTableColumn
@@ -329,20 +357,29 @@ async function show(selection: typeof tab.value, push = true) {
           }}</template></ElTableColumn
         ></PagedTable
       >
-    </template>
+    </section>
     <template v-else>
       <header class="space-heading">
-        <nav aria-label="面包屑" class="admin-crumb">
-          <ElButton link aria-label="返回空间列表" @click="leave">学习空间</ElButton>
-          /
-          <span aria-current="page">{{ selected.student_name }} · {{ selected.target_title }}</span>
-        </nav>
+        <Teleport to="#admin-path"
+          ><nav aria-label="面包屑" class="admin-crumb">
+            <ElButton link @click="leave">学习空间</ElButton>
+            /
+            <span aria-current="page"
+              >{{ selected.student_name }} · {{ selected.target_title }}</span
+            >
+          </nav></Teleport
+        >
 
-        <p>{{ selected.student_name }} · {{ selected.textbook_title }}</p>
-        <div class="space-versions">
-          <span>课程 v{{ selected.application_version }}</span
-          ><span>目标 v{{ selected.target_revision }}</span>
+        <div class="space-identity">
+          <strong>{{ selected.student_name }}</strong>
+          <b>{{ selected.target_title }}</b>
+          <span>{{ selected.student_login }}</span>
+          <span
+            >{{ selected.textbook_title }} · 采用版本 v{{ selected.application_version }} · 目标修订
+            v{{ selected.target_revision }}</span
+          >
         </div>
+        <ElButton link type="primary" @click="leave">返回空间列表</ElButton>
       </header>
       <nav aria-label="空间详情" class="space-tabs">
         <ElButton
@@ -360,10 +397,16 @@ async function show(selection: typeof tab.value, push = true) {
         :space="selected.space_id"
         :chapters="adoption.snapshot.chapters"
       />
-      <template v-else-if="tab === 'goal' && goal">
+      <section v-else-if="tab === 'goal' && goal" class="space-results">
         <section class="result-overview" aria-label="当前目标结果">
           <div>
-            <p>当前目标结果</p>
+            <p>
+              {{
+                goal.current && (goal.pending || goal.evaluation_processing)
+                  ? '上一次目标结果'
+                  : '当前目标结果'
+              }}
+            </p>
             <strong role="status">{{
               goal.current ? state(goal.current.result) : '待计算'
             }}</strong>
@@ -383,31 +426,43 @@ async function show(selection: typeof tab.value, push = true) {
               }}</span
             >
             <small v-if="goal.current"
-              >已沿用该空间创建时选用的要求 · {{ time(goal.current.created_at) }}</small
+              >按目标修订 v{{ selected.target_revision }} 评价 ·
+              {{ time(goal.current.created_at) }}</small
             >
             <small v-if="goal.evaluation_processing"
               >暂时无法确定涉及哪些任务。{{ goal.current ? '当前保留上一次结果。' : '' }}</small
             >
-            <ElButton link @click="show('goal')">刷新结果</ElButton>
           </div>
+          <ElButton @click="show('goal', false)">刷新结果</ElButton>
         </section>
-        <section
-          v-if="goal.knowledge_groups && adoption?.snapshot.items.some((i) => i.task_ref)"
-          class="knowledge-panel"
-        >
-          <ElButton :aria-expanded="byKnowledge" @click="byKnowledge = !byKnowledge">{{
-            byKnowledge ? '收起知识汇总' : '按知识查看'
-          }}</ElButton>
-          <small> 计算于 {{ time(goal.calculated_at) }} · 领域模型 {{ goal.extraction_id }}</small>
-          <KnowledgeOverview
-            v-if="byKnowledge"
-            :control="ElButton"
-            admin
-            :goal="goal"
-            :items="adoption.snapshot.items"
-            @open="locate"
-          />
+        <section v-if="goal.current" class="knowledge-panel">
+          <h2>
+            任务掌握情况 <small>{{ goal.current.result.items.length }} 项</small>
+          </h2>
+          <ElButton
+            v-if="goal.knowledge_groups && adoption?.snapshot.items.some((i) => i.task_ref)"
+            link
+            :aria-expanded="byKnowledge"
+            @click="byKnowledge = !byKnowledge"
+            >{{ byKnowledge ? '收起知识汇总' : '按知识查看' }}</ElButton
+          >
         </section>
+        <div v-else class="no-results">
+          <p>
+            {{
+              goal.evaluation_processing === 'failed' ? '暂无可回看的评价结果' : '正在等待首次评价'
+            }}
+          </p>
+          <ElButton link @click="show('events')">查看空间事件</ElButton>
+        </div>
+        <KnowledgeOverview
+          v-if="goal.current && byKnowledge && adoption"
+          :control="ElButton"
+          admin
+          :goal="goal"
+          :items="adoption.snapshot.items"
+          @open="locate"
+        />
         <template v-if="goal.current">
           <article
             v-for="item in goal.current.result.items"
@@ -422,13 +477,27 @@ async function show(selection: typeof tab.value, push = true) {
                   adoption?.snapshot.items.find((entry) => entry.item_id === item.item_id)?.title ??
                   goal.target_title
                 }}
+                <span class="status-badge" :data-kind="item.attainment">
+                  {{
+                    goal.incomplete_item_ids?.includes(item.item_id)
+                      ? '暂不能评价'
+                      : item.attainment === 'unknown' && item.aspects?.length
+                        ? item.aspects.some((a) => a.evidence_refs.length)
+                          ? '作答依据不足'
+                          : '未测'
+                        : state(item)
+                  }}
+                </span>
               </h2>
-              <span v-if="goal.incomplete_item_ids?.includes(item.item_id)">暂不能评价</span>
-              <span v-else-if="item.attainment === 'unknown' && item.aspects?.length">{{
-                item.aspects.some((a) => a.evidence_refs.length) ? '作答依据不足' : '未测'
-              }}</span>
-              <span v-else-if="item.current_probability != null">
-                当前综合掌握度 {{ (Number(item.current_probability) * 100).toFixed(1) }}%
+              <span
+                v-if="
+                  item.current_probability != null &&
+                  item.attainment !== 'unknown' &&
+                  !goal.incomplete_item_ids?.includes(item.item_id)
+                "
+              >
+                {{ goal.pending || goal.evaluation_processing ? '上次' : '当前' }}综合掌握度
+                {{ (Number(item.current_probability) * 100).toFixed(1) }}%
                 <small v-if="item.aspects?.some((a) => a.attainment === 'unknown')">
                   含尚未测得方面的初始估计
                 </small>
@@ -443,12 +512,7 @@ async function show(selection: typeof tab.value, push = true) {
                 {{ methodLabels[methodKey(method.ref)] ?? '方法 ' + (index + 1) }}
               </p>
               <div v-for="aspect in method.aspects" :key="aspect.aspect_code" class="aspect-row">
-                <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong><span
-                  v-if="aspect.current_probability != null && aspect.attainment !== 'unknown'"
-                  >当前掌握度 {{ (Number(aspect.current_probability) * 100).toFixed(1) }}%</span
-                ><span v-else-if="aspect.p_obs != null && aspect.evidence_refs.length"
-                  >观测概率 {{ (Number(aspect.p_obs) * 100).toFixed(1) }}%</span
-                >
+                <strong>{{ aspects[aspect.aspect_code] ?? aspect.aspect_code }}</strong>
                 <span class="status-badge" :data-kind="aspect.attainment">{{
                   aspect.retest_due
                     ? '待复测'
@@ -458,6 +522,23 @@ async function show(selection: typeof tab.value, push = true) {
                         : '未测'
                       : state(aspect)
                 }}</span>
+                <span>
+                  <template v-if="aspect.p_obs != null && aspect.evidence_refs.length">
+                    观测概率 {{ (Number(aspect.p_obs) * 100).toFixed(1) }}%
+                  </template>
+                </span>
+                <span>
+                  <template
+                    v-if="
+                      aspect.current_probability != null &&
+                      aspect.evidence_refs.length &&
+                      aspect.attainment !== 'unknown'
+                    "
+                  >
+                    {{ goal.pending || goal.evaluation_processing ? '当时' : '当前' }}估计
+                    {{ (Number(aspect.current_probability) * 100).toFixed(1) }}%
+                  </template>
+                </span>
                 <ElButton
                   v-if="aspect.evidence_refs.length"
                   link
@@ -481,16 +562,18 @@ async function show(selection: typeof tab.value, push = true) {
                         .join(' · '),
                     )
                   "
-                  >查看 {{ aspect.evidence_refs.length }} 条评价证据</ElButton
+                  >{{ aspect.evidence_refs.length }} 条证据</ElButton
                 ><span v-else>暂无有效证据</span>
               </div>
             </section>
             <p v-if="!item.methods.length && !item.aspects?.length">{{ state(item) }}</p>
           </article>
         </template>
-      </template>
+      </section>
       <SpaceEvents
         v-else-if="tab === 'events'"
+        ref="eventPanel"
+        :tracing="!!drawer?.active"
         :position="position"
         :space="selected.space_id"
         :session="session"
@@ -504,9 +587,12 @@ async function show(selection: typeof tab.value, push = true) {
       :session="session"
       :space-id="selected.space_id"
       :subject="traceTitle"
+      :from-event="!!eventPanel?.eventId"
       :evidence-subjects="evidenceSubjects"
       :method-labels="methodLabels"
       :domain="domainId"
+      @close-all="eventPanel?.closeEvent()"
+      @closed="eventPanel?.restoreFocus()"
       @position="(evidence, source) => rememberSpace({ evidence, source })"
       @close="
         rememberSpace({
@@ -521,13 +607,22 @@ async function show(selection: typeof tab.value, push = true) {
 </template>
 <style scoped>
 .knowledge-panel {
-  margin-top: 16px;
-  padding: 16px;
-  background: white;
-  overflow-wrap: anywhere;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+}
+.knowledge-panel h2 {
+  margin: 0;
+  font-size: 16px;
 }
 .knowledge-panel small {
-  color: var(--el-text-color-regular);
+  color: var(--el-text-color-secondary);
+  font-weight: normal;
+}
+.no-results {
+  padding: 36px 0;
+  text-align: center;
 }
 .goal-card:focus {
   outline: 2px solid var(--el-color-primary);
@@ -567,23 +662,36 @@ async function show(selection: typeof tab.value, push = true) {
 .space-workspace > .el-button {
   margin-top: 16px;
 }
-.space-heading p {
-  margin: 6px 0 11px;
+.space-list .admin-list-toolbar .el-button {
+  margin-left: 0;
+}
+.space-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  background: white;
+  border: 1px solid var(--el-border-color);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  padding: var(--admin-card-pad) var(--admin-card-pad) 10px;
+}
+.space-identity {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 4px 18px;
+  overflow-wrap: anywhere;
+}
+.space-identity strong {
+  font-size: 18px;
+}
+.space-identity b {
+  font-size: 16px;
+}
+.space-identity span {
+  font-size: 13px;
   color: var(--el-text-color-secondary);
 }
-.space-heading .space-crumb {
-  margin: 0 0 12px;
-  font-size: 13px;
-}
-.space-crumb :deep(.el-button) {
-  color: inherit;
-  font-size: inherit;
-}
-.space-versions {
-  display: flex;
-  gap: 10px;
-}
-.space-versions span,
 .status-badge {
   display: inline-block;
   justify-self: start;
@@ -594,15 +702,14 @@ async function show(selection: typeof tab.value, push = true) {
   padding: 0 14px;
   background: var(--el-fill-color-light);
 }
-.space-versions span:first-child {
-  color: var(--el-color-primary);
-  background: var(--admin-selected);
-}
 .space-tabs {
   display: flex;
-  margin: 26px 0 22px;
+  margin: 0 0 16px;
+  padding: 0 var(--admin-card-pad);
   background: white;
-  border-bottom: 1px solid var(--el-border-color);
+  border: 1px solid var(--el-border-color);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
 }
 .space-tabs button {
   height: 42px;
@@ -620,42 +727,54 @@ async function show(selection: typeof tab.value, push = true) {
   color: var(--el-color-primary);
   font-weight: 600;
 }
-.result-overview,
-.goal-card {
-  border: 1px solid var(--el-border-color);
+.space-results {
   background: white;
+  border: 1px solid var(--el-border-color);
   border-radius: 4px;
-  padding: 14px 16px;
+  padding: 0 var(--admin-card-pad);
+}
+.result-overview,
+.goal-card header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
 }
 .result-overview {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  min-height: 96px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--el-border-color);
+}
+.result-overview > div:first-child {
+  min-width: 96px;
+  border-right: 1px solid var(--el-border-color);
+  padding-right: 20px;
+}
+.result-overview :deep(.el-button) {
+  margin-left: auto;
 }
 .result-overview p,
 .goal-method p {
+  margin: 0 0 4px;
   color: var(--el-text-color-secondary);
-  margin: 0 0 7px;
 }
 .result-overview strong {
   font-size: 22px;
 }
 .evaluation-status {
   display: grid;
-  justify-items: end;
-  gap: 12px;
-  text-align: right;
-}
-.evaluation-status .status-badge {
-  justify-self: end;
+  justify-items: start;
+  gap: 4px;
 }
 .evaluation-status small {
   font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 .status-badge {
+  background: #f1f4fb;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  font-weight: normal;
+}
+.status-badge[data-kind='needs_strengthening'] {
   background: #fff0d6;
   color: #71491c;
 }
@@ -664,42 +783,47 @@ async function show(selection: typeof tab.value, push = true) {
   color: var(--admin-success-text);
 }
 .goal-card {
-  margin-top: 26px;
-  min-height: 170px;
+  padding: 16px 0;
+  scroll-margin: 8px;
+}
+.goal-card + .goal-card {
+  border-top: 1px solid var(--el-border-color);
 }
 .goal-card header {
-  display: flex;
-  gap: 16px;
-  align-items: start;
   justify-content: space-between;
-  position: relative;
-  padding-right: 135px;
+  margin-bottom: 10px;
 }
 .goal-card h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 24px;
 }
-.goal-card header :deep(.el-button) {
-  position: absolute;
-  right: 4px;
-  height: 40px;
-  border-radius: 0;
-}
-.goal-method p {
-  margin: 8px 135px 22px 0;
+.goal-card h2 span {
+  margin-left: 8px;
 }
 .aspect-row {
   display: grid;
-  grid-template-columns: minmax(130px, 24%) minmax(100px, 19%) 1fr;
+  grid-template-columns: 10% 18% 1fr 1fr 104px;
   align-items: center;
-  gap: 0;
-  min-height: 60px;
-  border-top: 1px solid var(--el-border-color);
+  justify-items: start;
+  gap: 8px;
+  padding: 4px 12px;
+  min-height: 44px;
   font-size: 13px;
+}
+.aspect-row:nth-of-type(even) {
+  background: #f6f8fc;
+}
+.aspect-row > :last-child {
+  justify-self: end;
 }
 .aspect-row > span:last-child {
   color: var(--el-text-color-secondary);
+}
+@media (max-width: 1199px) {
+  .space-results {
+    padding-inline: 16px;
+  }
 }
 @media (max-width: 700px) {
   .result-overview {
@@ -713,12 +837,6 @@ async function show(selection: typeof tab.value, push = true) {
   .goal-card header {
     padding-right: 0;
     flex-wrap: wrap;
-  }
-  .goal-card header :deep(.el-button) {
-    position: static;
-  }
-  .goal-method p {
-    margin-right: 0;
   }
 }
 </style>

@@ -6,7 +6,12 @@ from uuid import UUID, uuid5
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.foundation.system.public.errors import RequestError
-from deermind.product.public.material_editions import ReviewDecision, ReviewFinding, TeachingReview
+from deermind.product.public.material_editions import (
+    ReviewDecision,
+    ReviewFinding,
+    TeachingModel,
+    TeachingReview,
+)
 
 
 def pending_review(edition: UUID, finding: ReviewFinding, occurrence: int = 0) -> TeachingReview:
@@ -62,3 +67,57 @@ def decide_review(
         }
     )
     return [updated if review.key == key else review for review in reviews]
+
+
+def unpaired(model: TeachingModel, reviews: list[TeachingReview]) -> set[str]:
+    """只容许原来就有未决配对问题的对象等待补建。"""
+    direct = {t.knowledge_key for t in model.tasks}
+    return {
+        r.candidate_key
+        for r in reviews
+        if r.category == "missing_understanding"
+        and r.resolution is None
+        and r.candidate_key
+        and r.candidate_key not in direct
+    }
+
+
+def review_actions(review: TeachingReview, model: TeachingModel) -> list[ReviewDecision]:
+    if review.kind == "note":
+        return []
+    if review.resolution:
+        return ["reopen"]
+    if review.category == "missing_understanding":
+        retained = any(k.key == review.candidate_key for k in model.knowledge)
+        if retained and not any(t.knowledge_key == review.candidate_key for t in model.tasks):
+            return []
+        return ["resolved"]
+    return ["resolved", "kept"]
+
+
+def recheck(
+    reviews: list[TeachingReview], model: TeachingModel, previous: TeachingModel | None = None
+) -> list[TeachingReview]:
+    """变更触及已签署的对象时重新核对，保留原决定所在的历史事实。"""
+
+    def affected(r: TeachingReview, data: TeachingModel) -> list[object]:
+        keys = set(r.knowledge_keys)
+        intents = {(ref.section_id, ref.id) for ref in r.intent_refs}
+        return [
+            *[k for k in data.knowledge if k.key in keys],
+            *[t for t in data.tasks if t.key in r.task_keys or t.knowledge_key in keys],
+            *[
+                obj
+                for obj in [*data.knowledge, *data.tasks]
+                if any((ref.section_id, ref.id) in intents for ref in obj.intent_refs)
+            ],
+        ]
+
+    result: list[TeachingReview] = []
+    for r in reviews:
+        if previous and r.resolution and affected(r, model) != affected(r, previous):
+            r = r.model_copy(
+                update={"resolution": None, "reason": "", "reviewed_by": None, "reviewed_at": None}
+            )
+        result.append(r.model_copy(update={"allowed_actions": review_actions(r, model)}))
+    return result

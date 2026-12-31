@@ -1,0 +1,16 @@
+.frame .rt-exam{grid-template-rows:66px minmax(0,1fr) 76px}
+.frame .rt-exam .exam-head .line,.frame .rt-exam .exam-foot .line{flex-wrap:nowrap}
+.frame .rt-exam .exam-foot .primary:enabled{background:var(--blue);border-color:transparent;color:white}
+.frame .rt-exam .exam-foot .primary:disabled{background:#e4ebf5;color:var(--sub);border-color:transparent}
+.frame .rt-exam .answers{overflow:auto;min-height:0;padding:2px 22px 20px 2px}
+.frame .rt-exam .answers p{margin:0 0 16px}
+.frame .rt-exam .answers h4{margin:12px 0 5px}
+.frame .rt-exam .rt-chosen,.frame .rt-exam .rt-note{background:#f4f7fc;padding:12px 16px;border-radius:12px}
+.frame .rt-exam .rt-option{display:flex;align-items:center;gap:14px;min-height:56px;padding:12px 15px;margin:12px 2px;border-radius:14px;border:1px solid var(--edge);font-size:19px;cursor:pointer;line-height:1.55}
+.frame .rt-exam .rt-option:has(:checked){border-color:var(--blue);background:var(--soft)}
+.frame .rt-exam .rt-option:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+.frame .rt-exam .rt-option input{width:20px;height:20px;appearance:auto;accent-color:var(--blue);cursor:pointer}
+@container sample (width < 960px){
+ .frame .rt-exam .exam-body section{display:block}
+ .frame .rt-exam .exam-body section h3{margin:0 0 10px}
+}

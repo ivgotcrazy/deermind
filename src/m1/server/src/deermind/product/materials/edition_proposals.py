@@ -196,7 +196,7 @@ class PairedTeachingBatch(TeachingModelBatch):
     @model_validator(mode="after")
     def check_pairs(self) -> "PairedTeachingBatch":
         concepts = {k.key for k in self.knowledge}
-        paired = [t.knowledge_key for t in self.tasks if t.task_type == "knowledge"]
+        paired = [t.knowledge_key for t in self.tasks if t.task_type == "knowledge_understanding"]
         missing = sorted(concepts.difference(paired))
         if missing or set(paired) != concepts or len(self.knowledge) != len(concepts):
             raise ValueError(

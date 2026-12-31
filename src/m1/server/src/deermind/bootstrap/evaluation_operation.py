@@ -3,7 +3,7 @@
 import json
 import re
 from base64 import b64decode
-from typing import ClassVar
+from typing import Any, ClassVar
 from uuid import UUID
 
 from deermind.abstractions.ai.contracts import (
@@ -18,7 +18,7 @@ from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_profile
-from deermind.bootstrap.question_images import card_images
+from deermind.bootstrap.question_images import answer_photos, card_images
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
 from deermind.foundation.system.events.query import EventReader
@@ -40,14 +40,14 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "interpret_submission",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_submission", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=6),
-    Ref(owner="evaluation", type="ai_schema", id=INTERPRETATION_REF, version=1),
+    Ref(owner="evaluation", type="prompt", id="interpret_submission", version=9),
+    Ref(owner="evaluation", type="ai_schema", id=INTERPRETATION_REF, version=2),
     interpretation.Interpretation,
 )
 TEACHING = Purpose(
     "interpret_teaching",
     Ref(owner="evaluation", type="ai_purpose", id="interpret_teaching", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=4),
+    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=5),
     PURPOSE.schema_ref,
     interpretation.Interpretation,
 )
@@ -59,7 +59,7 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
     requests = 8 * count
     profile = model_profile("evaluation")
     config = ExecutionConfig(
-        revision="evaluation-3",
+        revision="evaluation-5",
         purpose_bindings={
             purpose.name: PurposeBinding(
                 contract_ref=purpose.contract_ref,
@@ -107,23 +107,14 @@ def question_images(prompt: str) -> tuple[str, list[tuple[str, str]]]:
         return prompt, []
     data = json.loads(prompt)
     pictures: list[tuple[str, str]] = []
-    answer = ""
+    answer: dict[str, Any] = {}
     for number, material in enumerate(data["materials"], 1):
         material["material_number"] = number
-        if material["role"] != "answer":
-            continue
-        content: dict[str, str] | str | None = material["content"]
-        if isinstance(content, dict):
-            answer = content.get("text") or ""
-        elif isinstance(content, str):
-            answer = content
-        if "\n【作图】" in answer:
-            # 固定原件保留坐标。模型只能引用本次作答文字及原有的作图标记。
-            visible = re.sub(r"(\n【作图】[0-9]+):[0-9, ;]+(?=\n|$)", r"\1", answer)
-            if isinstance(content, dict):
-                content["text"] = visible
-            else:
-                material["content"] = visible
+        if material["role"] == "answer" and isinstance(material["content"], dict):
+            answer = material["content"]
+            for index, link in enumerate(answer.get("attachments", []), 1):
+                link.pop("file_ref", None)
+                link["label"] = f"【照片{index}】"
     for item in data["materials"]:
         if item["role"] != "question" or not isinstance(item["content"], dict):
             continue
@@ -143,7 +134,8 @@ def teaching_recheck(prompt: str) -> str:
         if item["role"] != "teaching":
             data["materials"][i] = {"role": item["role"]}
     return (
-        "只能引用 role 为 teaching 的正文。没有实际讲解的候选不输出。只布置题目让学生回答"
+        "引用时 material 必须照抄 teaching 正文的 material_number，不能重新编号。"
+        "没有实际讲解的候选不输出。只布置题目让学生回答"
         "而未讲解时，candidates 和 unattributed 都返回空列表，declared_external_help 返回 null。\n"
         + canonical_json(data)
     )
@@ -175,6 +167,11 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
             if material.pictures and workflow.patched("interpret-card-materials")
             else "interpret"
         )
+        if purpose.name == TEACHING.name:
+            key = "interpret-numbered-teaching"
+        elif workflow.patched("evaluation-numbered-submission"):
+            # 作答材料新增显式 choice 编号。恢复执行不能复用旧材料的候选。
+            key = "interpret-numbered-submission"
         prompt = material.prompt
         repairable = workflow.patched("evaluation-recite-once")
         while True:
@@ -210,15 +207,20 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
                 )
                 break
             except ActivityError as exc:
-                # 同一个候选重试保存仍会失败。只对引文错误重新取证一次，所有校验照常执行。
-                if (
-                    not repairable
-                    or not isinstance(exc.cause, ApplicationError)
-                    or exc.cause.type != "InvalidCitation"
-                ):
+                # 作答范围越界和引文错误共用一次重新取证机会，所有校验照常执行。
+                if not repairable or not isinstance(exc.cause, ApplicationError):
+                    raise
+                bad_choice = exc.cause.type == "InvalidChoice" and purpose.name == PURPOSE.name
+                if not bad_choice and exc.cause.type != "InvalidCitation":
                     raise
                 repairable = False
                 key += "-recite"
+                if bad_choice:
+                    prompt = (
+                        "上次 choice 编号越界。请只照抄 choices[].choice，按一个编号一条候选汇总"
+                        "整题所有小问。小问、材料和判据的序号都不能充当 choice。\n" + prompt
+                    )
+                    continue
                 if purpose.name == TEACHING.name and workflow.patched("recite-teaching-materials"):
                     # 保持材料编号，避免模型把活动名或结束原因误引作讲解内容。
                     key += "-" + str(run.attempt_id)
@@ -307,6 +309,12 @@ class EvaluationActivities:
             historical = await self.service.history(bundle)
             prompt = interpretation.prompt(bundle, historical.checks, list(historical.comparison))
         prompt, pictures = question_images(prompt) if prompt else (None, [])
+        if prompt and bundle.source.source_kind == "answer":
+            for material in bundle.source.materials:
+                if material.role == "answer" and isinstance(material.content, dict):
+                    pictures.extend(
+                        await answer_photos(self.service.inputs.attachments, material.content)
+                    )
         return ModelMaterial(
             input_ref=input_ref,
             material_refs=[input_ref, *bundle.domain.keys()],
@@ -324,8 +332,8 @@ class EvaluationActivities:
         decoded = interpretation.Interpretation.model_validate_json(canonical_json(content))
         try:
             result = await self.service.save(run, candidate_id, decoded, publish_mastery)
-        except interpretation.InvalidCitation as exc:
-            raise ApplicationError(str(exc), type="InvalidCitation", non_retryable=True) from exc
+        except (interpretation.InvalidCitation, interpretation.InvalidChoice) as exc:
+            raise ApplicationError(str(exc), type=type(exc).__name__, non_retryable=True) from exc
         return result.id
 
     @activity.defn(name="evaluation.publish_mastery")

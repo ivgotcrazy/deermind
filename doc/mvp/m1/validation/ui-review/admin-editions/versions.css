@@ -1,0 +1,40 @@
+.versionList{display:flex;flex-direction:column;max-height:100%}
+.versionList:has(.emptyVersions){min-height:250px}
+.versionList .panelTop{flex:none}
+.versionList .versionBody{flex:0 1 auto;min-height:80px}
+.versionList .emptyVersions{display:grid;align-content:center;justify-items:center;min-height:174px;gap:12px;color:var(--sub)}
+.layout .versionList :is(th,td){padding:8px var(--table-edge)}
+.versionList th{white-space:nowrap;position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--rule)}
+.versionList table th:last-child{width:19%;min-width:178px;text-align:right}
+.versionList .rowActions{justify-content:flex-end;gap:12px;white-space:nowrap}
+.versionList .rowActions button:last-child{padding-right:0}
+.versionList .rowActions button:first-child,.versionList td:nth-child(4) button{padding-left:0}
+.versionList td small{display:block}
+.versionList tbody tr:hover{background:#f6f9ff}
+.versionList td:has(button[data-act^="review:"]){white-space:nowrap}
+.versionList .notice{flex:none;line-height:24px;min-height:48px}
+.versionList .notice:has(button){padding-block:6px}
+.layout .versionList .pageFoot{gap:8px;flex-wrap:wrap}
+.layout .versionList .pageFoot .pageNum{height:var(--control);min-width:var(--control);justify-content:center}
+.versionList .pageNum[aria-current]{background:var(--blue);color:white}
+.versionList .pageFoot label{display:flex;gap:8px;align-items:center;white-space:nowrap}
+.versionList .pageFoot input:disabled{color:#586a81;background:#f4f6fa}
+.versionList .pageFoot .field{height:var(--control)}
+.versionList .pageFoot select.field{min-width:116px}
+.versionList .pageFoot button.aux{border-color:var(--rule)}
+.tablet .versionList .rowActions{gap:8px}
+.tablet .versionList button.danger{min-height:40px}
+.tablet .versionList table th:last-child{min-width:160px}
+.tall .versionList td:first-child{width:37%}
+.tall .versionList .panelTop{gap:12px}
+.tall .versionList td:first-child small{line-height:22px}
+.layout .job .progressInfo+div{gap:16px}
+.layout .job .progressInfo>p:last-child{margin-bottom:0}
+.layout .job .progressInfo progress{height:9px;margin-top:16px}
+.layout .job ol li b{flex:none}
+.layout .jobHead{gap:16px}
+.layout .jobHead .tag{font-size:13px}
+.layout .job ol{margin-top:12px;margin-bottom:12px}
+.tall .job ol{gap:8px}
+.layout .jobHead .link,.layout .job .rowActions .link{padding-right:0}
+#layer .modalBody>p+p{margin-top:12px}

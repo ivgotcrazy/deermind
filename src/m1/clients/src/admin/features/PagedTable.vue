@@ -31,12 +31,15 @@ watch(
 </script>
 
 <template>
-  <ElTable v-loading="loading" v-bind="$attrs" :data="visible"><slot /></ElTable>
+  <ElTable v-loading="loading" v-bind="$attrs" :data="visible"
+    ><slot /><template v-if="$slots.empty" #empty><slot name="empty" /></template
+  ></ElTable>
   <div class="table-footer">
     <nav aria-label="表格分页">
       <span aria-live="polite">共 {{ total }} 条</span>
       <ElPagination
         v-model:current-page="page"
+        background
         :page-size="pageSize"
         :page-sizes="pageSizes"
         :total="total"
@@ -72,6 +75,27 @@ nav {
 }
 :deep(.el-pagination__sizes) {
   margin-left: 0;
+}
+:deep(.el-pagination) {
+  --el-pagination-button-width: 36px;
+  --el-pagination-button-height: 36px;
+}
+:deep(.el-pagination__sizes .el-select) {
+  width: 100px;
+}
+:deep(.el-select__wrapper),
+:deep(.el-pagination .el-input__wrapper) {
+  min-height: 36px;
+}
+@media (max-width: 1199px) {
+  :deep(.el-pagination) {
+    --el-pagination-button-width: 40px;
+    --el-pagination-button-height: 40px;
+  }
+  :deep(.el-select__wrapper),
+  :deep(.el-pagination .el-input__wrapper) {
+    min-height: 40px;
+  }
 }
 @container (max-width: 640px) {
   :deep(.el-pagination) {

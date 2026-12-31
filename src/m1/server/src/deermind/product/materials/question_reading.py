@@ -4,6 +4,7 @@ import re
 from typing import Annotated, Literal
 
 from deermind.abstractions.events import FactModel
+from deermind.abstractions.question import AnswerValue, ResponseItem
 from deermind.spaces.domain.item_bank.public import (
     BankItemContent,
     BankUnit,
@@ -12,18 +13,63 @@ from deermind.spaces.domain.item_bank.public import (
     WorkedSolution,
 )
 from deermind.spaces.domain.public import NonBlank
-from pydantic import Field
+from pydantic import Field, field_validator
 
 
 class ReadingUnit(FactModel):
     prompt: NonBlank
-    depends_on: list[int]
+    responses: list[ResponseItem]
+    answer_key: dict[str, AnswerValue]
     draw: bool
     needs_picture: bool
     answer: NonBlank
     basis: NonBlank
     solutions: list[NonBlank] = Field(min_length=1)
     from_book: bool
+
+
+def _duplicates_answer(unit: ReadingUnit) -> bool:
+    """仅接受本问全部空位与私有答案逐一相符的符号序列或完整等式。"""
+    if any(r.kind not in {"blank", "free"} for r in unit.responses):
+        return False
+    keys = [r.key for r in unit.responses if r.kind == "blank"]
+    if set(keys) != unit.answer_key.keys() or re.findall(r"\{\{(.*?)\}\}", unit.prompt) != keys:
+        return False
+    values: list[str] = []
+    for key in keys:
+        value = unit.answer_key[key]
+        if not isinstance(value, str) or not value.strip():
+            return False
+        values.append(value)
+    answer = unit.answer.removesuffix("。")
+    if all(v in {"<", ">", "="} for v in values):
+        numbered = "；".join(chr(ord("①") + i) + v for i, v in enumerate(values))
+        return answer == "依次填：" + "、".join(values) or (len(keys) <= 20 and answer == numbered)
+    terms = answer.split("，")
+    if len(terms) != len(keys):
+        return False
+    template: list[str] = []
+    for key, value, term in zip(keys, values, terms, strict=True):
+        left, _, right = term.partition("=")
+        if not left or right != value or not re.fullmatch(r"[0-9]+", value):
+            return False
+        template.append(left + "={{" + key + "}}")
+    return any(line.removesuffix("。") == "，".join(template) for line in unit.prompt.splitlines())
+
+
+def _normalize_blank(unit: ReadingUnit) -> ReadingUnit:
+    if unit.answer_key:
+        return unit.model_copy(update={"answer_key": {}}) if _duplicates_answer(unit) else unit
+    if (
+        len(unit.responses) == 1
+        and unit.responses[0].kind == "blank"
+        and not unit.draw
+        and not unit.needs_picture
+        and not re.search(r"[{}□○＿_]|[（(]\s*[）)]", unit.prompt)
+    ):
+        prompt = unit.prompt + " {{" + unit.responses[0].key + "}}"
+        return unit.model_copy(update={"prompt": prompt})
+    return unit
 
 
 class ReadingPicture(FactModel):
@@ -40,6 +86,12 @@ class QuestionReading(FactModel):
     pictures: list[ReadingPicture] = Field(max_length=16)
     issues: list[NonBlank]
 
+    @field_validator("units")
+    @classmethod
+    def normalize_blanks(cls, units: list[ReadingUnit]) -> list[ReadingUnit]:
+        """读题、复读统一消除可确证的格式偏差，保留其余输入供原有校验处理。"""
+        return [_normalize_blank(unit) for unit in units]
+
 
 def normalized(reading: QuestionReading) -> QuestionReading:
     """公共指令不应重复设问。两项纯作答动作共同服务于同一个求解目标。"""
@@ -51,7 +103,10 @@ def normalized(reading: QuestionReading) -> QuestionReading:
     if (
         len(units) == 2
         and units[0].draw
-        and units[1].depends_on == [1]
+        and all(
+            len(u.responses) == 1 and u.responses[0].kind == "free" and not u.answer_key
+            for u in units
+        )
         and re.fullmatch(r"画一画[，、 ]*(想一想)?[。！]?", units[0].prompt)
         and re.fullmatch(r"列式(计算|解答)[。！]?", units[1].prompt)
         and ("？" in stem or "?" in stem)
@@ -60,7 +115,8 @@ def normalized(reading: QuestionReading) -> QuestionReading:
         combined = ReadingUnit(
             prompt=first.prompt + last.prompt,
             draw=True,
-            depends_on=[],
+            responses=first.responses,
+            answer_key={},
             needs_picture=first.needs_picture or last.needs_picture,
             answer=last.answer,
             basis=first.basis + last.basis,
@@ -80,7 +136,7 @@ def normalized(reading: QuestionReading) -> QuestionReading:
 
 
 def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) -> BankItemContent:
-    """下标在这一版内有效，前问和参考解的关联按教材顺序固定。"""
+    """按原书问序归属配图和参考解。材料不完整时保留草稿，不裁掉问题小问。"""
     reading = normalized(reading)
     source = old.source
     assert isinstance(source, TextbookOrigin)
@@ -123,7 +179,6 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
             )
         )
     units: list[BankUnit] = []
-    solutions: list[WorkedSolution] = []
     for n, unit in enumerate(reading.units, 1):
         key = str(n)
         needed = (unit.needs_picture and not auxiliary.intersection({0, n})) or any(
@@ -143,18 +198,16 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
                 answer_basis=unit.basis,
                 draw=unit.draw,
                 requires_source_image=needed,
-                depends_on=[str(i) for i in unit.depends_on],
+                responses=unit.responses,
+                answer_key=unit.answer_key,
+                solutions=[WorkedSolution(content=line, origin=origin) for line in unit.solutions],
             )
-        )
-        solutions.extend(
-            WorkedSolution(content=line, origin=origin, unit_keys=[key]) for line in unit.solutions
         )
     return BankItemContent(
         title=old.title,
         statement=reading.stem,
         units=units,
-        solutions=solutions,
-        pictures=pictures,
+        pictures=[*pictures],
         source=source,
         structured=True,
         missing_materials=gaps,

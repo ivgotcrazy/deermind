@@ -9,8 +9,9 @@ export function useBookPageImages(
 ) {
   const images = ref<Record<string, string>>({}),
     errors = ref<Record<string, boolean>>({});
+  const attempt = ref(0);
   watch(
-    [ids, book, () => session().session_id],
+    [ids, book, () => session().session_id, attempt],
     async ([pages, bookId, sessionId], _, cleanup) => {
       const controller = new AbortController(),
         urls: string[] = [];
@@ -48,5 +49,5 @@ export function useBookPageImages(
     },
     { immediate: true },
   );
-  return { images, errors };
+  return { images, errors, retry: () => attempt.value++ };
 }

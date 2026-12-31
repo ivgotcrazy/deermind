@@ -22,8 +22,8 @@ from deermind.foundation.system.public.errors import ErrorDetail
 from deermind.infrastructure.database.connection import EXPECTED_REVISION
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.learning_targets import TargetView
+from deermind.product.public.material_editions import Edition, TeachingModel
 from deermind.spaces.domain.intake_processing import IntakeProcessing
-from deermind.spaces.evaluation.public import STANDARD_ASPECTS
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
@@ -111,7 +111,7 @@ class DomainTests(DatabaseTestCase):
         asyncio.run(seed(self))
 
     @contextmanager
-    def api(self) -> Generator[TestClient]:
+    def api(self, *, extraction: bool = False) -> Generator[TestClient]:
         """以隔离库启动真实认证、路由、收据登记和服务。"""
         with tempfile.TemporaryDirectory() as directory:
             environment = {
@@ -129,6 +129,26 @@ class DomainTests(DatabaseTestCase):
                 "M1_AUTH_LOCAL_HTTP": "true",
                 "M1_AUTH_TRUSTED_PROXIES": "",
             }
+            if extraction:
+                environment.update(
+                    M1_MATERIAL_MODEL_ENABLED="true",
+                    M1_MODEL_PROVIDER="deepseek",
+                    M1_DEEPSEEK_MODEL="deepseek-flash",
+                    M1_EXTRACTION_SECONDS="14400",
+                    M1_EXTRACTION_BUDGET=canonical_json(
+                        {
+                            "max_model_requests": 112,
+                            "max_tool_attempts": 0,
+                            "max_repairs": 1,
+                            "max_input_tokens": 160000,
+                            "max_output_tokens": 65536,
+                            "max_total_tokens": 1600000,
+                            "max_input_bytes": 8388608,
+                            "max_result_bytes": 1048576,
+                            "finalize_reserve_seconds": 60,
+                        }
+                    ),
+                )
             with (
                 patch.dict("os.environ", environment, clear=True),
                 TestClient(
@@ -157,6 +177,686 @@ class DomainTests(DatabaseTestCase):
                 )
             ).one()
         return tuple(row)
+
+    def test_extraction_retry_freeze_and_receipts(self) -> None:
+        self._published_flow(two_chapters=False)
+
+    def test_course_version_keeps_spaces_and_goal_results_separate(self) -> None:
+        self._published_flow(two_chapters=True)
+
+    def _published_flow(self, *, two_chapters: bool) -> None:
+        """在临时库中验证失败、幂等恢复、首稿与当前结果独立回读，全程不外发。"""
+        from datetime import UTC
+
+        from deermind.abstractions.executions import RunInput
+        from deermind.foundation.system.executions import commands, store
+        from deermind.foundation.system.public.receipts import ReceiptQuery
+        from deermind.product.materials.assistant import MaterialAssistant
+        from deermind.product.public.material_assistant import CONVERSE
+        from deermind.product.public.material_editions import (
+            CapabilityRequirement,
+            ContentNode,
+            DraftAssessment,
+            Edition,
+            IntentRef,
+            ModelTask,
+            TeachingIntent,
+            TeachingModel,
+            TeachingReview,
+        )
+
+        textbook, imported, source = uuid4(), uuid4(), uuid4()
+        with self.api(extraction=True) as client:
+            admin = _login(client, "operator")
+            root = _save(client, admin, _body(uuid4(), "教学提炼恢复"))
+            domain = root.raise_for_status().json()["result"]["object_ref"]["object_id"]
+
+            with self.engine.begin() as db:
+                keys = {"book": textbook, "import": imported, "domain": domain, "fact": source}
+                db.execute(
+                    text(
+                        "INSERT INTO product.material_import "
+                        "(import_id,textbook_id,status,revision,source_revision,content_revision,"
+                        "created_at,updated_at,source_event_id) "
+                        "VALUES (:import,:book,'active',1,1,0,now(),now(),:fact)"
+                    ),
+                    keys,
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO product.course"
+                        "(course_id,domain_id,name,deleted,source_event_id) "
+                        "SELECT :book,:domain,'测试课程',false,source_event_id "
+                        "FROM domain.directory WHERE object_id=:domain"
+                    ),
+                    keys,
+                )
+                db.execute(
+                    text(
+                        "INSERT INTO product.textbook "
+                        "(textbook_id,course_id,domain_id,import_id,metadata,metadata_revision,"
+                        "created_at,source_event_id) "
+                        "VALUES (:book,:book,:domain,:import,"
+                        "jsonb_build_object('title','分数除法'),1,now(),:fact)"
+                    ),
+                    keys,
+                )
+
+            app = client.app
+            assert isinstance(app, FastAPI) and client.portal is not None
+            assistant: MaterialAssistant = app.state.material_assistant
+            actor = Ref(owner="product", type="account", id=str(admin.account.account_id))
+            book_node = ContentNode(
+                node_id=uuid4(),
+                parent_id=None,
+                node_kind="book",
+                sibling_order=1,
+                content={"text": "教材"},
+                covered_page_ids=[],
+            )
+            chapter = ContentNode(
+                node_id=uuid4(),
+                parent_id=book_node.node_id,
+                node_kind="section",
+                sibling_order=1,
+                content={"text": "分数除法"},
+                covered_page_ids=[],
+            )
+            example = chapter.model_copy(
+                update={
+                    "node_id": uuid4(),
+                    "parent_id": chapter.node_id,
+                    "node_kind": "example",
+                    "content": {"text": "计算 4/5÷2。"},
+                }
+            )
+            refs = [example.node_id]
+            intent = TeachingIntent(
+                section_id=chapter.node_id,
+                id="I1",
+                description="分数除以整数",
+                source_nodes=refs,
+                basis=["明确训练"],
+                reason="教材要求计算",
+            )
+            task = ModelTask(
+                key="T1",
+                name="计算",
+                task_type="knowledge_application",
+                knowledge_key=None,
+                intent_refs=[IntentRef(section_id=chapter.node_id, id="I1")],
+                chapter_id=chapter.node_id,
+                source_nodes=refs,
+                description="求商",
+                assessment_requirements=DraftAssessment(
+                    understanding=None, transfer_constraint=None
+                ),
+                capability_requirements=[
+                    CapabilityRequirement(id="R1", text="正确求商", source_nodes=refs)
+                ],
+            )
+            nodes = [book_node, chapter, example]
+            intents = [intent]
+            another = uuid4()
+            if two_chapters:
+                other = example.model_copy(update={"node_id": uuid4(), "parent_id": another})
+                nodes.extend(
+                    [
+                        chapter.model_copy(
+                            update={
+                                "node_id": another,
+                                "sibling_order": 2,
+                                "content": {"text": "整理与复习"},
+                            }
+                        ),
+                        other,
+                    ]
+                )
+                intents.append(
+                    intent.model_copy(
+                        update={"section_id": another, "source_nodes": [other.node_id]}
+                    )
+                )
+                task = task.model_copy(
+                    update={
+                        "reuse_nodes": [other.node_id],
+                        "intent_refs": [*task.intent_refs, IntentRef(section_id=another, id="I1")],
+                    }
+                )
+            model = TeachingModel(intents=intents, knowledge=[], tasks=[task])
+            review = TeachingReview(
+                key="Q1",
+                category="prerequisite",
+                title="前置待核对",
+                detail="核对示例",
+                kind="model",
+                task_keys=["T1"],
+                node_ids=refs,
+            )
+            tree = Edition(
+                edition_id=uuid4(),
+                textbook_id=textbook,
+                kind="tree",
+                number=1,
+                status="published",
+                tree_id=None,
+                revision=1,
+                created_at=datetime.now(UTC),
+                pages=[],
+                nodes=nodes,
+                entries=[],
+            )
+
+            async def setup_tree() -> None:
+                async with assistant.engine.begin() as db:
+                    await assistant.editions.persist(db, actor, tree, uuid4())
+
+            client.portal.call(setup_tree)
+            headers = {"Origin": _ORIGIN, **session_headers(admin)}
+            request = str(uuid4())
+            message = {
+                "request_id": request,
+                "message": "提炼本书",
+                "edition_job": {
+                    "action": "extract",
+                    "edition_id": str(tree.edition_id),
+                    "revision": 1,
+                },
+            }
+            path = f"/api/m1/material-imports/{imported}/messages"
+            accepted = client.post(path, json=message, headers=headers)
+            self.assertEqual(accepted.status_code, 202, accepted.text)
+            self.assertEqual(
+                client.post(path, json=message, headers=headers).json(), accepted.json()
+            )
+            execution = UUID(accepted.json()["execution_ref"])
+            edition = UUID(accepted.json()["request_ref"])
+            url = f"/api/m1/textbooks/{textbook}/editions/{edition}"
+
+            async def start() -> RunInput:
+                async with assistant.engine.begin() as db:
+                    work = await store.load(db, execution)
+                    assert work.active_attempt_id
+                    attempt = await store.attempt(db, work.active_attempt_id)
+                    run = RunInput(
+                        execution_id=execution,
+                        attempt_id=attempt.attempt_id,
+                        input_ref=work.input_ref,
+                        implementation_ref=work.implementation_ref,
+                        ai_config_ref=work.ai_config_ref,
+                        deadline_at=attempt.deadline_at,
+                    )
+                    await commands.start(db, assistant.registry, run)
+                    return run
+
+            async def interrupt(run: RunInput) -> None:
+                async with assistant.engine.begin() as db:
+                    await commands.fail(
+                        db,
+                        assistant.registry,
+                        run,
+                        Ref(owner="runtime", type="execution_failure", id="TEST"),
+                    )
+
+            def outcome() -> str:
+                assert client.portal
+                saved = client.portal.call(
+                    assistant.receipt,
+                    admin.account.account_id,
+                    admin.session_id,
+                    ReceiptQuery(
+                        action=CONVERSE,
+                        resource_kind="material_import",
+                        resource_id=imported,
+                        request_id=request,
+                    ),
+                )
+                return saved.result.outcome if saved.result else saved.receipt_state
+
+            first = client.portal.call(start)
+            client.portal.call(interrupt, first)
+            self.assertEqual(outcome(), "failed")
+            failed = client.get(url, headers=headers).raise_for_status().json()
+            self.assertEqual(failed["status"], "failed")
+            self.assertIsNone(failed["teaching"])
+            cmd = {
+                "request_id": str(uuid4()),
+                "action": "retry_extraction",
+                "execution_id": str(execution),
+                "revision": failed["revision"],
+            }
+            self.assertEqual(
+                client.post(
+                    url, headers=headers, json={**cmd, "execution_id": str(uuid4())}
+                ).status_code,
+                409,
+            )
+            # 原模型分配随执行固定，业务指令版本改变则不能继续旧执行。
+            assert assistant.config
+            changed = assistant.config.model_copy(update={"revision": "test-changed"})
+            with patch.object(assistant, "config", changed):
+                stale = client.post(url, headers=headers, json={**cmd, "request_id": str(uuid4())})
+                self.assertEqual(stale.status_code, 409, stale.text)
+                self.assertEqual(stale.json()["error"]["code"], "configuration_changed")
+            # 同一个失败版本，额度耗尽或仍有未结清的请求时都不能派发新尝试。
+            for count, reserved, expected in [
+                (9999, 0, "budget_exhausted"),
+                (1, 64, "usage_unconfirmed"),
+            ]:
+                with self.engine.begin() as db:
+                    db.execute(
+                        text(
+                            "UPDATE ai.execution_usage SET request_count=:n, "
+                            "reserved_input_tokens=:r WHERE execution_id=:id"
+                        ),
+                        {"n": count, "r": reserved, "id": execution},
+                    )
+                blocked = client.post(
+                    url, headers=headers, json={**cmd, "request_id": str(uuid4())}
+                )
+                self.assertEqual(blocked.status_code, 409, blocked.text)
+                self.assertIn(expected, blocked.text)
+                self.assertEqual(outcome(), "failed")
+                self.assertEqual(client.get(url, headers=headers).raise_for_status().json(), failed)
+            with self.engine.begin() as db:
+                db.execute(
+                    text(
+                        "UPDATE ai.execution_usage SET request_count=0, "
+                        "reserved_input_tokens=0 WHERE execution_id=:id"
+                    ),
+                    {"id": execution},
+                )
+            resumed = client.post(url, headers=headers, json=cmd)
+            self.assertEqual(resumed.status_code, 200, resumed.text)
+            self.assertEqual(resumed.json()["status"], "processing")
+            self.assertEqual(outcome(), "accepted")
+            second = client.portal.call(start)
+            self.assertNotEqual(first.attempt_id, second.attempt_id)
+            self.assertEqual(client.post(url, headers=headers, json=cmd).json(), resumed.json())
+            self.assertEqual(client.portal.call(start), second)
+            draft = tree.model_copy(
+                update={
+                    "edition_id": edition,
+                    "tree_id": tree.edition_id,
+                    "kind": "extraction",
+                    "status": "draft",
+                    "nodes": [],
+                    "teaching": model,
+                    "reviews": [review],
+                }
+            )
+
+            async def complete() -> None:
+                await assistant.finish(second, None, [], "提炼完成", "completed", [], draft)
+
+            client.portal.call(complete)
+            self.assertEqual([outcome(), outcome()], ["completed", "completed"])
+            original = client.get(url, headers=headers, params={"original": "true"})
+            self.assertEqual(original.status_code, 200, original.text)
+            data = original.json()
+            self.assertEqual(data["extraction_execution_id"], str(execution))
+            decide = {
+                "action": "review_teaching",
+                "request_id": str(uuid4()),
+                "revision": data["revision"],
+                "review_key": "Q1",
+                "decision": "kept",
+                "reason": "未调用前置",
+            }
+            accepted_review = client.post(url, headers=headers, json=decide)
+            self.assertEqual(accepted_review.status_code, 200, accepted_review.text)
+            self.assertEqual(
+                client.get(url, headers=headers).json()["reviews"][0]["resolution"], "kept"
+            )
+            modified = task.model_copy(update={"description": "独立求出商"}).model_dump(
+                mode="json", exclude={"methods"}
+            )
+            change: dict[str, JsonValue] = {
+                "action": "edit_teaching",
+                "request_id": str(uuid4()),
+                "revision": accepted_review.json()["revision"],
+                "teaching": {
+                    "intents": [x.model_dump(mode="json") for x in intents],
+                    "knowledge": [],
+                    "tasks": [modified],
+                },
+            }
+            saved = client.post(url, headers=headers, json=change)
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertEqual(
+                client.post(
+                    url, headers=headers, json={**change, "request_id": str(uuid4())}
+                ).status_code,
+                409,
+            )
+            self.assertEqual(
+                client.get(url, headers=headers, params={"original": "true"}).json(), data
+            )
+            self.assertEqual(
+                client.get(url, headers=headers).json()["revision"], data["revision"] + 2
+            )
+            self.assertIsNone(client.get(url, headers=headers).json()["reviews"][0]["resolution"])
+            self.assertEqual(client.post(url, headers=headers, json=cmd).json(), resumed.json())
+
+            # 重新裁决后，明确验证缺题阻断、确认失效、事务回滚与重复发布。
+            kept = client.post(
+                url,
+                headers=headers,
+                json={**decide, "revision": saved.json()["revision"], "request_id": str(uuid4())},
+            )
+            self.assertEqual(kept.status_code, 200, kept.text)
+            revision = kept.json()["revision"]
+            publish = {"action": "publish", "revision": revision, "request_id": str(uuid4())}
+            self.assertEqual(client.post(url, headers=headers, json=publish).status_code, 409)
+            current = TeachingModel.model_validate_json(
+                canonical_json(client.get(url, headers=headers).json()["teaching"])
+            )
+            self._publish_with_anchors(client, admin, current, tree, edition, revision, url)
+
+            if two_chapters:
+                with self.engine.connect() as db:
+                    c = db.execute(
+                        text("""
+                    SELECT m.model_id,c.claim_id,c.head_revision FROM evaluation.assessment_model m
+                    JOIN evaluation.claim c USING(model_id) WHERE m.extraction_id=:id
+                    """),
+                        {"id": edition},
+                    ).one()
+                body: dict[str, JsonValue] = {
+                    "request_id": str(uuid4()),
+                    "action": "create",
+                    "textbook_id": str(textbook),
+                    "extraction_id": str(edition),
+                    "assessment_id": str(c.model_id),
+                    "title": "两章目标",
+                    "items": [
+                        {
+                            "title": task.name,
+                            "claim_ref": {"claim_id": str(c.claim_id), "revision": c.head_revision},
+                            "chapter_refs": [],
+                            "task_conditions": {"description": ""},
+                        }
+                    ],
+                }
+                target_url = "/api/m1/learning-targets"
+                wrong = client.post(
+                    target_url,
+                    headers=headers,
+                    json={**body, "request_id": str(uuid4()), "assessment_id": str(uuid4())},
+                )
+                self.assertEqual(wrong.status_code, 409, wrong.text)
+                response = client.post(target_url, headers=headers, json=body)
+                self.assertEqual(response.status_code, 200, response.text)
+                target = TargetView.model_validate_json(
+                    canonical_json(response.json()["result"]["target"])
+                )
+                self.assertCountEqual(target.items[0].chapter_refs, [chapter.node_id, another])
+                self.assertEqual(len(target.chapter_basis_refs), 2)
+                self.assertEqual(
+                    [a.aspect_ref.aspect_code for a in target.items[0].aspects], ["independent"]
+                )
+                self._verify_delayed_goal(client, target, (chapter.node_id, another))
+                operator = _login(client, "operator")
+                with self.engine.connect() as db:
+                    book_revision = db.scalar(
+                        text("SELECT revision FROM product.material_import WHERE import_id=:id"),
+                        {"id": imported},
+                    )
+                deletion = client.post(
+                    f"/api/m1/material-imports/{imported}/delete",
+                    headers={"Origin": _ORIGIN, **session_headers(operator)},
+                    json={
+                        "request_id": str(uuid4()),
+                        "expected_revision": book_revision,
+                        "confirmed_scope_ref": {
+                            "owner": "product",
+                            "type": "deletion_scope",
+                            "id": str(imported),
+                            "revision": book_revision,
+                        },
+                    },
+                )
+                self.assertEqual(deletion.status_code, 409, deletion.text)
+                self.assertEqual(deletion.json()["error"]["code"], "already_applied")
+
+    def _publish_with_anchors(
+        self,
+        client: TestClient,
+        admin: SessionView,
+        model: TeachingModel,
+        tree: Edition,
+        edition: UUID,
+        revision: int,
+        url: str,
+    ) -> None:
+        from deermind.abstractions.question import ResponseItem
+        from deermind.product.materials import anchor_release
+        from deermind.product.materials.anchor_jobs import encode
+        from deermind.product.materials.anchors import checks, reconcile
+        from deermind.product.public.anchors import AnchorAudit, Card, Choice, Finding, Part, Solve
+
+        headers = {"Origin": _ORIGIN, **session_headers(admin)}
+        task = model.tasks[0]
+        card = Card(
+            title="分数除法",
+            stem="计算。",
+            parts=[
+                Part(
+                    responses=[ResponseItem(key="r1", kind="free")],
+                    answer_key={},
+                    prompt="4/5÷2",
+                    answer="2/5",
+                    basis="得数正确",
+                    solution="4/5÷2=2/5",
+                )
+            ],
+        )
+        review = AnchorAudit(
+            change=None,
+            issue="",
+            findings=[
+                Finding(code=code, verdict="pass", evidence="要求正确计算商")
+                for code in checks(task, "independent", card)
+            ],
+        )
+        rows = reconcile(model, tree.nodes, [])
+        rows[0] = rows[0].model_copy(
+            update={
+                "card": card,
+                "blind": Solve(answers=["2/5"], responses={"1": {"r1": "2/5"}}, issue=""),
+                "audit": review,
+                "status": "confirmation",
+            }
+        )
+        rows = reconcile(model, tree.nodes, rows)
+        for i, role in enumerate(("A", "B", "C"), 1):
+            choice = Choice(
+                role=role, decision="exclude", reason="在本次限定的纯算式内无法引入额外判断"
+            )
+            rows[i] = rows[i].model_copy(
+                update={
+                    "initial": choice,
+                    "counter": choice,
+                    "status": "excluded",
+                    "reason": choice.reason,
+                }
+            )
+
+        def seed_batch(identity: UUID) -> None:
+            with self.engine.begin() as db:
+                db.execute(
+                    text(
+                        "INSERT INTO product.anchor_batch(edition_id,state,results) "
+                        "VALUES (:id,'finished',CAST(:data AS jsonb)) ON CONFLICT "
+                        " (edition_id) DO UPDATE SET results=EXCLUDED.results"
+                    ),
+                    {"id": identity, "data": encode(rows)},
+                )
+
+        seed_batch(edition)
+        confirm = {
+            "action": "confirm",
+            "role": "independent",
+            "task": task.key,
+            "card": card.model_dump(mode="json"),
+            "revision": revision,
+            "generation": 0,
+            "request_id": str(uuid4()),
+        }
+        board = client.get(url + "/anchors", headers=headers).json()
+        self.assertEqual(board["rows"][0]["status"], "confirmation", board["rows"][0])
+        answer = client.post(url + "/anchors", headers=headers, json=confirm)
+        self.assertIn(answer.status_code, (200, 202), answer.text)
+        obsolete = client.post(
+            url + "/anchors", headers=headers, json={**confirm, "request_id": str(uuid4())}
+        )
+        self.assertEqual(obsolete.status_code, 409, obsolete.text)
+        publish = {"action": "publish", "revision": revision, "request_id": str(uuid4())}
+        with patch.object(anchor_release, "bind", side_effect=RuntimeError("注入基准绑定故障")):
+            rejected = client.post(url, headers=headers, json=publish)
+            self.assertEqual(rejected.status_code, 500, rejected.text)
+        self.assertEqual(client.get(url, headers=headers).json()["status"], "draft")
+        result = client.post(url, headers=headers, json=publish)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(client.get(url, headers=headers).json()["status"], "published")
+        self.assertEqual(client.post(url, headers=headers, json=publish).json(), result.json())
+        with self.engine.begin() as db:
+            self.assertEqual(
+                db.scalar(
+                    text("SELECT count(*) FROM domain.anchor_reference WHERE edition_id=:id"),
+                    {"id": edition},
+                ),
+                1,
+            )
+            self.assertEqual(
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM evaluation.assessment_model "
+                        "WHERE extraction_id=:id AND status='published'"
+                    ),
+                    {"id": edition},
+                ),
+                1,
+            )
+
+        # 通过题库接口停用，再将替换卡的盲解与复核夹具交给同一套管理员确认接口。
+        board_url = url + "/anchors"
+        live = client.get(board_url, headers=headers).json()
+        old = live["rows"][0]
+        self.assertEqual(old["ref_revision"], 1)
+        # 第二个模型单独核验同一张题，只在盲解与复核边界注入夹具。
+        copy = client.post(
+            url,
+            headers=headers,
+            json={"request_id": str(uuid4()), "action": "copy", "revision": live["revision"]},
+        )
+        self.assertEqual(copy.status_code, 200, copy.text)
+        sibling = copy.json()
+        other = url.rsplit("/", 1)[0] + "/" + sibling["edition_id"]
+        seed_batch(UUID(sibling["edition_id"]))
+        approval = client.post(
+            other + "/anchors",
+            headers=headers,
+            json={**confirm, "revision": sibling["revision"], "request_id": str(uuid4())},
+        )
+        self.assertIn(approval.status_code, (200, 202), approval.text)
+        published = client.post(
+            other,
+            headers=headers,
+            json={**publish, "revision": sibling["revision"], "request_id": str(uuid4())},
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+        second = client.get(other + "/anchors", headers=headers).json()
+        self.assertEqual(second["rows"][0]["item_id"], old["item_id"])
+        self.assertEqual(second["rows"][0]["item_version"], old["item_version"])
+        self.assertFalse(second["inactive"])
+        retired = client.post(
+            f"/api/m1/courses/{tree.textbook_id}/items/commands",
+            headers=headers,
+            json={
+                "request_id": str(uuid4()),
+                "action": "retire",
+                "item_id": old["item_id"],
+                "expected_revision": 2,
+                "change_note": "模拟核对后决定替换",
+            },
+        )
+        self.assertEqual(retired.status_code, 200, retired.text)
+        stopped = client.get(board_url, headers=headers).json()
+        self.assertEqual(stopped["inactive"], [f"{task.key}/independent"])
+        command = {
+            "action": "replace",
+            "task": task.key,
+            "request_id": str(uuid4()),
+            "revision": stopped["revision"],
+            "generation": stopped["generation"],
+        }
+        missing = client.post(board_url, headers=headers, json=command)
+        self.assertEqual(missing.status_code, 409, missing.text)
+        updated = card.model_copy(
+            update={
+                "stem": "请计算下式。",
+                "parts": [
+                    Part(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        answer_key={},
+                        prompt="6/5÷3",
+                        answer="2/5",
+                        basis="得数正确",
+                        solution="6/5÷3=2/5",
+                    )
+                ],
+            }
+        )
+        rows[0] = rows[0].model_copy(update={"card": updated, "attempt": 2})
+        rows = reconcile(model, tree.nodes, rows)
+        for i, role in enumerate(("A", "B", "C"), 1):
+            decision = Choice(
+                role=role, decision="exclude", reason="本项只计算已列好的算式，不能附加额外目标"
+            )
+            rows[i] = rows[i].model_copy(
+                update={
+                    "status": "excluded",
+                    "initial": decision,
+                    "counter": decision,
+                    "reason": decision.reason,
+                }
+            )
+        with self.engine.begin() as db:
+            db.execute(
+                text(
+                    "UPDATE product.anchor_batch SET results=CAST(:data AS jsonb) "
+                    "WHERE edition_id=:id"
+                ),
+                {"id": edition, "data": encode(rows)},
+            )
+        approved = client.post(
+            board_url,
+            headers=headers,
+            json={
+                **confirm,
+                "request_id": str(uuid4()),
+                "revision": stopped["revision"],
+                "generation": stopped["generation"],
+                "card": updated.model_dump(mode="json"),
+            },
+        )
+        self.assertIn(approved.status_code, (200, 202), approved.text)
+        swapped = client.post(
+            board_url,
+            headers=headers,
+            json={**command, "request_id": str(uuid4()), "generation": stopped["generation"] + 1},
+        )
+        self.assertIn(swapped.status_code, (200, 202), swapped.text)
+        latest = client.get(board_url, headers=headers).json()
+        self.assertFalse(latest["inactive"])
+        self.assertEqual(latest["rows"][0]["ref_revision"], 2)
+        self.assertNotEqual(latest["rows"][0]["item_id"], old["item_id"])
+        self.assertEqual(latest["revision"], stopped["revision"])
+        remaining = client.get(other + "/anchors", headers=headers).json()
+        self.assertEqual(remaining["inactive"], stopped["inactive"])
+        self.assertEqual(remaining["rows"][0]["item_id"], old["item_id"])
+        self.assertEqual(remaining["rows"][0]["ref_revision"], 1)
 
     def test_material_adoption_checks_only_related_pages(self) -> None:
         """同一内容基线上的候选可并存，相关变化阻止整批采用。"""
@@ -298,40 +998,12 @@ class DomainTests(DatabaseTestCase):
 
     def test_same_task_can_use_different_methods_in_two_chapters(self) -> None:
         """同一 Task 的采用按章节生效，取消一章不会改变另一章。"""
-        self._two_chapter_flow(check_goal=False)
-
-    def test_course_version_keeps_spaces_and_goal_results_separate(self) -> None:
-        self._two_chapter_flow(check_goal=True)
-
-    def _two_chapter_flow(self, *, check_goal: bool) -> None:
         textbook, imported, source = uuid4(), uuid4(), uuid4()
         first, second = uuid4(), uuid4()
         with self.api() as client:
             admin = _login(client, "operator")
             root = _save(client, admin, _body(uuid4(), "两章的同一任务"))
             domain = root.raise_for_status().json()["result"]["object_ref"]["object_id"]
-            method_fields = (
-                {
-                    key: _content("按已知原量与增加比例列式并核对结果。")
-                    for key in ("approach", "rationale", "applicability", "key_process")
-                }
-                if check_goal
-                else {}
-            )
-            task_fields = (
-                {
-                    key: _content("已知原量与增加比例，给出新量及列式。")
-                    for key in (
-                        "responsibility",
-                        "expected_output",
-                        "completion_conditions",
-                        "applicability",
-                        "boundaries",
-                    )
-                }
-                if check_goal
-                else {}
-            )
             methods = [
                 _save(
                     client,
@@ -341,7 +1013,7 @@ class DomainTests(DatabaseTestCase):
                         "action": "create",
                         "object_kind": "solution",
                         "domain_id": domain,
-                        "definition": {"name": name, **method_fields},
+                        "definition": {"name": name},
                         "change_note": "两章可采用不同方法",
                     },
                 )
@@ -358,7 +1030,7 @@ class DomainTests(DatabaseTestCase):
                         "action": "create",
                         "object_kind": "task",
                         "domain_id": domain,
-                        "definition": {"name": "求部分量", "method_refs": methods, **task_fields},
+                        "definition": {"name": "求部分量", "method_refs": methods},
                         "change_note": "章节采用的固定任务",
                     },
                 )
@@ -430,103 +1102,6 @@ class DomainTests(DatabaseTestCase):
                 )
                 relations.append(Ref.model_validate(saved["association_ref"]))
                 self.assertEqual(saved["method_refs"], [method])
-            claim = (
-                client.post(
-                    "/api/m1/evaluation/claim-commands",
-                    headers=headers,
-                    json={
-                        "request_id": str(uuid4()),
-                        "action": "create_claim",
-                        "domain_id": str(domain),
-                        "task_ref": task,
-                        "title": "两章各用一种方法",
-                        "description": "分别核对每种方法。",
-                        "aspects": [
-                            {"code": code, "label": label, "description": label}
-                            for code, label in STANDARD_ASPECTS.items()
-                        ],
-                    },
-                )
-                .raise_for_status()
-                .json()["result"]["claim_ref"]
-            )
-            no_conditions: dict[str, object] = {}
-            target = (
-                client.post(
-                    "/api/m1/learning-targets",
-                    headers=headers,
-                    json={
-                        "request_id": str(uuid4()),
-                        "action": "create",
-                        "textbook_id": str(textbook),
-                        "title": "两章目标",
-                        "items": [
-                            {
-                                "title": "分别核对",
-                                "claim_ref": claim,
-                                "chapter_refs": [str(first), str(second)],
-                                "task_conditions": {
-                                    "description": "原量增加四分之一",
-                                },
-                                "method_mode": "each",
-                                "methods": [
-                                    {
-                                        "method_ref": method,
-                                        "chapter_refs": [str(chapter)],
-                                        "aspects": [
-                                            {
-                                                "aspect_ref": {
-                                                    "claim_ref": claim,
-                                                    "aspect_code": "independent",
-                                                },
-                                                "condition_values": no_conditions,
-                                            }
-                                        ],
-                                    }
-                                    for method, chapter in zip(
-                                        methods, (first, second), strict=True
-                                    )
-                                ],
-                            }
-                        ],
-                    },
-                )
-                .raise_for_status()
-                .json()["result"]["target"]
-            )
-            self.assertEqual(
-                [method["chapter_refs"] for method in target["items"][0]["methods"]],
-                [[str(first)], [str(second)]],
-            )
-            self.assertEqual(
-                target["items"][0]["task_conditions"], {"description": "原量增加四分之一"}
-            )
-            self.assertEqual(
-                target["chapter_basis_refs"],
-                [ref.model_dump(mode="json") for ref in relations],
-            )
-            if check_goal:
-                self._verify_delayed_goal(
-                    client, TargetView.model_validate_json(canonical_json(target)), (first, second)
-                )
-                headers = {"Origin": _ORIGIN, **session_headers(_login(client, "operator"))}
-                deletion = client.post(
-                    f"/api/m1/material-imports/{imported}/delete",
-                    headers=headers,
-                    json={
-                        "request_id": str(uuid4()),
-                        "expected_revision": 1,
-                        "confirmed_scope_ref": {
-                            "owner": "product",
-                            "type": "deletion_scope",
-                            "id": str(imported),
-                            "revision": 1,
-                        },
-                    },
-                )
-                self.assertEqual(deletion.status_code, 409)
-                self.assertEqual(deletion.json()["error"]["code"], "already_applied")
-                return
             removed = client.post(
                 paths[0],
                 headers=headers,
@@ -700,144 +1275,6 @@ class DomainTests(DatabaseTestCase):
             self.assertEqual(value.status_code, 200, value.text)
             return value.json()
 
-        operator = _login(client, "operator")
-
-        def configure(
-            kind: str,
-            definition: dict[str, JsonValue],
-            revision: int | None,
-            reference: JsonValue = None,
-            activity: str = "detection",
-        ) -> dict[str, JsonValue]:
-            result = send(
-                f"/interaction/activity-configs/{activity}",
-                {
-                    "request_id": str(uuid4()),
-                    "config_kind": kind,
-                    "expected_revision": revision,
-                    "config_ref": reference,
-                    "definition": {"activity_type": activity, **definition},
-                },
-                operator,
-                "PUT",
-            )["result"]
-            assert isinstance(result, dict)
-            return result
-
-        blueprint = configure(
-            "blueprint",
-            {
-                "nodes": [
-                    {
-                        "node_id": node,
-                        "name": node,
-                        "purpose": "固定检测",
-                        "required_inputs": [],
-                        "outputs": [],
-                        "allowed_actions": [],
-                        "execution_guidance": "按当前信息处理",
-                        "fallback": {"action": "wait_input", "explanation": "等待确认"},
-                    }
-                    for node in ("start", "end")
-                ],
-                "transitions": [
-                    {
-                        "transition_id": "end-step",
-                        "source_node_id": "start",
-                        "target_node_id": "end",
-                        "order": 1,
-                        "when": "on_control",
-                        "condition_text": "已确认",
-                        "required_facts": [{"code": "plan_confirmed", "value": True}],
-                        "evidence_required": False,
-                    }
-                ],
-            },
-            None,
-        )
-        rule = configure(
-            "rule",
-            {
-                "name": "独立检测",
-                "applies_when": "检测期间",
-                "requirement": "关闭本轮后才能提供帮助。",
-                "basis": "检测规则",
-                "limitations": [],
-                "enabled": True,
-            },
-            1,
-        )["definition_ref"]
-        binding = blueprint["affected_refs"]
-        assert isinstance(rule, dict) and isinstance(binding, list)
-        detection = configure(
-            "binding",
-            {
-                "activity": {"rule_ids": [rule["id"]], "strategy_ids": []},
-                "nodes": {},
-            },
-            2,
-            binding[0],
-        )["config_ref"]
-        explanation = configure(
-            "blueprint",
-            {
-                "nodes": [
-                    {
-                        "node_id": name,
-                        "name": name,
-                        "purpose": "讲清楚原量和增加量",
-                        "required_inputs": [],
-                        "execution_guidance": "用当前问题组织说明",
-                        "outputs": [],
-                        "allowed_actions": ["reply", "clarify"] if name == "explain" else [],
-                        "fallback": {"action": "clarify", "explanation": "请说具体一点"},
-                    }
-                    for name in ("start", "explain", "end")
-                ],
-                "transitions": [
-                    {
-                        "transition_id": identity,
-                        "source_node_id": source,
-                        "target_node_id": target,
-                        "order": 1,
-                        "when": timing,
-                        "required_facts": [],
-                        "evidence_required": False,
-                    }
-                    for identity, source, target, timing in (
-                        ("begin", "start", "explain", "on_enter"),
-                        ("finish", "explain", "end", "on_control"),
-                    )
-                ],
-            },
-            None,
-            activity="explanation",
-        )["affected_refs"]
-        explanation_rule = configure(
-            "rule",
-            {
-                "name": "使用中文",
-                "applies_when": "讲解时",
-                "requirement": "使用学生能读懂的中文。",
-                "basis": "讲解合同测试",
-                "limitations": [],
-                "enabled": True,
-            },
-            1,
-            activity="explanation",
-        )["definition_ref"]
-        assert isinstance(explanation, list) and isinstance(explanation_rule, dict)
-        lesson = configure(
-            "binding",
-            {
-                "activity": {"rule_ids": [explanation_rule["id"]], "strategy_ids": []},
-                "nodes": {},
-            },
-            2,
-            explanation[0],
-            activity="explanation",
-        )["config_ref"]
-
         def adopt(target_ref: dict[str, JsonValue], previous: JsonValue) -> dict[str, JsonValue]:
             operator = _login(client, "operator")
             chapter_data: list[dict[str, JsonValue]] = [
@@ -852,7 +1289,6 @@ class DomainTests(DatabaseTestCase):
                     "target_ref": target_ref,
                     "expected_application_ref": previous,
                     "chapters": chapter_data,
-                    "activity_config_refs": [detection, lesson],
                 },
                 operator,
             )
@@ -913,44 +1349,45 @@ class DomainTests(DatabaseTestCase):
         assert isinstance(opened, dict) and isinstance(opened["space"], dict)
         scope_id = opened["space"]["space_id"]
         assert isinstance(scope_id, str)
-        assert isinstance(detection, dict)
-        self._verify_activity_forest(client, student, opened, Ref.model_validate(detection))
+        self._verify_activity_forest(client, student, opened)
         self._verify_student_turn(client, student, scope_id)
-        config = migration_config()
-        with self.engine.begin() as connection:
-            config.attributes["connection"] = connection
-            command.downgrade(config, "0041_evaluation_progress")
-        self.assertEqual(upgrade(self.migrator), "0041_evaluation_progress")
         listing = client.get("/api/m1/learning-spaces", headers=session_headers(student))
         self.assertEqual(listing.raise_for_status().json()["recent_space_id"], scope_id)
         operator = _login(client, "operator")
-        revised = send(
-            "/learning-targets",
-            {
-                "request_id": str(uuid4()),
+        body = {
+            "textbook_id": str(target.textbook_id),
+            "title": target.title + "（另一目标）",
+            "extraction_id": str(target.extraction_id),
+            "assessment_id": str(target.assessment_id),
+            "items": [item.model_dump(mode="json", exclude={"item_id"}) for item in target.items],
+        }
+        frozen = client.post(
+            "/api/m1/learning-targets",
+            headers={"Origin": _ORIGIN, **session_headers(operator)},
+            json={
+                **body,
                 "action": "update",
-                "textbook_id": str(target.textbook_id),
                 "target_id": str(target.target_ref.target_id),
                 "expected_revision": target.target_ref.revision,
-                "title": target.title,
-                "items": [
-                    item.model_copy(update={"method_mode": "any_one"}).model_dump(mode="json")
-                    for item in target.items
-                ],
+                "request_id": str(uuid4()),
             },
-            operator,
+        )
+        self.assertEqual(frozen.status_code, 409, frozen.text)
+        self.assertEqual(frozen.json()["error"]["code"], "target_published")
+        revised = send(
+            "/learning-targets", {**body, "action": "create", "request_id": str(uuid4())}, operator
         )["result"]
         assert isinstance(revised, dict) and isinstance(revised["target"], dict)
         ref = revised["target"]["target_ref"]
         assert isinstance(ref, dict)
-        updated = adopt(ref, current["application_ref"])
-        self.assertEqual(updated["application_version"], 2)
+        updated = adopt(ref, None)
+        self.assertEqual(updated["application_version"], 1)
         self.assertEqual(updated["affected_spaces"], [])
         student = _login(client, "student")
         create = {
             "action": "create",
             "textbook_id": str(target.textbook_id),
-            "target_id": str(target.target_ref.target_id),
+            "target_id": ref["target_id"],
             "expected_application_ref": updated["application_ref"],
         }
         newer_space = send(
@@ -991,7 +1428,7 @@ class DomainTests(DatabaseTestCase):
         async def deliver(trigger: UUID, space_id: str) -> Acceptance:
             assert isinstance(client.app, FastAPI)
             state = client.app.state
-            handler = configure_goals(state.learning_targets, state.activity_configs)
+            handler = configure_goals(state.learning_targets)
             async with state.database.begin() as db:
                 return await handler.receive(
                     db,
@@ -1027,7 +1464,7 @@ class DomainTests(DatabaseTestCase):
         )
 
     def _verify_activity_forest(
-        self, client: TestClient, student: SessionView, opened: dict[str, JsonValue], config: Ref
+        self, client: TestClient, student: SessionView, opened: dict[str, JsonValue]
     ) -> None:
         """用实际空间验证活动命令、嵌套返回和只读历史定位。"""
         from deermind.product.public.courses import SpaceOpenResult
@@ -1050,8 +1487,11 @@ class DomainTests(DatabaseTestCase):
             )
 
         def control(ref: ActivityRef, action: str) -> dict[str, JsonValue]:
+            current_position = read(view="current")["current"]
+            assert isinstance(current_position, dict)
             body = {
                 "request_id": str(uuid4()),
+                "expected_path_revision": current_position["latest_message_seq"],
                 "action": action,
                 "activity_ref": ref.model_dump(mode="json"),
                 "expected_activity_revision": ref.revision,
@@ -1078,7 +1518,15 @@ class DomainTests(DatabaseTestCase):
 
         async def begin(name: str, parent: ActivityRef | None = None) -> ActivityRef:
             # 夹具只替代尚未接线的活动启动者，运行事件仍走正式事务。
-            fixed = await app.state.activity_configs.fixed_config(config)
+            from deermind.product.public.catalog import default_guides
+            from deermind.spaces.interaction.guide_flow import guide_config
+
+            guide = next(g for g in default_guides() if g.activity == "explanation")
+            config = Ref(
+                owner="product", type="activity_guide", id=str(guide.id), revision=guide.version
+            )
+            fixed = guide_config("explanation", guide, config)
+            assert fixed is not None
             async with conversation.engine.begin() as db:
                 return await conversation.begin(
                     db,
@@ -1087,7 +1535,7 @@ class DomainTests(DatabaseTestCase):
                     view.adoption.adoption_ref,
                     config,
                     fixed.definition,
-                    "detection",
+                    "explanation",
                     name,
                     view.entry_event_ref,
                     parent_id=parent.activity_id if parent else None,
@@ -1103,6 +1551,7 @@ class DomainTests(DatabaseTestCase):
             read(view="current")["current"],
             {
                 "active_input_id": None,
+                "prepared_plan": None,
                 "allowed_actions": [],
                 "current_activity": None,
                 "current_round": None,
@@ -1110,6 +1559,16 @@ class DomainTests(DatabaseTestCase):
                 "path": [],
             },
         )
+        records = (
+            client.get(
+                f"{path}/activity-history",
+                headers=headers,
+                params={"continuable": True, "learning_only": True, "keyword": "轮后追问"},
+            )
+            .raise_for_status()
+            .json()
+        )
+        self.assertEqual(records["match_ids"], [str(child.activity_id)])
         resumed = child.model_copy(update={"revision": 2})
         control(resumed, "resume")
         stale = client.post(
@@ -1120,6 +1579,7 @@ class DomainTests(DatabaseTestCase):
                 "action": "finish",
                 "activity_ref": child.model_dump(mode="json"),
                 "expected_activity_revision": 1,
+                "expected_path_revision": 4,
             },
         )
         self.assertEqual(stale.status_code, 409)
@@ -1150,7 +1610,26 @@ class DomainTests(DatabaseTestCase):
         self.assertEqual(
             current["current_activity"]["activity_ref"], next_root.model_dump(mode="json")
         )
-        control(next_root, "finish")
+        control(next_root, "pause")
+        other = portal.call(begin, "换个主题")
+        previous = next_root.model_copy(update={"revision": 2})
+        wrong = client.post(
+            f"{path}/activity-actions",
+            headers=headers,
+            json={
+                "request_id": str(uuid4()),
+                "activity_ref": previous.model_dump(mode="json"),
+                "expected_activity_revision": 2,
+                "expected_path_revision": 0,
+                "action": "resume",
+            },
+        )
+        self.assertEqual(wrong.status_code, 409, wrong.text)
+        control(previous, "resume")
+        control(other.model_copy(update={"revision": 2}), "resume")
+        control(other.model_copy(update={"revision": 3}), "finish")
+        control(next_root.model_copy(update={"revision": 4}), "resume")
+        control(next_root.model_copy(update={"revision": 5}), "finish")
 
     def _verify_student_turn(self, client: TestClient, student: SessionView, scope: str) -> None:
         """受理、忙时拒绝、停止、终态补读在同一实际空间验证。"""
@@ -1170,12 +1649,24 @@ class DomainTests(DatabaseTestCase):
             app_state.conversation,
             app_state.materials.attachments,
             app_state.settings,
-            app_state.activity_configs,
         ).context_builder
         path = f"/api/m1/learning-spaces/{scope}"
         headers = {"Origin": _ORIGIN, **session_headers(student)}
+
+        from deermind.spaces.interaction.public import CurrentConversation
+
+        def position() -> CurrentConversation:
+            response = client.get(
+                f"{path}/conversation", headers=headers, params={"view": "current"}
+            )
+            return CurrentConversation.model_validate_json(
+                canonical_json(response.raise_for_status().json()["current"])
+            )
+
         command: dict[str, JsonValue] = {
             "request_id": str(uuid4()),
+            "entry": "home",
+            "expected_path_revision": position().latest_message_seq,
             "input": {"text": "你好，DeerMind。", "attachment_refs": [], "explicit_refs": []},
         }
         accepted = client.post(f"{path}/inputs", headers=headers, json=command)
@@ -1223,6 +1714,22 @@ class DomainTests(DatabaseTestCase):
         ]
         self.assertEqual(student_messages, ["你好，DeerMind。"])
 
+        stale = client.post(
+            f"{path}/inputs", headers=headers, json={**command, "request_id": str(uuid4())}
+        )
+        self.assertEqual(stale.status_code, 409, stale.text)
+        first = position().current_activity
+        assert first is not None
+        self.assertEqual(first.type, "free_chat")
+        self.assertEqual(
+            [
+                item["activity_ref"]["activity_id"]
+                for item in messages.json()["items"]
+                if item["role"] == "student"
+            ],
+            [str(first.activity_ref.activity_id)],
+        )
+        command["expected_path_revision"] = position().latest_message_seq
         failed_id = str(uuid4())
         next_turn = client.post(
             f"{path}/inputs", headers=headers, json={**command, "request_id": failed_id}
@@ -1261,6 +1768,22 @@ class DomainTests(DatabaseTestCase):
         self.assertEqual(failed.json()["result"]["message_refs"], [])
         self.assertIsNone(failed.json()["result"]["current"]["active_input_id"])
 
+        second = position().current_activity
+        assert second is not None
+        self.assertNotEqual(second.root_id, first.root_id)
+        old = client.post(
+            f"{path}/inputs",
+            headers=headers,
+            json={
+                **command,
+                "entry": "activity",
+                "activity_ref": first.activity_ref.model_dump(mode="json"),
+                "request_id": str(uuid4()),
+                "expected_path_revision": position().latest_message_seq,
+            },
+        )
+        self.assertEqual(old.status_code, 409, old.text)
+        command["expected_path_revision"] = position().latest_message_seq
         newer = client.post(
             f"{path}/inputs", headers=headers, json={**command, "request_id": str(uuid4())}
         )

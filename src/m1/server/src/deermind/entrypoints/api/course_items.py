@@ -18,11 +18,12 @@ from deermind.spaces.domain.item_bank.public import (
     BankReceipt,
     BankStatus,
     CourseBankService,
+    ItemPicture,
     OriginKind,
     TextbookIntakeResult,
     TextbookOrigin,
 )
-from deermind.spaces.domain.public import JsonUuid
+from deermind.spaces.domain.public import JsonUuid, QuestionType
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import Field
 from sqlalchemy import text
@@ -38,13 +39,14 @@ async def list_items(
     expected: ExpectedSession = None,
     status: BankStatus | None = None,
     source: OriginKind | None = None,
+    question_type: QuestionType | None = None,
     task_id: UUID | None = None,
     cursor: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 40,
 ) -> BankItemList:
     await admin_session(request, response, expected)
     bank: CourseBankService = request.app.state.course_bank
-    return await bank.list_items(course_id, status, source, task_id, cursor, limit)
+    return await bank.list_items(course_id, status, source, task_id, cursor, limit, question_type)
 
 
 @router.post("/textbook-intake", responses=ERRORS, operation_id="domain_collect_textbook_items")
@@ -144,6 +146,8 @@ async def save_item(
     bank: CourseBankService = request.app.state.course_bank
     if body.content and isinstance(body.content.source, TextbookOrigin):
         for pic in body.content.pictures:
+            if not isinstance(pic, ItemPicture):
+                raise RequestError(422, "invalid_clip", "教材配图必须标明原页和选区。")
             region = PictureRegion(
                 tree_id=body.content.source.tree_id, page_id=pic.page_id, box=pic.box
             )

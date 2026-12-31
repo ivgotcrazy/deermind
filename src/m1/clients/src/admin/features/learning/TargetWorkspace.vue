@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// 维护学习目标草稿及其教材、评价和活动依据，导航前先保存当前修改。
+// 维护学习目标草稿及其教材和评价依据，导航前先保存当前修改。
+import { Search } from '@lucide/vue';
+import { useMediaQuery } from '@vueuse/core';
 import PagedTable from '../PagedTable.vue';
 import {
   ElButton,
@@ -20,8 +22,6 @@ import { type DomainSession } from '../domain/api';
 import type { TextbookRow } from '../materials/api';
 import CourseApplication from './CourseApplication.vue';
 import { bookPath, fixedChapters } from '../../../shared/book/editions';
-import TargetPromptChoices from './TargetPromptChoices.vue';
-import { activities, type Guide, type Choices } from '../interaction/promptPreview';
 
 type Schema = components['schemas'];
 type Target = Schema['TargetView'];
@@ -33,21 +33,19 @@ type Goal = Schema['GoalItemDraft'] & {
 type Chapter = Awaited<ReturnType<typeof fixedChapters>>[number];
 type Item = { draft: Goal; key: string; claim: Claim };
 const props = defineProps<{ session: DomainSession }>();
-const guides = ref<Guide[]>([]);
-const promptChoices = ref<Choices>({});
-const defaults = ref<Choices>({});
 const lifecycle = new AbortController();
 const courses = ref<Schema['CourseRow'][]>([]);
 const bookId = ref(''),
   search = ref(''),
   step = ref(0),
   selectedItem = ref('');
-const steps = ['选择课程', '活动配置', '达标要求', '检查与发布'];
+const steps = ['选择课程', '达标要求', '检查与发布'];
 const domains = ref<{ id: string; name: string }[]>([]);
 const domainId = ref('');
 const filterDomain = ref('');
 const filterCourse = ref('');
 const published = computed(() => editing.value?.published === true);
+const narrow = useMediaQuery('(max-width: 959px)');
 const domainName = (id?: string | null) => domains.value.find((d) => d.id === id)?.name ?? '待选择';
 const courseOptions = (domain: string) =>
   courses.value.filter((c) => !domain || c.domain_id === domain);
@@ -205,6 +203,12 @@ const busy = ref(false);
 const activeBook = computed(() => books.value.find((book) => book.textbook_id === bookId.value));
 const courseName = (id?: string | null) =>
   courses.value.find((c) => c.textbook_id === id)?.name ?? '待选择';
+function targetSource(target: Target) {
+  if (!target.domain_id) return '尚未选择领域和课程';
+  const domain = domainName(target.domain_id);
+  const course = courseName(target.textbook_id);
+  return course.startsWith(domain + ' · ') ? course : domain + ' · ' + course;
+}
 const visibleTargets = computed(() =>
   targets.value.filter(
     (t) =>
@@ -220,12 +224,8 @@ const activeItem = computed(
 );
 const complete = (item: Item) =>
   !!item.draft.chapter_refs.length && !!item.claim.definition.aspect_rules?.length;
-const selections = computed(() =>
-  activities.map((a) => guides.value.find((g) => g.id === promptChoices.value[a.id])),
-);
 const ready = computed(() => [
   !!title.value.trim() && !!activeBook.value,
-  selections.value.every((g) => g?.status === 'published'),
   !!modelId.value && draftItems.value.length > 0 && draftItems.value.every(complete),
 ]);
 function requirement(item: Item) {
@@ -293,7 +293,6 @@ function reset() {
   modelId.value = '';
   standards.value = [];
   claims.value = [];
-  promptChoices.value = {};
 
   editing.value = undefined;
   creating.value = false;
@@ -304,7 +303,6 @@ function reset() {
 
 function createTarget() {
   reset();
-  promptChoices.value = { ...defaults.value };
   savedSignature = '';
   pendingWrite = undefined;
   domainId.value = '';
@@ -332,44 +330,66 @@ async function loadTargets() {
   } while (cursor);
   targets.value = result;
 }
-onMounted(async () => {
+const loadFailed = ref(false);
+async function loadPage() {
   busy.value = true;
+  loadFailed.value = false;
+  error.value = '';
+  books.value = [];
   const opts = { session: props.session, signal: lifecycle.signal };
   try {
-    const [catalog, guideRows] = await Promise.all([
-      get('/api/m1/course-catalog', opts),
-      get('/api/m1/activity-guides', opts),
-      loadTargets(),
-    ]);
+    const [catalog] = await Promise.all([get('/api/m1/course-catalog', opts), loadTargets()]);
     courses.value = catalog;
     const domainRows = await get('/api/m1/domains', opts);
     domains.value = domainRows.items
       .filter((d) => !d.is_deleted)
       .map((d) => ({ id: d.object_ref.object_id, name: d.name }));
-    defaults.value = Object.fromEntries(
-      guideRows.filter((guide) => guide.is_default).map((guide) => [guide.activity, guide.id]),
-    );
-    guides.value = guideRows.map(({ id, family, version, activity, name, status, body }) => ({
-      id,
-      family,
-      version,
-      activity,
-      name,
-      status,
-      body,
-    }));
     let cursor: string | undefined;
     do {
       const page = await get('/api/m1/textbooks', { ...opts, query: { cursor } });
       books.value.push(...page.items);
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
+    if (lifecycle.signal.aborted) return;
+    const query = new URLSearchParams(location.hash.split('?')[1]);
+    const book = query.get('book'),
+      edition = query.get('edition');
+    if (book && edition) await startFromModel(book, edition);
   } catch (e) {
-    if (!lifecycle.signal.aborted) error.value = (e as Error).message;
+    if (!lifecycle.signal.aborted) {
+      loadFailed.value = true;
+      error.value = (e as Error).message;
+    }
   } finally {
     busy.value = false;
   }
-});
+}
+onMounted(loadPage);
+async function startFromModel(book: string, edition: string) {
+  const course = courses.value.find((c) => c.textbook_id === book);
+  if (!course || !books.value.some((b) => b.textbook_id === book))
+    throw Error('这门课程已不可用，请重新选择。');
+  hydrating = true;
+  try {
+    createTarget();
+    domainId.value = course.domain_id;
+    await changeBook(book);
+    if (lifecycle.signal.aborted) return;
+    if (
+      !editionOptions.value.some(
+        (e) => e.edition_id === edition && e.kind === 'extraction' && e.status === 'published',
+      )
+    ) {
+      reset();
+      throw Error(error.value || '指定的领域模型已不可用，请重新选择已发布版本。');
+    }
+    await chooseEdition(edition);
+    savedSignature = signature.value;
+  } finally {
+    hydrating = false;
+    if (!lifecycle.signal.aborted) window.history.replaceState(null, '', '#targets');
+  }
+}
 async function changeBook(id: string) {
   if (id === bookId.value) return;
   if (draftItems.value.length) {
@@ -482,15 +502,11 @@ async function open(target: Target) {
     );
 
     editing.value = target;
-    promptChoices.value = Object.fromEntries(
-      (target.activity_guides ?? []).map((g) => [g.activity, g.id]),
-    );
-
     creating.value = false;
 
     title.value = target.title;
     const missing = ready.value.findIndex((ok) => !ok);
-    step.value = target.published || missing < 0 ? 3 : missing;
+    step.value = target.published || missing < 0 ? 2 : missing;
     savedSignature = signature.value;
     status.value = '';
     error.value = '';
@@ -515,7 +531,6 @@ const data = computed(() => ({
   textbook_id: bookId.value || null,
   extraction_id: extractionId.value || null,
   assessment_id: modelId.value || null,
-  activity_guides: selections.value.filter((g): g is Guide => !!g),
   items: draftItems.value.map((i) => ({ ...i.draft, aspects: [] })),
 }));
 const signature = computed(() => JSON.stringify(data.value));
@@ -528,7 +543,10 @@ let writing: Promise<void> | undefined;
 async function writeChanges() {
   while (!hydrating && (creating.value || editing.value) && !published.value) {
     const current = signature.value;
-    if (current === savedSignature || (!editing.value && !title.value.trim() && !domainId.value))
+    if (
+      !pendingWrite &&
+      (current === savedSignature || (!editing.value && !title.value.trim() && !domainId.value))
+    )
       return;
     // 结果不明时，先用原请求编号和原快照重试，成功后再写入编辑期间的新内容。
     pendingWrite ??= { signature: current, id: crypto.randomUUID() };
@@ -612,10 +630,30 @@ function protectUnsaved(event: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener('beforeunload', protectUnsaved));
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', protectUnsaved);
-  void flush();
+  clearTimeout(timer);
 });
+async function preventLeave() {
+  if (hydrating) return true;
+  if (await flush()) return false;
+  if (pendingWrite) {
+    error.value = '还不能确定草稿是否保存成功，请用原请求重新核对。';
+    return true;
+  }
+  try {
+    await ElMessageBox.confirm('自动保存没有成功。已保存的草稿会保留。', '修改还未保存', {
+      confirmButtonText: '放弃修改并离开',
+      cancelButtonText: '留在这里',
+      type: 'warning',
+    });
+    clearTimeout(timer);
+    return false;
+  } catch {
+    return true;
+  }
+}
+defineExpose({ preventLeave });
 async function leave() {
-  if (await flush()) {
+  if (!(await preventLeave())) {
     reset();
     status.value = '';
     error.value = '';
@@ -666,17 +704,36 @@ function markPublished() {
 
 <template>
   <section class="goals" aria-label="学习目标">
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">
+      {{ error }}
+      <ElButton v-if="loadFailed" link type="primary" :disabled="busy" @click="loadPage"
+        >重新读取</ElButton
+      >
+      <ElButton v-else-if="status === '草稿尚未保存'" link type="primary" @click="flush"
+        >重新核对</ElButton
+      >
+    </p>
 
-    <template v-if="!creating && !editing">
+    <section v-if="!creating && !editing" class="catalog-paper goals-list">
       <span v-if="status" class="draft-state" role="status">{{ status }}</span>
       <div class="admin-list-toolbar">
-        <label for="filter-domain">所属领域</label>
-        <ElSelect id="filter-domain" v-model="filterDomain" clearable placeholder="全部领域">
+        <ElSelect
+          id="filter-domain"
+          v-model="filterDomain"
+          aria-label="所属领域"
+          clearable
+          placeholder="全部领域"
+        >
           <ElOption v-for="d in domains" :key="d.id" :label="d.name" :value="d.id" />
         </ElSelect>
-        <label for="filter-course">所属课程</label>
-        <ElSelect id="filter-course" v-model="filterCourse" clearable placeholder="全部课程">
+
+        <ElSelect
+          id="filter-course"
+          v-model="filterCourse"
+          aria-label="所属课程"
+          clearable
+          placeholder="全部课程"
+        >
           <ElOption
             v-for="c in courseOptions(filterDomain).filter((c) => c.textbook_id)"
             :key="c.course_id"
@@ -684,17 +741,32 @@ function markPublished() {
             :value="c.textbook_id!"
           />
         </ElSelect>
-        <label for="goal-search">学习目标</label>
+
         <ElInput
           id="goal-search"
           v-model="search"
+          class="target-search"
+          :prefix-icon="Search"
           clearable
           placeholder="搜索目标或课程"
           aria-label="搜索学习目标"
         />
-        <ElButton type="primary" :disabled="busy" @click="createTarget">新建学习目标</ElButton>
+        <ElButton
+          link
+          type="primary"
+          :disabled="busy"
+          @click="
+            search = '';
+            filterDomain = '';
+            filterCourse = '';
+          "
+          >重置</ElButton
+        >
+        <ElButton type="primary" :disabled="busy || loadFailed" @click="createTarget"
+          >新建学习目标</ElButton
+        >
       </div>
-      <section>
+      <section v-if="!loadFailed">
         <p v-if="busy" role="status">正在读取学习目标…</p>
         <PagedTable
           v-else-if="visibleTargets.length"
@@ -707,24 +779,25 @@ function markPublished() {
             ><template #default="{ row: t }"
               ><ElButton link type="primary" @click="open(t as Target)">{{
                 t.title || '未命名学习目标'
-              }}</ElButton></template
+              }}</ElButton
+              ><small v-if="narrow">{{ targetSource(t as Target) }}</small></template
             ></ElTableColumn
           >
-          <ElTableColumn label="所属领域" min-width="110"
+          <ElTableColumn v-if="!narrow" label="所属领域" min-width="110"
             ><template #default="{ row }">{{ domainName(row.domain_id) }}</template></ElTableColumn
           >
-          <ElTableColumn label="所属课程" min-width="126"
+          <ElTableColumn v-if="!narrow" label="所属课程" min-width="126"
             ><template #default="{ row: t }">{{
               courseName(t.textbook_id)
             }}</template></ElTableColumn
           >
-          <ElTableColumn label="任务数" width="84"
+          <ElTableColumn label="任务数" width="80"
             ><template #default="{ row: t }">{{ t.items.length }}</template></ElTableColumn
           >
-          <ElTableColumn label="版本" width="84"
+          <ElTableColumn label="目标修订" width="98"
             ><template #default="{ row: t }">v{{ t.target_ref.revision }}</template></ElTableColumn
           >
-          <ElTableColumn label="状态" width="96"
+          <ElTableColumn label="状态" width="130"
             ><template #default="{ row }"
               ><ElTag :type="row.published ? 'success' : 'info'">{{
                 row.published ? '已发布' : '草稿'
@@ -749,17 +822,19 @@ function markPublished() {
           :image-size="84"
         />
       </section>
-    </template>
+    </section>
     <template v-else>
-      <nav class="admin-crumb" aria-label="面包屑">
-        <ElButton link type="primary" @click="leave">学习目标</ElButton> /
-        <span aria-current="page">{{ title || '新建学习目标' }}</span><span
-          v-if="status"
-          class="draft-state"
-          role="status"
-          >{{ status }}</span
-        >
-      </nav>
+      <Teleport to="#admin-path"
+        ><nav class="admin-crumb" aria-label="面包屑">
+          <ElButton link type="primary" @click="leave">学习目标</ElButton> /
+          <span aria-current="page">{{ title || '新建学习目标' }}</span><span
+            v-if="status"
+            class="draft-state"
+            role="status"
+            >{{ status }}</span
+          >
+        </nav></Teleport
+      >
       <section class="paper wizard">
         <nav class="stepper" aria-label="配置步骤">
           <ElButton
@@ -814,13 +889,7 @@ function markPublished() {
               请先在<a href="#domain">领域管理</a>创建课程并绑定教材。
             </p>
           </template>
-          <TargetPromptChoices
-            v-else-if="step === 1"
-            v-model="promptChoices"
-            :guides="guides"
-            :disabled="published"
-          />
-          <template v-else-if="step === 2"
+          <template v-else-if="step === 1"
             ><h2>设置达标要求</h2>
             <div class="basis">
               <label class="field"
@@ -1028,12 +1097,6 @@ function markPublished() {
               <dd>{{ activeCourse?.name }}</dd>
               <dt>领域模型</dt>
               <dd>v{{ editionOptions.find((v) => v.edition_id === extractionId)?.number }}</dd>
-              <dt>活动配置</dt>
-              <dd>
-                <span v-for="(g, i) in selections" :key="i" class="chip"
-                  >{{ activities[i]?.name }} · {{ g?.name ?? '待选' }} v{{ g?.version }}</span
-                >
-              </dd>
             </dl>
             <h3>学生怎样算达标</h3>
             <div v-for="i in draftItems" :key="i.key" class="requirement">
@@ -1056,10 +1119,10 @@ function markPublished() {
           </template>
         </div>
         <footer>
-          <span>第 {{ step + 1 }} 步，共 4 步</span
+          <span>第 {{ step + 1 }} 步，共 3 步</span
           ><ElButton v-if="step" :disabled="busy" @click="navigate(step - 1)">上一步</ElButton
           ><ElButton
-            v-if="step < 3"
+            v-if="step < 2"
             type="primary"
             :disabled="busy || selecting || (!published && !ready[step])"
             @click="navigate(step + 1)"
@@ -1126,13 +1189,17 @@ function markPublished() {
 .task-option.current {
   background: var(--admin-selected);
 }
-.admin-list-toolbar :deep(.el-select) {
-  width: clamp(120px, 14vw, 210px);
+.goals-list .admin-list-toolbar {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(196px, 1.25fr) minmax(190px, 1.6fr) auto auto;
 }
-.admin-list-toolbar {
-  flex-wrap: wrap;
+.goals-list .admin-list-toolbar :is(.el-select, .el-input) {
+  min-width: 0;
+  width: 100%;
 }
-
+.goals-list .admin-list-toolbar .el-button {
+  margin: 0;
+}
 .goals {
   min-width: 0;
   font-size: 14px;
@@ -1337,6 +1404,15 @@ function markPublished() {
 }
 .goals [role='alert'] {
   color: var(--el-color-danger);
+}
+@media (max-width: 959px) {
+  .goals-list .admin-list-toolbar {
+    grid-template-columns: 1fr 1.1fr auto auto;
+  }
+  .goals-list .admin-list-toolbar .target-search {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
 }
 @media (max-width: 780px) {
   .basis,

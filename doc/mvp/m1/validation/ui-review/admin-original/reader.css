@@ -1,0 +1,60 @@
+/* A14 仅限教材原件评审样板 */
+#readerHost{min-width:0}
+#board .rdShell{
+ display:flex;flex-direction:column;width:100%;height:100%;min-height:0;
+ background:white;border:1px solid var(--edge);border-radius:8px;overflow:hidden;
+ font-variant-numeric:tabular-nums;--tool:36px;--gutter:20px;--rail:134px
+}
+#board .rdShell.rdFull{position:absolute;inset:0;z-index:10;border:0;border-radius:0}
+#board .rdShell button{font:inherit;color:inherit;display:inline-flex;align-items:center;justify-content:center;line-height:22px;border-radius:6px}
+#board .rdShell button:not(:disabled):hover,#board .rdShell button[aria-pressed=true]{background:var(--tint);color:var(--blue)}
+#board .rdShell :disabled{color:#8492a9;cursor:not-allowed}
+#board .rdShell :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.rdTools,.rdStep,.rdZoom,.rdOrigin{display:flex;align-items:center;gap:8px}
+.rdTools{border-bottom:1px solid var(--edge);padding:10px var(--gutter);gap:16px;flex:none}
+.rdTools button,.rdTools input,.rdTools select{height:var(--tool);min-width:var(--tool);font:inherit;border-radius:6px}
+.rdTools input,.rdTools select{color:var(--ink);background:white;border:1px solid #8492a9}
+.rdTools input{text-align:center;width:52px}
+.rdTools select{width:110px;padding:0 8px}
+.rdTools button{padding:0 4px}
+.rdOrigin{flex:1;min-width:0;gap:12px}
+.rdOrigin strong{font-size:15px;line-height:24px;color:var(--ink);white-space:nowrap}
+.rdOrigin span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;color:var(--sub);font-size:13px;line-height:20px}
+.rdStep,.rdZoom{border-right:1px solid var(--edge);padding-right:16px;white-space:nowrap}
+.rdStep{color:var(--sub)}
+.rdZoom{gap:4px}
+.rdZoom [data-r=fit]{min-width:52px}
+.rdZoom select{margin-left:4px}
+.rdView{min-height:0;display:flex;flex:1}
+.rdRail{width:var(--rail);padding:12px;overflow:auto;scrollbar-width:thin;flex:none;background:#f6f8fc;border-right:1px solid var(--edge)}
+#board .rdRail [data-original]{display:grid;width:100%;gap:4px;padding:6px 6px 2px;margin:0 0 10px;font-size:13px;line-height:20px}
+#board .rdRail [aria-current=page]{background:#eaf1ff;color:var(--blue);font-weight:600}
+#board .rdRail [aria-current=page] .rdTile{outline:2px solid var(--blue)}
+.rdTile{display:grid;place-items:center;aspect-ratio:.75;min-width:0;width:100%;overflow:hidden;background:white;border-radius:3px;border:1px solid var(--rule)}
+.rdTile img{display:block;width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+#board .rdRail [data-original]{grid-template-columns:100%}
+#board .rdRail [data-r=thumbRetry]{display:flex;white-space:normal;min-height:var(--tool);padding:2px 0;width:100%;margin:-6px 0 10px;font-size:14px;color:var(--blue)}
+.rdTile.rdFailed{color:var(--sub);white-space:normal;font-size:14px;font-weight:400}
+.rdCanvas{overflow:auto;min-width:0;display:flex;flex:1;padding:16px;background:#e9eef6;overscroll-behavior:contain}
+#board .rdShell .rdCanvas:focus-visible{outline-offset:-3px}
+.rdCanvas>img{display:block;flex:none;max-width:none;max-height:none;user-select:none;margin:auto;height:auto;box-shadow:0 1px 6px #24355424}
+.rdCanvas.rdPan>img{cursor:grab}
+.rdCanvas.rdPan:active>img{cursor:grabbing}
+.rdStatus{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;margin:auto;text-align:center;color:var(--sub)}
+#board .rdStatus button{padding:0 14px;color:var(--blue);min-height:var(--tool);border:1px solid #8492a9;background:white}
+.rdHint{color:#a52328;background:#fff2f0;border-bottom:1px solid #ffd0cd;padding:8px var(--gutter);text-align:center}
+.rdVoice{position:absolute;clip-path:inset(50%);overflow:hidden;width:1px;height:1px}
+@container (max-width:1199px){
+ #board .rdShell{--tool:40px;--gutter:16px;--rail:124px}
+ .rdTools{gap:12px}
+ .rdStep,.rdZoom{padding-right:12px}
+}
+@container (max-width:959px){
+ #board .rdShell{--rail:112px}
+ .rdTools,.rdOrigin{gap:8px}
+ .rdStep{gap:5px}
+ .rdZoom,.rdStep{padding-right:8px}
+ .rdTools select{width:100px}
+ .rdOrigin strong{display:none}
+ .rdRail{padding:10px}
+}

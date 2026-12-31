@@ -4,6 +4,7 @@ from deermind.bootstrap.book_operation import (
     ANCHORS,
     ASSESS_V8,
     CHECK_QUESTION,
+    EXTRACTION_PURPOSES,
     ITEM_MATCH,
     ITEM_MATCH_CHECK,
     KC_CATALOG,
@@ -28,6 +29,10 @@ from deermind.bootstrap.domain_operation import PURPOSE as ANALYSIS
 from deermind.bootstrap.evaluation_operation import PURPOSE as SUBMISSION
 from deermind.bootstrap.evaluation_operation import TEACHING
 from deermind.bootstrap.material_operation import PURPOSE as EXTRACTION
+from deermind.bootstrap.notebook_proof import REVIEW as NOTEBOOK_REVIEW
+from deermind.bootstrap.notebook_proof import SOLVE as NOTEBOOK_SOLVE
+from deermind.bootstrap.recognition import PURPOSE as RECOGNITION
+from deermind.bootstrap.student_operation import GREETING
 from deermind.bootstrap.student_operation import PURPOSE as CONVERSATION
 from deermind.bootstrap.supply_operation import CHECK, GENERATE, SOLVE
 from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
@@ -36,17 +41,22 @@ from deermind.foundation.ai.prompts import PromptLibrary, PromptSource
 def prompt_sources() -> list[PromptSource]:
     """登记用途允许读取的提示词来源和片段，供固定版本的工作恢复。"""
     return [
+        PromptSource("deermind.spaces.interaction", GREETING.prompt_ref),
+        PromptSource("deermind.product.notebook", RECOGNITION.prompt_ref),
+        PromptSource("deermind.spaces.domain.item_bank", NOTEBOOK_SOLVE.prompt_ref),
+        PromptSource("deermind.spaces.domain.item_bank", NOTEBOOK_REVIEW.prompt_ref),
         *(
             PromptSource(
                 "deermind.product.materials",
                 p.prompt_ref,
                 parts=("instructions", "independent", "A", "B", "C")
-                if p.name == "anchor_review"
+                if p.name in {"anchor_generate", "anchor_review"}
                 else ("instructions",),
                 paragraphs_from=1,
             )
             for p in ANCHORS
         ),
+        *(PromptSource("deermind.product.materials", p.prompt_ref) for p in EXTRACTION_PURPOSES),
         PromptSource("deermind.product.materials", EXTRACTION.prompt_ref),
         PromptSource("deermind.product.materials", OUTLINE.prompt_ref),
         PromptSource("deermind.product.materials", READ_QUESTION.prompt_ref),

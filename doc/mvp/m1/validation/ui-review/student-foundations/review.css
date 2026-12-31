@@ -1,0 +1,34 @@
+*{box-sizing:border-box}
+body{margin:0;background:#e9eff7;color:#192b43;font:14px/1.5 "Microsoft YaHei",sans-serif}
+.review{background:white;border-bottom:1px solid #d5deeb}
+.head,.notes{display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:1600px;margin:auto;padding:14px 24px 0}
+.head h1{font-size:18px;margin:0 auto 0 0}
+.head small{font-weight:500;font-size:14px;color:#5d6d82;margin-left:4px}
+.review [role=group]:not([hidden]){display:flex;background:#eff3f8;border-radius:10px;padding:3px}
+.review button{color:#465873;font:inherit;font-weight:500;padding:7px 14px;background:transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;border:none;border-radius:8px;min-height:36px}
+.review button:hover{background:#e3ebf7}
+.review button:focus-visible{outline:3px solid #2857cf;outline-offset:2px}
+.review button[aria-pressed=true]{color:#264db1;background:white;box-shadow:0 1px 4px #233e6320;font-weight:bold}
+#zoom{min-width:76px;padding:6px;border:1px solid #cfdaeb}
+#device button:nth-child(2) svg{transform:rotate(90deg)}
+.notes{justify-content:space-between;min-height:56px;padding-top:6px;padding-bottom:8px;color:#415775}
+.notes p{margin:0}
+.notes button{padding:4px 11px;min-height:32px}
+#stage{display:flex;align-items:flex-start;justify-content:center;justify-content:safe center;gap:18px;overflow:auto;margin:10px 22px 0;padding-bottom:8px}
+#stage figure{flex:none;margin:0}
+figcaption{margin:0 0 8px;color:#526580;line-height:24px;font-size:13px;display:flex;align-items:center;gap:8px}
+figcaption b{color:#193b73;font-size:14px}
+.size{margin-left:auto;color:#526580}
+.screen{box-shadow:0 2px 5px #4c6c9810;outline:1px solid #d5deeb;overflow:hidden;border-radius:6px}
+.before{display:block;width:100%;height:100%;object-fit:contain}
+.info{max-width:1410px;padding:12px 24px 18px;margin:auto;color:#435670}
+.info p{font-size:13px;margin:14px 0 0}
+#palette{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;font-size:13px}
+#palette span{display:flex;gap:6px;align-items:center}
+#palette i{width:14px;height:14px;border-radius:4px}
+.capture :is(.review,figcaption,.info){display:none}
+.capture #stage{margin:0;padding:0;justify-content:flex-start}
+.capture .screen{border-radius:0;outline:none;box-shadow:none}
+@media(max-width:1060px){.head h1{width:100%}.head,.notes{padding-left:14px;padding-right:14px}.review button{padding:5px 8px}#stage{margin:8px 12px 0}}
+@media(max-width:999px){#stage{flex-direction:column;align-items:safe center}}
+

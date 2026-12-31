@@ -14,7 +14,6 @@ from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.learning import target_facts as facts
 from deermind.product.learning.book_chapters import association, published
-from deermind.product.learning.catalog import check_guides
 from deermind.product.learning.requirements import ConditionResolver, prepare_item
 from deermind.product.materials.chapter_associations import AssociationFact
 from deermind.product.materials.receiving import MaterialReceiving, cursor_position
@@ -273,7 +272,7 @@ class TargetDefinitions:
         )
 
     async def save(self, principal: UUID, body: TargetCommand) -> TargetReceipt:
-        """保存目标版本和对应收据，按固定 Claim、章节关联和教学指引复核要求。"""
+        """保存目标版本和对应收据，按固定 Claim、章节关联复核要求。"""
         normalized = body.model_dump(mode="json")
         deleting = isinstance(body, DeleteTarget)
         existing = isinstance(body, (ReviseTarget, DeleteTarget))
@@ -290,7 +289,6 @@ class TargetDefinitions:
                 textbook_id=previous.textbook_id,
                 domain_id=previous.domain_id,
                 title=previous.title,
-                activity_guides=previous.activity_guides,
                 extraction_id=previous.extraction_id,
                 assessment_id=previous.assessment_id,
                 items=[GoalItemDraft(**i.model_dump()) for i in previous.items],
@@ -358,7 +356,6 @@ class TargetDefinitions:
         snapshot = facts.TargetVersion(
             textbook_id=book,
             domain_id=domain,
-            activity_guides=body.activity_guides,
             extraction_id=body.extraction_id,
             assessment_id=body.assessment_id,
             target_id=target_id,
@@ -414,7 +411,6 @@ class TargetDefinitions:
                 elif domain and not deleting:
                     await self.materials.domain.lock_active_domain(db, domain)
                 if not deleting:
-                    await check_guides(db, body.activity_guides)
                     if book and body.extraction_id:
                         await published(db, book, body.extraction_id)
                     if body.extraction_id and body.assessment_id:

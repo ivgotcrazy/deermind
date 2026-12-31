@@ -16,10 +16,12 @@ const props = defineProps<{
   methodLabels: Record<string, string>;
   domain?: string;
   subject: string;
+  fromEvent: boolean;
   evidenceSubjects: Record<string, string>;
 }>();
 const extraLabels = ref<Record<string, string>>({});
 const trace = ref(false);
+const active = ref(false);
 const evidenceList = ref<Schema['EvidenceSummary'][]>([]);
 const evidence = ref<Schema['EvidenceView']>();
 const source = ref<Schema['SourceExcerpt']>();
@@ -36,7 +38,12 @@ type Selection =
     }
   | { event_id: string };
 const traceSelection = ref<Selection>();
-const emit = defineEmits<{ position: [evidence?: string, source?: string]; close: [] }>();
+const emit = defineEmits<{
+  position: [evidence?: string, source?: string];
+  close: [];
+  closed: [];
+  closeAll: [];
+}>();
 let traceRequest = 0;
 
 const linkedQuestion = ref<Schema['SourceExcerpt']>();
@@ -86,6 +93,7 @@ async function openTrace(selection: Selection, evidenceId?: string, sourceId?: s
   evidence.value = undefined;
   source.value = undefined;
   evidenceCursor.value = undefined;
+  active.value = true;
   trace.value = true;
   await readEvidenceList();
   while (
@@ -196,6 +204,7 @@ async function readEvidence(evidence_id: string, event_id?: string) {
 }
 
 function resetTrace() {
+  trace.value = false;
   ++traceRequest;
   traceLoading.value = false;
   traceSelection.value = undefined;
@@ -240,7 +249,21 @@ const sources = computed(() => {
     answer: refs.some((ref) => ref.event_id === id && ref.path === '/answer'),
   }));
 });
+function backOneLevel(done: () => void) {
+  if (evidence.value) void returnToList();
+  else done();
+}
+function closeAll() {
+  if (props.fromEvent) emit('closeAll');
+  trace.value = false;
+}
+function closed() {
+  if (trace.value) return;
+  active.value = false;
+  emit('closed');
+}
 defineExpose({
+  active,
   openTrace,
   dismiss: () => {
     trace.value = false;
@@ -251,19 +274,20 @@ defineExpose({
   <ElDrawer
     v-model="trace"
     class="trace-drawer"
-    title="评价证据"
+    :title="evidence ? '证据详情' : '评价证据'"
+    :before-close="backOneLevel"
     :show-close="false"
     :close-on-click-modal="false"
     :close-on-press-escape="true"
     size="min(600px, 96vw)"
     @close="resetTrace"
+    @closed="closed"
   >
+    <template #header="{ titleId, titleClass }">
+      <span :id="titleId" :class="titleClass">{{ evidence ? '证据详情' : '评价证据' }}</span>
+      <ElButton text aria-label="关闭全部详情" @click="closeAll">×</ElButton>
+    </template>
     <header>
-      <ElButton v-if="evidence" ref="back" link type="primary" @click="returnToList"
-        >返回证据列表</ElButton
-      >
-      <ElButton v-else @click="trace = false">关闭</ElButton>
-
       <p>{{ (evidence && evidenceSubjects[evidence.evidence_id]) || listSubject }}</p>
     </header>
     <p v-if="traceLoading" role="status">正在读取评价依据。</p>
@@ -366,6 +390,11 @@ defineExpose({
       <p v-if="!evidenceList.length && !traceLoading && !traceError">暂无相关证据。</p>
       <ElButton v-if="evidenceCursor" @click="readEvidenceList(evidenceCursor)">更多证据</ElButton>
     </div>
+    <template #footer>
+      <ElButton v-if="evidence" ref="back" @click="returnToList">返回证据列表</ElButton>
+      <ElButton v-else-if="fromEvent" @click="trace = false">返回事件详情</ElButton>
+      <ElButton @click="closeAll">关闭</ElButton>
+    </template>
   </ElDrawer>
 </template>
 <style scoped>
@@ -373,15 +402,6 @@ header {
   border-bottom: 1px solid var(--el-border-color);
   padding-bottom: 16px;
   margin-bottom: 22px;
-}
-header :deep(.el-button) {
-  height: 32px;
-  min-width: 84px;
-  border-radius: 0;
-  margin: 0;
-}
-header :deep(.is-link) {
-  justify-content: flex-start;
 }
 h2 {
   font-size: 21px;

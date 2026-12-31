@@ -1,7 +1,7 @@
 """固定学生空间采用的课程版本，记录进入空间和应用目标的事实。"""
 
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID, uuid4, uuid5
@@ -13,8 +13,10 @@ from deermind.foundation.system.events.store import lock_scope_sequence
 from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.learning import course_facts as facts
+from deermind.product.learning import growth
 from deermind.product.learning.book_chapters import published
 from deermind.product.learning.course_checks import CourseChecks
+from deermind.product.learning.growth import LEARNING_ZONE
 from deermind.product.learning.knowledge_progress import invalid_claims, summarize
 from deermind.product.materials.assistant_facts import PROPOSED
 from deermind.product.materials.receiving import cursor_position
@@ -27,10 +29,15 @@ from deermind.product.public.authentication import AccountView
 from deermind.product.public.courses import (
     OPEN_SPACE,
     AdoptionView,
+    BadgeReceipt,
     CourseOption,
     CourseOptions,
     CreateSpace,
+    DeferredRetest,
+    DeferRetest,
+    LearningGrowth,
     RetestSuggestion,
+    ShowBadges,
     SpaceCommand,
     SpaceGoalView,
     SpaceList,
@@ -40,12 +47,13 @@ from deermind.product.public.courses import (
     SpaceWorkspace,
 )
 from deermind.spaces.domain.public import SolutionRef
-from deermind.spaces.evaluation.public import GoalEvaluation
+from deermind.spaces.evaluation.public import GoalDecision, GoalEvaluation
 from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 type ReadGoal = Callable[[AsyncConnection, UUID, UUID, datetime], Awaitable[GoalEvaluation | None]]
+type ReadAtTime = Callable[[AsyncConnection, UUID, UUID, datetime], Awaitable[GoalDecision | None]]
 type ReadProgress = Callable[
     [AsyncConnection, UUID], Awaitable[Literal["pending", "failed"] | None]
 ]
@@ -60,6 +68,7 @@ class CourseSpaces:
         self,
         checks: CourseChecks,
         read_goal: ReadGoal,
+        read_at_time: ReadAtTime,
         read_progress: ReadProgress,
         read_method_name: ReadMethodName,
     ) -> None:
@@ -67,6 +76,7 @@ class CourseSpaces:
         self.engine = checks.engine
         self.materials = checks.materials
         self.read_goal = read_goal
+        self.read_at_time = read_at_time
         self.read_progress = read_progress
         self.read_method_name = read_method_name
 
@@ -85,6 +95,102 @@ class CourseSpaces:
             adoption = await self.adoption(db, space.current_adoption_ref)
             return await self._workspace(db, account, space, adoption)
 
+    async def growth(
+        self, account: AccountView, space_id: UUID, month: str | None
+    ) -> LearningGrowth:
+        async with self.engine.connect() as db:
+            self.authorize(account, await self.row(db, space_id))
+            return await growth.read(db, space_id, datetime.now(UTC), month)
+
+    async def show_badges(
+        self, account: AccountView, space_id: UUID, command: ShowBadges
+    ) -> BadgeReceipt:
+        async with self.engine.begin() as db:
+            self.authorize(account, await self.row(db, space_id, lock=True))
+            receipt = await claim_request(
+                db,
+                principal_id=str(account.account_id),
+                action="product.show_badges",
+                scope_id=str(space_id),
+                request_id=command.request_id,
+                normalized_input=command.model_dump(mode="json"),
+                reserved_ref=uuid4(),
+            )
+            if receipt.result_ref is None:
+                now = datetime.now(UTC)
+                badges = [
+                    b.badge
+                    for b in await growth.badges(db, space_id)
+                    if b.pending and b.badge in command.badges
+                ]
+                event = facts.event(
+                    facts.BADGES_SHOWN,
+                    ("learning_space", space_id),
+                    facts.ref("learning_space", space_id),
+                    facts.GrowthBadgesShown(
+                        request_ref=receipt.request_ref, badges=badges, shown_at=now, records=[]
+                    ),
+                    request_id=command.request_id,
+                )
+                await self.append(db, account.account_id, receipt.request_ref, [event])
+                await complete_request(db, receipt, facts.ref("badge_notice", event.event_id))
+            shown = await db.scalars(
+                text(
+                    "SELECT badge FROM product.badge_notice WHERE space_id=:scope "
+                    "AND request_ref=:ref ORDER BY badge"
+                ),
+                {"scope": space_id, "ref": receipt.request_ref},
+            )
+            return BadgeReceipt(request_ref=receipt.request_ref, badges=list(shown))
+
+    async def defer_retest(
+        self, account: AccountView, space_id: UUID, command: DeferRetest
+    ) -> DeferredRetest:
+        async with self.engine.begin() as db:
+            space = await self.row(db, space_id, lock=True)
+            self.authorize(account, space)
+            receipt = await claim_request(
+                db,
+                principal_id=str(account.account_id),
+                action="product.defer_retest",
+                scope_id=str(space_id),
+                request_id=command.request_id,
+                normalized_input=command.model_dump(mode="json"),
+                reserved_ref=uuid4(),
+            )
+            if receipt.result_ref is None:
+                if command.day != datetime.now(LEARNING_ZONE).date():
+                    raise RequestError(409, "reminder_changed", "日期已变化，请重新查看复测提醒。")
+                source = await db.scalar(
+                    text(
+                        "SELECT source_event_id FROM product.retest_deferral "
+                        "WHERE space_id=:id AND day=:day"
+                    ),
+                    {"id": space_id, "day": command.day},
+                )
+                if source is None:
+                    current = await self.current_goal(account, space_id)
+                    if not any(s.request_id == command.reminder_id for s in current.due_retests):
+                        raise RequestError(
+                            409, "reminder_changed", "复测内容已变化，请刷新后再试。"
+                        )
+                    entry = facts.event(
+                        facts.DEFERRED,
+                        ("learning_space", space_id),
+                        facts.ref("learning_space", space_id),
+                        facts.RetestDeferred(
+                            day=command.day,
+                            reminder_id=command.reminder_id,
+                            request_ref=receipt.request_ref,
+                            records=[],
+                        ),
+                        request_id=command.request_id,
+                    )
+                    await self.append(db, account.account_id, receipt.request_ref, [entry])
+                    source = entry.event_id
+                await complete_request(db, receipt, facts.ref("retest_deferral", source))
+            return DeferredRetest(request_ref=receipt.request_ref, deferred_on=command.day)
+
     async def current_goal(self, account: AccountView, space_id: UUID) -> SpaceGoalView:
         """沿空间目标依据读取已发布结论，另返回当前评价执行的进度。"""
         async with self.engine.connect() as db:
@@ -102,6 +208,11 @@ class CourseSpaces:
                     if error.status not in (404, 409):
                         raise
             calculated_at = datetime.now(UTC)
+            day = calculated_at.astimezone(LEARNING_ZONE).date()
+            deferred = await db.scalar(
+                text("SELECT day FROM product.retest_deferral WHERE space_id=:id AND day=:day"),
+                {"id": space_id, "day": day},
+            )
             result = await self.read_goal(db, space_id, adoption.target_basis_ref, calculated_at)
             if result and (
                 result.scope_id != space_id
@@ -110,6 +221,18 @@ class CourseSpaces:
             ):
                 result = None
             processing = await self.read_progress(db, space_id)
+            cutoff = calculated_at - timedelta(days=7)
+            previous_week = None
+            if adoption.created_at <= cutoff and result and not processing:
+                historical = await self.read_at_time(
+                    db, space_id, adoption.target_basis_ref, cutoff
+                )
+                if historical is not None:
+                    previous_week = historical.items
+                elif result.created_at > cutoff and not result.previous_current_ref:
+                    # 首次评价晚于对照时点，可以确定当时没有已评价项。
+                    previous_week = []
+
             domain = await db.scalar(
                 text("SELECT domain_id FROM product.textbook WHERE textbook_id=:book"),
                 {"book": space.textbook_id},
@@ -144,10 +267,8 @@ class CourseSpaces:
             if result and not processing
             else []
         )
-        retest = None
-        if due:
-            aspect, item = due[0]
-            retest = RetestSuggestion(
+        suggestions = [
+            RetestSuggestion(
                 request_id=uuid5(
                     space_id,
                     f"retest:{adoption.target_basis_ref}:{item.item_id}:"
@@ -157,6 +278,8 @@ class CourseSpaces:
                 aspect_code=aspect.aspect_code,
                 title=names[item.item_id],
             )
+            for aspect, item in due
+        ]
         return SpaceGoalView(
             target_basis_ref=adopted.target_basis_ref,
             target_title=adopted.snapshot.target_title,
@@ -168,8 +291,12 @@ class CourseSpaces:
             incomplete_item_ids=incomplete,
             pending=result is None,
             current=result,
+            previous_week=previous_week,
             evaluation_processing=processing,
-            retest=retest,
+            retest=suggestions[0] if suggestions and not deferred else None,
+            due_retests=suggestions,
+            learning_day=day,
+            deferred_on=deferred,
         )
 
     async def domain_for(self, db: AsyncConnection, scope: UUID) -> UUID:
@@ -787,13 +914,15 @@ class CourseSpaces:
             rows = (
                 await db.execute(
                     text(
-                        "SELECT a.application_id,a.textbook_id,a.content_snapshot,a.revision FROM "
+                        "SELECT a.application_id,a.textbook_id,a.content_snapshot,a.revision, "
+                        "c.course_id,c.name AS course_name FROM "
                         "product.application_head h "
                         "JOIN product.learning_target g ON g.target_id=h.target_id AND NOT "
                         "g.deleted "
                         "JOIN product.course_application a ON "
                         "a.application_id=h.current_application_ref "
                         "JOIN product.textbook t ON t.textbook_id=h.textbook_id "
+                        "JOIN product.course c ON c.course_id=t.course_id AND NOT c.deleted "
                         "WHERE (CAST(:domain AS uuid) IS NULL OR t.domain_id=:domain) "
                         "AND (CAST(:after AS uuid) IS NULL OR a.application_id>:after) "
                         "ORDER BY a.application_id LIMIT :limit"
@@ -804,6 +933,8 @@ class CourseSpaces:
         return CourseOptions(
             items=[
                 CourseOption(
+                    course_id=row.course_id,
+                    course_name=row.course_name,
                     textbook_id=row.textbook_id,
                     textbook_title=row.content_snapshot["textbook_title"],
                     target_ref=row.content_snapshot["target_ref"],

@@ -136,3 +136,6 @@ async def project(connection: AsyncConnection, saved: StoredEvent) -> None:
                     "seq": fixed.value["mastery_publication_seq"],
                 },
             )
+            await connection.execute(
+                text("SELECT product.record_success(:id)"), {"id": saved.draft.event_id}
+            )

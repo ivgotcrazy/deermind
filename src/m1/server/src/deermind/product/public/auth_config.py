@@ -6,6 +6,22 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from urllib.parse import urlsplit
 
 
+def local_test_logins() -> dict[str, str]:
+    """仅在显式启用本机 HTTP 的测试部署映射两个预置账号，角色仍由数据库决定。"""
+    if os.environ.get("M1_AUTH_LOCAL_HTTP") != "true":
+        return {}
+    return {
+        alias: login
+        for alias in ("admin", "student")
+        if (login := os.environ.get(f"M1_LOCAL_{alias.upper()}_LOGIN"))
+    }
+
+
+def minimum_password_length(login: str) -> int:
+    """短密码只适用于配置中指定的测试身份。"""
+    return 6 if login in local_test_logins().values() else 15
+
+
 @dataclass(frozen=True)
 class AuthConfig:
     """限定浏览器登录来源、回环 HTTP 例外及可采信转发信息的代理。"""

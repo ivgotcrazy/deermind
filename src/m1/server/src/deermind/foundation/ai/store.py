@@ -20,6 +20,7 @@ from deermind.abstractions.hashing import digest
 from deermind.foundation.ai.facts import REGISTRATIONS, AIEvent
 from deermind.foundation.ai.projections import KEYS, apply_ai_events
 from deermind.foundation.ai.records import ConfigurationFact
+from deermind.foundation.ai.routing import assigned_config
 from deermind.foundation.system.events.store import EventStore
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -116,7 +117,11 @@ async def record(
 
 
 async def pin(
-    connection: AsyncConnection, execution: Execution, config: ExecutionConfig
+    connection: AsyncConnection,
+    execution: Execution,
+    config: ExecutionConfig,
+    *,
+    parent: UUID | None = None,
 ) -> ConfigurationFact:
     """与受理共用短事务；重复受理复用旧配置，配置变化只作用于新工作。"""
     # 仅 AI 操作工作可固定配置，且配置引用与执行身份一致。
@@ -131,7 +136,10 @@ async def pin(
     # 已有固定配置：重复受理复用旧快照，配置变化只作用于新工作。
     if saved is not None:
         return saved
-    body = config.model_dump(mode="json")
+    revision = (await configuration(connection, parent)).model_revision if parent else None
+    config = await assigned_config(connection, config, revision)
+    # 同一配置会登记多种用途。省去可恢复的默认值，避免重复空字段耗尽内联上限。
+    body = config.model_dump(mode="json", exclude_defaults=True)
     saved = ConfigurationFact(
         execution_id=execution.execution_id,
         config_revision=config.revision,
@@ -164,3 +172,36 @@ async def configuration(connection: AsyncConnection, execution_id: UUID) -> Exec
     if saved is None:
         raise ValueError("configuration_unavailable")
     return ExecutionConfig.model_validate_json(canonical_json(saved.config))
+
+
+async def matches_pinned(
+    connection: AsyncConnection, base: ExecutionConfig, pinned: ExecutionConfig
+) -> bool:
+    """按受理时的模型分配还原业务配置，续跑不采用后续分配。"""
+    if pinned.model_revision is not None:
+        base = await assigned_config(connection, base, pinned.model_revision)
+    return base == pinned
+
+
+async def retry_blocker(
+    connection: AsyncConnection, execution_id: UUID, config: ExecutionConfig
+) -> str | None:
+    """不重复派发外发结果不明的工作；实际请求仍由预算预留事务逐笔把关。"""
+    usage = (
+        await connection.execute(
+            text(
+                "SELECT request_count,known_input_tokens+known_output_tokens AS spent,"
+                "reserved_input_tokens+reserved_output_tokens AS reserved "
+                "FROM ai.execution_usage WHERE execution_id=:id FOR UPDATE"
+            ),
+            {"id": execution_id},
+        )
+    ).one()
+    if usage.reserved:
+        return "usage_unconfirmed"
+    if (
+        usage.request_count >= config.budget.max_model_requests
+        or usage.spent >= config.budget.max_total_tokens
+    ):
+        return "budget_exhausted"
+    return None

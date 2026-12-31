@@ -66,11 +66,22 @@ assert.equal(formatEvidence(formulas, labels), formulas);
 const content = {
   structured: true,
   units: [
-    { key: 'a', prompt: '看图计算', requires_source_image: true },
-    { key: 'b', prompt: '解释理由', answer: '略', answer_basis: '说明依据' },
+    {
+      key: 'a',
+      prompt: '看图计算',
+      requires_source_image: true,
+      responses: [{ key: 'value', kind: 'free' }],
+      solutions: [{ origin: 'teacher', content: '按图列式' }],
+    },
+    {
+      key: 'b',
+      prompt: '解释理由',
+      responses: [{ key: 'reason', kind: 'free' }],
+      answer: '略',
+      answer_basis: '说明依据',
+    },
   ],
   pictures: [{ unit_key: 'a', usage: 'optional' }],
-  solutions: [{ unit_keys: ['a'], content: '按图列式' }],
 };
 assert.deepEqual(approvalGaps(content), [
   '第 1 问缺少必要配图、参考答案、判定依据',
@@ -79,6 +90,6 @@ assert.deepEqual(approvalGaps(content), [
 content.units[0].answer = '2';
 content.units[0].answer_basis = '列式正确';
 content.pictures = [{ usage: 'required' }];
-content.solutions[0].unit_keys = [];
+content.units[1].solutions = [{ origin: 'teacher', content: '用乘除互逆关系解释' }];
 assert.deepEqual(approvalGaps(content), []);
 assert.deepEqual(approvalGaps({ ...content, missing_materials: ['需核对表格'] }), ['需核对表格']);

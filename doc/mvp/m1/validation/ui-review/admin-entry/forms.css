@@ -1,0 +1,57 @@
+/* 阶段 4 · A05、A06、A08、A09，含暂存与原请求核对。 */
+#formLayer:empty {display:none}
+#formLayer {
+  --form-control:36px;
+  position:absolute;inset:0;z-index:100;
+  display:grid;place-items:center;grid-template-rows:minmax(0,1fr);padding:24px;
+  background:rgb(23 36 59 / 38%);color:#344663;font-size:14px;line-height:22px
+}
+#formLayer [hidden] {display:none!important}
+#formLayer :is(button,input,textarea) {
+  box-sizing:border-box;border:1px solid #8492a9;border-radius:6px;background:#fff;
+  color:inherit;font:inherit;height:var(--form-control);padding:0 12px
+}
+#formLayer :is(button,input,textarea):focus-visible {outline:2px solid #2954da;outline-offset:2px}
+#formLayer button {cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+#formLayer button:enabled:hover {color:#2954da;border-color:#2954da;background:#edf3ff}
+#formLayer button:disabled {cursor:not-allowed;opacity:.64}
+#formLayer .fm-primary {color:white;background:#2954da;border-color:#2954da}
+#formLayer .fm-primary:enabled:hover {background:#2044b6;color:white;border-color:#2044b6}
+#formLayer .fm-danger {color:white;background:#b5242a;border-color:#b5242a}
+#formLayer .fm-danger:enabled:hover {color:white;background:#941d22;border-color:#941d22}
+#formLayer .fm-panel {
+  display:flex;flex-direction:column;width:min(480px,100%);max-height:100%;margin:0;
+  background:white;box-shadow:0 14px 36px rgb(23 36 59 / 18%);border-radius:8px;overflow:hidden
+}
+#formLayer .fm-small {width:min(440px,100%)}
+#formLayer .fm-head,#formLayer .fm-foot {display:flex;align-items:center;justify-content:space-between;
+  gap:12px;padding:12px 24px;border-bottom:1px solid #dce3ee;flex-shrink:0;min-height:64px;box-sizing:border-box}
+#formLayer .fm-foot {justify-content:flex-end;padding-block:16px;border:0;border-top:1px solid #dce3ee;flex-wrap:wrap}
+#formLayer h2 {font-size:18px;line-height:26px;font-weight:600;color:#17243b;margin:0}
+#formLayer button.fm-close {border:0;color:#576883;padding:0;width:var(--form-control);margin-right:-8px}
+#formLayer .fm-body {padding:20px 24px;overflow:auto;overscroll-behavior:contain;min-height:0;overflow-wrap:anywhere}
+#formLayer .fm-body>* {margin:0}
+#formLayer .fm-body>*+* {margin-top:16px}
+#formLayer .fm-body p {line-height:24px}
+#formLayer .fm-body strong {color:#17243b;font-weight:600}
+#formLayer label {display:flex;gap:8px;align-items:baseline;font-weight:600;color:#17243b;margin-bottom:6px}
+#formLayer .fm-meta,#formLayer label span {font-size:13px;line-height:20px;color:#576883;font-weight:400}
+#formLayer .fm-count {margin-left:auto;font-variant-numeric:tabular-nums}
+#formLayer input,#formLayer textarea {width:100%;display:block}
+#formLayer textarea {height:88px;min-height:64px;padding:8px 12px;resize:vertical}
+#formLayer input::placeholder,#formLayer textarea::placeholder {color:#576883}
+#formLayer :is(input,textarea):focus {border-color:#2954da}
+#formLayer :is(input,textarea):disabled,#formLayer :is(input,textarea):read-only {background:#f6f8fc;border-color:#dce3ee;color:#344663}
+#formLayer .fm-error {margin-top:6px;color:#b5242a}
+#formLayer .fm-error:empty,#formLayer [role=status]:empty,#formLayer .fm-status:empty {display:none}
+#formLayer #fmProgress {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+#formLayer input[aria-invalid=true] {border-color:#b5242a}
+#formLayer .fm-status {border-radius:6px;padding:10px 12px;color:#854d0e;background:#fdf6ec}
+#formLayer .fm-status[role=alert] {color:#a12c27;background:#fff0ee}
+#formLayer .fm-record {padding:12px 16px;background:#f6f8fc;border-radius:6px}
+#formLayer .fm-record strong,#formLayer .fm-record span {display:block}
+#formLayer .fm-record span {margin-top:4px;font-variant-numeric:tabular-nums}
+@container (width < 1200px) {
+  #formLayer {--form-control:40px;padding:16px}
+  #formLayer .fm-head,#formLayer .fm-foot,#formLayer .fm-body {padding-inline:20px}
+}

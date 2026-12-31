@@ -3,10 +3,11 @@
 from typing import Annotated, Literal, Self
 
 from deermind.abstractions.events import FactModel
+from deermind.spaces.interaction.detection_plans import DetectionScope
 from deermind.spaces.interaction.memory_facts import Remember
 from deermind.spaces.interaction.teaching_flow import TeachingProposal
 from deermind.spaces.interaction.teaching_questions import TeachingQuestion
-from pydantic import StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 
 class ActivitySignal(FactModel):
@@ -23,6 +24,15 @@ class ActivitySignal(FactModel):
         return self
 
 
+class UnitFeedback(FactModel):
+    """语义判题只能引用原小问中的已答项，不回填答案或覆盖程序的判题结果。"""
+
+    unit_key: str
+    status: Literal["correct", "incorrect", "unknown"]
+    incorrect_keys: list[str]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+
+
 # 模型只能提议措辞与动作，结束活动、开轮及记忆保存由程序复核后执行。
 class ReplyCandidate(FactModel):
     intent: Literal[
@@ -30,7 +40,6 @@ class ReplyCandidate(FactModel):
         "activity_control",
         "clarify",
         "explanation",
-        "question_answer",
         "learning",
         "feedback",
         "detection",
@@ -43,7 +52,10 @@ class ReplyCandidate(FactModel):
     activity_signal: ActivitySignal | None = None
     ready_for_feedback: bool = False
     question: TeachingQuestion | None = None
+    cancel_practice: bool = False
+    detection_scope: DetectionScope | None = None
     verdict: Literal["correct", "incorrect", "partial", "uncertain"] | None = None
+    unit_results: list[UnitFeedback] = Field(default_factory=list[UnitFeedback], max_length=100)
     help_quote: str | None = None
     use_latest_evaluation: bool = False
     memory: Remember | None = None

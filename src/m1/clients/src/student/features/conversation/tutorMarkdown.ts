@@ -1,6 +1,7 @@
 /** 将导师回复解析为受限的 Markdown 正文、分数图或条形图。 */
 import { katex } from '@mdit/plugin-katex';
 import MarkdownIt from 'markdown-it';
+import { formulaText } from '../../../shared/content/formulaText';
 import type { Chart, DataTable } from '../../../shared/content/types';
 
 type Passage =
@@ -104,7 +105,7 @@ function figure(kind: string, content: string): Passage {
 /** 仅顶层特定围栏转换为图形，数据不合规格时返回原文供阅读。 */
 export function readTutorText(source: string): Passage[] {
   const env = {};
-  const tokens = md.parse(source, env);
+  const tokens = md.parse(formulaText(source), env);
   const passages: Passage[] = [];
   let start = 0;
   function addProse(end: number) {

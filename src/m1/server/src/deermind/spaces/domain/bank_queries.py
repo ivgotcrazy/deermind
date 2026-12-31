@@ -1,6 +1,6 @@
 """按课程读取题库、正式关联与固定单元，供题不受后来修订追溯影响。"""
 
-from collections import Counter
+import asyncio
 from uuid import UUID
 
 from sqlalchemy import text
@@ -8,15 +8,26 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel
+from deermind.abstractions.retrieval import Documents, Encoder, Result, Source
+from deermind.foundation.retrieval.index import search
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.item_bank_sources import CourseBankSources
+from deermind.spaces.domain.item_bank.proof_answers import restored
 from deermind.spaces.domain.item_bank.public import (
     BankItemContent,
     BankItemView,
     BankLink,
     ItemTrace,
 )
-from deermind.spaces.domain.public import KnowledgeRef, QuestionCard, TaskRef
+from deermind.spaces.domain.item_bank.retrieval import fragments
+from deermind.spaces.domain.public import (
+    AnswerValue,
+    KnowledgeRef,
+    QuestionCard,
+    QuestionType,
+    TaskRef,
+)
+from deermind.spaces.domain.question_matching.public import duplicate_keys
 
 
 async def require_course_member(
@@ -50,7 +61,8 @@ async def read_item(
     row = (
         await db.execute(
             text("""
-        SELECT e.revision,e.status,e.selected_version,v.version,v.content,
+        SELECT e.revision,e.status,e.selected_version,e.face_locked,
+            i.head_version,v.version,v.content,p.answers AS proof,
             first_v.created_at,first_v.change_note,
             CASE WHEN v.content#>>'{source,kind}'='manual'
                  THEN first_v.created_by->>'id' END AS author,
@@ -64,6 +76,8 @@ async def read_item(
         JOIN domain.object_version v ON v.object_id=i.object_id
             AND v.version=COALESCE(CAST(:version AS bigint),i.head_version)
         JOIN domain.object_version first_v ON first_v.object_id=i.object_id AND first_v.version=1
+        LEFT JOIN domain.item_proof p ON p.item_id=e.item_id AND p.version=v.version
+            AND p.state='verified'
         LEFT JOIN domain.artifact a ON a.artifact_id=(v.content#>>'{source,check_id}')::uuid
             AND a.kind='use_check' AND a.payload->>'course_id'=e.course_id::text
             AND a.payload->>'item_id'=e.generated_from::text
@@ -102,6 +116,8 @@ async def read_item(
     """),
         {**args, "version": row.selected_version},
     )
+    content = BankItemContent.model_validate_json(canonical_json(row.content))
+    draft = row.status == "draft" and row.version == row.head_version
     return BankItemView(
         course_id=course,
         item_id=item,
@@ -118,7 +134,11 @@ async def read_item(
         status=row.status,
         version=row.version,
         selected_version=row.selected_version,
-        content=BankItemContent.model_validate_json(canonical_json(row.content)),
+        content=content,
+        proof_units=restored(content, row.proof).units if getattr(row, "proof", None) else [],
+        edit_mode="none" if not draft else "answers" if row.face_locked else "full",
+        can_reparse=draft and not row.face_locked and content.source.kind == "textbook",
+        can_approve=draft,
         links=[
             BankLink(
                 item_version=row.version,
@@ -144,6 +164,9 @@ class BankSupplyUnit(FactModel):
     item_id: UUID
     item_version: int
     unit_key: str
+    matched_keys: list[str] = []
+    answer_key: dict[str, dict[str, AnswerValue]] = {}
+    unit_bases: dict[str, str] = {}
     title: str
     solution: str | None
     statement: str
@@ -163,25 +186,21 @@ async def previously_banked_statements(
         return set()
     rows = await db.scalars(
         text("""
-            SELECT DISTINCT question FROM (
-                SELECT btrim(regexp_replace(concat_ws(' ', v.content->>'statement',
-                    u->>'prompt'), '[[:space:]]+', ' ', 'g')) AS question
-                FROM domain.bank_entry e
-                JOIN domain.object_version v ON v.object_id=e.item_id
-                CROSS JOIN LATERAL jsonb_array_elements(v.content->'units') AS u
-                WHERE e.course_id=:course
-                UNION ALL
-                SELECT btrim(regexp_replace(concat_ws(' ',v.content->>'statement',
-                    (SELECT string_agg(u->>'prompt',' ' ORDER BY n)
-                     FROM jsonb_array_elements(v.content->'units') WITH ORDINALITY AS q(u,n))),
-                    '[[:space:]]+', ' ', 'g'))
-                FROM domain.bank_entry e JOIN domain.object_version v ON v.object_id=e.item_id
-                WHERE e.course_id=:course
-            ) versions WHERE question=ANY(CAST(:proposals AS text[]))
+            SELECT v.content FROM domain.bank_entry e
+            JOIN domain.object_version v ON v.object_id=e.item_id
+            WHERE e.course_id=:course AND v.content->>'question_type' IS NOT NULL
         """),
-        {"course": course, "proposals": sorted(proposals)},
+        {"course": course},
     )
-    return set(rows.all())
+    found: set[str] = set()
+    for value in rows:
+        item = BankItemContent.model_validate_json(canonical_json(value))
+        if not item.question_type:
+            continue
+        found.update(duplicate_keys(item.card()) & proposals)
+        if found == proposals:
+            break
+    return found
 
 
 async def selected_bank_versions(
@@ -208,78 +227,87 @@ async def select_bank_units(
     can_assess: bool,
     excluded_ids: set[UUID],
     query: str,
+    encoder: Encoder | None,
+    question_type: QuestionType | None = None,
     limit: int = 8,
-) -> list[BankSupplyUnit]:
-    """跨本课程所有章节检索已审核的作答单元，词面相似度只影响送审顺序。"""
+) -> tuple[list[BankSupplyUnit], Result]:
+    """按问命中、整题供选。正式检测的基准题只走已核准的任务与方面，练习仍可查。"""
     rows = await db.execute(
         text("""
-        SELECT e.item_id,e.selected_version AS item_version,e.generated_from,v.content
+        SELECT e.item_id,e.selected_version AS item_version,e.generated_from,e.revision,v.content
         FROM domain.bank_entry e
         JOIN domain.object_identity i ON i.object_id=e.item_id AND i.head_version=e.selected_version
         JOIN domain.object_version v ON (v.object_id,v.version)=(e.item_id,e.selected_version)
         WHERE e.course_id=:course AND e.status='approved' AND NOT v.is_deleted
+          AND (CAST(:question_type AS text) IS NULL OR v.content->>'question_type'=:question_type)
+          AND NOT EXISTS(SELECT 1 FROM domain.anchor_reference r
+                         WHERE :can_assess AND r.item_id=e.item_id)
           AND NOT (e.item_id=ANY(CAST(:excluded AS uuid[])))
           AND (e.generated_from IS NULL OR NOT (e.generated_from=ANY(CAST(:excluded AS uuid[]))))
         ORDER BY e.item_id
     """),
-        {"course": course_id, "excluded": list(excluded_ids)},
+        {
+            "course": course_id,
+            "excluded": list(excluded_ids),
+            "can_assess": can_assess,
+            "question_type": question_type,
+        },
     )
-    units: list[BankSupplyUnit] = []
+    allowed: Documents = {}
+    items: dict[Source, BankSupplyUnit] = {}
     for row in rows:
         content = BankItemContent.model_validate_json(canonical_json(row.content))
-        if not content.structured or any(not u.prompt.strip() for u in content.units):
+        if not content.text_presentable() or (
+            question_type and content.question_type != question_type
+        ):
             continue
-        for unit in content.units:
-            if not content.text_presentable(unit.key) or (can_assess and not unit.answer_basis):
-                continue
-            selected = content.selection(unit.key)
-            keys = {u.key for u in selected}
-            if can_assess and not all(u.answer_basis for u in selected):
-                continue
-            solution = next(
-                (
-                    s.content
-                    for s in content.solutions
-                    if not s.unit_keys or unit.key in s.unit_keys
-                ),
-                None,
-            )
-            if content.structured:
-                solution = (
-                    "\n".join(
-                        s.content
-                        for s in content.solutions
-                        if not s.unit_keys or set(s.unit_keys) <= keys
-                    )
-                    or None
-                )
-            units.append(
-                BankSupplyUnit(
-                    item_id=row.item_id,
-                    item_version=row.item_version,
-                    unit_key=unit.key,
-                    title=content.title,
-                    solution=solution,
-                    statement=content.statement,
-                    card=content.card(unit.key) if content.structured else None,
-                    prompt="\n".join(u.prompt for u in selected),
-                    answer_basis="\n".join(
-                        " ".join(filter(None, [u.answer, u.answer_basis])) for u in selected
-                    )
-                    if all(u.answer_basis for u in selected)
-                    else None,
-                    generated_from=row.generated_from,
-                )
-            )
-
-    # 双字片段适用于未分词的中文。按候选题中片段的稀有度赋权，减少通用题型词的干扰。
-    def terms(value: str) -> set[str]:
-        return {value[i : i + 2] for i in range(len(value) - 1) if value[i : i + 2].isalnum()}
-
-    tokens = terms(query)
-    documents = [terms(unit.title + " " + unit.question_text()) for unit in units]
-    counts = Counter(term for document in documents for term in tokens & document)
-    ranked = sorted(
-        range(len(units)), key=lambda i: -sum(1 / counts[t] for t in sorted(tokens & documents[i]))
+        if can_assess and not all(u.answer_basis for u in content.units):
+            continue
+        try:
+            content.check_ready()
+        except ValueError:
+            continue
+        source = Source("item", str(row.item_id), str(row.item_version), row.revision)
+        allowed[source] = [f for f in fragments(content) if f.usage == "question"]
+        bases = {u.key: u.basis() for u in content.units}
+        items[source] = BankSupplyUnit(
+            item_id=row.item_id,
+            item_version=row.item_version,
+            unit_key=content.units[0].key,
+            title=content.title,
+            solution="\n".join(s.content for u in content.units for s in u.solutions),
+            statement=content.statement,
+            card=content.card(),
+            prompt="\n".join(u.prompt for u in content.units),
+            answer_basis="\n".join(bases.values()),
+            answer_key={u.key: u.answer_key for u in content.units},
+            unit_bases=bases,
+            generated_from=row.generated_from,
+        )
+    if not allowed:
+        return [], Result("complete", [])
+    vector = None
+    if encoder:
+        try:
+            async with asyncio.timeout(2):
+                vector = await asyncio.to_thread(encoder.encode, query, query=True)
+        except (TimeoutError, ImportError, RuntimeError, OSError, ValueError):
+            vector = None
+    result = await search(
+        db,
+        course_id,
+        allowed,
+        "question",
+        query,
+        encoder.model_key if encoder else "",
+        vector,
+        window=limit,
     )
-    return [units[index] for index in ranked[:limit]]
+    ranked: list[BankSupplyUnit] = []
+    for hit in result.hits:
+        keys = [part.removeprefix("unit:") for part in hit.parts]
+        if hit.source in items and keys:
+            ranked.append(
+                items[hit.source].model_copy(update={"unit_key": keys[0], "matched_keys": keys})
+            )
+    return ranked[:limit], result

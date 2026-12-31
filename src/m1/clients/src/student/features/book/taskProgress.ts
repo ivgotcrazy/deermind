@@ -21,8 +21,12 @@ export const aspectNames: Record<string, string> = {
 export function sameVersion(a: { object_id: string; version: number }, b: typeof a) {
   return a.object_id === b.object_id && a.version === b.version;
 }
-export function resultFor(item: BookTypes['GoalItem'], current?: BookTypes['GoalEvaluation']) {
-  return current?.result.items.find(
+export function resultFor(
+  item: BookTypes['GoalItem'],
+  current?: BookTypes['GoalEvaluation'] | BookTypes['ItemDecision'][],
+) {
+  const results = Array.isArray(current) ? current : current?.result.items;
+  return results?.find(
     (r) =>
       r.item_id === item.item_id &&
       r.claim_ref.claim_id === item.claim_ref.claim_id &&

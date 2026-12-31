@@ -1,5 +1,6 @@
 """核对课程标准、目标、发题范围、学生整体作答与不可重复的观测身份。"""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -183,6 +184,15 @@ class TaskAspectTests(TestCase):
         self.answer = candidate(1).model_copy(
             update={"method_source": None, "execution_checks": [self.check]}
         )
+
+    def test_submission_choice_is_explicit_and_not_a_question_number(self) -> None:
+        """真实三问题只评价一个方面。第 2 问不产生第 2 个评价对象。"""
+        choices = json.loads(interpretation.prompt(self.value))["choices"]
+        self.assertEqual([item["choice"] for item in choices], [1])
+        with self.assertRaises(interpretation.InvalidChoice):
+            assess(self.value, self.answer, self.answer.model_copy(update={"choice": 2}))
+        (evidence,) = assess(self.value, self.answer)
+        self.assertEqual(evidence.verdict, "positive")
 
     def test_frozen_scope_excludes_partial_links_unselected_aspects_and_other_revisions(
         self,

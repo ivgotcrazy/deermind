@@ -6,7 +6,6 @@ from uuid import UUID
 from deermind.abstractions.events import FactModel, Ref
 from deermind.foundation.system.files.uploads import JsonUUID
 from deermind.foundation.system.public.errors import Issue
-from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.materials import RequestId, Revision
 from deermind.spaces.domain.public import SolutionRef, TaskRef
 from deermind.spaces.evaluation.public import AspectCode, ClaimRef
@@ -63,9 +62,8 @@ class GoalItem(GoalItemFields):
     item_id: JsonUUID
 
 
-# 提炼版和评估标准确定教材及 Claim 的来源，引用的指引在保存时核对发布状态。
+# 提炼版和评估标准确定教材及 Claim 的来源。
 class TargetFields(FactModel):
-    activity_guides: list[ActivityGuide] = Field(max_length=4)
     domain_id: JsonUUID | None = None
     extraction_id: JsonUUID | None
     assessment_id: JsonUUID | None
@@ -98,7 +96,6 @@ type TargetCommand = Annotated[
 
 
 class TargetView(FactModel):
-    activity_guides: list[ActivityGuide] = Field(default_factory=list[ActivityGuide])
     extraction_id: JsonUUID | None = None
     assessment_id: JsonUUID | None = None
     target_ref: TargetRef

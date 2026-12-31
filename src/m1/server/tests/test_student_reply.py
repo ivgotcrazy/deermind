@@ -11,6 +11,14 @@ from pydantic import ValidationError
 
 
 class StudentReplyTests(TestCase):
+    def test_concrete_question_uses_the_teaching_entry(self) -> None:
+        answer = dict(topic="身高", wording="第二问求爸爸的身高。")
+        self.assertEqual(
+            ReplyCandidate.model_validate({**answer, "intent": "explanation"}).intent, "explanation"
+        )
+        with self.assertRaises(ValidationError):
+            ReplyCandidate.model_validate({**answer, "intent": "question_answer"})
+
     def test_practice_card_never_carries_worked_solution(self) -> None:
         data = {
             "part_id": "practice",

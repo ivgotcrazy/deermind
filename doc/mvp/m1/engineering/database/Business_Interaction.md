@@ -1,12 +1,12 @@
 # deermind 数据库：交互空间数据字典
 
-> **版本**：v0.11<br>
+> **版本**：v0.14<br>
 > **状态**：字段设计；已实施表和集群验证见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：同步 M1 目录调整后的文档引用。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：同步上传已见与展示版。
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **35 张表、308 个列定义**。处理流程、接口和业务载荷由[Interaction_Space_Design.md](../modules/Interaction_Space_Design.md) §1.3、§2.4、§3.7—3.9、§4.3、§5.3、§6.3、§7.1维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，列出 **37 张表、327 个列定义**。处理流程、接口和业务载荷由[Interaction_Space_Design.md](../modules/Interaction_Space_Design.md) §1.3、§2.4、§3.7—3.9、§4.3、§5.3、§6.3、§7.1维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 ## 表目录与关系
 
@@ -47,6 +47,8 @@
 | [proactive_revisions](#33-interactionproactive_revisions) | 主动建议的状态历程 |
 | [proactive_prompts](#34-interactionproactive_prompts) | 实际发出的主动提示 |
 | [resume_actions](#35-interactionresume_actions) | 等待结果后的业务接续依据 |
+| [answer_images](#36-interactionanswer_images) | 作答照片登记、上传和提交绑定 |
+| [practice_requests](#37-interactionpractice_requests) | 按原输入记录练习题型和数量 |
 
 图中实体前缀是schema；实线为列外键，虚线为复合键或受程序校验的固定引用。图按“可有多条引用”展示；一对一关系的UQ/PK以表下注明为准，不能忽略唯一约束。跨schema关系在总册集中列出。
 
@@ -170,6 +172,16 @@ erDiagram
     interaction__resume_actions {
         uuid resume_action_id PK
     }
+    interaction__answer_images {
+        uuid image_id PK
+    }
+    interaction__practice_requests {
+        uuid input_id PK
+    }
+    interaction__task_uses ||--o{ interaction__answer_images : "task_use_ref"
+    interaction__submissions |o--o{ interaction__answer_images : "submission_id"
+    interaction__inputs ||--o| interaction__practice_requests : "input_id"
+    interaction__activities |o--o{ interaction__practice_requests : "scope_id, activity_id"
     interaction__activities |o--o{ interaction__activities : "parent_id"
     interaction__activities |o--o{ interaction__proactive_revisions : "execution_activity_ref"
     interaction__activities |o--o{ interaction__space_runtime : "current_leaf_ref"
@@ -557,7 +569,7 @@ erDiagram
 | `statement` | `jsonb` | 否 | 无 | 实际给学生的RichContent；不含提前泄露的参考解法 |
 | `adoption_ref` | `uuid` | 否 | 无 | 当时课程采用；逻辑引用product.space_adoption |
 | `purpose` | `text` | 否 | 无 | example、practice、detection、student_question |
-| `method_conditions` | `jsonb` | 否 | 无 | 沿用列名。课程供题记录 task_ref、assessment_targets、answer_basis、use_check_ref、verified_aspect。各目标固定 Claim 修订和方面。仅作练习时评价目标为空，内部判定依据不得随题面下发 |
+| `method_conditions` | `jsonb` | 否 | 无 | `question_card` 固定整题题型、设问、配图及公开作答项。私有 `answer_key`、`unit_bases`、`answer_basis` 与题面分开保存。按用途记录 `task_ref`、`assessment_targets`、`use_check_ref`、`verified_aspect`。只反馈练习的评价目标为空，指定练习可带 §37 的 `practice_request` 引用 |
 | `prepared_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
 | `provided_message_ref` | `uuid` | 否 | 无 | 已正式提供的消息；FK → `interaction.messages.message_id` |
 | `source_event_id` | `uuid` | 否 | 无 | 生成该行正文的事件；逻辑引用runtime.events.event_id。正文按record_type和本行主键定位；原文不依赖本行反查 |
@@ -583,7 +595,7 @@ erDiagram
 | `task_use_ref` | `uuid` | 否 | 无 | 本次题目；FK → `interaction.task_uses.task_use_id` |
 | `activity_id` | `uuid` | 否 | 无 | 活动；FK → `interaction.activities.activity_id` |
 | `round_id` | `uuid` | 是 | 无 | 检测轮；非检测写SQL NULL，接口round_ref为null；空字符串非法；FK → `interaction.detection_rounds.round_id` |
-| `answer` | `jsonb` | 否 | 无 | 当前提交保存 AnswerInput 的完整 JSON，公开输入仅 text。聊天中的图片附件不自动构成本次提交内容 |
+| `answer` | `jsonb` | 否 | 无 | 保存 [AnswerInput](../contracts/Interaction_API.md#i05) 的 `parts`、`confirmed_blanks`、`confirmed_digest`。服务端另写摘要 `text`、程序已判问 `program_results`、待复核问键 `review_keys` 和附件映射 `attachments`。原答与照片范围以 `parts` 为准 |
 | `help_basis` | `jsonb` | 否 | 无 | 提交前已正式提供的帮助/题面事实、查询截止序号及完整性 |
 | `adoption_ref` | `uuid` | 否 | 无 | 当时采用；逻辑引用product.space_adoption |
 | `accepted_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -609,7 +621,7 @@ erDiagram
 | `submission_id` | `uuid` | 否 | 无 | 作答；FK → `interaction.submissions.submission_id` |
 | `verdict` | `text` | 否 | 无 | correct、incorrect、partial、uncertain；含理由 |
 | `basis_refs` | `jsonb` | 否 | '[]'::jsonb | 题面、学生原文及判定依据引用，按提交时版本读取 |
-| `feedback` | `jsonb` | 否 | 无 | 反馈RichContent，不含直接写入Belief的字段 |
+| `feedback` | `jsonb` | 否 | 无 | 反馈正文及 `unit_results[]`。各问按 `unit_key` 记录状态、留空项键、错误项键和原因。反馈迟到仅关联原 `submission_id`，不改写原答或直接更新掌握度 |
 | `limitations` | `jsonb` | 否 | 无 | 尚不能判断事项的字符串列表 |
 | `run_ref` | `uuid` | 否 | 无 | 执行身份；逻辑引用runtime.executions |
 | `created_at` | `timestamptz` | 否 | 无 | 服务端写入时间；UTC |
@@ -1091,6 +1103,53 @@ LLM提议与程序采用结果。
 
 查询索引：主键及上述唯一键；其他索引遵循总册§3。
 
+## 36. `interaction.answer_images`
+
+迁移 [0063](../../../../../src/m1/server/migrations/versions/0063_answer_images.py) 建表。登记时确认题卡与小问，上传后暂存，提交时绑定。本次出示的同一张照片可用于多个小问，实际作答范围见 §15。
+
+| 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
+| --- | --- | --- | --- | --- |
+| `image_id` | uuid | 否 | 无 | 照片主键 |
+| `request_id` | text | 否 | 无 | 登记请求，空间内唯一 |
+| `account_id` | uuid | 否 | 无 | 上传本人 |
+| `scope_id` | uuid | 否 | 无 | 学习空间 |
+| `task_use_ref` | uuid | 否 | 无 | 外键指向 §14 的本次出示 |
+| `unit_key` | text | 否 | 无 | 登记照片时所在的小问 |
+| `media_type` | text | 否 | 无 | `image/jpeg` 或 `image/png` |
+| `byte_count` | bigint | 否 | 无 | 1–33,554,432 字节 |
+| `sha256` | text | 否 | 无 | 文件摘要，64 位小写十六进制 |
+| `staged_key` | uuid | 是 | 无 | 暂存对象唯一键，上传完成或已绑定时有值 |
+| `expires_at` | timestamptz | 是 | 无 | 仅待上传和上传完成未绑定时有值 |
+| `status` | text | 否 | 无 | `pending`、`ready`、`bound`、`expired` |
+| `submission_id` | uuid | 是 | 无 | 已绑定时必填，延迟外键指向 §15 |
+| `file_ref` | uuid | 是 | 无 | 已绑定时必填，外键指向 `runtime.file_objects.file_id` |
+
+按 `(task_use_ref,image_id)` 建索引。另为非空的过期时间和提交身份分别建部分索引。文件绑定和提交在同一事务内完成，过期未绑定的照片不能提交。
+
+## 37. `interaction.practice_requests`
+
+迁移 [0068](../../../../../src/m1/server/migrations/versions/0068_practice_requests.py) 建表。只追加，应用可查询和插入。
+
+| 字段 | PostgreSQL 类型 | 可空 | 默认值 | 定义、约束与引用 |
+| --- | --- | --- | --- | --- |
+| `input_id` | uuid | 否 | 无 | 主键、外键指向 §1 的学生原输入。相同输入重试不新增修订 |
+| `scope_id` | uuid | 否 | 无 | 学习空间 |
+| `activity_id` | uuid | 是 | 无 | 与空间共同引用 §6。活动建立前可为空 |
+| `revision` | bigint | 否 | 自增 | 数据库生成的唯一修订 |
+| `requirements` | jsonb | 否 | 无 | 有序数组。每项为可空的 `question_type` 和正整数 `count`，取消时写空数组 |
+
+按 `(scope_id,revision DESC)` 查询最近适用的要求。§14 的 `practice_request` 引用用 `id` 记录原输入、`version` 记录修订、`path` 记录从 0 开始的数组位置。按输入与位置统计已出示的不同练习 `task_use_id` 计算余量，例题、备题和刷新不扣减题数。
+
+## 错题本来源和移出
+
+迁移 `0069_mistakes`。`mistake_sources` 主键为 `scope_id, source_kind, source_id`。保存固定 `item_id, version`、`strict_key`、原事件序号 `origin_seq`、实际收录顺序 `admission_order` 和时间 `admitted_at`。不复制学生答案。`mistake_removals` 主键为 `scope_id, request_id`，保存 `entry_id, revision, strict_key, removed_seq, source_event_id`。同空间同题只读大于最后移出序号的来源。两表均按空间、题面键和事件序号建索引。
+
+## 上传已见与展示版
+
+`0070_uploads` 扩充 `interaction.mistake_sources`。个人上传首次成功确认或归属批准后，以 `source_kind='upload'` 关联固定题版。`strict_key` 用于整题归并，`seen_key` 用于试题排除，`changes_display` 用于停用后主动重收的展示切换。待审等状态只登记事实及产品侧审批状态，不提前投影成上传来源。移出只影响当前展示和偏好，不删除上传已见。
+
+`interaction.inputs.input.mistake` 固定本次点名讲练的授权入口与修订。重做沿用 `task_uses`、`submissions`，练习的 `assessment_targets` 为空。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -1106,3 +1165,6 @@ LLM提议与程序采用结果。
 | v0.9 | 2026-11-29 | 活动及教学上下文分别固定蓝图配置或已发布 Prompt |
 | v0.10 | 2026-12-11 | 明确题单、出示快照和作答的评价范围及历史兼容字段。 |
 | v0.11 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
+| v0.12 | 2026-12-26 | 登记练习要求与作答照片，更新整题快照、逐项原答和逐问反馈。 |
+| v0.13 | 2026-12-27 | 同步阶段 1 的错题本来源和移出。 |
+| v0.14 | 2026-12-27 | 同步上传已见与展示版。 |

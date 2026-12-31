@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>登录与学习空间 · DeerMind 学生端交互评审 v0.3</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../student-foundations/sample.css">
+<link rel="stylesheet" href="../student-layout/layout.css">
+<link rel="stylesheet" href="../student-home/home.css">
+<link rel="stylesheet" href="entry.css">
+<link rel="stylesheet" href="../student-lists/lists.css">
+<link rel="stylesheet" href="navigation.css">
+</head>
+<body>
+<header id="bench" aria-label="本地评审工具">
+  <b>学生端评审 <small>S02–06</small></b>
+  <select id="scene" aria-label="评审场景"></select>
+  <select id="device" aria-label="预览尺寸">
+    <option value="fit">自适应</option><option value="pc">电脑 · 1366 × 768</option>
+    <option value="land">平板横屏 · 1024 × 768</option><option value="port">平板竖屏 · 768 × 1024</option>
+  </select>
+  <button id="fill">填入示例</button><button id="network" aria-pressed="false">模拟断网</button>
+  <button id="reset">重置</button><button id="help" aria-expanded="false">走查提示</button>
+  <a id="preview" href="?pure" target="_blank" rel="noopener">纯预览 ↗</a><button id="day" hidden></button>
+</header>
+<aside id="tips" hidden></aside>
+<div id="viewport"><div id="screen"><div class="frame">
+  <div class="workspace" id="app"></div>
+  <div id="layer"></div>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <div id="entryStatus" class="sr" role="status"></div>
+</div></div></div>
+<script src="../student-foundations/symbols.js"></script>
+<script src="../student-foundations/sample.js"></script>
+<script src="../student-layout/pages.js"></script>
+<script src="../student-home/home.js"></script>
+<script src="../student-home/interactions.js"></script>
+<script src="../student-lists/lists.js"></script>
+<script src="navigation.js"></script>
+<script src="entry.js"></script>
+<script src="flow.js"></script>
+</body>
+</html>

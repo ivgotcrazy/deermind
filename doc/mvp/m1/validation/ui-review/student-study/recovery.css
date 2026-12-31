@@ -1,0 +1,7 @@
+.frame .delivery h4{display:flex;align-items:center;gap:8px;font-size:18px;line-height:26px}
+.frame .delivery>div{flex:1 1 220px}
+.frame .delivery button,.frame .outage button{min-height:44px;flex-shrink:0}
+.frame .recover-tip{display:flex;align-items:flex-start;gap:8px;color:var(--ochre);background:var(--amber);border-radius:12px;margin-bottom:8px;padding:10px 14px;font-size:16px;line-height:24px}
+.frame .recover-tip b{font-size:18px;margin-right:12px}
+.frame .recover-tip svg{flex:none;margin-top:2px}
+

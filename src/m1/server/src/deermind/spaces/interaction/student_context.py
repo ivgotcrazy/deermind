@@ -1,5 +1,6 @@
 """生成学习助手的上下文，并记录本次执行实际使用的教学材料。"""
 
+import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -11,26 +12,47 @@ from deermind.foundation.ai import store as ai_store
 from deermind.foundation.system.executions import store
 from deermind.foundation.system.executions.contracts import Registry
 from deermind.product.public.courses import CourseSnapshot
-from deermind.spaces.domain.public import TaskInstance
+from deermind.spaces.domain.public import PresentedQuestion
 from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import history, memory_facts
 from deermind.spaces.interaction.answer_feedback import read_answer_context
 from deermind.spaces.interaction.blueprints import effective_binding, entry_node
 from deermind.spaces.interaction.conversation import Conversation, draft, ref
 from deermind.spaces.interaction.learning_materials import TOOL_REFS, CourseIndex, activity_index
-from deermind.spaces.interaction.public import ActivityType, ConfigView, StudentInput
+from deermind.spaces.interaction.mistake_matching import teaching_hints
+from deermind.spaces.interaction.practice_requests import next_request
+from deermind.spaces.interaction.public import (
+    AbilityReference,
+    ActivityType,
+    ActivityView,
+    ConfigView,
+    PageReference,
+    StudentInput,
+)
 from deermind.spaces.interaction.teaching_questions import teaching_options
 from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-ACKNOWLEDGE_ANSWER = "acknowledge_detection_answer"
 type ActivityConfig = Callable[
     [UUID, UUID, ActivityType, UUID | None], Awaitable[tuple[ConfigView | None, CourseSnapshot]]
 ]
-type ReadQuestion = Callable[[AsyncConnection, Ref], Awaitable[TaskInstance | None]]
+type ReadQuestion = Callable[[AsyncConnection, Ref], Awaitable[PresentedQuestion | None]]
+type ReadPageImage = Callable[[UUID, UUID, PageReference], Awaitable[str]]
 type ReadChapter = Callable[[UUID, UUID, Ref], Awaitable[list[dict[str, JsonValue]]]]
 type ReadMastery = Callable[[UUID, UUID, Ref | None], Awaitable[dict[str, JsonValue]]]
+
+
+def planning_topic(activity: ActivityView | None, message: str, *, has_history: bool) -> str | None:
+    """仅新对话或明确调整时查错题。调整计划沿用教学目的，换主题只取新主题。"""
+    if activity is None or (activity.type == "free_chat" and not has_history):
+        return message
+    change = re.search(r"(?:调整|换|改|重新).{0,4}(计划|安排|主题)", message)
+    if not change:
+        return None
+    if change[1] == "主题":
+        return message[change.end() :].strip(" ：:，,。") or None
+    return activity.lesson.purpose if activity.lesson else activity.topic
 
 
 class StudentContext:
@@ -44,11 +66,13 @@ class StudentContext:
         read_chapter: ReadChapter,
         read_mastery: ReadMastery | None,
         course_index: CourseIndex | None,
+        read_page_image: ReadPageImage | None = None,
     ) -> None:
         self.conversation = conversation
         self.engine = conversation.engine
         self.registry = registry
         self.activity_config = activity_config
+        self.read_page_image = read_page_image
         self.read_chapter = read_chapter
         self.read_mastery = read_mastery
         self.course_index = course_index
@@ -74,24 +98,20 @@ class StudentContext:
         async with self.engine.begin() as db:
             submission = await read_answer_context(db, UUID(work.input_ref.id))
             if submission is not None:
-                # 本轮输入是作答提交，走进答反馈分支。
-                if submission.round_id:
-                    position = await history.current(db, work.scope_id)
-                    fixed_round = position.current_round
-                    if (
-                        fixed_round
-                        and fixed_round.can_continue
-                        and fixed_round.round_ref.id == str(submission.round_id)
-                    ):
-                        # 对应检测轮仍可继续，先让学生确认答案。
-                        return ACKNOWLEDGE_ANSWER
-                related = await question(db, submission.instance_ref) if question else None
-                fixed = related.model_dump(mode="json") if related else None
+                # 用本次任务快照判题。纯客观问由服务端核对，不准备模型材料。
+                requirements = submission.conditions
+                if not submission.answer.get("review_keys"):
+                    return canonical_json({"mode": "program_feedback"})
                 return (
                     canonical_json(
                         {
                             "mode": "answer_feedback",
-                            "question": fixed,
+                            "question": {
+                                "card": requirements.get("question_card"),
+                                "unit_bases": requirements.get("unit_bases"),
+                                "answer_key": requirements.get("answer_key"),
+                            },
+                            "review_keys": submission.answer["review_keys"],
                             "activity_guides": detection_guide if submission.round_id else {},
                         }
                     )
@@ -130,6 +150,19 @@ class StudentContext:
                     )
                 return canonical_json(detection) + "\n本轮输入（JSON）\n" + canonical_json(raw)
             fixed_question = None
+            requested_question = None
+            hints: list[dict[str, str]] = []
+            selected_input = StudentInput.model_validate_json(canonical_json(raw))
+            if (action := selected_input.selected_mistake) and adopted_course.course_id:
+                from deermind.spaces.interaction.notebook import Notebook
+
+                selected = await Notebook(self.conversation).selected(
+                    db, work.scope_id, adopted_course.course_id, action.entry_id, action.revision
+                )
+                requested_question = {
+                    "title": selected.title,
+                    "card": selected.card.model_dump(mode="json"),
+                }
             if post_close and assessment and question:
                 # 检测后求助：回查本轮题目实例作为固定题面。
                 source = await db.scalar(
@@ -142,6 +175,11 @@ class StudentContext:
                 if source is not None:
                     fixed_question = await question(db, Ref.model_validate(source))
             leaf = current.current_activity
+            pending = await next_request(
+                db,
+                work.scope_id,
+                leaf.activity_ref.activity_id if leaf and leaf.type != "free_chat" else None,
+            )
             active = (
                 await history.activity_at(db, work.scope_id, leaf.activity_ref.activity_id)
                 if leaf
@@ -151,6 +189,11 @@ class StudentContext:
                 await memory_facts.read(db, work.scope_id, leaf.activity_ref.activity_id)
                 if leaf
                 else []  # 无叶活动时无可继承记忆
+            )
+            preferences = (
+                await memory_facts.space_entries(db, work.scope_id)
+                if not current.current_round
+                else []
             )
             covered_through = next(
                 (item.basis_message_seq for item in memories if item.kind == "summary"), 0
@@ -210,10 +253,45 @@ class StudentContext:
                 if allow_reads
                 else []  # 不允许取材时不登记可读材料
             )
-        source = StudentInput.model_validate_json(canonical_json(raw))
+        source = selected_input
+        # 只向教师提供已授权的内容及学生选择。输入事实保留定位和版本。
+        raw.pop("reference", None)
+        if mistake := source.selected_mistake:
+            raw["mistake"] = {
+                "focus_unit_key": mistake.focus_unit_key,
+                "action": source.intent or getattr(mistake, "action", None),
+            }
         contexts: list[dict[str, JsonValue]] = []
         quoted: list[dict[str, JsonValue]] = []
-        for reference in source.explicit_refs:
+        images: list[list[str]] = []
+        selection = source.reference
+        if isinstance(selection, PageReference):
+            if not self.read_page_image:
+                raise ValueError("无法读取引用的教材。")
+            image = await self.read_page_image(work.scope_id, adoption_id, selection)
+            label = "学生框选的教材区域" if selection.box else "学生引用的教材原页"
+            images.append([label, image])
+            quoted.append({"material": label})
+        if isinstance(selection, AbilityReference):
+            ability = next(
+                (
+                    item
+                    for item in adopted_course.items
+                    if item.item_id == selection.item_id and item.task_ref == selection.task_ref
+                ),
+                None,
+            )
+            if not ability:
+                raise ValueError("找不到采用的能力。")
+            quoted.append(
+                {
+                    "ability": ability.title,
+                    "task": selection.task_ref.model_dump(mode="json"),
+                    "aspect": selection.aspect,
+                    "requirements": ability.task_conditions.description,
+                }
+            )
+        for reference in source.materials:
             parts = await self.read_chapter(work.scope_id, adoption_id, reference)
             if len(canonical_json(parts).encode()) <= 16 * 1024:
                 # 章节在取材预算内，整段引用。
@@ -232,43 +310,64 @@ class StudentContext:
                     }
                 )
         adoption = active.identity.adoption_ref if active else adoption_id
-        lifecycle["enabled"] = any(
-            r.type == "activity_guide" for r in adopted_course.activity_config_refs
-        )
-        if active is None or active.identity.type != "detection" or post_close:
-            # 非检测活动或检测后求助，准备讲解/问答教学上下文。
-            kinds: tuple[ActivityType, ...] = ("explanation", "question_answer")
-            for kind in kinds:
-                positions: list[history.ActivityState | None] = [None]
-                if active and active.identity.type == kind:
-                    positions.append(active)  # 当前活动同型时，按当前节点取配置
-                for position in positions:
-                    config, course = await self.activity_config(
+        if (
+            not source.selected_mistake
+            and source.text
+            and adopted_course.course_id
+            and not post_close
+        ):
+            topic = planning_topic(
+                leaf, source.text, has_history=bool(covered_through or history_text)
+            )
+            if topic:
+                async with self.engine.connect() as db:
+                    hints = await teaching_hints(
+                        db,
                         work.scope_id,
-                        adoption,
-                        kind,
-                        position.identity.settings_id if position else None,
+                        adopted_course.course_id,
+                        self.conversation.bank.notebook_items,
+                        topic,
                     )
-                    if config is not None and not config.gaps:
-                        # 配置完整无缺口，才打包教学上下文。
-                        chosen = await self._prepare_lesson(
-                            run,
-                            work,
-                            adoption,
-                            config,
-                            course,
-                            position,
-                            [*message_refs, *source.explicit_refs],
-                            [value.identity for value in memories],
-                        )
-                        if chosen is not None:
-                            contexts.append(chosen)
         if allow_reads and self.course_index:
             # 允许取材：从课程目录补登记可读材料。
             async with self.engine.connect() as db:
                 readable.extend(
-                    await self.course_index(db, work.scope_id, adoption, source.explicit_refs)
+                    await self.course_index(
+                        db, work.scope_id, adoption, source.materials, source.text or ""
+                    )
                 )
+        lifecycle["enabled"] = any(
+            r.type == "activity_guide" for r in adopted_course.activity_config_refs
+        )
+        if active is None or active.identity.type != "detection" or post_close:
+            # 追问和讲授共用同一个教学入口。
+            kind: ActivityType = "explanation"
+            positions: list[history.ActivityState | None] = [None]
+            if active and active.identity.type == kind:
+                positions.append(active)  # 当前活动同型时，按当前节点取配置
+            for position in positions:
+                config, course = await self.activity_config(
+                    work.scope_id,
+                    adoption,
+                    kind,
+                    position.identity.settings_id if position else None,
+                )
+                if config is not None and not config.gaps:
+                    # 配置完整无缺口，才打包教学上下文。
+                    chosen = await self._prepare_lesson(
+                        run,
+                        work,
+                        adoption,
+                        config,
+                        course,
+                        position,
+                        [*message_refs, *source.materials],
+                        [value.identity for value in [*memories, *preferences]],
+                        [r.printed for r in readable if r.printed],
+                    )
+                    if chosen is not None:
+                        contexts.append(chosen)
+        if allow_reads and self.course_index:
             mastery: dict[str, JsonValue] | None = {
                 "state": "reference_available"
                 if any(item.reference.type == "mastery_snapshot" for item in readable)
@@ -285,12 +384,18 @@ class StudentContext:
                 {
                     "lifecycle": lifecycle,
                     "mode": "post_detection_help" if post_close else "conversation",
-                    "question": fixed_question.model_dump(mode="json") if fixed_question else None,
+                    "question": fixed_question.model_dump(mode="json")
+                    if fixed_question
+                    else requested_question,
                     "quoted_material": quoted,
+                    **({"question_images": images} if images else {}),
+                    **({"related_topics": hints} if hints else {}),
                     "memory": [value.content for value in memories],
+                    "space_memory": [value.content for value in preferences],
                     "activity": current.current_activity.model_dump(mode="json")
                     if current.current_activity
                     else None,  # 无叶活动时活动字段留空
+                    "pending_practice": pending[1].model_dump(mode="json") if pending else None,
                     "recent": list(reversed(history_text)),
                     "teaching_contexts": contexts,
                     "activity_guides": activity_guides,
@@ -325,6 +430,7 @@ class StudentContext:
         activity: history.ActivityState | None,
         messages: list[Ref],
         memory_refs: list[Ref],
+        printed: list[str],
     ) -> dict[str, JsonValue] | None:
         definition = config.definition
         kind = definition.activity_type
@@ -368,6 +474,11 @@ class StudentContext:
             *(rule.ref for rule in rules),
             *(strategy.ref for strategy in strategies),
         ]
+        materials: list[dict[str, JsonValue]] = [
+            {"ref": value.model_dump(mode="json")} for value in source_refs
+        ]
+        for page in dict.fromkeys(printed):
+            materials.append({"printed": page})
         row = facts.ContextFact(
             bundle_id=bundle_id,
             scope_id=work.scope_id,
@@ -382,7 +493,7 @@ class StudentContext:
             guide_ref=UUID(config.config_ref.id)
             if config.config_ref.type == "activity_guide"
             else None,
-            materials=[{"ref": value.model_dump(mode="json")} for value in source_refs],
+            materials=materials,
             memory_refs=memory_refs,
             publication_refs=[],
             omissions=[],
@@ -433,14 +544,19 @@ class StudentContext:
             "course": {
                 "textbook": course.textbook_title,
                 "target": course.target_title,
+                "chapters": [
+                    {"number": n, "title": c.title} for n, c in enumerate(course.chapters, 1)
+                ],
                 "items": [
                     # 目标与章节任务的排列顺序不同，按同版引用选择，避免凭序号猜测。
                     {
                         "title": item.title,
+                        "number": number,
+                        "aspects": [a.aspect_ref.aspect_code for a in item.aspects],
                         "task_conditions": item.task_conditions.description,
                         "task": item.task_ref.model_dump(mode="json") if item.task_ref else None,
                     }
-                    for item in course.items
+                    for number, item in enumerate(course.items, 1)
                 ],
                 "question_tasks": [
                     task.model_dump(mode="json") for task in teaching_options(course)

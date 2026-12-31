@@ -1,0 +1,10 @@
+.frame .skill-note{font-size:15px;line-height:1.55;color:var(--sub);padding:8px 0 12px}
+.frame .skill-note.alert{color:#864604}
+.frame .skill-note button,.frame .skill-notice button{min-height:44px;min-width:44px;margin-left:8px}
+.frame .skill-notice{border:1px solid var(--line);background:white;border-radius:14px;line-height:1.6;padding:14px 16px;margin:12px 0}
+.frame .skill-notice p{color:var(--sub);margin:5px 0}
+.frame .skill-notice button{margin-left:0}
+.frame .skill-entry .source-page{text-align:left;white-space:normal}
+.frame .skill-entry .source-row{column-gap:12px;row-gap:0}
+.frame .skill-entry .source-page svg{flex:none}
+.frame .resources:focus-visible{outline-offset:-3px}

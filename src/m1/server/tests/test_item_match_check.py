@@ -4,6 +4,7 @@ import json
 import unittest
 from uuid import uuid4
 
+from deermind.abstractions.question import ResponseItem
 from deermind.product.materials.item_match_check import (
     TargetCheck,
     TargetCheckBatch,
@@ -33,11 +34,22 @@ class OutputTargetTests(unittest.TestCase):
             links=[],
             at_risk_tasks=[],
             content=BankItemContent(
+                structured=True,
                 title="农场记录",
                 statement="某果园有30棵苹果树，占果树的60%。",
                 units=[
-                    BankUnit(key="share", prompt="写出苹果树所占的百分比。", answer_basis="60%"),
-                    BankUnit(key="total", prompt="计算果园果树总棵数。", answer_basis="50棵"),
+                    BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key="share",
+                        prompt="写出苹果树所占的百分比。",
+                        answer_basis="60%",
+                    ),
+                    BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key="total",
+                        prompt="计算果园果树总棵数。",
+                        answer_basis="50棵",
+                    ),
                 ],
                 source=ManualOrigin(kind="manual"),
             ),
@@ -52,7 +64,7 @@ class OutputTargetTests(unittest.TestCase):
                     completion_conditions="结果正确。",
                     chapter_id=uuid4(),
                     source_nodes=[],
-                    task_type="composite",
+                    task_type="knowledge_application",
                     knowledge_key=None,
                 )
             ]
@@ -127,13 +139,21 @@ class OutputTargetTests(unittest.TestCase):
         # 同一结果既可称「棵数」也可称「绝对数量」。单问不能代替对三个果园逐一计数。
         task = self.tasks[0].model_copy(
             update={
-                "requirements": [],
+                "capability_requirements": [],
                 "completion_conditions": "所求总棵数正确；三个果园的种类与计数单位均判断正确。",
             }
         )
         tasks = prepare_tasks([task])
         content = self.item.content.model_copy(
-            update={"units": [BankUnit(key="total", prompt="计算果园果树总棵数。")]}
+            update={
+                "units": [
+                    BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key="total",
+                        prompt="计算果园果树总棵数。",
+                    )
+                ]
+            }
         )
         draft = self.item.model_copy(
             update={"content": content, "status": "draft", "selected_version": None}
@@ -186,7 +206,10 @@ class OutputTargetTests(unittest.TestCase):
                     update={
                         "units": [
                             BankUnit(
-                                key="total", prompt="按表（Ａ） 计算\n总棵数。", answer_basis="50棵"
+                                responses=[ResponseItem(key="r1", kind="free")],
+                                key="total",
+                                prompt="按表（Ａ） 计算\n总棵数。",
+                                answer_basis="50棵",
                             )
                         ]
                     }

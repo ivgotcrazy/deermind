@@ -29,7 +29,7 @@ class CoverageTests(TestCase):
             key="count",
             name="计算份数",
             description="给出份数",
-            task_type="composite",
+            task_type="knowledge_application",
             knowledge_key=None,
             chapter_id=self.sources["n1"],
             source_nodes=[self.sources["n2"]],

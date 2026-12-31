@@ -237,7 +237,7 @@ class EvaluationOperations:
                 owner="evaluation",
                 type="ai_schema",
                 id=bundle.record.input.interpretation_contract_ref,
-                version=1,
+                version=2,
             ),
             candidate=candidate,
             validation=validated,

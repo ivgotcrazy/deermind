@@ -43,10 +43,18 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
             committed_at=now,
         )
         db = AsyncMock()
+        parts: list[dict[str, object]] = [
+            {
+                "unit_key": "whole",
+                "image_ids": [],
+                "image_targets": {},
+                "responses": [{"key": "r1", "value": [{"type": "text", "value": "12米"}]}],
+            }
+        ]
         db.execute.return_value = [
-            (uuid4(), use, "另一张题卡", now),
-            (message_id, uuid4(), "同一消息里的其他题", now),
-            (message_id, use, "12米", now),
+            (uuid4(), use, "另一张题卡", parts, now, None, False),
+            (message_id, uuid4(), "同一消息里的其他题", parts, now, None, False),
+            (message_id, use, "12米", parts, now, None, True),
         ]
         await attach_submitted_answers(db, scope, [message])
         self.assertEqual(db.execute.await_args.args[1], {"scope": scope, "messages": [message_id]})
@@ -54,8 +62,13 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
         assert isinstance(answer_card, StudentQuestionPart)
         self.assertEqual(
             [entry.model_dump() for entry in answer_card.submitted_answers],
-            [{"text": "12米", "submitted_at": now}],
+            [{"text": "12米", "parts": parts, "submitted_at": now, "unit_results": []}],
         )
+        answer_card.submitted_answers.clear()
+        db.execute.return_value = [(message_id, use, "12米", parts, now, [], True)]
+        await attach_submitted_answers(db, scope, [message])
+        result = answer_card.submitted_answers[0].unit_results[0]
+        self.assertEqual((result.unit_key, result.status), ("whole", "unknown"))
         self.assertNotIn("submitted_answers", question.model_dump())
         with self.assertRaises(ValidationError):
             QuestionPart.model_validate(answer_card.model_dump())
@@ -63,6 +76,7 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
     async def test_student_space_ownership_checked_before_reading_answers(self) -> None:
         scope, owner = uuid4(), uuid4()
         spaces = MagicMock(spec=CourseSpaces)
+        spaces.materials = MagicMock()
         spaces.row.return_value.student_id = owner
         spaces.authorize.side_effect = partial(CourseSpaces.authorize, spaces)
         spaces.engine = MagicMock()
@@ -83,6 +97,10 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
 
         with (
             patch("deermind.spaces.interaction.history.messages") as messages,
+            patch(
+                "deermind.spaces.interaction.history.current",
+                return_value=MagicMock(current_activity=None),
+            ),
             patch("deermind.spaces.interaction.history.attach_submitted_answers") as answers,
         ):
             messages.return_value = MessagePage(items=[], last_seq=0, upper_seq=0, next_cursor=None)

@@ -4,6 +4,7 @@ import json
 import unittest
 from uuid import uuid4
 
+from deermind.abstractions.question import ResponseItem
 from deermind.product.materials.item_matching import (
     ItemMatchBatch,
     assignments,
@@ -28,7 +29,7 @@ class ItemMatchingTests(unittest.TestCase):
         self.task = ModelTask(
             key="draw-and-solve",
             name="表示并求出整体",
-            task_type="composite",
+            task_type="knowledge_application",
             knowledge_key=None,
             chapter_id=uuid4(),
             source_nodes=[],
@@ -45,17 +46,23 @@ class ItemMatchingTests(unittest.TestCase):
             selected_version=4,
             status="approved",
             content=BankItemContent(
+                structured=True,
                 title="整理记录",
                 statement="已读24页，占全书的3/8。",
                 units=[
                     BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
                         key="a",
+                        solutions=[WorkedSolution(content="教师演示用线段图。", origin="teacher")],
                         prompt="画图表示数量关系，并求全书页数。",
                         answer_basis="图上全书8等份，其中3份代表24页；全书64页。",
                     ),
-                    BankUnit(key="b", prompt="还剩多少页？"),
+                    BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key="b",
+                        prompt="还剩多少页？",
+                    ),
                 ],
-                solutions=[WorkedSolution(content="教师演示用线段图。", origin="teacher")],
                 source=ManualOrigin(kind="manual"),
             ),
             links=[],
@@ -91,7 +98,7 @@ class ItemMatchingTests(unittest.TestCase):
         )
 
     def test_requirements_keep_alternatives_conjunctions_and_existing_ids(self) -> None:
-        parts = self.tasks[0].requirements
+        parts = self.tasks[0].capability_requirements
         self.assertEqual([p.id for p in parts], ["R1", "R2"])
         self.assertEqual(parts[0].text, "用图或文字正确表示数量关系")
         self.assertEqual(parts[1].text, "整体量与单位均正确。")
@@ -103,7 +110,7 @@ class ItemMatchingTests(unittest.TestCase):
         numbered = completion_requirements("须满足：1. 写出关系；2. 作图；或文字说明。")
         self.assertEqual([p.text for p in numbered], ["写出关系", "作图；或文字说明。"])
         with self.assertRaisesRegex(ValueError, "编号唯一"):
-            task_batches([self.task.model_copy(update={"requirements": parts * 2})])
+            task_batches([self.task.model_copy(update={"capability_requirements": parts * 2})])
         with self.assertRaisesRegex(ValueError, "任务键唯一"):
             task_batches(self.tasks * 2)
 
@@ -202,7 +209,14 @@ class ItemMatchingTests(unittest.TestCase):
         content = self.item.content.model_copy(
             update={
                 "statement": "老师展示了设置对照组的过程。两支温度计读数为20和24摄氏度。",
-                "units": [BankUnit(key="a", prompt="两者温差是多少摄氏度？", answer_basis="4")],
+                "units": [
+                    BankUnit(
+                        responses=[ResponseItem(key="r1", kind="free")],
+                        key="a",
+                        prompt="两者温差是多少摄氏度？",
+                        answer_basis="4",
+                    )
+                ],
             }
         )
         item = self.item.model_copy(update={"content": content})

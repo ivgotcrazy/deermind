@@ -1,8 +1,8 @@
-image: deermind/server:anchor-1217a
+image: deermind/server:ui7-1231-login
 nodeSelector:
   kubernetes.io/hostname: deermind-m1
 database:
   host: deermind-postgres
   port: 5432
-  name: deermind_task_text
+  name: deermind_nb_01
   existingSecret: deermind-postgres

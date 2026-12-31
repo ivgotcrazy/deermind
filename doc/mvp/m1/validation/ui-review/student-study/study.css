@@ -1,0 +1,17 @@
+#extras{display:inline-flex;flex-wrap:wrap;gap:6px}#extras:empty{display:none}
+#feed .supplement-log{border-block:1px solid var(--line);color:var(--sub);padding-block:2px}
+.supplement-log summary{min-height:44px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;color:var(--blue);font-size:16px}
+.supplement-log[open] summary svg{transform:rotate(180deg)}
+.supplement-log[open]{font-size:18px;line-height:1.75;overflow-wrap:anywhere}
+.supplement-log[open] p{margin-block:10px}
+
+.frame.search-keys #studio[data-mode]:has(#search){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.frame.search-keys #studio :is(#divider,#coach){display:none}
+.frame.search-keys #studio #materials{width:min(100%,1080px);margin:auto;height:100%}
+
+/* 窗口上方有评审栏时，首条图示仍尽量同时露出老师和提问。 */
+@container sample (width >= 960px) and (height < 756px){
+ .frame #feed:has(> .tutor:only-child .stepbox){padding-block:6px}
+ .frame #feed .tutor:only-child .stepbox{padding-block:5px 7px;margin-block:6px}
+ .frame #feed .tutor:only-child .blocks{margin-block:6px}
+}

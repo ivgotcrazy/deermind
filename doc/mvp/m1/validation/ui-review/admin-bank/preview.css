@@ -1,0 +1,53 @@
+.pv{--pv-blue:#315ed8;--pv-ink:#1c2b45;--pv-muted:#526580;min-width:0}
+.pv-bar,.pv-tools,.pv-keyboard,.pv-attachment{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pv-bar{justify-content:space-between;color:var(--sub);margin-bottom:12px}
+.pv-card{color:var(--pv-ink);font:18px/1.75 "Microsoft YaHei","PingFang SC",sans-serif;background:white;border-radius:14px;border:1px solid #dce5f1;padding:0 22px;overflow-wrap:anywhere}
+.pv-card .pv-stem,.pv-part{padding:18px 0}
+.pv-card>:not(:first-child){border-top:1px solid #dce5f1}
+.pv-question{display:flex;align-items:flex-start;gap:12px}
+.pv-question:empty,.pv-question:has(>div:only-child:empty){display:none}
+.pv-card .pv-question>b{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:10px;flex:none;color:var(--pv-blue);background:#edf4ff;font-size:16px;line-height:1}
+.pv-card .pv-question>div{min-width:0}
+.pv-kind{font-size:15px;line-height:24px;color:var(--pv-muted);margin-top:12px}
+.pv-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:8px}
+.pv-options label{display:flex;gap:10px;align-items:center;font-size:18px;min-height:54px;padding:10px 16px;cursor:pointer;touch-action:manipulation;border:1px solid #8295b1;border-radius:12px}
+.pv-card .pv-options input{accent-color:var(--pv-blue);height:21px;width:21px;margin:0;padding:0;flex:none}
+.pv-options label:has(:checked){background:#edf4ff;border-color:var(--pv-blue);color:var(--pv-blue);font-weight:600;box-shadow:inset 0 0 0 1px var(--pv-blue)}
+.pv-options label:has(:disabled){cursor:default}
+.pv-options label:not(:has(:disabled)):hover{border-color:var(--pv-blue)}
+.pv-card .pv-write{margin-top:10px;border:1px solid #8295b1;border-radius:12px;padding:10px 12px 4px}
+.pv .pv-card textarea{display:block;resize:vertical;width:100%;padding:0 4px;border:0;outline:none;min-height:70px;font:inherit;color:inherit}
+.pv .pv-card textarea::placeholder{color:var(--pv-muted)}
+.pv .pv-card input.pv-blank{display:inline-block;color:var(--pv-ink);min-height:46px;width:92px;border-radius:10px;text-align:center;margin:4px 6px;border:1px solid #8295b1;background:#f6f9ff;padding:4px}
+.pv .pv-options label:focus-within,.pv .pv-write:focus-within,.pv .pv-blank:focus-visible{outline:2px solid var(--pv-blue);outline-offset:2px}
+.pv .pv-options input:focus-visible{outline:none}
+.pv-card .pv-tools{margin-top:4px}
+.pv .pv-card button{color:var(--pv-blue);font-size:16px;min-height:44px;justify-content:center;line-height:24px;padding:0 8px}
+.pv .pv-card button:disabled{background:transparent;color:#76879c}
+.pv .pv-keyboard{padding:8px 0;border-top:1px solid #dce5f1}
+.pv .pv-keyboard button{background:#edf4ff;min-width:44px;font-size:19px}
+.pv-attachment{font-size:15px;color:var(--pv-muted);margin-top:8px}
+.pv-attachment img{max-height:128px;max-width:160px;border-radius:8px}
+.pv-attachment button{margin-left:auto}
+.pv .pv-error,.pv-blocked{color:#854d0e;font-size:14px;line-height:24px}
+.pv-blocked{background:#fdf6ec;border-radius:8px;padding:14px 16px}
+.pv-blocked p{margin:4px 0 0}
+.pv-echo{display:block;white-space:pre-wrap;min-height:40px;margin-top:8px;padding:8px 16px;background:#f2f6fc;border-radius:10px}
+strong.pv-echo{display:inline-block;margin:0 6px;padding:4px 12px}
+.pv-pic,.pv-pad{position:relative;margin:12px 0 0}
+.pv-pic{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.pv-pic .bankClip{display:block;max-height:none;width:min(80%,340px)}
+.pv-pic.large .bankClip{width:min(100%,560px);max-width:var(--large)!important}
+.pv-sketch .pv-tools{font-size:16px}
+.pv-sketch .pv-tools>span{margin-right:auto;color:var(--pv-muted)}
+.pv-pad{width:min(100%,var(--base));border-radius:10px;overflow:hidden;outline:1px solid #8295b1}
+.pv-pad.empty{width:100%;height:180px}
+.pv-pad .bankClip{display:block;width:100%;max-width:none!important;max-height:none;margin:0}
+.pv .pv-pad svg{touch-action:none;user-select:none;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.pv .pv-pad polyline{stroke:#106356;stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.pv.read .pv-pad svg{pointer-events:none}
+.pv .pv-footer{margin:14px 0 0}
+.pv .pv-footer>button{min-height:44px;min-width:112px;font-size:16px}
+.pv.read .pv-footer{color:#106356}
+.tall .pv-card{padding-inline:16px}
+.tall .pv-options label{padding-inline:12px}

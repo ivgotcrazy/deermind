@@ -16,7 +16,7 @@ from deermind.infrastructure.files.originals import (
 )
 from deermind.product.materials.assistant import MaterialAssistant
 from deermind.product.materials.question_reading import QuestionReading, assemble
-from deermind.spaces.domain.item_bank.public import BankItemView, TextbookOrigin
+from deermind.spaces.domain.item_bank.public import BankItemContent, BankItemView, TextbookOrigin
 from sqlalchemy import text
 from temporalio import activity
 
@@ -33,8 +33,8 @@ class QuestionActivities:
             item = await service.materials.domain.bank.read_for_parse(
                 db, work.scope_id, UUID(run.input_ref.id)
             )
-            if item.revision != run.input_ref.revision:
-                raise ValueError("题目已修订，请重新解析。")
+            if not item.can_reparse or item.revision != run.input_ref.revision:
+                raise ValueError("题目已变化或不允许重新解析。")
             origin = item.content.source
             assert isinstance(origin, TextbookOrigin)
             book = await db.scalar(
@@ -65,33 +65,8 @@ class QuestionActivities:
     async def prepare(self, raw: str, prior: str) -> list[str]:
         run = RunInput.model_validate_json(raw)
         item, images = await self.load(run)
-        content = item.content
-        origin = content.source
-        assert isinstance(origin, TextbookOrigin)
-        prompt = canonical_json(
-            {
-                "题名": content.title,
-                "历史文字": content.statement,
-                "原设问": [u.prompt for u in content.units],
-                "选区": [
-                    [origin.page_ids.index(clip.page_id) + 1, clip.role, clip.box]
-                    for clip in origin.clips
-                ],
-            }
-        )
-        payload = [
-            b64encode(await asyncio.to_thread(with_page_rulers, image)).decode() for image in images
-        ]
-        prompt += f"\n前 {len(images)} 张为原页。"
-        if prior:
-            draft = await self.reading(run, prior)
-            prompt += "\n候选内容及实际裁图片段依次如下。" + draft.model_dump_json()
-            for clip in draft.pictures:
-                if 1 <= clip.page <= len(images):
-                    cut = await asyncio.to_thread(question_crop, images[clip.page - 1], clip.box)
-                    if cut:
-                        payload.append(b64encode(cut).decode())
-        return [prompt, *payload]
+        draft = await self.reading(run, prior) if prior else None
+        return await question_payload(item, images, draft)
 
     @activity.defn(name="material.question_finish")
     async def finish(self, raw: str, key: str) -> None:
@@ -102,13 +77,7 @@ class QuestionActivities:
                 return
         item, images = await self.load(run)
         draft = await self.reading(run, key)
-        pieces = [
-            b64encode(await asyncio.to_thread(question_crop, images[p.page - 1], p.box)).decode()
-            if 1 <= p.page <= len(images)
-            else ""
-            for p in draft.pictures
-        ]
-        content = assemble(item.content, draft, pieces)
+        content = await parsed_question(item, images, draft)
         async with service.engine.begin() as db:
             work = await store.active(db, service.registry, run, "finish")
             bank = service.materials.domain.bank
@@ -123,3 +92,48 @@ class QuestionActivities:
                 run,
                 run.input_ref.model_copy(update={"revision": current.revision + 1}),
             )
+
+
+async def question_payload(
+    item: BankItemView, images: list[bytes], draft: QuestionReading | None
+) -> list[str]:
+    """原页、候选和复读裁图的唯一装配入口。"""
+    content = item.content
+    origin = content.source
+    assert isinstance(origin, TextbookOrigin)
+    prompt = canonical_json(
+        {
+            "题名": content.title,
+            "历史文字": content.statement,
+            "原设问": [u.prompt for u in content.units],
+            "选区": [
+                [origin.page_ids.index(clip.page_id) + 1, clip.role, clip.box]
+                for clip in origin.clips
+            ],
+        }
+    )
+    payload = [
+        b64encode(await asyncio.to_thread(with_page_rulers, image)).decode() for image in images
+    ]
+    prompt += f"\n前 {len(images)} 张为原页。"
+    if draft:
+        prompt += "\n候选内容及实际裁图片段依次如下。" + draft.model_dump_json()
+        for clip in draft.pictures:
+            if 1 <= clip.page <= len(images):
+                cut = await asyncio.to_thread(question_crop, images[clip.page - 1], clip.box)
+                if cut:
+                    payload.append(b64encode(cut).decode())
+    return [prompt, *payload]
+
+
+async def parsed_question(
+    item: BankItemView, images: list[bytes], draft: QuestionReading
+) -> BankItemContent:
+    """只按最后一轮选区生成题版，不写库。"""
+    pieces = [
+        b64encode(await asyncio.to_thread(question_crop, images[p.page - 1], p.box)).decode()
+        if 1 <= p.page <= len(images)
+        else ""
+        for p in draft.pictures
+    ]
+    return assemble(item.content, draft, pieces)

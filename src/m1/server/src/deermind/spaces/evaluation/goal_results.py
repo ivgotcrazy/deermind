@@ -25,7 +25,7 @@ from deermind.spaces.evaluation.goal_calculation import (
     derive_target,
 )
 from deermind.spaces.evaluation.inputs import find_prepared
-from deermind.spaces.evaluation.public import ClaimRef, GoalEvaluation
+from deermind.spaces.evaluation.public import ClaimRef, GoalDecision, GoalEvaluation
 from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -381,6 +381,25 @@ class GoalResults:
         return stored.model_copy(
             update={"result": current_mastery(stored.result, as_of or datetime.now(UTC))}
         )
+
+    @staticmethod
+    async def at_time(
+        db: AsyncConnection, scope: UUID, target_basis: UUID, cutoff: datetime
+    ) -> GoalDecision | None:
+        """只读取截至指定时刻已应用的结果，按当时的观测时间计算衰减。"""
+        raw: JsonValue = await db.scalar(
+            text(
+                "SELECT g.result FROM evaluation.goal_evaluation g "
+                "JOIN evaluation.goal_calculation_input i ON i.input_id=g.input_ref "
+                "WHERE g.scope_id=:scope AND g.target_basis_ref=:basis "
+                "AND g.current_state_applied AND g.created_at<=:cutoff "
+                "ORDER BY g.created_at DESC,i.mastery_publication_seq DESC LIMIT 1"
+            ),
+            {"scope": scope, "basis": target_basis, "cutoff": cutoff},
+        )
+        if raw is None:
+            return None
+        return current_mastery(GoalDecision.model_validate_json(canonical_json(raw)), cutoff)
 
     @staticmethod
     async def current_reference(

@@ -1,0 +1,37 @@
+/* 复用学习室的阅读面板和对话区。 */
+.frame .paperpage .region{min-height:0;min-width:0}
+.frame .paperpage .region[hidden]{display:none}
+.frame .chapter-cover{display:grid;place-items:center;color:var(--sub)}
+.frame .chapter-skills.no-association{display:flex;align-items:center;min-height:44px;color:var(--sub);font-size:14px;padding-inline:10px}
+.frame .book-options{gap:4px;padding-inline:8px;container-type:inline-size;container-name:reading-options}
+.frame .book-options button{min-width:44px;min-height:44px;white-space:nowrap}
+.frame .book-options .link{padding-inline:4px}
+.frame .book-options [data-do=returnOrigin]{color:var(--blue)}
+.frame .book-options .short{display:none}
+.frame .book-options .far{margin-left:auto}
+.frame .sheet .pick-hint{margin:0;color:var(--sub);font-size:15px}
+.frame .sheet .entry{min-height:48px;text-align:left;line-height:1.6}
+.frame .sheet .entry svg{flex:none}
+.frame [data-do="fit"]{min-width:52px}
+.frame .sheet.side h4{font-size:17px}
+.frame .sheet.side .link{white-space:normal;line-height:1.6}
+.frame .sheet.side .line h4{min-width:0;overflow-wrap:anywhere}
+.frame .sheet.side .line .far{flex:none}
+.frame .book-options .link:focus-visible{outline-offset:-2px}
+@container sample (width < 960px){
+ .frame #materials .mtoolbar:has(.book-options){display:grid;grid-template-columns:auto minmax(0,1fr)}
+ .frame #materials .mtoolbar:has(.book-options) .mtabs{gap:12px;padding-right:6px}
+}
+@container reading-options (width < 455px){
+ .book-options:has([data-do=returnOrigin]) [data-do=directory] .long{display:none}
+ .frame .book-options:has([data-do=returnOrigin]) [data-do=directory] .short{display:inline}
+}
+@container reading-options (width < 372px){
+ .book-options [data-do=directory] .long{display:none}
+ .frame .book-options [data-do=directory] .short{display:inline}
+ .frame .book-options [data-do=draw] svg{display:none}
+}
+@container reading-options (width < 316px){
+ .frame .book-options .plain{padding-inline:2px}
+ .frame .book-options [data-do=directory] svg{display:none}
+}

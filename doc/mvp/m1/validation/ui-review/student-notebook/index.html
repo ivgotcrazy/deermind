@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind · 学生端错题本 · 逐页评审 v0.2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../student-foundations/sample.css">
+<link rel="stylesheet" href="../student-layout/layout.css">
+<link rel="stylesheet" href="../student-home/home.css">
+<link rel="stylesheet" href="../student-practice/practice.css">
+<link rel="stylesheet" href="../student-practice/items.css">
+<link rel="stylesheet" href="notebook.css">
+<link rel="stylesheet" href="upload.css">
+<link rel="stylesheet" href="study.css">
+<link rel="stylesheet" href="../student-lists/lists.css">
+<link rel="stylesheet" href="../student-entry/navigation.css">
+</head>
+<body>
+<header id="bench" aria-label="评审工具">
+  <b>错题评审 <small>S39–48 · v0.2</small></b>
+  <select id="scene" aria-label="错题场景"></select>
+  <select id="device" aria-label="预览尺寸">
+    <option value="fit">自适应</option><option value="pc">电脑 · 1366 × 768</option>
+    <option value="land">平板横屏 · 1024 × 768</option><option value="port">平板竖屏 · 768 × 1024</option>
+  </select>
+  
+  <button id="trigger" hidden>旧回执</button><button id="keyboard" aria-pressed="false">模拟键盘</button><button id="network" aria-pressed="false">模拟断网</button>
+  <button id="reset">重置</button><button id="help" aria-expanded="false">走查提示</button>
+  <a id="preview" target="_blank" rel="noopener">纯预览 ↗</a>
+</header>
+<aside id="tips" hidden></aside>
+<div id="viewport"><div id="screen"><div class="frame">
+  <div id="app" class="workspace"><header id="head"></header><div id="networkLine" hidden role="status"></div><div id="body"></div></div>
+  <div id="keyboardDemo" hidden><div>平板键盘占位 <button id="fold" class="action">收起</button></div></div>
+  <div id="spoken" class="sr" role="status"></div>
+  <div id="layer"></div>
+</div></div></div>
+<script src="../student-foundations/symbols.js"></script>
+<script src="../student-foundations/sample.js"></script>
+<script src="../student-entry/navigation.js"></script>
+<script src="../student-lists/lists.js"></script>
+<script src="questions.js"></script>
+<script src="upload.js"></script>
+<script src="study.js"></script>
+<script src="notebook.js"></script>
+</body>
+</html>

@@ -99,18 +99,19 @@ async def bind(
                 BankUnit(
                     key=str(j),
                     prompt=p.prompt,
+                    draw=p.draw,
                     answer=p.answer,
                     answer_origin="system",
                     answer_basis=p.basis,
+                    responses=p.responses,
+                    answer_key=p.answer_key,
+                    solutions=[WorkedSolution(content=p.solution, origin="system")],
                     requires_source_image=False,
                 )
                 for j, p in enumerate(a.card.parts, 1)
             ],
-            solutions=[
-                WorkedSolution(content=p.solution, origin="system", unit_keys=[str(j)])
-                for j, p in enumerate(a.card.parts, 1)
-            ],
         )
+        content.check_ready()
         item, version = await bank.bind_anchor(
             db,
             course,

@@ -9,8 +9,8 @@ import type { BookSession, BookTypes } from '../../../shared/book/editions';
 import { useBookPageImages } from './bookPageImages';
 import PageThumbnail from './PageThumbnail.vue';
 const props = defineProps<{ book: string; session: BookSession }>();
+const current = defineModel<number>('page', { default: 1 });
 const pages = ref<BookTypes['BookPage'][]>([]),
-  current = ref(1),
   error = ref('');
 const stop = new AbortController();
 const root = ref<HTMLElement>(),
@@ -26,7 +26,7 @@ const { isFullscreen, toggle, isSupported } = useFullscreen(root);
 const { width, height } = useElementSize(canvas);
 const selected = computed(() => pages.value[current.value - 1]);
 const ids = computed(() => (selected.value ? [selected.value.page_id] : []));
-const { images, errors } = useBookPageImages(
+const { images, errors, retry } = useBookPageImages(
   ids,
   () => props.book,
   () => props.session,
@@ -56,7 +56,7 @@ function changeZoom(step: number) {
 function jump(n: number) {
   if (Number.isInteger(n) && n >= 1 && n <= pages.value.length) current.value = n;
 }
-const pageEntry = ref('1');
+const pageEntry = ref(String(current.value));
 watch(current, (n) => (pageEntry.value = String(n)));
 function jumpInput() {
   jump(Number(pageEntry.value));
@@ -117,18 +117,21 @@ function move(e: PointerEvent) {
   const area = canvas.value;
   if (area?.hasPointerCapture(e.pointerId)) area.scrollTo(drag.x - e.clientX, drag.y - e.clientY);
 }
-onMounted(async () => {
+async function loadPages() {
+  error.value = '';
   try {
     pages.value = await get('/api/m1/textbooks/{book}/editions/pages', {
       session: props.session,
       params: { book: props.book },
       signal: stop.signal,
     });
+    if (pages.value.length && current.value > pages.value.length) current.value = 1;
     if (!pages.value.length) error.value = '尚无可预览的原页。';
   } catch (e) {
     if (!stop.signal.aborted) error.value = (e as Error).message;
   }
-});
+}
+onMounted(loadPages);
 onBeforeUnmount(() => stop.abort());
 </script>
 <template>
@@ -199,6 +202,9 @@ onBeforeUnmount(() => stop.abort());
         <component :is="isFullscreen ? Minimize : Maximize" />
       </ElButton>
     </div>
+    <div v-if="selected" class="original-caption">
+      原页 {{ current }} / {{ pages.length }} · {{ selected.name }}
+    </div>
     <div class="viewport">
       <aside v-if="expanded" ref="rail" aria-label="原页缩略图">
         <ElButton
@@ -209,7 +215,7 @@ onBeforeUnmount(() => stop.abort());
           :title="item.name"
           @click="jump(i + 1)"
         >
-          <PageThumbnail :id="item.page_id" :book="book" :session="session" />第 {{ i + 1 }} 页
+          <PageThumbnail :id="item.page_id" :book="book" :session="session" />原页 {{ i + 1 }}
         </ElButton>
       </aside>
       <div
@@ -220,7 +226,7 @@ onBeforeUnmount(() => stop.abort());
         @pointermove="move"
       >
         <img
-          v-if="selected && images[selected.page_id]"
+          v-if="selected && images[selected.page_id] && !errors[selected.page_id]"
           :key="selected.page_id"
           :src="images[selected.page_id]"
           :title="selected.name"
@@ -228,9 +234,14 @@ onBeforeUnmount(() => stop.abort());
           :draggable="false"
           :style="{ width: size.w * scale + 'px', visibility: size.w ? 'visible' : 'hidden' }"
           @load="loaded"
+          @error="errors[selected.page_id] = true"
         />
         <p v-else role="status">
           {{ error || (selected && errors[selected.page_id] ? '原页暂不可用。' : '正在读取原页…') }}
+          <ElButton v-if="error" @click="loadPages">重新读取</ElButton>
+          <ElButton v-else-if="selected && errors[selected.page_id]" @click="retry"
+            >重新读取原页</ElButton
+          >
         </p>
       </div>
     </div>
@@ -323,6 +334,14 @@ button:disabled {
 .zoom {
   padding-left: 16px;
   border-left: 1px solid var(--color-line);
+}
+.original-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 14px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 .viewport {
   display: flex;

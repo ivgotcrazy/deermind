@@ -6,9 +6,15 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, FactModel, Ref
 from deermind.abstractions.executions import Execution, RunInput
-from deermind.abstractions.task_supply import COMPLETED, REQUESTED, TaskSupplyRequested
+from deermind.abstractions.task_supply import (
+    COMPLETED,
+    REQUESTED,
+    NotebookTarget,
+    TaskSupplyRequested,
+)
 from deermind.abstractions.waits import Condition, Wait, WaitCall
 from deermind.foundation.system.executions import store
 from deermind.foundation.system.executions.contracts import Registry
@@ -19,8 +25,22 @@ from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import history, task_facts
 from deermind.spaces.interaction.blueprints import entry_node
 from deermind.spaces.interaction.conversation import Conversation, draft, ref
-from deermind.spaces.interaction.public import ActivityView, QuestionPart
+from deermind.spaces.interaction.notebook import Notebook
+from deermind.spaces.interaction.practice_requests import (
+    PracticeRequest,
+    explicit_requests,
+    next_request,
+    notebook_type,
+    revise,
+)
+from deermind.spaces.interaction.public import (
+    AbilityReference,
+    ActivityView,
+    QuestionPart,
+    StudentInput,
+)
 from deermind.spaces.interaction.supply_wait import PROBE
+from deermind.spaces.interaction.uploads import exposures
 from pydantic import Field, JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -31,10 +51,12 @@ if TYPE_CHECKING:
 
 # 候选提出题目用途及任务，供题范围还须与本空间的选课依据核对。
 class TeachingQuestion(FactModel):
+    requests: list[PracticeRequest] = Field(default_factory=list[PracticeRequest])
+    redo: bool = False
     format_request: str | None = Field(default=None, max_length=120, exclude_if=lambda v: not v)
+    part_count: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     purpose: Literal["example", "practice"]
-    task: TaskRef
-    aspect: Literal["independent", "understanding", "transfer"] = "independent"
+    task: TaskRef | None
 
 
 # 将供题返回的固定题目和方法绑定到展示片段，供正式呈现事件引用。
@@ -43,6 +65,7 @@ class TeachingCard(FactModel):
     instance_ref: Ref
     method_refs: list[Ref]
     supply_event_id: UUID
+    practice_request: Ref | None = None
     assessment_conditions: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
 
@@ -94,9 +117,58 @@ async def wait_for_question(
     request_id: str,
 ) -> Wait | None:
     """按采用快照中的任务与方法登记供题及其等待，时间不足时放弃。"""
-    methods, sources = teaching_sources(course, question.task)
+    saved_input = await db.scalar(
+        text("SELECT input FROM interaction.inputs WHERE input_id=:id AND scope_id=:scope"),
+        {"id": UUID(work.input_ref.id), "scope": work.scope_id},
+    )
+    original = (
+        StudentInput.model_validate_json(canonical_json(saved_input))
+        if saved_input and (saved_input.get("reference") or saved_input.get("mistake"))
+        else None
+    )
+    selection = original.selected_mistake if original else None
+    if (
+        original
+        and isinstance(original.reference, AbilityReference)
+        and original.intent == "practice"
+    ):
+        question = question.model_copy(
+            update={"task": original.reference.task_ref, "purpose": "practice", "redo": False}
+        )
+    target = None
+    preferred_type = None
+    instruction = None
+    if selection and original and (original.intent in ("redo", "practice") or original.mistake):
+        action = selection
+        intent = original.intent or getattr(action, "action", None)
+        if not course.course_id or intent == "explain":
+            return None
+        item = await Notebook(conversation).selected(
+            db, work.scope_id, course.course_id, action.entry_id, action.revision
+        )
+        target = NotebookTarget(
+            entry_id=action.entry_id,
+            revision=action.revision,
+            item_id=item.item_id,
+            version=item.version,
+            strict_key=item.strict_key,
+            action="redo" if intent == "redo" else "similar",
+        )
+        if target.action == "similar":
+            instruction = str(saved_input.get("text") or "")
+            preferred_type = notebook_type(instruction)
+        question = TeachingQuestion(
+            purpose="practice",
+            task=None,
+            format_request="重做指定原题"
+            if target.action == "redo"
+            else (question.format_request or "照指定原题另练一道同构题"),
+        )
+    methods, sources = teaching_sources(course, question.task) if question.task else ([], [])
     course_id = course.course_id if not methods else None
-    if not sources or not (course_id or methods):
+    if not (course_id or methods) or (
+        not sources if question.task else not (question.format_request or "").strip()
+    ):
         return None
     now = await db.scalar(text("SELECT clock_timestamp()"))
     deadline = min(now + timedelta(seconds=180), run.deadline_at - timedelta(seconds=20))
@@ -120,37 +192,42 @@ async def wait_for_question(
                 {"scope": scope},
             )
         ).all()
-        goals = [
-            goal
-            for goal in course.items
-            if course_id and question.purpose == "practice" and goal.task_ref == question.task
-        ]
-        conditions = list(
-            dict.fromkeys(
-                goal.task_conditions.description
-                for goal in goals
-                if goal.task_conditions.description
+        activity = UUID(activity_ref.id) if activity_ref else None
+        pending = None
+        repeat = None
+        if question.redo:
+            # 明确重做只取上次已提交的固定题，不允许同类题替换。
+            last = await db.scalar(
+                text("""
+                SELECT t.instance_ref FROM interaction.task_uses t
+                JOIN interaction.submissions s ON s.task_use_ref=t.task_use_id
+                WHERE t.scope_id=:scope AND t.instance_ref IS NOT NULL
+                ORDER BY s.accepted_at DESC LIMIT 1
+            """),
+                {"scope": scope},
             )
-        )
-        if question.format_request:
-            conditions.append("本次练习题型：" + question.format_request)
+            if not last:
+                return None
+            repeat = Ref.model_validate(last)
+        elif question.purpose == "practice" and not target:
+            requests = question.requests
+            if not requests:
+                message = await db.scalar(
+                    text("SELECT input->>'text' FROM interaction.inputs WHERE input_id=:id"),
+                    {"id": UUID(work.input_ref.id)},
+                )
+                requests = explicit_requests(message or "")
+            if requests:
+                await revise(db, scope, activity, UUID(work.input_ref.id), requests)
+            pending = await next_request(db, scope, activity)
+        # 教学用题只限定主题与练习动作，Task 不产生评价目标。
         requested = TaskSupplyRequested(
             request_ref=owner,
             supply_input_ref=work.input_ref,
+            parent_execution=work.execution_id,
             domain_id=await domain_for(db, scope),
             course_id=course_id,
-            claim_aspects=[
-                Ref(
-                    owner="evaluation",
-                    type="claim",
-                    id=str(goal.claim_ref.claim_id),
-                    revision=goal.claim_ref.revision,
-                    path=aspect.aspect_ref.aspect_code,
-                )
-                for goal in goals
-                for aspect in goal.aspects
-                if aspect.aspect_ref.aspect_code == question.aspect
-            ],
+            claim_aspects=[],
             activity_ref=activity_ref,
             purpose=question.purpose,
             task_ref=Ref(
@@ -158,10 +235,14 @@ async def wait_for_question(
                 type="task",
                 id=str(question.task.object_id),
                 version=question.task.version,
-            ),
+            )
+            if question.task
+            else None,
             allowed_method_refs=methods,
             assessment_constraints_ref=owner,
-            assessment_constraints="\n".join(conditions) or None,
+            assessment_constraints=instruction or f"本次练习题型：{question.format_request}"
+            if question.format_request
+            else None,
             method_source_refs=sources,
             exposure_refs=[
                 Ref(owner="interaction", type="task_use_event", id=str(item.source_event_id))
@@ -169,12 +250,16 @@ async def wait_for_question(
             ],
             exposed_instances=list(
                 dict.fromkeys(Ref.model_validate(item.instance_ref) for item in history)
-            ),
+            )
+            + await exposures(db, scope),
+            question_type=pending[1].question_type if pending else preferred_type,
+            practice_request=pending[0] if pending else None,
+            repeat_ref=repeat,
+            notebook=target,
+            part_count=question.part_count,
             count=1,
             records=[],
         )
-        if course_id and question.purpose == "practice" and len(requested.claim_aspects) != 1:
-            return None
         trigger = replace(draft(scope, REQUESTED, owner, requested, request_id), event_id=identity)
         await conversation.append(db, scope, principal, UUID(work.acceptance_key), [trigger])
     return await waits.register(
@@ -219,6 +304,11 @@ def presented_card(
             **({"question_card": card.part.card.model_dump(mode="json")} if card.part.card else {}),
             "method_refs": [item.model_dump(mode="json") for item in card.method_refs],
             **card.assessment_conditions,
+            **(
+                {"practice_request": card.practice_request.model_dump(mode="json")}
+                if card.practice_request
+                else {}
+            ),
         },
         prepared_at=message.committed_at,
         provided_message_ref=message.message_id,

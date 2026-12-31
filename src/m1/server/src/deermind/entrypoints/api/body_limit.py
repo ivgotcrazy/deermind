@@ -7,7 +7,11 @@ from deermind.product.public.authentication import AuthError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 HTTP_BODY_LIMIT = 2 * 1024 * 1024
-UPLOAD_PATH = re.compile(r"/api/m1/file-uploads/[0-9a-fA-F-]{36}/content")
+UPLOAD_PATH = re.compile(
+    r"/api/m1/(?:file-uploads/[0-9a-fA-F-]{36}/content|"
+    r"learning-spaces/[0-9a-fA-F-]{36}/(?:answer-images|"
+    r"mistakes/batches/[0-9a-fA-F-]{36}/images)/[0-9a-fA-F-]{36})"
+)
 
 
 class RequestBodyLimit:

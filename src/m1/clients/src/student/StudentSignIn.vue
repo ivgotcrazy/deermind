@@ -1,274 +1,455 @@
 <script setup lang="ts">
-// 学生登录提交后清除密码，认证失败时将焦点归还密码框。
-import { nextTick, ref, watch } from 'vue';
+// 学生入口负责展示与焦点，提交、密码清除和限流倒计时沿用会话组件。
+import { ArrowUpRight, Eye, EyeOff, ArrowRight, UserRound, LockKeyhole } from '@lucide/vue';
 import Input from './components/ui/Input.vue';
 import { Button } from './components/ui/button';
+import { useSignInForm, type SignInProps } from '../shared/auth/signInForm';
 
-const props = defineProps<{
-  phase: 'checking' | 'anonymous' | 'unavailable';
-  busy: boolean;
-  error: string;
-  signIn: (login: string, password: string) => Promise<void>;
-  retry: () => Promise<void>;
-}>();
-const login = ref('');
-const password = ref('');
-const showPassword = ref(false);
-const passwordInput = ref<InstanceType<typeof Input>>();
-const submitted = ref(false);
-
-async function submit() {
-  if (props.busy) return;
-  submitted.value = true;
-  const value = password.value;
-  password.value = '';
-  showPassword.value = false;
-  await props.signIn(login.value, value);
-}
-
-watch(
-  () => [props.phase, props.busy, props.error] as const,
-  async ([phase, busy, error]) => {
-    if (!submitted.value || phase !== 'anonymous' || busy || !error) return;
-    submitted.value = false;
-    await nextTick();
-    passwordInput.value?.$el.focus();
-  },
-);
+const props = defineProps<SignInProps>();
+const {
+  login,
+  password,
+  visible,
+  checked,
+  submitting,
+  accountField,
+  passwordField,
+  seconds,
+  submit,
+} = useSignInForm(props);
 </script>
-
 <template>
-  <section class="student-sign-in" aria-labelledby="student-login-title">
-    <div class="reading-image" aria-hidden="true"></div>
-    <div class="sign-in-panel">
-      <header class="sign-in-header">
-        <span class="wordmark">DeerMind</span>
-        <a href="/admin/">管理端</a>
-      </header>
-      <div class="sign-in-content">
-        <h1 id="student-login-title">登录学习空间</h1>
-        <p class="sign-in-intro">使用已分配的学生账号。</p>
-        <p v-if="error && !busy" id="student-login-error" class="sign-in-error" role="alert">
-          {{ error }}
-        </p>
-        <form
-          v-if="phase === 'anonymous' || (submitted && busy)"
-          :aria-busy="busy"
-          @submit.prevent="submit"
+  <div class="student-entry">
+    <header>
+      <strong><img src="./assets/brand.svg" alt="" width="34" height="34" />DeerMind</strong>
+      <a v-if="!busy && phase !== 'other'" href="/admin/">管理端<ArrowUpRight :size="17" /></a>
+    </header>
+    <div class="entry-scroll">
+      <div class="entry-center">
+        <section
+          :class="{ status: phase !== 'anonymous' && !submitting }"
+          aria-labelledby="student-login-title"
         >
-          <label for="student-login">账号</label>
-          <Input
-            id="student-login"
-            v-model="login"
-            name="username"
-            autocomplete="username"
-            autocapitalize="none"
-            :spellcheck="false"
-            :disabled="busy"
-            required
-          />
-          <label for="student-password">密码</label>
-          <div class="password-field">
-            <Input
-              id="student-password"
-              ref="passwordInput"
-              v-model="password"
-              :type="showPassword ? 'text' : 'password'"
-              name="password"
-              autocomplete="current-password"
-              :aria-describedby="error && !busy ? 'student-login-error' : undefined"
-              :disabled="busy"
-              required
-            />
+          <template v-if="phase === 'anonymous' || submitting">
+            <div class="intro">
+              <img alt="" src="./assets/teacher.svg" width="116" height="92" />
+              <div>
+                <h1 id="student-login-title">登录学习空间</h1>
+                <p>使用已分配的学生账号</p>
+              </div>
+            </div>
+            <form novalidate :aria-busy="busy" @submit.prevent="submit">
+              <div class="field">
+                <label for="student-login">学生账号</label>
+                <div class="control">
+                  <UserRound :size="20" />
+                  <Input
+                    id="student-login"
+                    ref="accountField"
+                    v-model="login"
+                    name="username"
+                    autocomplete="username"
+                    autocapitalize="none"
+                    :spellcheck="false"
+                    :disabled="busy"
+                    required
+                    maxlength="256"
+                    placeholder="请输入学生账号"
+                    :aria-invalid="checked && !login.trim()"
+                    aria-describedby="account-hint"
+                  />
+                </div>
+                <span v-if="checked && !login.trim()" id="account-hint" role="alert"
+                  >请输入学生账号。</span
+                >
+              </div>
+              <div class="field">
+                <label for="student-password">密码</label>
+                <div class="control">
+                  <LockKeyhole :size="20" />
+                  <Input
+                    id="student-password"
+                    ref="passwordField"
+                    v-model="password"
+                    :type="visible ? 'text' : 'password'"
+                    name="password"
+                    autocomplete="current-password"
+                    :disabled="busy"
+                    maxlength="128"
+                    required
+                    placeholder="请输入密码"
+                    :aria-invalid="checked && !password"
+                    aria-describedby="password-hint"
+                  />
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    class="visibility"
+                    :aria-label="visible ? '隐藏密码' : '显示密码'"
+                    :aria-pressed="visible"
+                    :disabled="busy"
+                    @click="visible = !visible"
+                  >
+                    <EyeOff v-if="visible" :size="20" /><Eye v-else :size="20" />
+                  </Button>
+                </div>
+                <span v-if="checked && !password" id="password-hint" role="alert"
+                  >请输入密码。</span
+                >
+              </div>
+              <div v-if="!busy && (seconds || (error && !retryAt))" class="notice" role="alert">
+                {{ seconds ? '尝试次数较多，请在 ' + seconds + ' 秒后重试。' : error }}
+              </div>
+              <Button
+                id="loginSubmit"
+                variant="ghost"
+                class="primary"
+                type="submit"
+                :disabled="busy || seconds > 0"
+              >
+                {{ busy ? '正在登录…' : '登录' }}<ArrowRight v-if="!busy" :size="17" />
+              </Button>
+            </form>
+          </template>
+          <template v-else-if="phase === 'other'">
+            <img src="./assets/story.svg" alt="" width="86" height="75" />
+            <h1 id="student-login-title">当前登录的是管理员账号</h1>
+            <p>使用学生功能，请先退出，再用学生账号登录。</p>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <div class="other-actions">
+              <a href="/admin/" class="primary">前往管理端 <ArrowRight :size="17" /></a>
+              <Button variant="ghost" :disabled="busy" @click="signOut">退出登录</Button>
+            </div>
+          </template>
+          <template v-else>
+            <h1 id="student-login-title">
+              {{ phase === 'checking' ? '正在确认登录状态…' : '暂时无法确认登录状态' }}
+            </h1>
+            <p v-if="error" role="alert">{{ error }}</p>
             <Button
+              v-if="phase === 'unavailable'"
               variant="ghost"
-              size="sm"
+              class="primary"
               type="button"
-              class="password-visibility"
               :disabled="busy"
-              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-              @click="showPassword = !showPassword"
+              @click="retry"
             >
-              {{ showPassword ? '隐藏' : '显示' }}
+              重新检查登录状态
             </Button>
-          </div>
-          <Button type="submit" size="lg" class="w-full" :disabled="busy">
-            {{ busy ? '正在登录…' : '登录' }}
-          </Button>
-          <span v-if="busy" class="sr-only" role="status">正在登录</span>
-        </form>
-        <Button v-else-if="phase === 'unavailable'" type="button" size="lg" @click="retry">
-          重新检查连接
-        </Button>
-        <p v-else class="sign-in-status" role="status">正在确认登录状态…</p>
+          </template>
+        </section>
       </div>
     </div>
-  </section>
+  </div>
 </template>
-
 <style scoped>
-.student-sign-in {
+.student-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  min-height: 100vh;
-  min-height: 100svh;
-  background: var(--background);
+  grid-template-rows: 64px minmax(0, 1fr);
+  height: 100dvh;
+  color: #1c2b45;
+  font:
+    16px/24px 'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
 }
-
-.reading-image {
-  min-height: 36rem;
-  margin: 1rem 0 1rem 1rem;
-  border-radius: 0.375rem;
-  background: var(--primary) url('./assets/reading-desk.webp') center / cover no-repeat;
-}
-
-.sign-in-panel {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  padding: 2.5rem clamp(2rem, 5vw, 5rem) 3rem;
-}
-
-.sign-in-header {
+header,
+header strong,
+a,
+.control,
+button,
+.intro {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
 }
-
-.wordmark {
-  color: var(--study-selected-ink);
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.65rem, 2.3vw, 2.125rem);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  line-height: 1.15;
+header {
+  padding: 0 24px;
+  gap: 20px;
+  background: white;
+  border-bottom: 1px solid #dce5f1;
 }
-
-.sign-in-header a {
-  flex-shrink: 0;
-  margin-inline-end: -0.5rem;
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
+header strong {
+  gap: 10px;
+  color: #1c2b45;
+  font:
+    700 24px/24px Arial,
+    sans-serif;
+  letter-spacing: -0.65px;
 }
-
-.sign-in-content {
-  width: min(100%, 24rem);
+a {
+  margin-left: auto;
+  gap: 6px;
+  text-decoration: none;
+}
+a:hover,
+.visibility:hover {
+  background: #edf3ff;
+  color: #315ed8;
+}
+.entry-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.entry-center {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+section {
   margin: auto;
-  padding-block: 3rem;
+  background: white;
+  border: 1px solid #dce5f1;
 }
-
-.sign-in-content h1 {
+h1,
+p {
   margin: 0;
-  color: var(--foreground);
-  font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', serif;
-  font-size: clamp(2rem, 3.25vw, 3.25rem);
+}
+h1 {
+  font-size: 24px;
+  line-height: 34px;
+  color: #1c2b45;
   font-weight: 700;
-  line-height: 1.24;
 }
-
-.sign-in-intro,
-.sign-in-status {
-  margin: 0.75rem 0 2.25rem;
-  color: var(--muted-foreground);
+p {
+  color: #526580;
+  margin-top: 4px;
 }
-
-form {
+form,
+.field {
   display: grid;
-  gap: 0.5rem;
 }
-
+form {
+  margin-top: 20px;
+  gap: 18px;
+}
+.field {
+  gap: 8px;
+}
 label {
-  color: var(--foreground);
-  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1c2b45;
+}
+.control {
+  border: 1px solid #8295b1;
+  height: 52px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.control:focus-within {
+  outline: 3px solid #315ed8;
+  outline-offset: 1px;
+}
+input {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  height: 46px;
+  outline: none;
+}
+input::placeholder {
+  color: #526580;
+  opacity: 1;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  justify-content: center;
+}
+button:disabled {
+  cursor: wait;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #315ed8;
+  outline-offset: 1px;
+}
+.visibility {
+  padding: 0;
+}
+.primary {
+  color: white;
+  background: #315ed8;
   font-weight: 600;
 }
-
-input {
-  display: block;
+.primary:hover:enabled {
+  background: #254fc6;
+}
+.primary:disabled {
+  color: #526580;
+  background: #e4ebf5;
+}
+section > .primary {
+  margin-top: 20px;
   width: 100%;
-  min-height: 3.125rem;
-  padding: 0.625rem 0.875rem;
-  border: 1px solid var(--input);
-  border-radius: 0.375rem;
-  background: var(--study-raised);
-  color: var(--foreground);
-  font: inherit;
+}
+[role='alert'] {
+  color: #755118;
+}
+.notice {
+  padding: 10px 14px;
+  background: #fff4dc;
+  border-radius: 10px;
 }
 
-input:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.student-entry {
+  container-type: size;
 }
-
-label[for='student-password'] {
-  margin-top: 0.75rem;
+a {
+  color: #526580;
+  font-weight: 500;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: 10px;
 }
-
-.password-field {
+.entry-scroll {
   position: relative;
+  isolation: isolate;
+  background: linear-gradient(#e6f4ff, #f0f8ff 49%, #d9f0ff);
 }
-
-.password-field input {
-  padding-inline-end: 5rem;
-}
-
-.password-visibility {
+.entry-scroll::before {
+  content: '';
+  pointer-events: none;
   position: absolute;
-  inset-block: 0.25rem;
-  inset-inline-end: 0.25rem;
-  min-width: 3.25rem;
-  border: 0;
-  border-radius: 0.25rem;
-  background: transparent;
-  color: var(--primary);
-  font: inherit;
-  font-size: 0.8125rem;
-  cursor: pointer;
+  inset: 7% 8% auto;
+  height: 43%;
+  background: url('./assets/clouds.svg') center top/contain no-repeat;
+  z-index: -2;
 }
-
-.password-visibility:hover:not(:disabled) {
-  background: var(--accent);
+.entry-scroll::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(#e7f4ff00, #eaf6ff 56%, #eaf6ff00 88%),
+    url('./assets/meadow.svg') center bottom/100% clamp(132px, 14.074vw, 245px) no-repeat;
 }
-
-form > button {
-  margin-top: 1rem;
+.entry-center {
+  padding: 32px 24px clamp(38px, 12cqh, 124px);
 }
-
-.sign-in-content > button,
-form > button {
-  min-height: 3.125rem;
-  border: 0;
-  cursor: pointer;
+section {
+  padding: 0 28px 28px;
+  width: min(100%, 448px);
+  border-radius: 18px;
+  box-shadow: 0 14px 48px #295e9114;
 }
-
-.sign-in-error {
-  margin: -1rem 0 1.25rem;
-  padding: 0.625rem 0.875rem;
-  border-inline-start: 2px solid var(--destructive);
-  background: var(--study-error-surface);
-  color: var(--destructive);
-  font-size: 0.875rem;
+section > h1 {
+  margin-top: 28px;
 }
-
-@media (max-width: 47rem) {
-  .student-sign-in {
-    grid-template-columns: minmax(0, 1fr);
+.intro {
+  gap: 16px;
+  padding-top: 20px;
+  border-bottom: 1px solid #dce5f1;
+}
+.intro p {
+  line-height: 26px;
+}
+.control {
+  gap: 10px;
+  padding: 0 4px 0 14px;
+  color: #526580;
+}
+input {
+  font-size: 18px;
+  color: #1c2b45;
+}
+.visibility {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+.primary {
+  gap: 8px;
+  margin-top: 4px;
+  min-height: 48px;
+  border-radius: 10px;
+}
+section.status {
+  width: min(516px, 100%);
+  padding: 28px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.status h1 {
+  margin: 0;
+}
+.other-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.other-actions a {
+  color: white;
+  padding-inline: 20px;
+}
+@media (max-width: 959px) {
+  .entry-center {
+    padding: 24px 20px clamp(38px, 12cqh, 124px);
   }
-
-  .reading-image {
+  header {
+    padding-inline: 20px;
+  }
+  header strong {
+    font-size: 22px;
+  }
+  h1 {
+    font-size: 22px;
+    line-height: 32px;
+  }
+}
+@media (max-width: 470px) {
+  .intro img {
+    width: 74px;
+    height: auto;
+  }
+  section {
+    padding-inline: 16px;
+  }
+  .entry-center {
+    padding-inline: 12px;
+  }
+}
+.control input {
+  padding: 0 2px;
+  width: auto;
+  box-shadow: none;
+}
+.control .visibility {
+  background: none;
+  box-shadow: none;
+}
+button.primary {
+  height: auto;
+  box-shadow: none;
+}
+@media (max-height: 629px) {
+  .entry-center {
+    padding-block: 16px;
+  }
+  .intro {
+    padding-top: 4px;
+  }
+  .intro img {
+    height: 70px;
+    width: 92px;
+  }
+  form {
+    margin-top: 12px;
+  }
+  .entry-scroll::before,
+  .entry-scroll::after {
     display: none;
-    background-image: none;
-  }
-
-  .sign-in-panel {
-    padding: 1.5rem clamp(1.25rem, 6vw, 3rem);
-  }
-
-  .sign-in-content {
-    align-self: start;
-    margin-block-start: clamp(2rem, 13svh, 6rem);
-    padding-block: 0 2rem;
   }
 }
 </style>

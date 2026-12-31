@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind · 正式检测作答交互样板 v0.2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../student-foundations/sample.css">
+<link rel="stylesheet" href="../student-layout/layout.css">
+<link rel="stylesheet" href="../student-home/home.css">
+<link rel="stylesheet" href="detection.css">
+<link rel="stylesheet" href="scope.css">
+<link rel="stylesheet" href="../student-lists/lists.css">
+</head>
+<body>
+<header id="bench" aria-label="评审工具">
+  <b>检测评审 <small>S35 · v0.1</small></b>
+  <select id="scene" aria-label="检测场景"></select>
+  <select id="device" aria-label="预览尺寸">
+    <option value="fit">自适应</option><option value="pc">电脑 · 1366 × 768</option>
+    <option value="land">平板横屏 · 1024 × 768</option><option value="port">平板竖屏 · 768 × 1024</option>
+  </select>
+  <button id="keyboard" aria-pressed="false">模拟键盘</button><button id="network" aria-pressed="false">模拟断网</button>
+  <button id="reset">重置</button><button id="help" aria-expanded="false">走查提示</button>
+  <a id="preview" target="_blank" rel="noopener">纯预览 ↗</a>
+</header>
+<aside id="tips" hidden></aside>
+<div id="viewport"><div id="screen"><div class="frame">
+  <div id="app" class="workspace"></div>
+  <div id="keyboardDemo" hidden><div>平板键盘占位 <button id="fold" class="action">收起</button></div></div>
+  <div id="spoken" class="sr" role="status"></div>
+  <div id="layer"></div>
+</div></div></div>
+<script src="../student-foundations/symbols.js"></script>
+<script src="../student-foundations/sample.js"></script>
+<script src="items.js"></script>
+<script src="../student-lists/lists.js"></script>
+<script src="scope.js"></script>
+<script src="paper.js"></script>
+<script src="input.js"></script><script src="report.js"></script>
+<script src="detection.js"></script>
+</body>
+</html>

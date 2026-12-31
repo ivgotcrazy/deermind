@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from deermind.abstractions.events import EventDraft, ProducerAccess, Ref
 from deermind.foundation.system.events.store import EventStore
 from deermind.product.accounts.auth_facts import SIGNED_IN, SIGNED_OUT
+from deermind.product.public.auth_config import local_test_logins, minimum_password_length
 from deermind.product.public.authentication import (
     AccountView,
     AuthError,
@@ -140,7 +141,12 @@ class AuthService:
     ) -> LoginResult:
         """旧密码校验不能越过并发重置；换账号只撤销此浏览器旧会话。"""
         login = login.strip().casefold()
-        if not login or len(login) > 256 or not 15 <= len(password) <= 128:
+        login = local_test_logins().get(login, login)
+        if (
+            not login
+            or len(login) > 256
+            or not minimum_password_length(login) <= len(password) <= 128
+        ):
             raise AuthError(400, "invalid_request", "请检查账号及密码长度。")
         if self._dummy_hash is None:
             raise RuntimeError("Authentication service is not initialized")

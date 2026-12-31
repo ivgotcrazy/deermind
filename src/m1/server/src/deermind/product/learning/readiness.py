@@ -1,11 +1,12 @@
 """核对课程材料能支持哪些学习活动，并列出目标评价所缺的定义。"""
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from deermind.abstractions.events import Ref
 from deermind.foundation.system.public.errors import Issue, RequestError
 from deermind.product.learning import course_facts as facts
+from deermind.product.public.catalog import default_guides
 from deermind.product.public.courses import (
     ChapterSnapshot,
     CourseSnapshot,
@@ -15,7 +16,6 @@ from deermind.product.public.courses import (
 )
 from deermind.product.public.learning_targets import TargetView
 from deermind.spaces.domain.public import SolutionRef, TaskRef
-from deermind.spaces.interaction.public import ConfigView
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -29,17 +29,12 @@ def issue(code: str, path: str, message: str) -> Issue:
     return Issue(code=code, path=path, message=message)
 
 
-def _missing() -> Issue:
-    return issue("activity_unprepared", "/activity", "尚未配置这类活动。")
-
-
 async def prepare_course(
     db: AsyncConnection,
     domain: UUID,
     textbook_title: str,
     target: TargetView,
     chapters: list[ChapterSnapshot],
-    configs: Mapping[str, ConfigView],
     methods: MethodCheck,
 ) -> tuple[CourseSnapshot, list[Issue]]:
     """按章节用途、目标方法和活动配置组装课程快照，并单列阻断发布的问题。"""
@@ -48,11 +43,12 @@ async def prepare_course(
     evaluation: list[EvaluationGap] = []
     by_chapter = {chapter.chapter_id: chapter for chapter in chapters}
 
+    defaults = default_guides()
     guides = {
-        {"question": "question_answer", "chat": "free_chat"}.get(g.activity, g.activity): Ref(
+        "free_chat" if g.activity == "chat" else g.activity: Ref(
             owner="product", type="activity_guide", id=str(g.id), revision=g.version
         )
-        for g in target.activity_guides
+        for g in defaults
         if g.status == "published"
     }
     # 逐章节汇总阅读、讲解、问答、练习反馈与检测各用途的就绪情况。
@@ -91,16 +87,13 @@ async def prepare_course(
             detection.append(issue("missing_task", "/tasks", "本章尚未采用任务。"))
         purposes: tuple[tuple[Purpose, str, list[Issue]], ...] = (
             ("explanation", "explanation", explanation),
-            ("qa", "question_answer", explanation),
-            ("practice_feedback", "question_answer", detection),
+            ("qa", "explanation", explanation),
+            ("practice_feedback", "explanation", detection),
             ("detection", "detection", detection),
         )
         for purpose, activity, gaps in purposes:
-            config = configs.get(activity)
-            guide = guides.get(activity)
-            basis = guide or (config.config_ref if config else None)
-            config_gaps = [] if guide else config.gaps if config else [_missing()]
-            misses = [*gaps, *config_gaps]
+            basis = guides[activity]
+            misses = gaps
             reasons = list(
                 {(reason.code, reason.path, reason.message): reason for reason in misses}.values()
             )
@@ -110,7 +103,7 @@ async def prepare_course(
                     purpose=purpose,
                     status="limited" if reasons else "ready",
                     reasons=reasons,
-                    basis_refs=[basis] if basis else [],
+                    basis_refs=[basis],
                 )
             )
 
@@ -185,16 +178,13 @@ async def prepare_course(
         raise RequestError(409, "invalid_reference", "该任务目标的教材尚未归属课程。")
     return CourseSnapshot(
         course_id=course_id,
-        activity_guides=target.activity_guides,
+        activity_guides=defaults,
         textbook_title=textbook_title,
         target_ref=target.target_ref,
         target_title=target.title,
         extraction_id=target.extraction_id,
         chapters=chapters,
-        activity_config_refs=[
-            *guides.values(),
-            *(config.config_ref for kind, config in configs.items() if kind not in guides),
-        ],
+        activity_config_refs=list(guides.values()),
         readiness=checks,
         items=target.items,
         evaluation_gaps=evaluation,

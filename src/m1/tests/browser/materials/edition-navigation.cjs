@@ -230,7 +230,7 @@ async function admin(browser) {
     async function addNode(label, owner, sibling = false) {
       if (owner) await partAction(owner, '添加');
       else await area.getByRole('button', { name: '添加', exact: true }).click();
-      const editor = page.getByRole('dialog', { name: '添加内容节点' });
+      const editor = page.getByRole('region', { name: '新增节点' });
       if (sibling) await editor.getByText('同级节点', { exact: true }).click();
       await editor.getByRole('textbox', { name: '正文', exact: true }).fill(label);
       await editor.getByRole('button', { name: '保存节点' }).click();
@@ -241,7 +241,7 @@ async function admin(browser) {
     await addNode(marker + ' 子项', marker);
     await addNode(marker + ' 同级项', marker + ' 子项', true);
     await partAction(marker + ' 同级项', '编辑');
-    const editor = page.getByRole('dialog', { name: '编辑内容节点' });
+    const editor = page.getByRole('region', { name: '编辑节点' });
     await editor.getByRole('textbox', { name: '正文', exact: true }).fill(marker + ' 已改');
     await editor.getByRole('button', { name: '保存节点' }).click();
     await editor.waitFor({ state: 'hidden' });

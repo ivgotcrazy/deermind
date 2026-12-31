@@ -1,0 +1,50 @@
+.eEditor{height:100%;width:min(100%,940px);margin:auto;display:flex;flex-direction:column;overflow:hidden;background:white;border:1px solid var(--edge);border-radius:10px}
+.eHead,.eTabs,.eBetween,.eRow,.eFoot,.eChoices,.eChoice,.eSource{display:flex;align-items:center;gap:12px;min-width:0}
+.eHead,.eFoot,.eTabs{flex:none;padding:16px var(--cell);border-bottom:1px solid var(--edge)}
+.eHead h2,.eEditor small{flex:none}
+.eHead>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eHead>small{margin-left:auto}
+.eEditor small,.eOption small{font-size:13px;line-height:20px;font-weight:400;color:var(--sub)}
+.eTabs{padding-block:0;gap:24px}
+.eTabs:empty,.eError:empty{display:none}
+.layout .eTab{padding:0 2px;min-height:44px;border-radius:0;border-bottom:3px solid transparent}
+.eTab[aria-pressed=true]{color:var(--blue);border-bottom-color:var(--blue);font-weight:600}
+.eTab span,.eError{color:#b5242a;font-size:13px;line-height:20px}
+.eScroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:32px 4px;scrollbar-width:thin}
+.eForm,.eGroup,.eRelation{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.eForm{padding:var(--cell);overflow-wrap:anywhere}
+.eGrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(200px,1fr);gap:16px}
+.eField{min-width:0}
+.eField label,.eBetween b,.eForm strong,.eChoice,.ePicker label{color:var(--ink);font-weight:600}
+.eField small{margin-left:8px}
+.eField :is(input,textarea,select),.ePicker input{display:block;margin-top:6px;width:100%;height:var(--control);border-radius:6px;border:1px solid #8492a9;padding:0 12px;background:#fff;color:var(--text)}
+.eField textarea{padding:8px 12px;min-height:68px;resize:vertical;line-height:24px}
+:is(.eField,.ePicker,.eChoice) input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.eField [aria-invalid=true]{border-color:#b5242a}
+.eError{display:block;margin-top:4px}
+.eGroup{border:1px solid var(--edge);border-radius:8px;padding:12px 16px;gap:8px}
+.eRelation{border-top:1px solid var(--rule);padding-top:8px;gap:8px}
+.eBetween,.eSource{justify-content:space-between}
+.eSource{padding-inline:12px 8px;background:#f4f6fa;border-radius:6px;margin-top:4px}
+.eRow{align-items:flex-start}
+.eRow .eField{flex:1}
+.eRow button{margin-top:28px}
+.eChoices{gap:24px}
+.eChoice{gap:8px;cursor:pointer;min-height:var(--control)}
+.eChoice input{margin:0;width:17px;height:17px;accent-color:var(--blue)}
+.eFoot{border:0;border-top:1px solid var(--edge);justify-content:flex-end}
+.eFoot span,.eFoot small{margin:0 auto 0 0}
+.ePicker{display:flex;flex-direction:column;min-height:0;height:100%}
+.ePicker input{flex:none}
+.eOptionList{margin-top:12px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding:4px}
+.eOptionList .eOption{display:flex;justify-content:space-between;text-align:left;gap:8px;width:100%;white-space:normal;min-height:44px;padding:12px;border-bottom:1px solid var(--rule);border-radius:0}
+.eOptionList .eOption:focus-visible{outline-offset:-3px}
+.eOptionList button.eOption:disabled{color:var(--sub)}
+.eOption>span{display:grid;gap:4px}
+.eOption>small{flex:none}
+.eOptionList .eOption:enabled:hover{background:var(--tint);color:var(--blue)}
+.eRemoval{padding-left:20px;margin:4px 0}
+.tall .eTabs{gap:16px}
+.tall .eTab{min-height:48px}
+.tall .eTab span{font-size:12px}
+

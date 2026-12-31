@@ -16,7 +16,8 @@ from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_ope
 ROOT = Path(__file__).resolve().parents[1]
 WORKER_SCRIPT = ROOT / "deploy/environments/local-wsl/reset/in_cluster.py"
 ACCOUNTS = Path("/root/.config/deermind-review-e02/accounts.json")
-DB = "deermind_task_text"
+DB = "deermind_nb_01"
+FILES_CLAIM = "dm-nb-files"
 POD = "deermind-local-reset"
 APPS = ["deployment/deermind-app-api", "deployment/deermind-app-worker"]
 KUBE = [
@@ -32,9 +33,9 @@ CONFIG = {
     "M1_DB_USER": "deermind_app",
     "M1_DB_PORT": "5432",
     "M1_NATS_DEPLOYMENT": "local-wsl",
-    "M1_NATS_ADDRESS": "nats://deermind-nats:4222",
+    "M1_NATS_ADDRESS": "nats://dm-nb-nats:4222",
     "M1_TEMPORAL_ADDRESS": "deermind-temporal-frontend:7233",
-    "M1_TEMPORAL_NAMESPACE": "dm-local-wsl",
+    "M1_TEMPORAL_NAMESPACE": "dm-nb-01",
 }
 ORIGIN = "http://127.0.0.1:5184"
 
@@ -73,16 +74,40 @@ def credentials() -> dict[str, str]:
             isinstance(login, str)
             and 1 <= len(login.strip()) <= 256
             and isinstance(password, str)
-            and 15 <= len(password) <= 128
+            and 6 <= len(password) <= 128
         ):
             raise ValueError("本机测试账号配置无效")
     if values["admin_login"].strip().casefold() == values["student_login"].strip().casefold():
         raise ValueError("两个测试账号须使用不同登录名")
+    if any(len(values[role + "_password"]) < 15 for role in ("admin", "student")):
+        # 停写前确认当前部署允许这两个指定测试账号使用短密码。
+        api = json.loads(kube("get", APPS[0], "-o", "json", capture=True))
+        container = api["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        if env.get("M1_AUTH_LOCAL_HTTP") != "true" or any(
+            env.get(f"M1_LOCAL_{role.upper()}_LOGIN") != values[role + "_login"]
+            for role in ("admin", "student")
+        ):
+            raise ValueError("当前部署未配置对应的本机测试账号")
     return {
         role + suffix: values[role + suffix]
         for role in ("admin", "student")
         for suffix in ("_login", "_password")
     }
+
+
+def verify_files(spec: dict[str, object]) -> None:
+    """仅使用本机 M1 两个写入进程共同使用的专属附件卷。"""
+    volumes = spec.get("volumes")
+    containers = spec.get("containers")
+    if not isinstance(volumes, list) or not isinstance(containers, list) or len(containers) != 1:
+        raise RuntimeError("业务卷配置不明确")
+    claims = [
+        v.get("persistentVolumeClaim", {}).get("claimName") for v in volumes if v["name"] == "files"
+    ]
+    mounts = [m for m in containers[0].get("volumeMounts", []) if m["name"] == "files"]
+    if claims != [FILES_CLAIM] or mounts != [{"name": "files", "mountPath": "/data/files"}]:
+        raise RuntimeError("业务附件卷与本机重置目标不匹配")
 
 
 def preflight() -> str:
@@ -99,6 +124,7 @@ def preflight() -> str:
         env = {e["name"]: e.get("value") for e in container["env"]}
         if spec["replicas"] not in (0, 1) or any(env.get(k) != v for k, v in CONFIG.items()):
             raise RuntimeError(f"{app} 与本机重置目标不匹配")
+        verify_files(spec["template"]["spec"])
         images.add(container["image"])
     if len(images) != 1:
         raise RuntimeError("API 和 Worker 镜像不一致")
@@ -129,9 +155,13 @@ def sql(database: str, statement: str) -> str:
     ).strip()
 
 
-def maintenance_pod(image: str) -> None:
+def maintenance_pod(image: str, accounts: dict[str, str]) -> None:
     """只授予迁移、开户和本机消息维护所需的 Secret 引用。"""
     env = {**CONFIG, "M1_DB_USER": "deermind_migrator", "M1_NATS_USER": "maintenance"}
+    if any(len(accounts[role + "_password"]) < 15 for role in ("admin", "student")):
+        env["M1_AUTH_LOCAL_HTTP"] = "true"
+        for role in ("admin", "student"):
+            env[f"M1_LOCAL_{role.upper()}_LOGIN"] = accounts[role + "_login"]
     variables: list[dict[str, object]] = [
         {"name": key, "value": value} for key, value in env.items()
     ]
@@ -149,6 +179,7 @@ def maintenance_pod(image: str) -> None:
         "metadata": {"name": POD},
         "spec": {
             "restartPolicy": "Never",
+            "volumes": [{"name": "files", "persistentVolumeClaim": {"claimName": FILES_CLAIM}}],
             "automountServiceAccountToken": False,
             "activeDeadlineSeconds": 1200,
             "nodeSelector": {"kubernetes.io/hostname": "deermind-m1"},
@@ -160,6 +191,7 @@ def maintenance_pod(image: str) -> None:
                     "imagePullPolicy": "IfNotPresent",
                     "command": ["sleep", "1200"],
                     "env": variables,
+                    "volumeMounts": [{"name": "files", "mountPath": "/data/files"}],
                     "securityContext": {
                         "allowPrivilegeEscalation": False,
                         "capabilities": {"drop": ["ALL"]},
@@ -229,27 +261,6 @@ def verify_login(accounts: dict[str, str], role: str) -> None:
     session = request("auth/session")
     if session["account"]["role"] != role:
         raise RuntimeError(f"{role} 登录角色不符")
-    if role == "admin":
-        from uuid import uuid4
-
-        defaults = Path(__file__).with_name("activity-guide-defaults.json")
-        guides = json.loads(defaults.read_text(encoding="utf-8"))
-        for guide in sorted(guides, key=lambda row: (row["family"], row["version"])):
-            request(
-                "activity-guides",
-                {**guide, "request_id": str(uuid4())},
-                {
-                    "X-Expected-Session": session["session_id"],
-                    "X-CSRF-Token": session["csrf_token"],
-                },
-            )
-        stored = request("activity-guides", headers={"X-Expected-Session": session["session_id"]})
-        if (
-            len(stored) != 4
-            or {g["activity"] for g in stored} != {"explanation", "question", "detection", "chat"}
-            or not all(g["status"] == "published" and g["is_default"] for g in stored)
-        ):
-            raise RuntimeError("四类活动的默认 Prompt 未完整初始化")
     request(
         "auth/sign-out",
         {},
@@ -265,7 +276,7 @@ def reset(server_image: str | None = None) -> None:
     accounts = credentials()
     print(f"重置本机开发库 {DB}，镜像 {image}", flush=True)
     try:
-        maintenance_pod(image)
+        maintenance_pod(image, accounts)
         # 镜像和工作区用迁移文件全文算摘要，先核对两者，避免停服务后才发现镜像过期。
         run_in_pod("check", local_migration_digest())
         stop_writers()
@@ -275,6 +286,7 @@ def reset(server_image: str | None = None) -> None:
                 kube("set", "image", "--field-manager=helm", app, f"{component}={image}")
         run_in_pod("queues")
         rebuild_database()
+        run_in_pod("clear-files")
         run_in_pod("initialize", data=json.dumps(accounts))
         counts = sql(
             DB,

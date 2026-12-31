@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeerMind · 学生端基础视觉对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f8fe;color:#1c2b45;font:16px/1.65 "PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+main{width:min(1104px,94vw);margin:0 auto;padding:24px 0}
+h1,h2,p,fieldset{margin:0}h1{font-size:24px;line-height:1.4}h2{font-size:20px;line-height:1.45}
+header,.switch,.row,.foot,.modes,footer{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between}header{margin-bottom:18px}
+small,footer{font-size:14px;color:#526580}
+fieldset{border:none;padding:0}.switch{border:1px solid #c9d9f4;border-radius:12px;background:white;padding:3px;gap:3px}
+label{position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 15px;color:#234aad;border-radius:9px;cursor:pointer;font-weight:600}
+input{position:absolute;opacity:0;inset:0;cursor:pointer;width:100%;height:100%;margin:0}
+label:has(:checked){background:#315ed8;color:white}
+label:has(:focus-visible),a:focus-visible{outline:3px solid #2449a9;outline-offset:3px}
+main{--size:16px}main:has(#large:checked){--size:18px}
+section{background:white;border:1px solid #dbe5f7;border-radius:18px}
+.banner{background:#f8fbff url('../../../../../../src/m1/clients/src/student/assets/landscape.png') center center/100% 100% no-repeat;
+display:flex;gap:20px;align-items:center;padding:22px 30px}
+.deer{width:152px;flex-shrink:0}.banner h2{font-size:24px;margin:6px 0 8px;text-wrap:balance}
+.banner small{font-weight:600;color:#234aad}.foot{flex-wrap:wrap;gap:14px;font-size:16px}.foot strong{font-size:20px}.day{color:#106356}
+.badge{margin-left:auto;text-align:center;background:#fffffff0;border:1px solid #dbe5f7;border-radius:14px;padding:10px 16px;font-size:15px;white-space:nowrap;font-weight:600}
+.badge svg{display:block;width:52px;margin:0 auto 4px}.badge span{display:block;color:#234aad;font-size:14px;font-weight:400}
+.modes{margin-top:18px;align-items:stretch;gap:18px;display:grid;grid-template-columns:1.1fr 1fr}
+.modes section{padding:22px 26px;min-width:0}.type{display:flex;align-items:center;justify-content:space-between;color:#526580;font-size:14px;margin-bottom:15px}
+.type b{color:#234aad;font-size:16px}.reading{font-size:var(--size);line-height:1.75;margin-top:10px}
+.keep{white-space:nowrap}.expression{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap;vertical-align:middle;font:1.14em/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
+.frac{display:inline-grid;text-align:center;align-items:center;min-width:1.1em}
+.frac span:first-child{border-bottom:1.5px solid;padding:0 .16em .08em}.frac span+span{padding-top:.06em}
+.strip{display:grid;grid-template-columns:repeat(5,1fr);margin:22px 0 6px;border:1.5px solid #315ed8;border-radius:6px;overflow:hidden;height:40px;background:linear-gradient(to right,#315ed8 26.66667%,#d9e6ff 26.66667% 80%,white 80%)}
+.strip i{border-right:1.5px solid #2449a9;background:linear-gradient(to right,transparent calc(100% - 1px),#91ade4 0) 0/33.33333% 100%}
+.strip i:last-child{border-right:0}
+.diagram{font-size:14px;color:#526580;display:flex;gap:14px;align-items:center}.diagram span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;background:#315ed8;margin-right:6px}
+.diagram span+span:before{background:#d9e6ff;box-shadow:inset 0 0 0 1px #93a8d6}
+.exercise{display:flex;flex-direction:column}.problem{display:flex;gap:14px;align-items:center;min-height:97px;margin-top:8px;font-size:22px}
+.blank{display:inline-grid;gap:4px}.blank span{display:block;border-radius:7px;border:1.5px solid #7188ad;width:54px;height:40px;background:#fff}.blank i{border-top:2px solid #1c2b45;margin:0 -3px}
+.action{margin-top:auto;display:flex;justify-content:flex-end;padding-top:16px}.action b{color:white;background:#315ed8;font-size:16px;line-height:44px;border-radius:12px;padding:0 24px}
+footer{margin-top:15px;flex-wrap:wrap;gap:0}a{color:#234aad;text-underline-offset:4px;display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:940px){.banner{gap:12px;padding:20px}.deer{width:116px}.banner h2{font-size:22px}.badge{padding:10px}.modes{grid-template-columns:1fr 1fr;gap:12px}.modes section{padding:20px}.diagram{flex-wrap:wrap;gap:8px}}
+@media(max-width:720px){header,.banner{flex-wrap:wrap}.modes{grid-template-columns:1fr}.deer{width:90px}.badge{margin:0}.banner h2{font-size:20px}.row{flex-wrap:wrap}}
+</style>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg">
+<!-- 小鹿老师沿用学生端 study.svg，内联以支持从本地文件打开。 -->
+<linearGradient id="fur" x2=".6" y2="1"><stop stop-color="#ffc978"/><stop offset="1" stop-color="#ec8e48"/></linearGradient>
+<linearGradient id="blue" x2=".9" y2="1"><stop stop-color="#8cbaff"/><stop offset="1" stop-color="#416cf0"/></linearGradient>
+<linearGradient id="sun" x2=".8" y2="1"><stop stop-color="#ffdf8b"/><stop offset="1" stop-color="#ffae47"/></linearGradient>
+<symbol id="deer" viewBox="0 0 174 128">
+<g fill="none" stroke="#805237" stroke-width="7" stroke-linecap="round">
+<path d="M67 47Q55 27 59 12M58 29Q48 26 46 18M109 46Q122 25 118 9M118 25Q127 24 131 15"/></g>
+<path d="M64 99q-17 14-14 39h77q6-32-20-41" fill="#e9904b"/>
+<path d="M64 95q-8 34 12 40l27-3q17-10 4-37" fill="#ffedc8"/>
+<g transform="rotate(-6 88 68)">
+<path d="M59 47Q43 20 16 28Q17 61 49 64M117 49Q137 21 161 31Q157 63 126 65" fill="url(#fur)" stroke="#da8645" stroke-width="1.7"/>
+<path d="M52 53Q42 35 24 35q6 19 24 23M126 52q13-16 26-14-9 19-23 21" fill="#ffeed0"/>
+<path d="M87 26c24-1 42 13 44 37q14 39-42 45T45 63Q47 30 78 27q-4-5-1-9l8 5q2-6 8-7l-1 10" fill="url(#fur)" stroke="#da8645" stroke-width="1.6" stroke-linejoin="round"/>
+<path fill="#fff3d6" d="M47 62c9-23 28-10 32 7q8 9 16 0c6-23 25-28 34-8 15 32-7 44-41 45-37 1-53-15-41-44"/>
+<g fill="#ffefd3"><ellipse cx="86" cy="42" rx="4" ry="5"/><circle cx="75" cy="36" r="2.3"/><circle cx="97" cy="36" r="2.3"/></g>
+<g fill="#3e3032"><ellipse cx="65" cy="69" rx="5.2" ry="6.8"/><ellipse cx="108" cy="69" rx="5.2" ry="6.8"/>
+<path d="M80 79c0-5 13-5 13-1q0 4-6 6-6-1-7-5"/></g>
+<g fill="white"><circle cx="63" cy="66" r="1.9"/><circle cx="106" cy="66" r="1.9"/></g>
+<path d="M86.5 83v3m-7 0q7 8 14-1" stroke="#713e32" stroke-width="2.1" fill="none" stroke-linecap="round"/>
+<g fill="#ffaf88"><ellipse cx="56" cy="80" rx="7" ry="4"/><ellipse cx="117" cy="80" rx="7" ry="4"/></g>
+<path d="M36 63l28-2q15-1 12 10t-18 10q-13 0-12-18m30 4q9-4 19-1m36-4q-1 19-17 19-18 0-19-12-1-10 16-8l27 3" fill="none" stroke="#344975" stroke-width="2.6" stroke-linecap="round"/></g>
+<path fill="#fff" stroke="#9db5e7" stroke-width="1.5" d="M33 100q25-8 53 12 24-15 49-14l-3 27-88 3Z"/>
+<path d="M29 106q27-1 57 10 33-12 55-12l-6 36H38Z" fill="url(#blue)" stroke="#325ab8" stroke-width="2" stroke-linejoin="round"/><path d="M86 116v15" stroke="#335ec9" stroke-width="3"/>
+<path d="M44 112q5-8 12-4t-1 14q-8 5-12-2zM132 110q-6-7-12-2t3 14q9 2 10-5" fill="#784739"/>
+</symbol>
+</svg>
+<main>
+<header>
+ <div><h1>学生端 · 基础视觉对照</h1><small>分数除法第一单元　/　三个页面的局部示例</small></div>
+ <div class="row"><small>讲解与题干</small><fieldset class="switch" aria-label="切换正文字号">
+  <label><input type="radio" name="font" checked>16 px</label><label><input type="radio" name="font" id="large">18 px</label>
+ </fieldset></div>
+</header>
+<section class="banner" aria-label="首页成长感知示例">
+ <svg class="deer" viewBox="0 0 174 128" aria-hidden="true"><use href="#deer"/></svg>
+ <div><small>小鹿老师</small><h2>上次那道分数除法题，这次你做对了！</h2>
+ <div class="foot"><span>已学习 <strong>2</strong> 天</span><span class="day">✓ 今天已打卡</span></div></div>
+ <div class="badge">
+ <svg viewBox="0 0 64 64" aria-hidden="true">
+ <path d="M18 36 10 61l13-5 8 7 5-23M46 36l8 25-13-5-8 7-5-23" fill="#416ad9"/>
+ <circle cx="32" cy="26" r="24" fill="#ffbd48" stroke="#e49619" stroke-width="1.5"/><circle cx="32" cy="26" r="18.5" fill="#ffdf89" stroke="#fff5cb" stroke-width="2"/>
+ <path d="M21 26l8 8 14-16" fill="none" stroke="#91520c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+ 错题攻克 · 1 道<span>全部成就 ›</span></div>
+</section>
+<div class="modes">
+<section>
+ <div class="type"><b>学习室</b>小鹿老师讲解</div>
+ <h2>把五分之四张纸平均分成 3 份</h2>
+ <p class="reading">整张纸有 <span class="keep">5 大格，</span>涂色的有 <span class="keep">4 大格。</span>把每个大格再分成相等的 <span class="keep">3 小格，</span>涂色部分就有 <span class="keep">12 小格。</span></p>
+ <div class="strip" role="img" aria-label="整张纸有五个大格，每个大格含三个小格。前四个大格共十二小格涂色，其中四小格为深蓝色。"><i></i><i></i><i></i><i></i><i></i></div>
+ <div class="diagram"><span>取出 4 小格</span><span>还剩 8 小格涂色</span></div>
+ <p class="reading">把涂色部分平均分成 <span class="keep">3 份，</span>每份有 <span class="keep">4 小格。</span>整张纸有 <span class="keep">15 小格，</span>所以每份是<span class="keep">整张纸的 <span class="expression"><span class="frac"><span>4</span><span>15</span></span></span>。</span></p>
+</section>
+<section class="exercise">
+ <div class="type"><b>正式检测</b>第 2 题，共 5 题</div>
+ <h2>平均分彩带</h2>
+ <p class="reading">一条彩带长 <span class="keep"><span class="expression"><span class="frac"><span>6</span><span>7</span></span></span> 米，</span>把它平均分成 <span class="keep">2 段。</span>每段长多少米？请用分数表示。</p>
+ <div class="problem"><span class="expression"><span class="frac"><span>6</span><span>7</span></span></span> ÷ 2 = </span><span class="blank" role="img" aria-label="分数填写示意"><span></span><i></i><span></span></span><span style="font-size:var(--size)">米</span></div>
+ <div class="action"><b>提交作答</b></div>
+</section>
+</div>
+<footer><span>仅字号切换可操作。各片段使用独立示例，正式检测时只显示检测内容。</span><a href="../../../../../../output/playwright/m1-ui1/01-home.png" target="_blank" rel="noopener">查看原首页截图 ↗</a></footer>
+</main>
+</html>

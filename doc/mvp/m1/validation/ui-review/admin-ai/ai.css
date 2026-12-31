@@ -1,0 +1,84 @@
+/* A69–A78 共用先前评审过的导航、表格与编辑容器。 */
+.layout .aiArea{display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.aiArea>.sheet,.assignGrid>.sheet{min-height:0;min-width:0}
+.aiTabs,.aiGlobal,.draftFooter,.aiHeading,.sceneRail>div,.aiEnd,.sceneRail button,.aiEntry>div,.reasonLabel{display:flex;align-items:center;gap:12px}
+.aiArea :is(.aiTabs,.draftFooter,.aiGlobal){flex:none;padding-inline:var(--cell)}
+.aiTabs{height:54px;gap:24px}
+.aiTabs .aiEnd,.aiModel,.sceneRail button small,.draftFooter div,.reasonLabel small{margin-left:auto}
+.aiTabs .aiEnd {margin-right:-4px}
+.layout .aiTabs button[aria-pressed]{position:relative;color:var(--text);padding:0;height:100%;border-radius:0}
+.layout .aiTabs button[aria-pressed=true]{font-weight:600;color:var(--blue)}
+.aiTabs button[aria-pressed=true]::after{content:"";height:3px;position:absolute;inset:auto 0 -1px;background:var(--blue)}
+.aiTabs button[aria-pressed]:hover{background:var(--tint)}
+.aiBadge,.pictureReq{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;font-size:12px;line-height:20px;font-weight:400;white-space:nowrap;border-radius:4px;background:#f0f3f8;color:#445671;vertical-align:middle}
+.aiBadge.ok{color:#246039;background:#eaf7ef}
+.aiBadge.warning{color:#844706;background:#fff4e4}
+.aiBadge.fail,.badReason{color:#a12c27;background:#fff1f0}
+.aiGlobal,.draftFooter{padding-block:14px;overflow-wrap:anywhere}
+.aiGlobal small,.aiOption small,.changeLog small,.aiEntry small{display:block}
+.aiGlobal b,.aiModel strong,.draftFooter strong,.sceneRail h2{color:var(--ink);font-weight:600}
+.aiSymbol{display:grid;place-items:center;width:40px;height:40px;flex:none;color:var(--blue);background:var(--tint);border-radius:8px}
+.aiModel{max-width:42%;text-align:right}
+.aiGlobal>button{margin-left:4px}
+.draftFooter div{margin:0 auto 0 0}
+.draftFooter div span{margin-left:14px;color:var(--sub)}
+.assignGrid{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:0;flex:1;gap:16px}
+.sceneRail{padding:0 10px 10px;overflow:auto;scrollbar-width:thin}
+.sceneRail>div{height:54px;padding-inline:10px;justify-content:space-between}
+.layout .sceneRail button{width:100%;min-height:40px;margin-block:2px;color:var(--text);justify-content:flex-start;padding:0 10px;gap:10px}
+.sceneRail button i{width:6px;height:6px;border-radius:50%;background:#b66613}
+.sceneRail button:hover,.aiSteps tr:hover td,.layout button.aiOption:hover:enabled{background:#f6f9ff}
+.layout .sceneRail button[aria-pressed=true],.aiSteps .located td{background:var(--tint);color:var(--blue);font-weight:600}
+.sceneRail button[aria-pressed=true] small{color:inherit}
+.aiSteps{display:flex;flex-direction:column}
+.aiHeading{padding:16px var(--cell);justify-content:space-between;flex:none}
+.aiHeading p{margin:4px 0 0;overflow-wrap:anywhere;color:var(--sub)}
+.aiHeading p b{font-weight:500;color:var(--text);margin:0 6px}
+.aiHeading h2 small{margin-left:8px;font-weight:400}
+.aiSteps .tgScroll{margin-inline:var(--cell)}
+.aiSteps th:nth-child(1){width:34%}
+.aiSteps th:nth-child(3){width:21%}
+.aiSteps th:last-child{width:80px}
+.aiSteps td{height:48px;padding-block:6px}
+.aiSteps td:last-child button{padding-inline:0}
+.aiSteps .modified td{background:#fffbf1}
+.aiSteps .modified td:first-child{box-shadow:inset 3px 0 #c77721}
+.aiSteps td small{line-height:20px}
+.aiSteps tbody tr{scroll-margin-block:50px 10px}
+.pictureReq{background:#eef4ff;color:#3259a1}
+#scenario{display:none}
+.tablet .assignGrid{grid-template-columns:196px minmax(0,1fr)}
+.tablet .sceneRail{padding-inline:6px}
+.tablet .sceneRail button{gap:6px;padding-inline:8px}
+.tablet .aiSteps td{height:54px}
+.tablet .aiSteps th:last-child{width:68px}
+.tablet .aiSteps th:nth-child(3){width:18%}
+.tablet .aiSteps td:last-child button{justify-content:start}
+.tall .assignGrid{grid-template-columns:minmax(0,1fr)}
+.tall .sceneRail,.tall .sceneName h2{display:none}
+.tall #scenario{display:block;width:auto;max-width:100%}
+.tall .aiModel{max-width:36%}
+.tall .draftFooter div span{display:block;margin-left:0}
+.aiDrawer .modalBody>h2:first-child{margin:0}
+.aiMuted,.aiFootNote,.aiArrow,#layer small{color:var(--sub)}
+.aiOptions{display:grid;gap:10px;margin-top:16px}
+.layout button.aiOption{padding:12px;gap:12px;color:var(--text);border:1px solid var(--edge);justify-content:flex-start;align-items:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.layout .aiOption[aria-pressed=true]{background:var(--tint);border-color:var(--blue)}
+.layout button.aiOption:disabled{background:#f8f9fc;opacity:1;color:var(--sub)}
+.aiOption .radioMark{border:1px solid #8997b0;width:16px;height:16px;flex:none;border-radius:50%;margin-top:4px}
+.aiOption[aria-pressed=true] .radioMark{border:5px solid var(--blue)}
+.aiOption small{margin-top:4px;line-height:20px}
+#layer small.badReason{color:#a12c27;background:transparent}
+.aiFootNote{padding:12px 20px;background:#f5f8fe}
+.aiDrawer :is(h3,details){margin:18px 0 4px}
+.aiDrawer summary{cursor:pointer;line-height:30px;font-weight:600;color:var(--ink)}
+.aiDrawer summary small{font-weight:400}
+.aiEntry,.changeLog{padding:12px 0;border-bottom:1px solid var(--rule)}
+.aiEntry b{font-weight:500;color:var(--ink)}
+.aiEntry>div{color:var(--sub);margin-top:4px;flex-wrap:wrap;gap:4px 12px}
+.aiEntry>div b{color:var(--blue)}
+.aiDrawer .changeLog{margin:0}
+.reasonLabel{margin:20px 0 6px}
+#note{width:100%}
+.initial{color:var(--sub);margin-top:16px}
+.tablet .aiDrawer summary{min-height:40px}

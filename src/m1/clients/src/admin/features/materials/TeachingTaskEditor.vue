@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // 编辑教材提取版的知识和教学任务，草稿保存在编辑副本中。
+import { useEventListener, useMediaQuery } from '@vueuse/core';
+import { allowDiscard } from '../domain/catalogDisplay';
 import { ListChecks, Layers } from '@lucide/vue';
 import { computed, nextTick, ref, toRaw, watch } from 'vue';
 import {
@@ -42,6 +44,7 @@ import OriginalPage from '../../../shared/book/OriginalPage.vue';
 import { bookOutline, sourceClip } from './bookOutline';
 import AnchorPanel from './AnchorPanel.vue';
 import TaskRelations from './TaskRelations.vue';
+import TeachingIntentEvidence from './TeachingIntentEvidence.vue';
 import TaskSources from './TaskSources.vue';
 import TeachingReviewPanel from './TeachingReviewPanel.vue';
 import KnowledgeList from './KnowledgeList.vue';
@@ -59,7 +62,11 @@ const props = defineProps<{
 const emit = defineEmits<{ source: [string] }>();
 type Review = BookTypes['TeachingReview'];
 const pending = (r: Review) => !r.resolution && r.kind !== 'note';
-const onlyPending = ref(false),
+const pendingLocation = new URLSearchParams(location.search);
+const onlyPending = ref(
+    pendingLocation.get('pending') === 'extraction' &&
+      pendingLocation.get('extraction') === props.edition.edition_id,
+  ),
   globalOpen = ref(false),
   activeReview = ref('');
 const reviews = computed(() => props.edition.reviews ?? []);
@@ -165,7 +172,7 @@ const model = computed(() => {
   return value && !Array.isArray(value) ? forEditing(toRaw(value)) : undefined;
 });
 const editable = computed(() => props.edition.status === 'draft' && Boolean(props.save));
-const tab = ref<Selection['kind']>('knowledge'),
+const tab = ref<Selection['kind']>(onlyPending.value ? 'tasks' : 'knowledge'),
   filter = ref(''),
   taskType = ref(''),
   text = ref('');
@@ -205,34 +212,36 @@ const knowledgeGroups = computed(() => {
   if (!knowledge.value || !data.value) return [];
   const { direct, related } = knowledgeTasks(data.value, knowledge.value.key);
   return [
-    { title: '直接考查', items: direct, hint: '选入学习目标后，这些任务决定本知识的掌握情况。' },
+    {
+      title: '直接考查',
+      items: direct,
+      hint: '选入学习目标后，理解任务的评价结果反映本知识的掌握情况。',
+    },
     { title: '教学中运用', items: related, hint: '这些任务的成绩不计入本知识。' },
   ];
 });
-const outputNote = computed(() => {
-  const current = task.value,
-    output = current?.expected_output.trim();
-  if (
-    !current ||
-    !output ||
-    current.description.includes(output) ||
-    current.requirements.some((r) => r.text.includes(output)) ||
-    output === current.completion_conditions.trim()
-  )
-    return '';
-  return output;
-});
-const descriptionField = computed({
-  get: () =>
-    [task.value?.description, outputNote.value && '作答应包含 · ' + outputNote.value]
-      .filter(Boolean)
-      .join('\n'),
-  set(value: string) {
-    if (!task.value) return;
-    task.value.description = value;
-    task.value.expected_output = '';
-  },
-});
+type IntentOwner = BookTypes['ModelKnowledge'] | Task;
+function selectIntents(owner: IntentOwner, keys: string[]) {
+  owner.intent_refs = (data.value?.intents ?? [])
+    .filter((i) => keys.includes(i.section_id + '/' + i.id))
+    .map(({ section_id, id }) => ({ section_id, id }));
+}
+const intentOptions = computed(() =>
+  (data.value?.intents ?? []).map((i) => ({
+    value: i.section_id + '/' + i.id,
+    label:
+      (chapters.value.find((c) => c.node.node_id === i.section_id)?.title ?? '') +
+      ' · ' +
+      i.description,
+  })),
+);
+function intentKeys(owner: IntentOwner) {
+  return (owner.intent_refs ?? []).map((r) => r.section_id + '/' + r.id);
+}
+function evidenceFor(owner: IntentOwner) {
+  const keys = new Set(intentKeys(owner));
+  return (data.value?.intents ?? []).filter((i) => keys.has(i.section_id + '/' + i.id));
+}
 function assessmentForm(profile?: Task['assessment_requirements']) {
   const u = profile?.understanding;
   const rows = typeof u === 'object' && u ? u.requirements.map((row) => ({ ...row })) : [];
@@ -356,7 +365,8 @@ const filteredKnowledge = computed(
     ) ?? [],
 );
 const lookup = (key: string) => data.value?.tasks.find((t) => t.key === key);
-const label = (t: Task) => (t.task_type === 'knowledge' ? '知识任务' : '综合任务');
+const label = (t: Task) =>
+  t.task_type === 'knowledge_understanding' ? '知识理解任务' : '知识运用任务';
 watch(
   () => props.chapter,
   (v) => {
@@ -384,8 +394,20 @@ function remember() {
       ),
     });
 }
-function show(item: Selection, nested = false) {
+const singlePane = useMediaQuery('(max-width:959px)');
+const viewDetail = ref(false);
+const listElement = ref<HTMLElement>();
+function returnToList() {
+  viewDetail.value = false;
+  void nextTick(() => {
+    const row = listElement.value?.querySelector<HTMLElement>('li:is(.active,.chosen) button');
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest' });
+  });
+}
+function show(item: Selection, nested = false, automatic = false) {
   if (editing.value || busy.value) return;
+  if (!automatic) viewDetail.value = true;
   if (nested) {
     remember();
     tab.value = item.kind;
@@ -408,9 +430,17 @@ function show(item: Selection, nested = false) {
       detail.value?.parentElement?.scrollTo(0, 0);
     });
 }
+let savedInputs = '';
+function currentInputs() {
+  return JSON.stringify([draft.value, assessing.value]);
+}
+useEventListener(window, 'beforeunload', (event) => {
+  if (editing.value && savedInputs !== currentInputs()) event.preventDefault();
+});
 function begin() {
   if (!model.value) return;
   createdTask.value = '';
+  viewDetail.value = true;
   draft.value = structuredClone(toRaw(model.value));
   fresh.value = false;
   supplementing.value = false;
@@ -420,6 +450,7 @@ function begin() {
     detail.value?.querySelector('input')?.focus({ preventScroll: true });
   });
   assessing.value = assessmentForm(task.value?.assessment_requirements);
+  savedInputs = currentInputs();
   error.value = '';
 }
 function create(kind: 'knowledge' | 'composite', sources?: SourceSelection) {
@@ -427,7 +458,16 @@ function create(kind: 'knowledge' | 'composite', sources?: SourceSelection) {
   if (!draft.value) return;
   const chapter = filter.value || chapters.value[0]?.node.node_id || '';
   if (kind === 'knowledge') {
-    const k = { key: crypto.randomUUID(), name: '', meaning: '', applicability: '' };
+    const k = {
+      chapter_id: chapter,
+      source_nodes: [],
+      reuse_nodes: [],
+      intent_refs: [],
+      key: crypto.randomUUID(),
+      name: '',
+      meaning: '',
+      applicability: '',
+    };
     draft.value.knowledge.push(k);
     const first = newTask(chapter, k);
     draft.value.tasks.push(first);
@@ -449,6 +489,7 @@ function create(kind: 'knowledge' | 'composite', sources?: SourceSelection) {
   fresh.value = true;
   assessing.value = assessmentForm();
   open.value = true;
+  savedInputs = currentInputs();
   trail.value = [];
 }
 function appendTask() {
@@ -456,12 +497,19 @@ function appendTask() {
   remember();
   begin();
   if (!draft.value) return;
-  const added = newTask(filter.value || chapters.value[0]?.node.node_id || '', knowledge.value);
+  const added = newTask(
+    knowledge.value.chapter_id || filter.value || chapters.value[0]?.node.node_id || '',
+    knowledge.value,
+  );
+  added.intent_refs = [...(knowledge.value.intent_refs ?? [])];
+  added.source_nodes = [...(knowledge.value.source_nodes ?? [])];
+  added.reuse_nodes = [...(knowledge.value.reuse_nodes ?? [])];
   draft.value.tasks.push(added);
   selected.value = { kind: 'tasks', key: added.key };
   fresh.value = true;
   addRequirement();
   assessing.value = assessmentForm();
+  savedInputs = currentInputs();
 }
 function back() {
   const previous = trail.value.pop();
@@ -502,22 +550,23 @@ async function persist() {
       return;
     }
     if (relationships.value && !relationships.value.validate()) return;
-    if (task.value.requirements.some((r) => !r.text.trim())) {
-      error.value = '请填写每一项完成要求，或移除空白条目。';
+    if (task.value.capability_requirements.some((r) => !r.text.trim())) {
+      error.value = '请填写每一项能力要求，或移除空白条目。';
       return;
     }
     if (
       fresh.value &&
       (!task.value.description.trim() ||
-        !task.value.requirements.length ||
+        !task.value.capability_requirements.length ||
         !task.value.source_nodes.length)
     ) {
-      error.value = '请补全知识与任务定义，至少保留一项完成要求和一处任务来源。';
+      error.value = '请补全知识与任务定义，至少保留一项能力要求和一处任务来源。';
       return;
     }
     const { understanding, transfer } = assessing.value;
     const rows = understanding.rows.map((r) => ({ ...r, text: r.text.trim() }));
     if (
+      task.value.task_type === 'knowledge_application' &&
       understanding.enabled &&
       (!understanding.goal.trim() ||
         !rows.length ||
@@ -528,9 +577,10 @@ async function persist() {
       return;
     }
     task.value.assessment_requirements = {
-      understanding: understanding.enabled
-        ? { goal: understanding.goal.trim(), requirements: rows }
-        : null,
+      understanding:
+        task.value.task_type === 'knowledge_application' && understanding.enabled
+          ? { goal: understanding.goal.trim(), requirements: rows }
+          : null,
       transfer_constraint: transfer.trim() || null,
     };
   }
@@ -597,12 +647,19 @@ async function removeSelected() {
   }
 }
 function addRequirement() {
-  const rows = task.value?.requirements;
+  const rows = task.value?.capability_requirements;
   if (!rows) return;
-  const last = Math.max(0, ...rows.map((r) => (/^R\d+$/.test(r.id) ? Number(r.id.slice(1)) : 0)));
-  rows.push({ id: 'R' + (last + 1), text: '' });
+  const retired = data.value?.retired_requirements?.[task.value!.key] ?? [];
+  const last = Math.max(
+    0,
+    ...[...rows, ...retired.map((id) => ({ id }))].map((r) =>
+      /^R\d+$/.test(r.id) ? Number(r.id.slice(1)) : 0,
+    ),
+  );
+  rows.push({ id: 'R' + (last + 1), text: '', source_nodes: [] });
 }
-function cancel() {
+async function cancel() {
+  if (busy.value || (savedInputs !== currentInputs() && !(await allowDiscard()))) return;
   if (fresh.value) back();
   createdTask.value = '';
   editing.value = false;
@@ -631,11 +688,13 @@ const currentIndex = computed(() =>
 );
 const sources = computed(() =>
   Array.from(
-    new Set(
-      [...(admission.value?.extraction ?? []), ...(admission.value?.review ?? [])].flatMap(
+    new Set([
+      ...(knowledge.value?.source_nodes ?? []),
+      ...(knowledge.value?.reuse_nodes ?? []),
+      ...[...(admission.value?.extraction ?? []), ...(admission.value?.review ?? [])].flatMap(
         (item) => item.node_ids,
       ),
-    ),
+    ]),
   ),
 );
 function step(index: number) {
@@ -664,7 +723,7 @@ watch(
     if (editing.value || busy.value) return;
     if (!open.value || currentIndex.value < 0) {
       const first = choices.value[0];
-      if (first) show({ kind: tab.value, key: first.key });
+      if (first) show({ kind: tab.value, key: first.key }, false, true);
       else {
         open.value = false;
         selected.value = undefined;
@@ -678,7 +737,12 @@ defineExpose({ firstReview, editing });
 <template>
   <LegacyTeachingView v-if="!model" :edition="edition" />
   <div v-else class="teaching-model">
-    <div class="model-list" :inert="editing || busy">
+    <div
+      v-show="!singlePane || !viewDetail || !open"
+      ref="listElement"
+      class="model-list"
+      :inert="editing || busy"
+    >
       <ElTabs :model-value="tab" aria-label="模型内容" @update:model-value="switchTab"
         ><ElTabPane name="knowledge"
           ><template #label
@@ -710,9 +774,9 @@ defineExpose({ firstReview, editing });
           clearable
           placeholder="全部任务类型"
           aria-label="筛选任务类型"
-          ><ElOption label="知识任务" value="knowledge" /><ElOption
-            label="综合任务"
-            value="composite"
+          ><ElOption label="知识理解任务" value="knowledge_understanding" /><ElOption
+            label="知识运用任务"
+            value="knowledge_application"
         /></ElSelect>
       </div>
       <div v-if="globalReviews.length || (tab === 'tasks' && reviews.length)" class="review-tools">
@@ -749,9 +813,9 @@ defineExpose({ firstReview, editing });
           >新增知识</ElButton
         >
         <template v-else
-          ><ElButton @click="create('knowledge')">新增知识与首项任务</ElButton
+          ><ElButton @click="create('knowledge')">新增知识与理解任务</ElButton
           ><ElButton type="primary" plain @click="create('composite')"
-            >新增综合任务</ElButton
+            >新增知识运用任务</ElButton
           ></template
         >
       </div>
@@ -817,10 +881,13 @@ defineExpose({ firstReview, editing });
         <ElEmpty v-else description="当前范围暂无任务" :image-size="48"
       /></template>
     </div>
-    <div v-if="open" class="model-panel">
+    <div v-if="open" v-show="!singlePane || viewDetail" class="model-panel">
       <div class="model-scroll">
         <section v-if="data && (task || knowledge)" ref="detail" class="detail" tabindex="-1">
           <div class="detail-heading">
+            <ElButton v-if="singlePane && !editing" link type="primary" @click="returnToList"
+              >‹ 返回列表</ElButton
+            >
             <ElButton v-if="trail.length && !editing" link type="primary" @click="back"
               >‹ 返回上一项</ElButton
             >
@@ -854,8 +921,65 @@ defineExpose({ firstReview, editing });
             <template v-if="editing"
               ><label>知识名称<ElInput v-model="knowledge.name" /></label
               ><label>含义<ElInput v-model="knowledge.meaning" type="textarea" /></label>
-              <label>适用条件<ElInput v-model="knowledge.applicability" type="textarea" /></label>
-              <h3 v-if="fresh">首项知识任务</h3>
+              <template v-if="intentOptions.length"
+                ><label v-if="intentOptions.length"
+                  >教学意图<ElSelect
+                    multiple
+                    filterable
+                    collapse-tags
+                    :model-value="intentKeys(knowledge)"
+                    @update:model-value="selectIntents(knowledge!, $event)"
+                    ><ElOption
+                      v-for="o in intentOptions"
+                      :key="o.value"
+                      v-bind="o" /></ElSelect></label
+                ><label
+                  >所属章节<ElSelect
+                    v-model="knowledge.chapter_id"
+                    @change="knowledge.source_nodes = []"
+                    ><ElOption
+                      v-for="c in chapters"
+                      :key="c.node.node_id"
+                      :value="c.node.node_id"
+                      :label="c.title" /></ElSelect
+                ></label>
+                <label
+                  >知识来源<ElSelect
+                    v-model="knowledge.source_nodes"
+                    aria-label="知识来源"
+                    multiple
+                    filterable
+                    collapse-tags
+                    ><ElOption
+                      v-for="n in nodes.filter((n) =>
+                        within(n.node.node_id, knowledge!.chapter_id ?? ''),
+                      )"
+                      :key="n.node.node_id"
+                      :value="n.node.node_id"
+                      :label="n.title" /></ElSelect
+                ></label>
+                <label
+                  >复用出处<ElSelect
+                    v-model="knowledge.reuse_nodes"
+                    multiple
+                    filterable
+                    collapse-tags
+                  >
+                    <ElOption
+                      v-for="n in nodes.filter(
+                        (n) =>
+                          !knowledge!.source_nodes?.includes(n.node.node_id) &&
+                          !['book', 'unit', 'chapter', 'section', 'heading', 'group'].includes(
+                            n.node.node_kind,
+                          ),
+                      )"
+                      :key="n.node.node_id"
+                      :value="n.node.node_id"
+                      :label="n.title"
+                    /> </ElSelect
+                ></label> </template
+              ><label>适用条件<ElInput v-model="knowledge.applicability" type="textarea" /></label>
+              <h3 v-if="fresh">配套知识理解任务</h3>
             </template>
             <ElTabs v-else v-model="taskView" aria-label="知识详情内容">
               <ElTabPane name="definition" label="知识详情">
@@ -873,12 +997,12 @@ defineExpose({ firstReview, editing });
                   <div class="review-tools">
                     <h3>{{ group.title }} · {{ group.items.length }}</h3>
                     <ElButton
-                      v-if="editable && group.title === '直接考查'"
+                      v-if="editable && group.title === '直接考查' && !group.items.length"
                       type="primary"
                       plain
                       :disabled="busy"
                       @click="appendTask"
-                      >添加知识任务</ElButton
+                      >添加知识理解任务</ElButton
                     >
                   </div>
                   <p>{{ group.hint }}</p>
@@ -925,7 +1049,14 @@ defineExpose({ firstReview, editing });
                 :label="audit ? '提炼依据 · ' + audit.criteria.length : '提炼依据'"
                 lazy
               >
-                <template v-if="admission && audit">
+                <TeachingIntentEvidence
+                  v-if="knowledge.intent_refs?.length"
+                  :intents="evidenceFor(knowledge)"
+                  :source-name="sourceName"
+                  :format-reason="formatReason"
+                  @source="viewSource"
+                />
+                <template v-else-if="admission && audit">
                   <p v-if="changedSinceExtraction">
                     此知识已经手工修改，以下记录对应生成时的表述「{{ admission.knowledge.name }}」。
                   </p>
@@ -995,18 +1126,47 @@ defineExpose({ firstReview, editing });
                     :label="n.title"
                   /> </ElSelect
               ></label>
-              <label>任务描述<ElInput v-model="descriptionField" type="textarea" /></label>
-              <h3>完成要求</h3>
-              <div v-for="(r, i) in task.requirements" :key="r.id" class="requirement-row">
+              <label v-if="intentOptions.length"
+                >教学意图<ElSelect
+                  multiple
+                  filterable
+                  collapse-tags
+                  :model-value="intentKeys(task)"
+                  @update:model-value="selectIntents(task!, $event)"
+                  ><ElOption
+                    v-for="o in intentOptions"
+                    :key="o.value"
+                    v-bind="o" /></ElSelect></label
+              ><label>任务描述<ElInput v-model="task.description" type="textarea" /></label>
+              <h3>能力要求</h3>
+              <div
+                v-for="(r, i) in task.capability_requirements"
+                :key="r.id"
+                class="requirement-row"
+              >
                 <label>要求 {{ i + 1 }}<ElInput v-model="r.text" type="textarea" /></label>
-                <ElButton link type="danger" @click="task.requirements.splice(i, 1)"
+                <ElSelect
+                  v-if="intentOptions.length"
+                  v-model="r.source_nodes"
+                  multiple
+                  collapse-tags
+                  filterable
+                  :aria-label="r.id + ' 教材依据'"
+                  placeholder="教材依据"
+                  ><ElOption
+                    v-for="id in [...task.source_nodes, ...task.reuse_nodes]"
+                    :key="id"
+                    :label="sourceName(id)"
+                    :value="id"
+                /></ElSelect>
+                <ElButton link type="danger" @click="task.capability_requirements.splice(i, 1)"
                   >移除要求</ElButton
                 >
               </div>
-              <ElButton @click="addRequirement">添加完成要求</ElButton>
+              <ElButton @click="addRequirement">添加能力要求</ElButton>
               <h3>评估要求</h3>
-              <p>独立评估本任务的全部完成要求。若已要求解释或推导同一原理，理解不再单独评估。</p>
-              <fieldset class="assessment-choice">
+              <p>独立评估本任务的全部能力要求。知识理解任务不另设理解专项。</p>
+              <fieldset v-if="task.task_type === 'knowledge_application'" class="assessment-choice">
                 <legend>理解</legend>
                 <ElRadioGroup v-model="assessing.understanding.enabled" aria-label="理解评估方式">
                   <ElRadio :value="true">单独评估</ElRadio
@@ -1049,7 +1209,7 @@ defineExpose({ firstReview, editing });
                     v-model="assessing.transfer"
                     type="textarea"
                     maxlength="4096"
-                    placeholder="只填写本任务特有的限制，保持能力目标和全部完成要求不变"
+                    placeholder="只填写本任务特有的限制，保持能力目标和全部能力要求不变"
                 /></label>
               </fieldset>
               <p>保持按已启用的方面安排延时复测。</p>
@@ -1071,14 +1231,27 @@ defineExpose({ firstReview, editing });
                   <section class="goal-block">
                     <h3>任务描述</h3>
                     <p>{{ task.description }}</p>
-                    <p v-if="outputNote" class="output-note">作答应包含 · {{ outputNote }}</p>
                   </section>
                   <section class="criteria-block">
-                    <h3>完成要求</h3>
-                    <ol v-if="task.requirements.length" aria-label="完成要求">
-                      <li v-for="r in task.requirements" :key="r.id">{{ r.text }}</li>
+                    <h3>能力要求</h3>
+                    <ol v-if="task.capability_requirements.length" aria-label="能力要求">
+                      <li v-for="r in task.capability_requirements" :key="r.id">
+                        {{ r.text }}
+                        <div v-if="r.source_nodes?.length" class="requirement-links">
+                          <ElButton
+                            v-for="(node, i) in r.source_nodes"
+                            :key="node"
+                            link
+                            type="primary"
+                            :title="sourceName(node)"
+                            :aria-label="r.id + ' 教材依据 ' + (i + 1) + ' ' + sourceName(node)"
+                            @click="viewSource(node)"
+                            >依据 {{ i + 1 }}</ElButton
+                          >
+                        </div>
+                      </li>
                     </ol>
-                    <p v-else>尚未填写完成要求。</p>
+                    <p v-else>尚未填写能力要求。</p>
                     <p v-if="task.insufficient_example" class="counterexample">
                       <strong>证据不足示例</strong>{{ task.insufficient_example }}
                     </p>
@@ -1147,7 +1320,14 @@ defineExpose({ firstReview, editing });
                   name="evidence"
                   lazy
                 >
-                  <section class="task-evidence">
+                  <TeachingIntentEvidence
+                    v-if="task.intent_refs?.length"
+                    :intents="evidenceFor(task)"
+                    :source-name="sourceName"
+                    :format-reason="formatReason"
+                    @source="viewSource"
+                  />
+                  <section v-else class="task-evidence">
                     <p v-if="taskChanged">
                       任务定义已编辑。以下记录对应提炼时的任务「{{ taskReport?.task.name }}」。
                     </p>
@@ -1249,7 +1429,7 @@ defineExpose({ firstReview, editing });
         </div></template
       >
     </div>
-    <ElEmpty v-else class="model-panel" description="请选择知识或任务" />
+    <ElEmpty v-else-if="!singlePane" class="model-panel" description="请选择知识或任务" />
     <ElDrawer
       v-model="candidatesOpen"
       :title="candidateDetail?.knowledge.name ?? '未入选候选'"
@@ -1314,6 +1494,17 @@ defineExpose({ firstReview, editing });
   </div>
 </template>
 <style scoped>
+.requirement-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0;
+}
+.requirement-links .el-button {
+  margin: 0;
+  font-size: 13px;
+}
+
 .teaching-model {
   display: grid;
   grid-template-columns: clamp(270px, 24vw, 324px) minmax(0, 1fr);
@@ -1440,14 +1631,16 @@ defineExpose({ firstReview, editing });
 .model-panel .assessment-block dt {
   background: #f6f8fc;
 }
-@media (max-width: 760px) {
+@media (max-width: 959px) {
   .teaching-model {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
     gap: 12px;
   }
+  .detail-heading {
+    flex-wrap: wrap;
+  }
   .model-list {
-    max-height: 32dvh;
+    max-height: 100%;
   }
   .model-scroll {
     padding: 12px 16px;

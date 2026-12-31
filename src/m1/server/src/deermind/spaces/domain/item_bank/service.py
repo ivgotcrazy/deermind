@@ -17,10 +17,13 @@ from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain.bank_queries import read_item, require_course_member
+from deermind.spaces.domain.course_supply import read_use_payload
 from deermind.spaces.domain.item_bank.candidates import generated_items, textbook_items
 from deermind.spaces.domain.item_bank.facts import BankChange, change_event, project
+from deermind.spaces.domain.item_bank.notebook import face, notebook_items, presented, uploaded
 from deermind.spaces.domain.item_bank.public import (
     MANAGE_BANK,
+    AdmitItem,
     AnchorBinding,
     BankCandidates,
     BankCommand,
@@ -30,13 +33,17 @@ from deermind.spaces.domain.item_bank.public import (
     BankLink,
     BankReceipt,
     BankStatus,
+    CleanQuestion,
+    ExternalOrigin,
     GeneratedOrigin,
+    NotebookItem,
     OriginKind,
     TextbookIntakeResult,
     TextbookOrigin,
 )
 from deermind.spaces.domain.public import (
     BankTaskAssignment,
+    QuestionType,
     TaskRef,
 )
 
@@ -54,7 +61,7 @@ def check_link(item: BankItemView, link: BankLink | BankTaskAssignment) -> None:
     unit = next((unit for unit in item.content.units if unit.key == link.unit_key), None)
     if unit is None or (link.can_assess and not unit.answer_basis):
         raise RequestError(422, "item_unit_ineligible", "找不到该设问，或可评价设问缺少判定依据。")
-    if link.can_assess and not item.content.text_presentable(link.unit_key):
+    if link.can_assess and not item.content.text_presentable():
         raise RequestError(422, "item_material_missing", "学生题卡目前无法完整呈现该设问。")
 
 
@@ -72,10 +79,15 @@ def plan_change(
     status: BankStatus = previous.status if previous else "draft"
     if previous and cmd.expected_revision != previous.revision:
         raise RequestError(409, "version_conflict", "题目目录已更新，请重新读取。")
+    if status == "retired" or (status == "approved" and cmd.action != "retire"):
+        raise RequestError(409, "item_locked", "已核验题仅可停用，已停用题不可修改或恢复。")
     if cmd.action == "revise":
+        assert previous is not None and cmd.content is not None
+        if previous.edit_mode == "none" or (
+            previous.edit_mode == "answers" and face(previous.content) != face(cmd.content)
+        ):
+            raise RequestError(409, "item_locked", "题面已锁定，仅可补充答案、解法和判据。")
         version += 1
-        # 撤回后续供题资格。已出示的题目和判据由当次出题快照保留。
-        status, selected = "draft", None
     elif cmd.action == "approve":
         assert previous is not None
         if not previous.content.structured or any(
@@ -84,28 +96,10 @@ def plan_change(
             raise RequestError(422, "missing_prompt", "请先修订旧题，分开填写题干和各问。")
         if previous.content.missing_materials:
             raise RequestError(422, "item_material_missing", "请先补齐题目注明的缺失材料。")
-        visible = [u for u in previous.content.units if previous.content.text_presentable(u.key)]
-        if previous.content.structured and (
-            len(visible) != len(previous.content.units)
-            or any(
-                not u.answer_basis
-                or not u.answer
-                or not any(
-                    not sol.unit_keys or u.key in sol.unit_keys
-                    for sol in previous.content.solutions
-                )
-                for u in visible
-            )
-        ):
-            raise RequestError(422, "item_incomplete", "请逐问补齐题图、答案、判据和参考解法。")
-        if not visible:
-            raise RequestError(
-                422, "item_material_missing", "当前没有可完整展示给学生的设问，请先修订题面或材料。"
-            )
-        if not isinstance(previous.content.source, TextbookOrigin) and not any(
-            u.answer_basis for u in visible
-        ):
-            raise RequestError(422, "item_basis_missing", "请至少为一个作答单元补充判定依据。")
+        try:
+            previous.content.check_ready()
+        except ValueError as error:
+            raise RequestError(422, "item_incomplete", str(error)) from error
         status, selected = "approved", version
     elif cmd.action == "retire":
         status, selected = "retired", None
@@ -138,6 +132,58 @@ class CourseItemBank:
         self.attachments = attachments
         self.sources = sources
 
+    async def protect_course(self, db: AsyncConnection, course: UUID) -> None:
+        await self.sources.domain(db, course, lock=True)
+
+    async def require_answerable(self, db: AsyncConnection, course: UUID, fixed: Ref) -> None:
+        """出示后只检查停用，不用新供题条件重审原题。调用方已持有课程写锁。"""
+        status = await db.scalar(
+            text("SELECT status FROM domain.bank_entry WHERE course_id=:course AND item_id=:item"),
+            {"course": course, "item": UUID(fixed.id)},
+        )
+        if status == "retired":
+            raise RequestError(409, "item_retired", "本题已停用，不计入评价。请跳过本题。")
+
+    async def lock_presented(
+        self, db: AsyncConnection, course: UUID, fixed: Ref, request: UUID, *, admit: AdmitItem
+    ) -> NotebookItem | None:
+        """仅在调用方于同一事务实际新增来源时写锁面事件。"""
+        item, change = await presented(db, course, fixed, await read_use_payload(db, fixed))
+        return await self._admit(db, request, item, change, admit)
+
+    async def admit_upload(
+        self,
+        db: AsyncConnection,
+        course: UUID,
+        question: CleanQuestion,
+        request: UUID,
+        *,
+        admit: AdmitItem,
+    ) -> NotebookItem | None:
+        """调用者须先 protect_course，再取学习空间锁，收录和建题共用事务。"""
+        domain = await self.sources.domain(db, course)
+        item, change = await uploaded(db, course, domain, question)
+        return await self._admit(db, request, item, change, admit)
+
+    async def _admit(
+        self,
+        db: AsyncConnection,
+        request: UUID,
+        item: NotebookItem | None,
+        change: BankChange | None,
+        admit: AdmitItem,
+    ) -> NotebookItem | None:
+        if item is None or not await admit(item):
+            return None
+        if change:
+            await self.append(db, uuid5(request, f"lock-face:{change.item_id}"), change)
+        return item
+
+    async def notebook_items(
+        self, db: AsyncConnection, course: UUID, versions: set[tuple[UUID, int]]
+    ) -> dict[tuple[UUID, int], NotebookItem]:
+        return await notebook_items(db, course, versions)
+
     async def read(self, course: UUID, item: UUID, version: int | None) -> BankItemView:
         async with self.engine.begin() as db:
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
@@ -155,9 +201,12 @@ class CourseItemBank:
         request: UUID,
         content: BankItemContent,
     ) -> None:
-        """重解析成功后暂停供题，等待核验。与解析任务完成共用事务。"""
+        """解析在锁外运行，保存前必须在课程写锁内复读权限及修订号。"""
         domain = await self.sources.domain(db, item.course_id, lock=True)
-        await self.check_content(db, item.course_id, content, item)
+        current = await read_item(db, item.course_id, item.item_id)
+        if not current.can_reparse or current.revision != item.revision:
+            raise RequestError(409, "item_changed", "解析期间题目发生变更，未覆盖。")
+        await self.check_content(db, item.course_id, content, current)
         cmd = BankCommand(
             request_id=str(request),
             action="revise",
@@ -167,7 +216,7 @@ class CourseItemBank:
             change_note="教材原题结构化解析与独立复核",
         )
         await self.append(
-            db, request, plan_change(item.course_id, domain, item.item_id, actor, cmd, item)
+            db, request, plan_change(item.course_id, domain, item.item_id, actor, cmd, current)
         )
 
     async def list_items(
@@ -178,6 +227,7 @@ class CourseItemBank:
         task_id: UUID | None,
         cursor: UUID | None,
         limit: int,
+        question_type: QuestionType | None = None,
     ) -> BankItemList:
         async with self.engine.begin() as db:
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
@@ -190,6 +240,8 @@ class CourseItemBank:
                 JOIN domain.object_version v ON (v.object_id,v.version)=(i.object_id,i.head_version)
                 WHERE e.course_id=:course AND (CAST(:status AS text) IS NULL OR e.status=:status)
                   AND (CAST(:source AS text) IS NULL OR v.content #>> '{source,kind}'=:source)
+                  AND (CAST(:question_type AS text) IS NULL
+                       OR v.content->>'question_type'=:question_type)
                   AND (CAST(:cursor AS uuid) IS NULL OR e.item_id>:cursor)
                   AND (CAST(:task AS uuid) IS NULL OR EXISTS (
                     SELECT 1 FROM domain.item_task_link l WHERE l.course_id=e.course_id
@@ -201,6 +253,7 @@ class CourseItemBank:
                         "course": course,
                         "status": status,
                         "source": source,
+                        "question_type": question_type,
                         "cursor": cursor,
                         "task": task_id,
                         "limit": limit + 1,
@@ -457,10 +510,11 @@ class CourseItemBank:
             origin = content.source
             assert isinstance(origin, TextbookOrigin) and origin.question_node_id is not None
             root = origin.question_node_id
-            identity = uuid5(tree, f"textbook-item:{root}")
             if root in known:
                 ids.append(known[root])
                 continue
+            # 已收录的题按课程、树版和题根复用。清空后另批重建必须与旧题号隔离。
+            identity = uuid5(request, f"textbook-item:{course}:{tree}:{root}")
             cmd = BankCommand(
                 request_id=str(request),
                 action="create",
@@ -521,6 +575,8 @@ class CourseItemBank:
             raise RequestError(422, "missing_prompt", "请将设问从公共题干中分离，逐问填写。")
         if previous and source != previous.content.source:
             raise RequestError(422, "source_changed", "同题修订须保留原始出处。")
+        if previous is None and isinstance(source, ExternalOrigin):
+            raise RequestError(422, "external_reserved", "外部题目须从确认收录流程创建。")
         if isinstance(source, GeneratedOrigin) and previous is None:
             originals = await generated_items(db, course, source.check_id)
             if originals != [content]:
@@ -548,7 +604,8 @@ class CourseItemBank:
                     )
         knowledge = {
             (ref.object_id, ref.version): ref
-            for solution in content.solutions
+            for unit in content.units
+            for solution in unit.solutions
             for ref in solution.kc_refs
         }
         for kc in knowledge.values():

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // 编辑教材树草稿，按父节点维护同级顺序，并在保存成功后同步选择。
+import { allowDiscard } from '../domain/catalogDisplay';
+import { useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, watch } from 'vue';
 import {
   ElTree,
   ElButton,
-  ElDialog,
   ElForm,
   ElFormItem,
   ElInput,
@@ -40,12 +41,14 @@ const props = defineProps<{
   selected: string;
   busy: boolean;
   activeCheck: string;
+  cropHost?: HTMLElement;
   save: (nodes: Node[], reviewKey?: string, target?: string) => Promise<void>;
 }>();
 const emit = defineEmits<{
   select: [string];
   page: [string];
   locate: [SourceCheck];
+  compare: [SourceCheck];
   correct: [SourceCheck];
   decide: [SourceCheck, 'kept' | 'reopen'];
 }>();
@@ -142,7 +145,11 @@ function showCheck(key: string) {
     const card = el?.querySelector<HTMLElement>('.tree-check.opened');
     if (!el || !card) return;
     const bounds = el.getBoundingClientRect();
-    el.scrollTop += card.getBoundingClientRect().top - bounds.top - 42;
+    const offset = Math.min(42, Math.max(0, bounds.height - card.offsetHeight - 8));
+    el.scrollTop += card.getBoundingClientRect().top - bounds.top - offset;
+    // 断线提示会压缩视口，滚动到末项时还需要让外层页面露出核对操作。
+    if (card.getBoundingClientRect().bottom > window.innerHeight)
+      card.scrollIntoView({ block: 'nearest' });
   });
 }
 function locate(check: SourceCheck) {
@@ -215,6 +222,26 @@ const reference = computed(() =>
   referenceClip(props.edition.source_checks?.find((c) => c.key === correcting.value)),
 );
 const adjustClip = ref(false);
+let initialDraft = '';
+function snapshot() {
+  return JSON.stringify([
+    place.value,
+    draft.value,
+    text.value,
+    shortTitle.value,
+    teachingRole.value,
+    structure.value,
+    clip.value,
+  ]);
+}
+async function closeEditor() {
+  if (saving.value) return;
+  if (snapshot() !== initialDraft && !(await allowDiscard())) return;
+  open.value = false;
+}
+useEventListener(window, 'beforeunload', (event) => {
+  if (open.value && snapshot() !== initialDraft) event.preventDefault();
+});
 
 function adjust(id: string) {
   start('edit', id);
@@ -248,6 +275,7 @@ function start(type: 'edit' | 'add', id = props.selected, pageId = '', reviewKey
   structure.value = draft.value?.content?.structure
     ? JSON.stringify(draft.value.content.structure, null, 2)
     : '';
+  initialDraft = snapshot();
   open.value = true;
 }
 async function submit() {
@@ -312,9 +340,20 @@ async function remove(id = props.selected) {
     if (row.node.parent_id && ids.has(row.node.parent_id)) ids.add(row.node.node_id);
   try {
     await ElMessageBox.confirm(
-      '将删除所选节点及其 ' + (ids.size - 1) + ' 个子节点。',
+      '教材内容 v' +
+        props.edition.number +
+        ' · ' +
+        node.covered_page_ids
+          .map((id) => pageNames.value.get(id))
+          .filter(Boolean)
+          .join('、') +
+        '。将删除「' +
+        (reviewNodeName(node.node_id) || node.node_kind) +
+        '」及其 ' +
+        (ids.size - 1) +
+        ' 个子节点。',
       '删除内容节点',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', autofocus: false },
     );
   } catch {
     return;
@@ -327,14 +366,16 @@ async function remove(id = props.selected) {
     error.value = (e as Error).message;
   }
 }
-function focusClip() {
-  if (adjustClip.value)
-    document.querySelector('.clip-editor .clip-tools')?.scrollIntoView({ block: 'start' });
-}
-defineExpose({ start });
+const editor = ref<HTMLElement>();
+watch(open, async (visible) => {
+  if (!visible) return;
+  await nextTick();
+  editor.value?.focus({ preventScroll: true });
+});
+defineExpose({ start, editing: open, cropping: computed(() => open.value && adjustClip.value) });
 </script>
 <template>
-  <div v-if="edition.source_checks?.length" class="record-control">
+  <div v-if="!open && edition.source_checks?.length" class="record-control">
     <ElButton
       link
       type="primary"
@@ -356,6 +397,7 @@ defineExpose({ start });
     >
   </div>
   <ElTree
+    v-show="!open"
     ref="treeControl"
     aria-label="教材内容"
     :empty-text="onlyPending ? '当前没有待核对项' : '暂无内容'"
@@ -378,6 +420,8 @@ defineExpose({ start });
         :editable="editable"
         :busy="busy"
         @locate="locate(data.check)"
+        @compare="emit('compare', data.check)"
+        @reveal="showCheck(data.check.key)"
         @close="emit('select', selected)"
         @correct="emit('correct', data.check)"
         @decide="(decision) => emit('decide', data.check, decision)"
@@ -423,7 +467,7 @@ defineExpose({ start });
       </template>
     </template>
   </ElTree>
-  <section v-if="currentRow && !activeCheck" class="node-preview">
+  <section v-if="!open && currentRow && !activeCheck" class="node-preview">
     <strong>{{ currentRow.kind }} · {{ currentRow.label }}</strong>
     <div>
       <ElButton v-if="!currentRow.directory" link type="primary" @click="detailId = currentRow.id"
@@ -458,15 +502,16 @@ defineExpose({ start });
     @remove="remove"
   />
   <p v-if="error && !open" role="alert">{{ error }}</p>
-  <ElDialog
-    v-model="open"
-    :title="mode === 'add' ? '添加内容节点' : '编辑内容节点'"
-    width="min(560px,92vw)"
-    :close-on-click-modal="false"
-    destroy-on-close
-    @opened="focusClip"
+  <section
+    v-if="open && draft"
+    ref="editor"
+    class="node-editor"
+    tabindex="-1"
+    aria-labelledby="node-heading"
+    @keydown.esc.stop="!$event.defaultPrevented && closeEditor()"
   >
-    <ElForm v-if="draft" label-position="top">
+    <h3 id="node-heading">{{ mode === 'add' ? '新增节点' : '编辑节点' }}</h3>
+    <ElForm label-position="top">
       <ElFormItem v-if="mode === 'add'" label="添加位置"
         ><ElRadioGroup v-model="place"
           ><ElRadioButton value="child">子节点</ElRadioButton
@@ -516,26 +561,59 @@ defineExpose({ start });
             :value="p.page_id"
             :label="p.printed ? '书页 ' + p.printed : '原页 ' + (i + 1)" /></ElSelect
       ></ElFormItem>
-      <ElFormItem label="原图选区"
-        ><BookClipEditor
-          v-model="clip"
-          :adjust="adjustClip"
-          :reference="reference"
-          :edition="edition"
-          :session="session"
-          :pages="draft.covered_page_ids"
-      /></ElFormItem>
+      <ElFormItem label="原图选区">
+        <p v-if="adjustClip">在教材原页上调整选区，保存节点后生效。</p>
+        <Teleport :to="cropHost ?? 'body'" :disabled="!adjustClip || !cropHost">
+          <BookClipEditor
+            v-model="clip"
+            v-model:adjust="adjustClip"
+            :reference="reference"
+            :edition="edition"
+            :session="session"
+            :pages="draft.covered_page_ids" /></Teleport
+      ></ElFormItem>
     </ElForm>
     <p v-if="error" role="alert">{{ error }}</p>
-    <template #footer
-      ><ElButton @click="open = false">取消</ElButton
+    <footer>
+      <ElButton :disabled="saving" @click="closeEditor">取消</ElButton
       ><ElButton type="primary" :loading="saving" @click="submit">{{
         correcting ? '保存并完成核对' : '保存节点'
-      }}</ElButton></template
-    ></ElDialog
-  >
+      }}</ElButton>
+    </footer>
+  </section>
 </template>
 <style scoped>
+.node-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.node-editor h3,
+.node-editor footer {
+  padding: 12px 16px;
+  margin: 0;
+  flex: none;
+}
+.node-editor h3 {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.node-editor footer {
+  text-align: right;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.node-editor > .el-form {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.node-editor [role='alert'] {
+  margin: 8px 16px;
+  color: var(--el-color-danger);
+}
+
 .node-preview {
   padding: 14px 18px;
   border-top: 1px solid var(--color-line);

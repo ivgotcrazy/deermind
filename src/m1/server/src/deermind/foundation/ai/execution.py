@@ -40,14 +40,25 @@ class Calls:
         self.attachments = attachments
         self.prompts = prompts
 
+    async def credential_reference(self, connection_id: str) -> str:
+        """与管理端共享当前连接的凭据引用。停用不撤销在途工作。"""
+        async with self.engine.connect() as db:
+            ref = await db.scalar(
+                text("SELECT settings->'refs'->>CAST(:id AS text) FROM ai.model_settings"),
+                {"id": connection_id},
+            )
+        if not isinstance(ref, str) or not ref:
+            raise AIRejected("configuration_unavailable")
+        return ref
+
     async def _configuration(
-        self, run: RunInput, purpose: str
+        self, run: RunInput, purpose: str, step: str = ""
     ) -> tuple[Execution, ExecutionConfig, PurposeBinding]:
         # 独立短事务读取当前尝试与已固定的配置快照；守卫时再用调用方事务复核。
         async with self.engine.begin() as connection:
             execution = await executions.active(connection, self.registry, run, "step")
             config = await store.configuration(connection, execution.execution_id)
-        binding = config.purpose_bindings.get(purpose)
+        binding = config.binding(purpose, step)
         if binding is None:
             raise AIRejected("configuration_unavailable")
         return execution, config, binding
@@ -64,7 +75,9 @@ class Calls:
 
     async def prepare(self, incoming: CallInput | PromptCallInput) -> CallHandle:
         """固定实际送模输入；复用候选仍检查当前工作权限。"""
-        execution, config, binding = await self._configuration(incoming.run, incoming.purpose)
+        execution, config, binding = await self._configuration(
+            incoming.run, incoming.purpose, incoming.step_key
+        )
         # 本次受理授权的工具必须在用途接线白名单内，否则拒绝。
         if any(ref not in binding.tool_refs for ref in incoming.tool_grants):
             raise AIRejected("forbidden")
@@ -239,7 +252,7 @@ class Calls:
         await executions.active(connection, self.registry, handle.input.run, "step")
         config = await store.configuration(connection, handle.input.run.execution_id)
         if (
-            config.purpose_bindings.get(handle.input.purpose) != handle.binding
+            config.binding(handle.input.purpose, handle.input.step_key) != handle.binding
             or config.budget != handle.budget
         ):
             raise AIRejected("input_conflict")
@@ -345,7 +358,7 @@ class Calls:
             # 三类预算任一超限即拒绝外发：请求次数、总令牌数、修正次数（仅修正请求计入）。
             if (
                 usage["request_count"] >= budget.max_model_requests
-                or consumed + input_tokens + budget.max_output_tokens > budget.max_total_tokens
+                or consumed + input_tokens + handle.output_limit > budget.max_total_tokens
                 or (repair and usage["repair_count"] >= budget.max_repairs)
             ):
                 raise AIRejected("budget_exhausted")
@@ -357,7 +370,7 @@ class Calls:
                 model=handle.binding.profile.model,
                 request_ref=request_ref,
                 reserved_input_tokens=input_tokens,
-                reserved_output_tokens=budget.max_output_tokens,
+                reserved_output_tokens=handle.output_limit,
                 actual_input_tokens=None,
                 actual_output_tokens=None,
                 usage_state="reserved",
@@ -385,7 +398,7 @@ class Calls:
                 {
                     "repair": int(repair),
                     "input": input_tokens,
-                    "output": budget.max_output_tokens,
+                    "output": handle.output_limit,
                     "id": execution.execution_id,
                 },
             )

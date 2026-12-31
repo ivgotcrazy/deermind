@@ -4,6 +4,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from deermind.abstractions.encoding import canonical_json
+from deermind.abstractions.event_reading import EventPartRef
 from deermind.abstractions.events import EventDraft, EventPayload, ProducerAccess, Ref
 from deermind.foundation.system.events.store import lock_scope_sequence
 from deermind.foundation.system.public.errors import RequestError
@@ -11,7 +13,11 @@ from deermind.product.materials import anchor_release, edition_facts
 from deermind.product.materials.content_tree import validate_tree
 from deermind.product.materials.facts import record
 from deermind.product.materials.receiving import MaterialReceiving
-from deermind.product.materials.source_checks import after_node_edit, decide_check
+from deermind.product.materials.source_checks import (
+    after_node_edit,
+    decide_check,
+    require_source_review,
+)
 from deermind.product.materials.teaching_copy import editable_copy, edited_model, legacy_review
 from deermind.product.materials.teaching_model import (
     build_teaching,
@@ -23,24 +29,50 @@ from deermind.product.materials.teaching_reviews import (
     decide_review,
     legacy_reviews,
     pending_review,
+    recheck,
+    unpaired,
 )
 from deermind.product.persistence.receipts import claim_request, complete_request
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.material_editions import (
     BookPage,
+    ContentNode,
     Edition,
     EditionCommand,
     EditionInfo,
     EditionListItem,
     EditionUsage,
     MapTask,
+    ReadingMethod,
+    ReadingModel,
+    ReadingPage,
+    ReadingTask,
+    ReadingTree,
     StudentBook,
     TeachingModel,
 )
+from deermind.product.public.pending import PendingCategory
 from deermind.spaces.domain.public import TaskDefinition, TaskRef
+from pydantic import JsonValue, TypeAdapter
 from pydantic_core import to_json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+PENDING_REVIEW_COUNT = """
+CASE WHEN kind='extraction' AND status IN ('draft','published') THEN
+    (CASE WHEN jsonb_array_length(pending->'reviews') > 0 THEN
+        (SELECT count(*) FROM jsonb_array_elements(pending->'reviews') r
+         WHERE r->>'kind'='model' AND r->>'resolution' IS NULL)
+     ELSE coalesce(jsonb_array_length(pending->'issues'), 0) END)
+    + (CASE WHEN status='draft' AND (jsonb_typeof(teaching)='array'
+        OR jsonb_path_exists(teaching, '$.tasks[*].methods[0]'))
+        THEN 1 ELSE 0 END)
+WHEN kind='tree' AND jsonb_typeof(pending->'source_checks')='array' THEN
+    (SELECT count(*) FROM jsonb_array_elements(pending->'source_checks') c
+     WHERE c->>'state' NOT IN ('text','figure','not_required')
+       AND c->>'resolution' IS NULL)
+ELSE 0 END
+"""
 
 _COLUMNS = "edition_id,textbook_id,kind,number,tree_id,status,revision,created_at"
 
@@ -107,6 +139,8 @@ async def read_edition(
                 "pages": row["pages"],
                 "entries": row["entries"],
                 "nodes": [dict(n) for n in nodes],
+                "original_event_id": row["pending"].get("original_event_id"),
+                "extraction_execution_id": row["pending"].get("extraction_execution_id"),
                 "base_edition_id": row["pending"].get("base_edition_id"),
                 "pending": row["pending"]["correction"],
                 "issues": row["pending"]["issues"],
@@ -125,6 +159,8 @@ async def read_edition(
         if result.status == "draft" and (messages := legacy_review(result.teaching)):
             reviews = [*reviews, *legacy_reviews(edition, messages)]
             result = result.model_copy(update={"teaching": editable_copy(result.teaching)})
+        if isinstance(result.teaching, TeachingModel):
+            reviews = recheck(reviews, result.teaching)
         result = result.model_copy(update={"reviews": reviews})
     if isinstance(result.teaching, TeachingModel):
         from deermind.product.materials.item_matching import prepare_tasks
@@ -137,6 +173,89 @@ async def read_edition(
             }
         )
     return result
+
+
+def reading_view(tree: Edition, extraction: Edition, allowed: set[tuple[UUID, int]]) -> StudentBook:
+    """由已采用的精确任务版本构造学生视图，原件、审核和生成记录不进入响应。"""
+    if (
+        extraction.kind != "extraction"
+        or extraction.status != "published"
+        or tree.kind != "tree"
+        or tree.status != "published"
+        or tree.textbook_id != extraction.textbook_id
+        or tree.edition_id != extraction.tree_id
+    ):
+        raise RequestError(409, "invalid_reference", "教材与采用的已发布领域模型不匹配。")
+    entries = [
+        e.model_copy(
+            update={
+                "prerequisites": [
+                    p
+                    for p in e.prerequisites
+                    if (p.task_ref.object_id, p.task_ref.version) in allowed
+                ]
+            }
+        )
+        for e in extraction.entries
+        if (e.task_ref.object_id, e.task_ref.version) in allowed
+    ]
+    if {(e.task_ref.object_id, e.task_ref.version) for e in entries} != allowed:
+        raise RequestError(409, "invalid_reference", "目标任务不属于采用的领域模型版本。")
+    tasks: dict[str, ReadingTask] = {}
+    if isinstance(extraction.teaching, TeachingModel):
+        for task in extraction.teaching.tasks:
+            identity = published_task_id(extraction.edition_id, task.key)
+            if (identity, 1) not in allowed:
+                continue
+            tasks[str(identity)] = ReadingTask(
+                description=task.description,
+                capability_requirements=task.published_requirements(),
+                methods={
+                    str(published_method_id(identity, method.key)): ReadingMethod(
+                        steps=method.steps,
+                        rationale=method.rationale,
+                        applicability=method.applicability,
+                    )
+                    for method in task.methods
+                },
+            )
+    if {(UUID(key), 1) for key in tasks} != allowed:
+        raise RequestError(409, "invalid_reference", "教材缺少目标任务的正式定义。")
+    # 只公开目录标题及点选所需的原页坐标。原节点还可能含审校意见、图片引用和解法。
+    nodes: list[ContentNode] = []
+    for node in tree.nodes:
+        title = (node.content or {}).get("text")
+        visible = node.node_kind in {"book", "unit", "chapter", "section", "heading"}
+        content: dict[str, object] = {}
+        if visible and isinstance(title, str):
+            content["text"] = title
+        clip = (node.content or {}).get("source_clip")
+        if isinstance(clip, dict):
+            page_id, box = clip.get("page_id"), clip.get("box")
+            if (
+                isinstance(page_id, str)
+                and page_id in {str(value) for value in node.covered_page_ids}
+                and isinstance(box, list)
+                and len(box) == 4
+                and all(type(value) is int and 0 <= value <= 1000 for value in box)
+            ):
+                content["source_clip"] = {"page_id": page_id, "box": box}
+        nodes.append(node.model_copy(update={"content": content or None}))
+    return StudentBook(
+        tree=ReadingTree(
+            edition_id=tree.edition_id,
+            nodes=nodes,
+            pages=[
+                ReadingPage(page_id=p.page_id, name=p.name, printed=p.printed) for p in tree.pages
+            ],
+        ),
+        extraction=ReadingModel(
+            edition_id=extraction.edition_id,
+            tree_id=tree.edition_id,
+            entries=entries,
+            tasks=tasks,
+        ),
+    )
 
 
 class MaterialEditions:
@@ -153,7 +272,9 @@ class MaterialEditions:
         async with self.engine.connect() as db:
             return await pages_of(db, book)
 
-    async def for_target(self, book: UUID, target: UUID, revision: int) -> StudentBook | None:
+    async def for_target(
+        self, book: UUID, target: UUID, revision: int, adopted: UUID, allowed: set[tuple[UUID, int]]
+    ) -> tuple[StudentBook, list[BookPage]] | None:
         """沿目标修订绑定的提炼版及其内容树回读，缺少绑定时返回空。"""
         async with self.engine.connect() as db:
             identity = await db.scalar(
@@ -166,30 +287,18 @@ class MaterialEditions:
             )
             if identity is None:
                 return None
+            if identity != adopted:
+                raise RequestError(409, "invalid_reference", "教材与学习空间采用的版本不匹配。")
             extraction = await read_edition(db, book, identity)
             if extraction.status != "published" or not extraction.tree_id:
                 raise RequestError(409, "invalid_reference", "课程未绑定已发布的领域模型。")
             tree = await read_edition(db, book, extraction.tree_id)
-            keys: dict[str, str] = {}
-            if isinstance(extraction.teaching, TeachingModel):
-                for task in extraction.teaching.tasks:
-                    task_id = published_task_id(identity, task.key)
-                    keys[str(task_id)] = task.key
-                    for method in task.methods:
-                        keys[str(published_method_id(task_id, method.key))] = method.key
-            return StudentBook(
-                tree=tree.model_copy(update={"issues": [], "reviews": [], "source_checks": None}),
-                extraction=extraction.model_copy(
-                    update={
-                        "issues": [],
-                        "reviews": [],
-                        "knowledge_admission": None,
-                        "task_admission": None,
-                    }
-                ),
-                related_tasks=extraction.related_tasks,
-                model_keys=keys,
-            )
+            return reading_view(tree, extraction, allowed), tree.pages
+
+    async def pending(self) -> list[PendingCategory]:
+        from deermind.product.materials.pending import pending
+
+        return await pending(self.engine)
 
     async def listing(self, book: UUID, include_generation: bool = False) -> list[EditionListItem]:
         """列出该教材尚未丢弃的版本元数据，不展开整棵内容树。"""
@@ -198,22 +307,12 @@ class MaterialEditions:
                 text(
                     f"SELECT {_COLUMNS}, (SELECT count(DISTINCT p->>'source_id') "
                     "FROM jsonb_array_elements(pages) p) AS source_count, "
-                    """
-                    CASE WHEN kind='extraction' AND status IN ('draft','published') THEN
-                        (CASE WHEN jsonb_array_length(pending->'reviews') > 0 THEN
-                            (SELECT count(*) FROM jsonb_array_elements(pending->'reviews') r
-                             WHERE r->>'kind'='model' AND r->>'resolution' IS NULL)
-                         ELSE coalesce(jsonb_array_length(pending->'issues'), 0) END)
-                        + (CASE WHEN status='draft' AND (jsonb_typeof(teaching)='array'
-                            OR jsonb_path_exists(teaching, '$.tasks[*].methods[0]'))
-                            THEN 1 ELSE 0 END)
-                    WHEN kind='tree' AND jsonb_typeof(pending->'source_checks')='array' THEN
-                        (SELECT count(*) FROM jsonb_array_elements(pending->'source_checks') c
-                         WHERE c->>'state' NOT IN ('text','figure','not_required')
-                           AND c->>'resolution' IS NULL)
-                    ELSE 0 END AS pending_review_count,
-                    """
-                    "CASE WHEN status='failed' THEN pending->'issues'->>0 END AS failure_reason "
+                    f"{PENDING_REVIEW_COUNT} AS pending_review_count, "
+                    "CASE WHEN status='failed' THEN pending->'issues'->>0 END AS failure_reason, "
+                    "CASE WHEN status='failed' AND kind='extraction' THEN (SELECT runtime_ref "
+                    "FROM product.material_turn t WHERE t.request_ref=edition_id"
+                    " AND t.state='failed' "
+                    "AND t.input->>'section_extraction'='true') END AS retry_execution_id "
                     "FROM product.material_edition WHERE textbook_id=:book AND status<>'discarded' "
                     "AND (:include_generation OR status IN ('draft','published')) "
                     "ORDER BY created_at DESC"
@@ -226,6 +325,31 @@ class MaterialEditions:
         """按教材身份和版本身份回读，可只展开覆盖单页的节点。"""
         async with self.engine.connect() as db:
             return await read_edition(db, book, edition, page)
+
+    async def original(self, book: UUID, edition: UUID) -> Edition:
+        """原稿只能由该版的首个成稿事件读取，管理员不能指定其他事实编号。"""
+        current = await self.detail(book, edition)
+        event = current.original_event_id
+        if not event or current.kind != "extraction":
+            raise RequestError(404, "not_found", "此版无自动提炼原稿。")
+        facts = await self.materials.reader.read_facts(
+            "textbook",
+            book,
+            event,
+            refs=[EventPartRef(event_id=event, record_id=str(edition), path="")],
+            expected_event_type=edition_facts.EVENT,
+            correlation_id=edition,
+            schema_version=1,
+        )
+        data = TypeAdapter(list[dict[str, JsonValue]]).validate_python(facts["items"])[0]["content"]
+        original = Edition.model_validate_json(canonical_json(data))
+        if (
+            original.original_event_id != event
+            or original.edition_id != edition
+            or original.textbook_id != book
+        ):
+            raise RequestError(409, "invalid_original", "提炼原稿与版本不匹配。")
+        return original
 
     async def usage(self, book: UUID, edition: UUID) -> list[EditionUsage]:
         """按目标修订列出引用此提炼版的使用位置。"""
@@ -273,6 +397,8 @@ class MaterialEditions:
         """将完整版本写成教材事件并投影，事务由调用方管理。"""
         scope = ("textbook", value.textbook_id)
         event = uuid4()
+        if value.extraction_execution_id and not value.original_event_id:
+            value = value.model_copy(update={"original_event_id": event})
         owner = Ref(
             owner="product",
             type="material_edition",
@@ -303,11 +429,20 @@ class MaterialEditions:
         await edition_facts.project(db, stored)
 
     async def command(
-        self, session: SessionView, book: UUID, identity: UUID, cmd: EditionCommand
+        self,
+        session: SessionView,
+        book: UUID,
+        identity: UUID,
+        cmd: EditionCommand,
+        *,
+        retry: Callable[[AsyncConnection, Ref, UUID, Edition, UUID, str], Awaitable[None]]
+        | None = None,
     ) -> EditionInfo:
         """按管理员提交的基线修订编辑教材，在同一事务中落版本事实、投影和收据。"""
         principal = self.materials.administrator(session)
         actor = Ref(owner="product", type="account", id=str(principal))
+        if (cmd.action == "retry_extraction") != (cmd.execution_id is not None):
+            raise RequestError(422, "invalid_execution", "继续提炼必须指定原执行。")
         ignored: set[str] = set() if cmd.review_node_id else {"review_node_id"}
         if not (cmd.action == "review_tree" or cmd.review_key or cmd.decision or cmd.reason):
             ignored.update({"review_key", "decision", "reason"})
@@ -341,7 +476,11 @@ class MaterialEditions:
                     .one()
                 )
                 # 重试时教材可能已再次修订，返回原命令的状态和收据登记的修订号。
-                status = {"publish": "published", "discard": "discarded"}.get(cmd.action, "draft")
+                status = {
+                    "publish": "published",
+                    "discard": "discarded",
+                    "retry_extraction": "processing",
+                }.get(cmd.action, "draft")
                 return EditionInfo.model_validate(
                     {**dict(row), "status": status, "revision": receipt.result_ref.revision}
                 )
@@ -372,10 +511,22 @@ class MaterialEditions:
                 raise RequestError(409, "revision_conflict", "版本已变化，请刷新后重试。")
             if value.status == "processing":
                 raise RequestError(409, "generation_pending", "版本解析中，请等待本次解析结束。")
-            if value.status == "failed" and cmd.action != "discard":
+            if value.status == "failed" and cmd.action not in {"discard", "retry_extraction"}:
                 raise RequestError(409, "generation_failed", "解析失败的版本只能删除。")
             tasks: dict[TaskRef, TaskDefinition] = {}
-            if cmd.action == "copy" and value.status == "published":
+            if cmd.action == "retry_extraction":
+                if (
+                    value.kind != "extraction"
+                    or value.status != "failed"
+                    or retry is None
+                    or cmd.execution_id is None
+                ):
+                    raise RequestError(409, "not_retryable", "仅可继续因技术故障失败的领域提炼。")
+                await retry(db, actor, imported.import_id, value, cmd.execution_id, cmd.request_id)
+                value = value.model_copy(
+                    update={"status": "processing", "revision": value.revision + 1, "issues": []}
+                )
+            elif cmd.action == "copy" and value.status == "published":
                 if value.kind == "extraction" and value.teaching is None:
                     raise RequestError(
                         422, "invalid_teaching", "该快照只保存了索引，请从教材内容生成草稿。"
@@ -418,6 +569,7 @@ class MaterialEditions:
                     ):
                         raise RequestError(409, "incomplete", "请先处理待核对内容并补全教学任务。")
                     if value.kind == "tree":
+                        require_source_review(value.source_checks)
                         validate_tree(value.nodes, value.pages)
                     elif isinstance(value.teaching, TeachingModel) and value.tree_id is not None:
                         for task in value.teaching.tasks:
@@ -522,26 +674,20 @@ class MaterialEditions:
                             raise RequestError(422, "invalid_teaching", "请选择领域模型草稿。")
                         if cmd.teaching is not None and cmd.decision != "resolved":
                             raise RequestError(422, "invalid_review", "修改模型后请选择已处理。")
-                        reviews = decide_review(
-                            value.reviews,
-                            cmd.review_key,
-                            cmd.decision,
-                            cmd.reason,
-                            actor.id,
-                            datetime.now(UTC),
-                        )
-                        value = value.model_copy(update={"reviews": reviews})
                     elif cmd.teaching is None:
                         raise RequestError(422, "invalid_teaching", "请提交要保存的领域模型。")
                     if cmd.teaching is not None:
                         tree = await read_edition(db, book, tree_id)
                         model = edited_model(value.teaching, cmd.teaching)
+                        previous = (
+                            value.teaching if isinstance(value.teaching, TeachingModel) else None
+                        )
+                        pending: set[str] = unpaired(previous, value.reviews) if previous else set()
                         validate_model(
                             model,
                             tree.nodes,
-                            previous=value.teaching
-                            if isinstance(value.teaching, TeachingModel)
-                            else None,
+                            previous=previous,
+                            pending=pending,
                         )
                         if model.item_links and (
                             not isinstance(value.teaching, TeachingModel)
@@ -550,7 +696,33 @@ class MaterialEditions:
                             raise RequestError(
                                 422, "runtime_task_selection", "题目适用性在实际供题时核对。"
                             )
-                        value = value.model_copy(update={"teaching": model, "entries": []})
+                        value = value.model_copy(
+                            update={
+                                "teaching": model,
+                                "entries": [],
+                                "reviews": recheck(value.reviews, model, previous),
+                            }
+                        )
+                    if cmd.action == "review_teaching" and isinstance(
+                        value.teaching, TeachingModel
+                    ):
+                        reviews = recheck(value.reviews, value.teaching)
+                        selected = next((r for r in reviews if r.key == cmd.review_key), None)
+                        if selected and cmd.decision not in selected.allowed_actions:
+                            raise RequestError(
+                                409, "invalid_review", "请先补齐缺失的任务或刷新核对状态。"
+                            )
+                        reviews = decide_review(
+                            reviews,
+                            cmd.review_key,
+                            cmd.decision,
+                            cmd.reason,
+                            actor.id,
+                            datetime.now(UTC),
+                        )
+                        value = value.model_copy(
+                            update={"reviews": recheck(reviews, value.teaching)}
+                        )
             await self.persist(db, actor, value, receipt.request_ref)
             if cmd.action == "publish" and value.kind == "extraction":
                 if (
@@ -605,6 +777,8 @@ async def new_draft(
     return template.model_copy(
         update={
             "edition_id": identity,
+            "original_event_id": None,
+            "extraction_execution_id": None,
             "teaching": editable_copy(template.teaching),
             "issues": template.issues if template.kind == "tree" else [],
             "reviews": [

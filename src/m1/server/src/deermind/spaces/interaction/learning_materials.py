@@ -30,6 +30,7 @@ _LOCATIONS: dict[ReadKind, frozenset[tuple[str, str]]] = {
         {
             ("product", "material_candidate"),
             ("product", "material_content_node"),
+            ("domain", "kc"),
             ("domain", "task"),
             ("domain", "solution"),
             ("domain", "task_instance"),
@@ -45,6 +46,8 @@ class ReadableMaterial(FactModel):
     kind: ReadKind
     label: str
     reference: Ref
+    excerpt: str | None = None
+    printed: str | None = None
 
 
 class ReadMaterial(FactModel):
@@ -65,7 +68,7 @@ class ReadSection(ReadMaterial):
 
 _CATALOGUE = TypeAdapter(list[ReadableMaterial])
 type CourseIndex = Callable[
-    [AsyncConnection, UUID, UUID, Sequence[Ref]], Awaitable[list[ReadableMaterial]]
+    [AsyncConnection, UUID, UUID, Sequence[Ref], str], Awaitable[list[ReadableMaterial]]
 ]
 type ReadCourse = Callable[
     [AsyncConnection, UUID, UUID, Ref], Awaitable[tuple[JsonValue, list[Ref]] | None]
@@ -82,7 +85,12 @@ def reply_materials(context: str, origin: Ref) -> tuple[str, list[Ref], list[Ref
         return context, [origin], []
     items = _CATALOGUE.validate_json(canonical_json(raw))
     bundle["readable_materials"] = [
-        {"number": number, "kind": item.kind, "label": item.label[:96]}
+        {
+            "number": number,
+            "kind": item.kind,
+            "label": item.label[:96],
+            **({"text": item.excerpt} if item.excerpt else {}),
+        }
         for number, item in enumerate(items, start=1)
     ]
     return (

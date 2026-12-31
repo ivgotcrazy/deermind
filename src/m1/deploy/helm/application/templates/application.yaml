@@ -54,6 +54,15 @@ spec:
               value: {{ join "," $root.Values.auth.origins | quote }}
             - name: M1_AUTH_LOCAL_HTTP
               value: {{ $root.Values.auth.localHttp | quote }}
+            {{- with $root.Values.auth.localTestAccounts }}
+            {{- if or (not $root.Values.auth.localHttp) (eq .admin .student) }}
+            {{- fail "Local test logins require local HTTP and distinct accounts" }}
+            {{- end }}
+            - name: M1_LOCAL_ADMIN_LOGIN
+              value: {{ .admin | quote }}
+            - name: M1_LOCAL_STUDENT_LOGIN
+              value: {{ .student | quote }}
+            {{- end }}
             - name: M1_AUTH_TRUSTED_PROXIES
               value: {{ join "," $root.Values.auth.trustedProxies | quote }}
             {{- end }}
@@ -74,6 +83,10 @@ spec:
               value: pvc
             - name: M1_FILES_ROOT
               value: /data/files
+            - name: M1_EXTRACTION_BUDGET
+              value: {{ $root.Values.extraction.budget | toJson | quote }}
+            - name: M1_EXTRACTION_SECONDS
+              value: {{ $root.Values.extraction.seconds | quote }}
             {{- with $root.Values.materialAssistant }}
             - name: M1_MATERIAL_MODEL_ENABLED
               value: {{ .enabled | quote }}
@@ -88,18 +101,15 @@ spec:
             {{- $ds := required "deepseek settings are required" $root.Values.deepseek }}
             - name: M1_DEEPSEEK_MODEL
               value: {{ required "deepseek.model is required" $ds.model | quote }}
-            {{- if eq $component "worker" }}
             - name: M1_DEEPSEEK_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ required "deepseek.existingSecret is required" $ds.existingSecret | quote }}
                   key: api-key
-            {{- end }}
             {{- else }}
             {{- with $root.Values.openai }}
             - name: M1_OPENAI_MODEL
               value: {{ required "openai.model is required" .model | quote }}
-            {{- if eq $component "worker" }}
             {{- with .proxyUrl }}
             - name: M1_OPENAI_PROXY_URL
               value: {{ . | quote }}
@@ -109,7 +119,6 @@ spec:
                 secretKeyRef:
                   name: {{ required "openai.existingSecret is required" .existingSecret | quote }}
                   key: api-key
-            {{- end }}
             {{- end }}
             {{- end }}
             - name: M1_TEMPORAL_ADDRESS

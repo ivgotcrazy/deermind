@@ -21,6 +21,10 @@ class CallService(Protocol):
         """按固定输入建立调用，恢复时返回同一调用已有的候选引用。"""
         ...
 
+    async def credential_reference(self, connection_id: str) -> str:
+        """取当前凭据的非秘密引用，避免在执行快照内固定已撤销的密钥。"""
+        ...
+
     async def remaining(self, handle: CallHandle) -> float:
         """返回本次外调尚可使用的秒数，须给工作收尾留下预留时间。"""
         ...

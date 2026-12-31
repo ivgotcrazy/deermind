@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 管理学习输入框的键盘提交、停止和高度，保留中文输入法的候选确认。
+import MathKeys from './MathKeys.vue';
 import { ArrowUp, BookOpen, Square, X } from '@lucide/vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Button } from '../../components/ui/button';
@@ -95,15 +96,16 @@ defineExpose({ focus: () => input.value?.focus() });
         ref="input"
         v-model="draft"
         rows="1"
-        placeholder="输入你的问题或想法…"
+        placeholder="有什么想法，和小鹿老师说说…"
         aria-describedby="study-input-help"
         @compositionstart="composing = true"
         @compositionend="composing = false"
         @keydown="onKeydown"
       />
       <div class="input-toolbar">
+        <MathKeys :field="() => input" :disabled="disabled" />
         <span id="study-input-help" role="status" :class="{ shortcut: action !== 'stop' }">
-          {{ action === 'stop' ? '正在处理上一条消息。' : 'Shift + Enter 换行' }}
+          {{ action === 'stop' ? '正在处理上一条消息。' : 'Enter 发送' }}
         </span>
         <Button
           type="button"
@@ -126,13 +128,13 @@ defineExpose({ focus: () => input.value?.focus() });
 <style scoped>
 .input-frame {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: end;
   column-gap: 0.5rem;
   row-gap: 0.35rem;
   min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--study-rail-line);
+  padding: 10px 12px 8px;
+  border: 1px solid #bad0fa;
   box-shadow: 0 3px 14px rgb(23 58 45 / 6%);
   border-radius: 1rem;
   background: var(--study-raised);
@@ -164,12 +166,20 @@ textarea::placeholder {
 .input-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.5rem;
   min-height: 2.5rem;
   padding-inline-start: 0.3125rem;
   color: var(--muted-foreground);
   font: var(--study-font-meta);
+}
+.input-toolbar > :first-child {
+  margin-right: auto;
+}
+.input-toolbar button {
+  background: #315ed8;
+  color: white;
 }
 .citation {
   grid-column: 1 / -1;
@@ -187,7 +197,7 @@ textarea::placeholder {
 .input-frame {
   container-type: inline-size;
 }
-@container (max-width: 31rem) {
+@media (pointer: coarse), (max-width: 870px) {
   .shortcut {
     position: absolute;
     clip-path: inset(50%);

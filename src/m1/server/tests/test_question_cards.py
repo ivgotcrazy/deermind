@@ -1,4 +1,4 @@
-"""题卡选问不能丢前问、复制设问或把私有资料传给学生。"""
+"""整题不能漏问、复制设问或把私有资料传给学生。"""
 
 import unittest
 from uuid import uuid4
@@ -12,36 +12,58 @@ from deermind.spaces.domain.item_bank.public import BankItemContent
 from pydantic import ValidationError
 
 
+def ink_answer() -> dict[str, object]:
+    return {
+        "parts": [
+            {
+                "unit_key": "q",
+                "responses": [
+                    {
+                        "key": "r1",
+                        "value": [
+                            {"type": "ink", "picture_index": 0, "strokes": [[[2, 2], [3, 5]]]}
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+
 class QuestionCardTests(unittest.TestCase):
     def item(self, **patch: object) -> BankItemContent:
-        return BankItemContent.model_validate(
-            {
-                "title": "身高",
-                "source": {"kind": "manual"},
-                "statement": "聪聪身高150厘米。",
-                "units": [
-                    {"key": "a", "prompt": "妈妈身高？", "answer_basis": "160厘米"},
-                    {
-                        "key": "b",
-                        "prompt": "爸爸身高？",
-                        "depends_on": ["a"],
-                        "answer_basis": "180厘米",
-                    },
-                ],
-                **patch,
-            }
-        )
+        raw = {
+            "title": "身高",
+            "source": {"kind": "manual"},
+            "statement": "聪聪身高150厘米。",
+            "units": [
+                {
+                    "key": "a",
+                    "prompt": "妈妈身高？",
+                    "responses": [{"key": "r1", "kind": "free"}],
+                    "answer_basis": "160厘米",
+                },
+                {
+                    "key": "b",
+                    "prompt": "爸爸身高？",
+                    "responses": [{"key": "r1", "kind": "free"}],
+                    "answer_basis": "180厘米",
+                },
+            ],
+            **patch,
+        }
 
-    def test_dependency_and_private_fields(self) -> None:
+        return BankItemContent.model_validate(raw)
+
+    def test_whole_card_and_private_fields(self) -> None:
         item = self.item()
-        self.assertEqual([u.key for u in item.selection("b")], ["a", "b"])
-        self.assertEqual([u.key for u in item.selection("a")], ["a"])
-        card = item.card("b")
+        card = item.card()
+        self.assertEqual([u.key for u in card.questions], ["a", "b"])
         self.assertEqual(card.model_dump_json().count("爸爸身高"), 1)
         self.assertNotIn("180厘米", card.model_dump_json())
 
     def test_unavailable_picture_and_duplicate_text(self) -> None:
-        self.assertFalse(self.item(statement="下图所示。").text_presentable("a"))
+        self.assertFalse(self.item(statement="下图所示。").text_presentable())
         with self.assertRaises(ValidationError):
             self.item(statement="聪聪身高150厘米。妈妈身高？爸爸身高？", structured=True)
 
@@ -56,10 +78,19 @@ class QuestionCardTests(unittest.TestCase):
                 )
 
     def test_submission_uses_ink_without_base64_in_prompt(self) -> None:
-        card = self.item(units=[{"key": "q", "draw": True, "prompt": "请画图"}]).card("q")
+        card = self.item(
+            units=[
+                {
+                    "key": "q",
+                    "draw": True,
+                    "responses": [{"key": "r1", "kind": "free"}],
+                    "prompt": "请画图",
+                }
+            ]
+        ).card()
         data = {
             "materials": [
-                {"role": "answer", "content": "图见下方\\n【作图】1:1,2 3,4"},
+                {"role": "answer", "content": ink_answer()},
                 {
                     "role": "question",
                     "content": {
@@ -74,7 +105,16 @@ class QuestionCardTests(unittest.TestCase):
         self.assertNotIn(pictures[0][1], prompt)
 
     def test_ink_keeps_words_and_material_number_when_answer_follows_question(self) -> None:
-        card = self.item(units=[{"key": "q", "draw": True, "prompt": "画一画"}]).card("q")
+        card = self.item(
+            units=[
+                {
+                    "key": "q",
+                    "draw": True,
+                    "responses": [{"key": "r1", "kind": "free"}],
+                    "prompt": "画一画",
+                }
+            ]
+        ).card()
         data = {
             "materials": [
                 {
@@ -83,7 +123,7 @@ class QuestionCardTests(unittest.TestCase):
                         "method_conditions": {"question_card": card.model_dump(mode="json")}
                     },
                 },
-                {"role": "answer", "content": {"text": "56÷0.8=70元\n【作图】1:60,400 800,400"}},
+                {"role": "answer", "content": {"text": "56÷0.8=70元", **ink_answer()}},
             ]
         }
         prompt, pictures = question_images(canonical_json(data))
@@ -94,7 +134,7 @@ class QuestionCardTests(unittest.TestCase):
         self.assertIn('"material_number":2', prompt)
 
     def test_feedback_receives_large_image_separately_from_student_words(self) -> None:
-        card = self.item().card("a").model_dump(mode="json")
+        card = self.item().card().model_dump(mode="json")
         jpeg = "/9j/" + "A" * 100000
         card["pictures"] = [{"jpeg": jpeg, "usage": "required"}]
         header = canonical_json({"mode": "answer_feedback", "question": {"card": card}})
@@ -113,8 +153,10 @@ class QuestionCardTests(unittest.TestCase):
             PictureRegion.model_validate({**data, "page_id": "wrong"})
 
     def test_drawing_and_calculation_can_be_one_goal(self) -> None:
-        common = {
+        common: dict[str, object] = {
             "needs_picture": True,
+            "responses": [{"key": "r1", "kind": "free"}],
+            "answer_key": {},
             "solutions": ["解法"],
             "basis": "判据",
             "from_book": False,
@@ -124,8 +166,8 @@ class QuestionCardTests(unittest.TestCase):
             {
                 "stem": "求原价是多少？",
                 "units": [
-                    {**common, "prompt": "画一画，想一想。", "depends_on": [], "draw": True},
-                    {**common, "prompt": "列式计算。", "depends_on": [1], "draw": False},
+                    {**common, "prompt": "画一画，想一想。", "draw": True},
+                    {**common, "prompt": "列式计算。", "draw": False},
                 ],
                 "pictures": [],
                 "issues": [],

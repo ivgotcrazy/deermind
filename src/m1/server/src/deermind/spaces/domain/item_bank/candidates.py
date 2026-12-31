@@ -217,20 +217,22 @@ def _assemble_item(
                 parts.append("见教材原解图。")
             else:
                 gaps.append(f"教材原解缺少文字和选区（节点 {identity}）。")
+    if not units:
+        units = [BankUnit()]
+    for identity, (key, parts) in solutions.items():
+        if not parts:
+            continue
+        if key is None and len(units) > 1:
+            gaps.append(f"请核实原解所属小问（节点 {identity}）。")
+            continue
+        owner = next(u for u in units if key is None or u.key == key)
+        owner.solutions.append(
+            WorkedSolution(content="\n".join(parts), origin="textbook", source_node_id=identity)
+        )
     return BankItemContent(
         title=(_text(question, "short_title") or _text(question) or label)[:100],
         statement="\n".join(statements) or label,
-        units=units or [BankUnit()],
-        solutions=[
-            WorkedSolution(
-                content="\n".join(parts),
-                origin="textbook",
-                source_node_id=identity,
-                unit_keys=[key] if key else [],
-            )
-            for identity, (key, parts) in solutions.items()
-            if parts
-        ],
+        units=units,
         missing_materials=gaps,
         source=TextbookOrigin(
             kind="textbook",
@@ -255,8 +257,13 @@ def generated_content(
     return BankItemContent(
         title=title,
         statement=statement,
-        units=[BankUnit(key=unit_key, answer_basis=answer_basis)],
-        solutions=[WorkedSolution(content=solution, origin="system")] if solution else [],
+        units=[
+            BankUnit(
+                key=unit_key,
+                answer_basis=answer_basis,
+                solutions=[WorkedSolution(content=solution, origin="system")] if solution else [],
+            )
+        ],
         source=GeneratedOrigin(kind="generated", generated_id=identity, check_id=check),
     )
 

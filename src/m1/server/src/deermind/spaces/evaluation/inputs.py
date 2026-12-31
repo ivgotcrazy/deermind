@@ -174,7 +174,7 @@ def matches_review(
         or not isinstance(review, dict)
     ):
         return False
-    required = {r.id for r in task.requirements}
+    required = {r.id for r in task.capability_requirements}
     if aspect == "understanding":
         spec = task.assessment_requirements.understanding if task.assessment_requirements else None
         if not isinstance(spec, UnderstandingRequirements):
@@ -183,15 +183,22 @@ def matches_review(
     if aspect == "transfer":
         required.add("transfer")
     lines = review.get("coverage_line_ids")
+    signed = payload.get("signed_anchor") is True and (
+        (aspect == "independent" and review.get("anchor_role") == "independent")
+        or (aspect == "transfer" and review.get("anchor_role") in ("A", "B", "C"))
+    )
+    reviewed = (
+        bool(payload.get("review_candidate_ref"))
+        and review.get("judgment") == "pass"
+        and isinstance(lines, dict)
+        and set(lines) == required
+        and all(isinstance(v, list) and v for v in lines.values())
+    )
     return (
         payload.get("result") == "passed"
         and payload.get("can_assess") is True
-        and bool(payload.get("review_candidate_ref"))
-        and review.get("judgment") == "pass"
-        and isinstance(lines, dict)
         and bool(required)
-        and set(lines) == required
-        and all(isinstance(v, list) and v for v in lines.values())
+        and (signed or reviewed)
         and payload.get("claim_aspects") == [claim.model_dump(mode="json")]
         and conditions.get("verified_aspect") == aspect
         and conditions.get("use_check_ref") == check.model_dump(mode="json")
@@ -199,6 +206,8 @@ def matches_review(
         and original.get("statement") == question.get("statement")
         and original.get("card") == conditions.get("question_card")
         and original.get("answer_basis") == conditions.get("answer_basis")
+        and original.get("answer_key", {}) == conditions.get("answer_key", {})
+        and original.get("unit_bases", {}) == conditions.get("unit_bases", {})
     )
 
 

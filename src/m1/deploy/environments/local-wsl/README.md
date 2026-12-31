@@ -2,6 +2,14 @@
 
 本目录对应独立的`DeerMind-M1` WSL／单节点K3s测试环境，仅用于低并发功能验证，不代表100人试用容量。部署配置保存在本目录的values文件中，交付记录按增量编号组织。
 
+## 当前开发测试环境
+
+2026-12-31，原发布已升级至 418，数据库已迁至 0074，服务端和工作进程使用 `ui7-1231-login`，客户端使用 `ui7-1231p`。原入口 5184 保持不变。临时验收环境及 5284 入口已撤销。
+
+本机开发环境的 `auth.localTestAccounts` 将 `admin` 和 `student` 映射到已有测试账号。别名和原登录名共用密码、限流、权限和学习数据。仅本机 HTTP 模式下的这两个指定账号允许六位密码。密码保存在 WSL 仅所有者可读写的凭据文件中。对外开放前须先把两个账号的密码改回至少 15 位，再移除映射。新建账号时请避开两个别名。
+
+第 0 阶段切换后，当前发布 `deermind-app` 使用 `deermind_nb_01`、文件卷 `dm-nb-files`、消息服务 `dm-nb-nats` 和 Temporal 命名空间 `dm-nb-01`。后续迁移和部署均采用本目录的当前 values。维护目录 `notebook/` 记录首次切换，禁止在已有新学习记录的环境重跑隔离初始化，禁止用旧发布值覆盖当前数据。下方重置命令会清除整个验收库，不属于部署或升级步骤。
+
 ## 本机浏览器入口
 
 在 Windows 上打开[管理后台](http://127.0.0.1:5184/admin/)或[学生端](http://127.0.0.1:5184/student/)。两个页面、登录 API 和 WebSocket 共用一个入口。关闭终端后仍可访问。
@@ -24,7 +32,7 @@ curl.exe --noproxy "*" -I http://127.0.0.1:5184/admin/
 
 ## 切换模型供应商
 
-本机 `modelProvider` 选用 `deepseek`。教材内容发布后，教学意图分析、KC 和 Task 提炼、修订、复核与覆盖检查使用 `deepseek-v4-pro`，开启 High 思考。每次调用最多 65,536 个输出 token（含推理），超时 1,200 秒。原页读图、学生对话、供题、基准题和评价沿用 `deepseek.model`，当前为 `deepseek-flash`。切回 OpenAI 时将 `modelProvider` 设为 `openai`，各用途使用 `openai.model` 指定的模型。[部署配置](application.values.yaml)
+本机 [部署配置](application.values.yaml) 选用 DeepSeek Flash，关闭思考。新受理的教材、对话、供题、建题和评价请求均沿用同一模型。教材长输出用途最多 65,536 个输出 Token，实际取用途与执行上限中较小值。超时还受执行剩余时间限制，最长 160 秒。配置不符或图像不可读时先处理故障，禁止自动切换模型。
 
 修改后，在 WSL 的 `src/m1` 目录重新部署。API 和 Worker 会对新受理的任务使用该型号，历史调用记录保留原模型名。
 
@@ -44,7 +52,7 @@ Worker 只挂载当前供应商的 `existingSecret`，从其 `api-key` 读取凭
 wsl -d DeerMind-M1 -u root -- python3 /mnt/d/code/deermind/deermind/src/m1/scripts/reset-local-db.py
 ```
 
-命令会删除本机 K3s 当前的业务库 `deermind_task_text`，创建同名空库并执行全部迁移。执行期间 API 和 Worker 暂停。旧登录会话、教材、领域、目标、学习空间、聊天及评价随业务库清空。本环境的 Temporal 工作命名空间和两条 JetStream 消息流重新建立，避免旧任务或消息写入新库。
+命令会删除本机 K3s 当前的业务库 `deermind_nb_01`，创建同名空库并执行全部迁移。执行期间 API 和 Worker 暂停。旧登录会话、教材、领域、目标、学习空间、聊天及评价随业务库清空。本环境的 Temporal 工作命名空间和两条 JetStream 消息流重新建立，避免旧任务或消息写入新库。
 
 新库预置一名测试管理员和一名合成学生，包含该合成学生的测试监护关系与监护确认。学生首次进入网页时自行确认使用意愿。账号密码沿用 WSL 的 `/root/.config/deermind-review-e02/accounts.json`；首次使用且文件不存在时生成。重置后会实际验证两种角色登录。文件卷中的原始文件、模型凭据、其他数据库及历史验收截图保留；旧验收链接中的业务 ID 已失效。
 

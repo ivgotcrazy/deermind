@@ -49,17 +49,18 @@ const sourcesById = computed(() => new Map(props.sources.map((n) => [n.id, n.lab
 const coreIssue = computed(() => {
   const t = task.value;
   const issues: string[] = [];
-  if (t.task_type === 'knowledge' && !direct.value) issues.push('请选择本版直接考查的核心知识。');
-  if (t.task_type === 'composite') {
-    if (t.knowledge_key) issues.push('综合任务没有核心知识，请明确移除直接考查关系。');
-    const affected = owners.value.filter((o) => o.task_type === 'knowledge');
-    if (affected.length)
-      issues.push(
-        '以下知识任务将不能再以此项为前置，请先调整：' + affected.map((o) => o.name).join('、'),
-      );
+  if (t.task_type === 'knowledge_understanding' && !direct.value)
+    issues.push('请选择本版直接考查的核心知识。');
+  if (t.task_type === 'knowledge_application') {
+    if (t.knowledge_key) issues.push('知识运用任务没有核心知识，请明确移除直接考查关系。');
   }
+  if (
+    direct.value &&
+    knowledgeTasks(props.model, direct.value.key).direct.some((row) => row.key !== t.key)
+  )
+    issues.push('该知识已有理解任务，请在知识详情中编辑对应任务。');
   if (oldCore.value && !knowledgeTasks(props.model, oldCore.value.key).direct.length)
-    issues.push('原知识将没有直接考查任务，请先为「' + oldCore.value.name + '」添加任务。');
+    issues.push('请保留「' + oldCore.value.name + '」的理解任务，或从知识详情一并移除。');
   return issues.join(' ');
 });
 
@@ -148,13 +149,13 @@ defineExpose({ validate });
   <section ref="panel" class="relationships" aria-label="任务关系">
     <h3>任务关系</h3>
     <ElRadioGroup v-if="editing && !fixedCore" v-model="task.task_type" aria-label="任务类型">
-      <ElRadio value="knowledge">知识任务</ElRadio>
-      <ElRadio value="composite">综合任务</ElRadio>
+      <ElRadio value="knowledge_understanding">知识理解任务</ElRadio>
+      <ElRadio value="knowledge_application">知识运用任务</ElRadio>
     </ElRadioGroup>
     <div class="group">
       <strong>直接考查</strong>
       <ElSelect
-        v-if="editing && !fixedCore && task.task_type === 'knowledge'"
+        v-if="editing && !fixedCore && task.task_type === 'knowledge_understanding'"
         v-model="task.knowledge_key"
         filterable
         aria-label="核心知识"
@@ -171,7 +172,7 @@ defineExpose({ validate });
       >
       <span v-else>{{ direct?.name || (fixedCore ? '本次新建的知识' : '无') }}</span>
       <ElButton
-        v-if="editing && task.task_type === 'composite' && task.knowledge_key"
+        v-if="editing && task.task_type === 'knowledge_application' && task.knowledge_key"
         type="danger"
         link
         @click="task.knowledge_key = null"

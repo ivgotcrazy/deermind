@@ -1,7 +1,6 @@
 """本地探索实验。先校验整批并冻结预览，只有显式运行已核对的计划才允许外发。"""
 
 import json
-import os
 from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
@@ -111,15 +110,7 @@ def build(frozen: Frozen) -> tuple[Purpose, tuple[PurposeBinding, Budget], list[
         output_model,
     )
     # 只复用已登记连接及模型组合。实验文件不能提供 URL 或凭据。
-    old = os.getenv("M1_MODEL_PROVIDER")
-    os.environ["M1_MODEL_PROVIDER"] = exp.model.provider
-    try:
-        profile = model_profile("unit_teaching" if exp.model.thinking == "high" else "material")
-    finally:
-        if old is None:
-            del os.environ["M1_MODEL_PROVIDER"]
-        else:
-            os.environ["M1_MODEL_PROVIDER"] = old
+    profile = model_profile("material", provider=exp.model.provider)
     if (profile.model, profile.thinking) != (exp.model.name, exp.model.thinking):
         raise ValueError("模型与推理档不符合当前受控配置")
     binding = PurposeBinding(

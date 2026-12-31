@@ -2,13 +2,15 @@
 import { sectionOf, type BookTypes, type Node } from '../../../shared/book/editions';
 
 export type Task = BookTypes['ModelTask'] & {
-  requirements: NonNullable<BookTypes['ModelTask']['requirements']>;
+  capability_requirements: NonNullable<BookTypes['ModelTask']['capability_requirements']>;
   related_knowledge: NonNullable<BookTypes['ModelTask']['related_knowledge']>;
   prerequisites: BookTypes['TeachingDependency'][];
   reuse_nodes: string[];
   methods: BookTypes['ModelMethod'][];
 };
 export type Model = {
+  intents?: BookTypes['TeachingIntent'][];
+  retired_requirements?: Record<string, string[]>;
   knowledge: BookTypes['ModelKnowledge'][];
   tasks: Task[];
 };
@@ -66,10 +68,12 @@ export function coverageSources(nodes: Node[], ids: string[]): TaskSources | und
 
 export function forEditing(model: BookTypes['TeachingModel']): Model {
   return {
+    intents: model.intents,
     knowledge: model.knowledge,
+    retired_requirements: model.retired_requirements,
     tasks: model.tasks.map((task) => ({
       ...task,
-      requirements: task.requirements ?? [],
+      capability_requirements: task.capability_requirements ?? [],
       related_knowledge: task.related_knowledge ?? [],
       prerequisites: task.prerequisites ?? [],
       methods: task.methods ?? [],
@@ -80,11 +84,10 @@ export function forEditing(model: BookTypes['TeachingModel']): Model {
 
 export function commandModel(model: Model): BookTypes['CapabilityModel'] {
   return {
+    intents: model.intents,
     knowledge: model.knowledge,
     tasks: model.tasks.map((task) => {
       const copy: BookTypes['ModelTask'] = { ...task };
-      if (task.requirements.length && task.expected_output === task.completion_conditions)
-        copy.expected_output = '';
       delete copy.methods;
       return copy;
     }),
@@ -97,11 +100,11 @@ export function newTask(chapter: string, knowledge?: BookTypes['ModelKnowledge']
     name: '',
     chapter_id: chapter,
     source_nodes: [],
-    task_type: knowledge ? 'knowledge' : 'composite',
+    task_type: knowledge ? 'knowledge_understanding' : 'knowledge_application',
     knowledge_key: knowledge?.key ?? null,
     description: '',
     assessment_requirements: null,
-    requirements: [],
+    capability_requirements: [],
     expected_output: '',
     completion_conditions: '',
     insufficient_example: '',
@@ -135,10 +138,6 @@ export function blockedPrerequisites(model: Model, task: Task) {
       queue.push(owner);
     }
   }
-  if (task.task_type === 'knowledge') {
-    for (const item of model.tasks)
-      if (item.task_type === 'composite') blocked.set(item.key, '知识任务只能选择知识任务');
-  }
   return blocked;
 }
 
@@ -146,7 +145,7 @@ export function removalIssue(model: Model, task: Task) {
   const refs = dependents(model, task);
   if (refs.length) return '请先调整以下任务对本项的前置引用：' + refs.map((r) => r.name).join('、');
   if (task.knowledge_key && knowledgeTasks(model, task.knowledge_key).direct.length === 1)
-    return '这是该知识最后一项直接考查任务。请先添加知识任务，或从知识详情核对整组移除的影响。';
+    return '这是该知识唯一的理解任务。请从知识详情核对一并移除的影响。';
   return '';
 }
 
@@ -155,7 +154,9 @@ export function withoutTask(model: Model, task: Task) {
   const issue = removalIssue(model, task);
   if (issue) throw Error(issue);
   return commandModel({
+    intents: model.intents,
     knowledge: model.knowledge,
+    retired_requirements: model.retired_requirements,
     tasks: model.tasks.filter((t) => t.key !== task.key),
   });
 }
@@ -171,7 +172,9 @@ export function withoutKnowledge(model: Model, key: string) {
   if (refs.length)
     throw Error('请先调整以下任务的关联知识或前置任务：' + refs.map((t) => t.name).join('、'));
   return commandModel({
+    intents: model.intents,
     knowledge: model.knowledge.filter((k) => k.key !== key),
+    retired_requirements: model.retired_requirements,
     tasks: remaining,
   });
 }
@@ -214,10 +217,19 @@ export function approvalGaps(content: BankContent): string[] {
     const missing = [];
     if (!unit.prompt.trim()) missing.push('设问');
     if (imageStatus(content, unit.key) !== 'text') missing.push('必要配图');
-    if (!unit.answer?.trim()) missing.push('参考答案');
+    if (!unit.responses?.length) missing.push('作答项');
+    if (unit.responses?.some((r) => ['blank', 'free'].includes(r.kind)) && !unit.answer?.trim())
+      missing.push('参考答案');
+    if (
+      unit.responses?.some(
+        (r) =>
+          ['single', 'multiple', 'boolean'].includes(r.kind) &&
+          unit.answer_key?.[r.key] === undefined,
+      )
+    )
+      missing.push('正确答案');
     if (!unit.answer_basis?.trim()) missing.push('判定依据');
-    if (!content.solutions?.some((s) => !s.unit_keys?.length || s.unit_keys.includes(unit.key)))
-      missing.push('参考解法');
+    if (!unit.solutions?.length) missing.push('参考解法');
     if (missing.length) gaps.push(`第 ${i + 1} 问缺少${missing.join('、')}`);
   }
   return gaps;

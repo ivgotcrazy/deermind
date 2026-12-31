@@ -32,13 +32,7 @@ defineEmits<{
   ask: [method: string];
   review: [path: BookTypes['ActivityView'][]];
 }>();
-const model = computed(() => {
-  const { teaching, entries } = props.book.extraction;
-  const entry = entries.find((entry) => sameVersion(entry.task_ref, props.task.task_ref));
-  if (!teaching || Array.isArray(teaching) || !entry) return undefined;
-  const key = entry.task_key || props.book.model_keys?.[entry.task_ref.object_id];
-  return teaching.tasks.find((task) => task.key === key);
-});
+const model = computed(() => props.book.extraction.tasks[props.task.task_ref.object_id]);
 const evaluatesTask = computed(() => props.task.assessment_basis === 'task_requirements');
 const knowledge = computed(() =>
   [...props.task.knowledge, ...(props.task.related_knowledge ?? [])].map((ref, index) => {
@@ -56,17 +50,6 @@ const knowledge = computed(() =>
     };
   }),
 );
-const answerNote = computed(() => {
-  const task = model.value;
-  const output = task?.expected_output?.trim();
-  if (!task || !output) return '';
-  const defined = [
-    task.description,
-    task.completion_conditions,
-    ...(task.requirements || []).map((r) => r.text),
-  ];
-  return defined.some((text) => text?.includes(output)) ? '' : output;
-});
 const showMethods = computed(() => !evaluatesTask.value && props.task.method_refs.length > 0);
 const understandingRows = computed(() => {
   const u = props.task.assessment_requirements?.understanding;
@@ -91,9 +74,7 @@ const method = computed(
     props.task.method_refs.find((r) => r.object_id === methodId.value) ?? props.task.method_refs[0],
 );
 const definition = computed(() =>
-  method.value?.version === 1
-    ? model.value?.methods?.find((m) => m.key === props.book.model_keys?.[method.value!.object_id])
-    : undefined,
+  method.value?.version === 1 ? model.value?.methods[method.value.object_id] : undefined,
 );
 const dependencies = computed(() =>
   props.task.prerequisites
@@ -166,17 +147,12 @@ const modes = {
       </p>
       <small v-if="dependencies.length">前置任务可按需要复习，你可以直接学习本任务。</small>
     </template>
-    <section v-if="evaluatesTask && (model?.requirements?.length || model?.completion_conditions)">
-      <h4>完成要求</h4>
-      <ul v-if="model.requirements?.length" class="completion-list" aria-label="完成要求">
-        <li v-for="r in model.requirements" :key="r.id">{{ r.text }}</li>
+    <section v-if="model?.capability_requirements.length">
+      <h4>能力要求</h4>
+      <ul class="completion-list" aria-label="能力要求">
+        <li v-for="r in model.capability_requirements" :key="r.id">{{ r.text }}</li>
       </ul>
-      <p v-else>{{ model.completion_conditions }}</p>
     </section>
-    <p v-if="answerNote"><strong>作答提示</strong> {{ answerNote }}</p>
-    <p v-if="!evaluatesTask && model?.completion_conditions">
-      <strong>必备要求</strong> {{ model.completion_conditions }}
-    </p>
     <section v-if="showMethods || dependencies.length">
       <h4 v-if="showMethods">完成方法</h4>
       <div v-if="showMethods && task.method_refs.length > 1" class="method-picks">
@@ -282,8 +258,7 @@ const modes = {
               v-if="outcome?.evidence_refs.length"
               :space="space"
               :session="session"
-              :refs="outcome.evidence_refs"
-              :aspect="a.aspect_ref.aspect_code"
+              :decision="outcome"
               @review="$emit('review', $event)"
             />
           </li>

@@ -1,13 +1,15 @@
 # M1 工程设计
 
-> **版本** v0.129<br>
-> **状态** 第一单元合稿已评审，供题和判读抽样待评审。正式草稿与学生端尚未贯通。<br>
+> **版本** v0.144<br>
+> **状态** 题型工程交接完成。错题本第 412 版已部署，阶段 5 已按调整后的范围完成工程验证，待用户评审。分项结果见[实施记录](implementation/Mistake_Notebook_Implementation.md#notebook-live)。<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-20<br>
-> **修订说明**：按架构、模块、底座、实施、规范和工具重组导航，保留操作与事件索引。<br>
+> **更新日期** 2026-12-30<br>
+> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
 
 从[系统总体设计](System_Design.md)了解两端、业务模块与共用底座怎样协作。从[实施与交付计划 §1.13](Delivery_Plan.md#m1-roadmap)查本轮进度、验证证据和下一项验收。业务规则见[产品设计](../design/README.md)。
+
+**当前独立专项**　[两端 UI 工程设计与实施规划](implementation/UI_Interaction_Implementation.md) v0.5 已记录阶段 6 通过，阶段 7 实施中，补齐[写入恢复](implementation/UI_Interaction_Implementation.md#recovery)和[跨批交接](implementation/UI_Interaction_Implementation.md#handoff)。按[设计定稿](../validation/ui-review/Stage5_Joint_Review.md#freeze)查交付边界，按[实施批次](implementation/UI_Interaction_Implementation.md#batches)查顺序，按[验收条件](implementation/UI_Interaction_Implementation.md#acceptance)查发布和回退。
 
 ## 1. 文档分工
 
@@ -15,10 +17,14 @@
 
 | 要解决的问题 | 维护位置 |
 | --- | --- |
+| 怎样确认四个专项全部完成 | [八阶段与专项签收](Delivery_Plan.md#m1-closeout)列交付条件，[联合交接](implementation/Joint_Implementation_Design.md#104-专项交接与结项)列失败处置，[验证计划](../validation/Validation_Plan.md#joint-evidence)列留证方式 |
+| 怎样从教材生成可核对的模型草稿 | [提炼实施设计](implementation/Domain_Model_Extraction_Implementation.md)落实[裁决分工](../design/model/Domain_Model_Extraction.md#q6)，覆盖正式执行、人工复验、检索与 Lab 回放 |
 | 教材怎样变成可发布的课程，学生作答怎样进入评价 | [联合实施设计](implementation/Joint_Implementation_Design.md)维护跨模块依赖、发布事务和联合验收。第 9 节将业务阶段对应到工程批次 |
+| 题型怎样贯通建题、供题、判题及错题本 | [题型专项工程设计](implementation/Question_Types_Implementation.md)记录题卡、供选与提交合同。按[九项评审用例](implementation/Question_Types_Implementation.md#review-cases)核对[联合实测](implementation/Question_Types_Implementation.md#question-types-live)，通过后交接[错题本第 0 阶段](../design/interaction/Mistake_Notebook.md#stage-0) |
+| 错题怎样入本、重做和影响选题 | [错题本工程设计](implementation/Mistake_Notebook_Implementation.md)说明题库与个人来源的边界、[题库重建](implementation/Mistake_Notebook_Implementation.md#rebuild)、[六阶段交付与 42 项场景验收](implementation/Mistake_Notebook_Implementation.md#plan)。学生端以[原型 v0.2](../design/visual-sample/mistake-notebook-v0.2/index.html)为准，执行进度见[交付计划](Delivery_Plan.md#mistake-notebook-plan) |
 | 学生怎样开始、继续学习，怎样作答、检测和恢复 | [学生交互实施](implementation/student_interaction/Student_Interaction_Implementation.md)维护流程和验收。配套分册分别列出[接口与消息](implementation/student_interaction/Student_Interaction_Contracts.md)、[数据与数据库](implementation/student_interaction/Student_Interaction_Data.md)、[AI 执行与 Prompt](implementation/student_interaction/Student_Interaction_AI.md)的拟议变更 |
 | 哪些规则改变了工程要求 | 从[领域模型提炼](../design/model/Domain_Model_Extraction.md#engineering)、[基准题](../design/items/Independent_Anchor_Items.md)、[交互活动](../design/interaction/Interaction_Activities.md)和[检索场景](../design/Retrieval_Scenarios.md)查业务依据。[设计基线审查](../validation/Design_Baseline_Review.md)列出与现有实现的差异 |
-| 怎样复查模型输入、原始响应和判断结果 | [Prompt Lab](tools/Prompt_Lab.md)记录离线实验、回放设计及验证范围。[工具说明](../../../../src/m1/quality/prompt_lab/README.md)维护命令用法。正式教学独立运行 |
+| 怎样复查模型输入、原始响应和判断结果 | [Prompt Lab](tools/Prompt_Lab.md#lab-batches)按五批交付正式快照、共享裁决、局部执行、诊断工作台与图文全流程。[工具说明](../../../../src/m1/quality/prompt_lab/README.md)维护命令用法。正式教学独立运行 |
 
 ### 架构、模块与共用底座
 
@@ -100,7 +106,7 @@ E01—E07 继续表达已确认的实现顺序，见[原决定](../../DECISIONS.
 
 ## 5. M1 Operation总目录
 
-本节及 §6–7 供定位前批工程机制。提纲和逐项判断是原有流程。本轮按[提炼工程大纲](../design/model/Domain_Model_Extraction.md#engineering)核实正式接入范围。
+本节及 §6–7 供定位前批工程机制。提纲和逐项判断是原有流程。本轮按[提炼实施设计](implementation/Domain_Model_Extraction_Implementation.md)核实正式接入范围。
 
 **Operation封装一项AI业务能力。** 它由所属业务模块或Space组织上下文、模型与工具调用、业务步骤及结果校验。普通查询、保存、活动控制和确定性计算通过API或消息处理，不因多步骤、异步执行或使用Temporal而成为Operation。
 
@@ -377,3 +383,18 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.127 | 2026-12-20 | 登记 Prompt 设计、编写与验证规范 v0.3 评审稿。 |
 | v0.128 | 2026-12-20 | 区分本轮联合设计、原工程分册与已验证路径，补充三项公共底座的分工入口。 |
 | v0.129 | 2026-12-20 | 按架构、模块、底座、实施、规范和工具重组导航，保留操作与事件索引。 |
+| v0.130 | 2026-12-20 | 增加阶段二提炼实施分册与验收入口。 |
+| v0.131 | 2026-12-22 | 增加四专项工程验收和 Prompt Lab 五批交付入口。 |
+| v0.132 | 2026-12-22 | 同步阶段二正式开发状态及验证入口。 |
+| v0.133 | 2026-12-26 | 增加题型专项工程设计、验证和错题本交接入口。 |
+| v0.134 | 2026-12-26 | 更新题型工程设计与评审验收入口。 |
+| v0.135 | 2026-12-26 | 更新题型联合验收和错题本交接入口。 |
+| v0.136 | 2026-12-26 | 增加错题本工程设计与验收入口，区分原型通过、工程待评审和题型待签收。 |
+| v0.137 | 2026-12-26 | 更新错题本修订稿状态和 42 项场景验收入口。 |
+| v0.138 | 2026-12-26 | 错题本工程设计与实施规划获批。登记题型验收交接与测试环境逐题确认授权。 |
+| v0.139 | 2026-12-27 | 更新题库切换、正式检测收录和读图验证记录。实拍样本待验。 |
+| v0.140 | 2026-12-27 | 登记错题本上传、讲练、选题及三屏联合验收，实拍待验。 |
+| v0.141 | 2026-12-27 | 记录错题本阶段 5 两张生成图的真实链路验收及实拍测试边界。 |
+| v0.142 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
+| v0.143 | 2026-12-30 | 更新两端 UI 工程评审入口，增加恢复与批次交接定位。 |
+| v0.144 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |

@@ -1,6 +1,8 @@
 """学生空间的活动控制、活动目录和正式聊天查询。"""
 
-from typing import Annotated
+from collections.abc import AsyncIterator
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
@@ -18,11 +20,15 @@ from deermind.spaces.interaction.public import (
     ActivitySearchPage,
     ActivityType,
     AnswerCommand,
+    AnswerImageService,
     AnswerReceipt,
     ConversationService,
     CurrentView,
+    DailyCommand,
+    DailyReceipt,
     DetectionRoundService,
     DirectoryView,
+    ImageStatus,
     LearningInputAcceptance,
     LearningInputCommand,
     MessagePage,
@@ -30,15 +36,49 @@ from deermind.spaces.interaction.public import (
     PrepareDetectionCommand,
     PresentationCommand,
     PresentationReceipt,
+    RecordFilter,
+    RecordStatus,
+    RegisterImage,
     RetryLearningWork,
     RunState,
     StopReply,
     StudentTurnService,
+    detection_headers,
 )
-from fastapi import APIRouter, Body, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from pydantic import AwareDatetime, ValidationError
 
-router = APIRouter(prefix="/api/m1/learning-spaces", tags=["interaction"])
+
+async def bind_page(request: Request) -> AsyncIterator[None]:
+    token = detection_headers.set(
+        (request.headers.get("X-Study-Page", ""), request.headers.get("X-Next-Study-Page", ""))
+    )
+    try:
+        yield
+    finally:
+        detection_headers.reset(token)
+
+
+router = APIRouter(
+    prefix="/api/m1/learning-spaces", tags=["interaction"], dependencies=[Depends(bind_page)]
+)
+
+
+@router.post(
+    "/{scope_id}/detection-page", responses=ERRORS, operation_id="interaction_rotate_detection_page"
+)
+async def rotate_page(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> int:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    service: ConversationService = request.app.state.conversation
+    return await service.rotate_page(account, scope_id)
+
+
 SCOPE = "learning_space"
 
 
@@ -75,6 +115,22 @@ async def query_conversation(
     )
 
 
+@router.post(
+    "/{scope_id}/daily-challenge", responses=ERRORS, operation_id="interaction_daily_challenge"
+)
+async def daily_challenge(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    body: DailyCommand,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> DailyReceipt:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    turns: StudentTurnService = request.app.state.student_turns
+    return await turns.daily_challenge(account, scope_id, body)
+
+
 @router.get(
     "/{scope_id}/activity-history",
     responses=ERRORS,
@@ -85,6 +141,12 @@ async def search_activity_history(
     response: Response,
     scope_id: UUID,
     activity_type: ActivityType | None = None,
+    keyword: Annotated[str, Query(max_length=100)] = "",
+    learning_only: bool = False,
+    continuable: bool = False,
+    day: date | None = None,
+    record_type: RecordFilter | None = None,
+    record_status: RecordStatus | None = None,
     state: RunState | None = None,
     since: AwareDatetime | None = None,
     cursor: Cursor = None,
@@ -95,7 +157,19 @@ async def search_activity_history(
     account = await reader(request, response, expected)
     service: ConversationService = request.app.state.conversation
     return await service.search_history(
-        account, scope_id, activity_type, state, since, cursor, limit
+        account,
+        scope_id,
+        activity_type,
+        state,
+        since,
+        cursor,
+        limit,
+        keyword.strip(),
+        learning_only,
+        continuable,
+        day,
+        record_type,
+        record_status,
     )
 
 
@@ -236,6 +310,82 @@ def connect_realtime(hub: Realtime, turns: StudentTurnService) -> None:
     hub.commands["learning.input"] = receive
 
 
+@router.post(
+    "/{scope_id}/answer-images",
+    response_model=ImageStatus,
+    responses=ERRORS,
+    operation_id="interaction_register_image",
+)
+async def register_image(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    body: RegisterImage,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> ImageStatus:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    images: AnswerImageService = request.app.state.answer_images
+    await images.expire()
+    return await images.register(account, scope_id, body)
+
+
+@router.put(
+    "/{scope_id}/answer-images/{image_id}",
+    response_model=ImageStatus,
+    responses=ERRORS,
+    operation_id="interaction_upload_image",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in ("image/png", "image/jpeg")
+            },
+        }
+    },
+)
+async def upload_image(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    image_id: UUID,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> ImageStatus:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    images: AnswerImageService = request.app.state.answer_images
+    return await images.upload(
+        account, scope_id, image_id, request.headers.get("content-type", ""), request.stream()
+    )
+
+
+@router.get(
+    "/{scope_id}/answer-images/{image_id}",
+    response_model=ImageStatus,
+    responses={**ERRORS, 200: {"content": {media: {} for media in ("image/png", "image/jpeg")}}},
+    operation_id="interaction_read_image",
+)
+async def read_image(
+    request: Request,
+    response: Response,
+    scope_id: UUID,
+    image_id: UUID,
+    view: Literal["status", "content"] = "content",
+    expected: ExpectedSession = None,
+) -> ImageStatus | Response:
+    account = await reader(request, response, expected, None, writing=False, student_only=True)
+    images: AnswerImageService = request.app.state.answer_images
+    if view == "status":
+        return await images.status(account, scope_id, image_id)
+    media, body = await images.content(account, scope_id, image_id)
+    return Response(
+        body,
+        media_type=media,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 # 以空间和学生身份提交已选活动的作答。
 @router.post(
     "/{scope_id}/answers",
@@ -251,6 +401,7 @@ async def submit_answer(
     expected: ExpectedSession = None,
     csrf: CsrfToken = None,
 ) -> AnswerReceipt:
+    """整题提交，按原题卡逐问、逐项校验。检测收据与异步判题结果分别返回。"""
     account = await reader(request, response, expected, csrf, writing=True, student_only=True)
     turns: StudentTurnService = request.app.state.student_turns
     return await turns.submit_answer(account, scope_id, body)

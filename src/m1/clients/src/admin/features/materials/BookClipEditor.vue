@@ -12,7 +12,6 @@ const props = defineProps<{
   edition: Edition;
   session: BookSession;
   pages: string[];
-  adjust?: boolean;
   reference?: PageClip;
 }>();
 const clip = defineModel<PageClip>();
@@ -29,8 +28,8 @@ const handles = {
   w: '左边',
 } as const;
 type Mode = keyof typeof handles | 'move' | 'draw';
-const active = ref(!!props.adjust),
-  redraw = ref(false),
+const active = defineModel<boolean>('adjust', { default: false });
+const redraw = ref(false),
   page = ref(''),
   sheet = ref<HTMLDivElement>();
 const pointer = ref<{ id: number; mode: Mode; from: Point; box: Box }>();
@@ -292,8 +291,8 @@ function keyboard(e: KeyboardEvent) {
 .box .handle {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 18px;
-  height: 18px;
+  width: var(--admin-hit, 32px);
+  height: var(--admin-hit, 32px);
   background: transparent;
   border: 0;
   margin: 0;
@@ -313,11 +312,11 @@ function keyboard(e: KeyboardEvent) {
 }
 .handle[data-mode='n'],
 .handle[data-mode='s'] {
-  width: max(18px, calc(100% - 20px));
+  width: max(12px, calc(100% - var(--admin-hit, 32px)));
 }
 .handle[data-mode='e'],
 .handle[data-mode='w'] {
-  height: max(18px, calc(100% - 20px));
+  height: max(12px, calc(100% - var(--admin-hit, 32px)));
 }
 .handle:focus-visible {
   outline: 2px solid var(--el-color-primary);

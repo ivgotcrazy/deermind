@@ -1,6 +1,9 @@
 <script setup lang="ts">
-// 同一张独立题同时核对任务、学生实收内容与评分依据，自动意见保留原文。
+// 同一张基准题同时核对任务、学生实收内容与评分依据，自动意见保留原文。
 import { computed } from 'vue';
+import { ElButton, ElInput } from 'element-plus';
+import { classify, answerLabel } from '../../../shared/questionResponses';
+import DeliveredQuestion from '../../../shared/DeliveredQuestion.vue';
 import { CircleAlert, ClipboardCheck, BookOpen } from '@lucide/vue';
 import type { BookTypes } from '../../../shared/book/editions';
 import BankText from './BankText.vue';
@@ -8,9 +11,22 @@ import AdminDisclosure from '../../components/AdminDisclosure.vue';
 
 const props = defineProps<{
   row: BookTypes['Anchor'];
+  reference?: BookTypes['Card'] | null;
   requirements: { id: string; text: string }[];
   description: string;
 }>();
+const preview = computed(() => ({
+  question_type: classify(props.row.card?.parts ?? [])!,
+  stem: props.row.card?.stem ?? '',
+  pictures: [],
+  questions: (props.row.card?.parts ?? []).map((p, i) => ({
+    key: String(i + 1),
+    prompt: p.prompt,
+    responses: p.responses,
+    draw: p.draw ?? false,
+    pictures: [],
+  })),
+}));
 const names: Record<string, string> = {
   Q1: '答案与解法',
   Q2: '材料完整性',
@@ -19,7 +35,7 @@ const names: Record<string, string> = {
   Q5: '学段适宜性',
   Q6: '评分依据',
   B1: '考查目标',
-  B2: '完成要求覆盖',
+  B2: '能力要求覆盖',
   B3: '可能超出任务要求',
   B4: '是否提前提示',
   B5: '错误做法能否过关',
@@ -49,23 +65,41 @@ const issues = computed(() => {
     <section class="task">
       <h4><BookOpen :size="17" />考查目标</h4>
       <BankText :text="description" />
-      <h4>完成要求</h4>
+      <h4>能力要求</h4>
       <div v-for="(r, index) in requirements" :key="r.id" class="requirement">
         <span>{{ index + 1 }}</span><BankText :text="r.text" />
       </div>
+      <AdminDisclosure v-if="reference" title="对照独立题">
+        <BankText :text="reference.stem" />
+        <BankText v-for="(p, i) in reference.parts" :key="i" :text="p.prompt" />
+      </AdminDisclosure>
+      <AdminDisclosure v-if="row.initial" title="类型判断">
+        <BankText :text="row.initial.reason" />
+        <template v-if="row.counter"
+          ><b>反向复核</b><BankText :text="row.counter.reason"
+        /></template>
+      </AdminDisclosure>
+      <template v-if="row.audit?.change">
+        <h4>迁移对照</h4>
+        <b>题面原文</b><BankText :text="row.audit.change.quote" /> <b>对照方法</b
+        ><BankText :text="row.audit.change.test" /> <b>对照结果</b
+        ><BankText :text="row.audit.change.consequence" />
+      </template>
     </section>
     <section class="card">
       <h4>学生题面 · {{ row.card?.parts.length }} 问</h4>
-      <BankText v-if="row.card?.stem" :text="row.card.stem" />
-      <section v-for="(p, i) in row.card?.parts" :key="i" class="part">
-        <strong>第 {{ i + 1 }} 问</strong>
-        <BankText :text="p.prompt" />
-      </section>
+      <DeliveredQuestion :card="preview" :button="ElButton" :field="ElInput" preview />
       <h4>答案与评分</h4>
       <section v-for="(p, i) in row.card?.parts" :key="i" class="part">
         <div class="answer">
-          <b>第 {{ i + 1 }} 问 · 参考答案</b><BankText :text="p.answer" /> <b>评分依据</b
-          ><BankText :text="p.basis" />
+          <b>第 {{ i + 1 }} 问 · 参考答案</b
+          ><span
+            v-for="r in p.responses.filter((r) =>
+              ['single', 'multiple', 'boolean'].includes(r.kind),
+            )"
+            :key="r.key"
+            >{{ answerLabel(r, p.answer_key[r.key]) }}</span
+          ><BankText :text="p.answer" /> <b>评分依据</b><BankText :text="p.basis" />
         </div>
         <AdminDisclosure title="查看解法与独立试答">
           <b>参考解法</b><BankText :text="p.solution" /> <b>独立试答</b
@@ -208,10 +242,16 @@ b:not(:first-child) {
 }
 @media (max-width: 900px) {
   .review-layout {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     overflow: auto;
   }
+  .checks {
+    order: -1;
+  }
   .review-layout > section {
+    flex: none;
     overflow: visible;
   }
   .card {

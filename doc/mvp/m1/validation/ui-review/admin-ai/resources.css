@@ -1,0 +1,64 @@
+/* A74–A78 沿用公共表格、设置抽屉和翻页布局。 */
+.layout .resList{display:flex;flex-direction:column;min-height:0;max-height:100%}
+.resTools{display:flex;align-items:center;gap:12px;padding:var(--cell);flex:none}
+.resTools .tgQuery{flex:1 1 auto;max-width:440px}
+.resTools .primary{margin-left:auto}
+.resTools #resFilter{width:148px}
+.resList>.hintBox{margin:0 var(--cell) 12px}
+.resList .tgScroll{margin-inline:var(--cell)}
+.resList .tgScroll .resMerged{display:none}
+.resList th:nth-last-child(3){width:92px}
+.resList th:nth-last-child(2){width:88px}
+.resList th:last-child{width:180px}
+.resModels th:nth-child(2){width:116px}
+.resModels th:nth-child(3){width:102px}
+.resModels th:nth-child(4){width:110px}
+.resProviders th:nth-child(2){width:162px}
+.resProviders th:nth-child(3){width:106px}
+.resActions{display:flex;gap:10px;align-items:center}
+.layout button.resStop,.layout button.resStop:hover{color:#bd2c2c}
+.resList .tgScroll tbody tr:hover{background:#f8faff}
+.resList .tgScroll :is(th,td):last-child{position:sticky;right:0}
+.resList .tgScroll td:last-child{background:white}
+.resList .tgScroll tr:hover td:last-child{background:#f8faff}
+.resList .tgScroll th:last-child{z-index:2}
+.tablet .resModels th:nth-child(2){width:112px}
+.tablet .resModels th:nth-child(3){width:96px}
+.tablet .resModels th:nth-child(4){width:98px}
+.tablet .resList th:nth-last-child(3){width:80px}
+.tablet .resList th:nth-last-child(2){width:80px}
+.tablet .resList th:last-child{width:158px}
+.tablet .resActions{gap:8px}
+.tablet .resActions button{justify-content:center}
+.tablet .resList button.link{min-height:40px;min-width:40px}
+.tall .resList :is(th,td):nth-child(2),.tall .resList :is(th,td):nth-child(3),.tall .resModels :is(th,td):nth-child(4){display:none}
+.tall .resList .tgScroll .resMerged{display:block}
+.tall .resTools #resFilter{width:124px}
+#layer.resource .modalBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#layer.resource .modalTitle h2{margin:0}
+.resource .modalBody p{margin:6px 0}
+.resource .modalBody h3{margin:0;font-size:16px}
+.resUse{display:flex;gap:14px;align-items:center;justify-content:space-between;padding-block:10px;border-bottom:1px solid var(--rule)}
+.resUse :is(small,.aiBadge){flex:none}
+.layout button.resJump{white-space:normal;text-align:left;overflow-wrap:anywhere;line-height:22px}
+.layout button.resJump svg{flex:none}
+.resource .modalBody .resGroup{display:grid;gap:12px}
+.resource .modalBody :is(.resGroup,.hintBox):not(:first-child){margin-top:16px}
+.resource .modalBody .resGroup+.resGroup{border-top:1px solid var(--rule);padding-top:16px}
+.resource .modalBody .resGroup h2{margin:0}
+.resource :is(.resMeta,small){line-height:20px;color:var(--sub)}
+.resParam{display:grid;gap:5px;min-width:0}
+.resParam label{font-weight:500}
+.resParam .field{width:100%;min-width:0}
+.resParam .field:is([readonly],:disabled){background:#f5f7fb;color:#46546b;opacity:1}
+.resPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.resError{color:#b42318;font-size:13px;line-height:20px}
+.resError:empty,#resResult:empty{display:none}
+.resParam .field[aria-invalid=true]{border-color:#b42318}
+.resource .modalBody .resGroup .hintBox{margin:0}
+.tablet #layer.resource .modalFoot button,.tablet #layer.resource .modalTitle button{min-height:40px;min-width:40px}
+.tablet:not(.tall) .resource .modalBody .resGroup{gap:8px}
+.tablet:not(.tall) .resource .modalBody .resGroup+.resGroup{margin-top:12px;padding-top:12px}
+.tablet:not(.tall) .resource .resParam{gap:4px}
+.tablet:not(.tall) .resource .resPair{row-gap:8px}
+

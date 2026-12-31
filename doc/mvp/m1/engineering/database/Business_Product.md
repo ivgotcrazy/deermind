@@ -1,12 +1,12 @@
 # deermind 数据库：产品业务数据字典
 
-> **版本**：v0.19<br>
+> **版本**：v0.20<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：同步 M1 目录调整后的文档引用。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：增加错题识别暂存、确认回执和课程归属审核。<br>
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **34 张表、307 个列定义**。处理流程、接口和业务载荷由[Product_Application_Design.md](../modules/Product_Application_Design.md) §2.5、§3.7、§5.3维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **40 张表、357 个列定义**。业务流程及载荷见[产品应用设计](../modules/Product_Application_Design.md)和[错题本工程设计](../implementation/Mistake_Notebook_Implementation.md#intake)。本册集中维护物理表、字段、约束和索引。
 
 ## 表目录与关系
 
@@ -46,6 +46,12 @@
 | [course](#32-productcourse) | 课程和领域归属 |
 | [activity_guide](#33-productactivity_guide) | 活动指引版本 |
 | [item_match_job](#34-productitem_match_job) | 历史配题工作状态 |
+| [mistake_receipts](#35-productmistake_receipts) | 上传确认防重及结果重放 |
+| [mistake_reviews](#36-productmistake_reviews) | 确认后的课程归属审核 |
+| [recognition_batches](#37-productrecognition_batches) | 识别批次与有效期 |
+| [recognition_images](#38-productrecognition_images) | 原图登记与暂存引用 |
+| [recognition_jobs](#39-productrecognition_jobs) | 单图识别请求与进度 |
+| [recognition_candidates](#40-productrecognition_candidates) | 候选当前位置与修订 |
 
 login_attempts按账号标识和来源摘要计数，须覆盖未知账号，故不关联accounts外键。
 
@@ -996,6 +1002,98 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 
 同一 `(model_id,item_id,item_version,task_digest)` 唯一。索引 `match_job_by_model` 使用 model_id、state。
 
+## 35. `product.mistake_receipts`
+
+同空间按请求号防重。整批请求和按候选修订生成的逐题请求均使用此表。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `scope_id` | uuid | 否 | 与请求号组成主键 |
+| `request_id` | uuid | 否 | 批量或逐题请求号 |
+| `digest` | text | 否 | 用于拒绝同号不同正文 |
+| `response` | jsonb | 是 | 最终回执，未完成时为空 |
+
+## 36. `product.mistake_reviews`
+
+[迁移 0070](../../../../../src/m1/server/migrations/versions/0070_uploads.py) 创建这两张表。仅待审时有净题且无决定请求号。按课程或空间分别建立 `created_at DESC, review_id` 索引。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `review_id` | uuid | 否 | 主键，取逐题确认号 |
+| `course_id` | uuid | 否 | 审核课程 |
+| `scope_id` | uuid | 否 | 确认所属学习空间 |
+| `adoption_id` | uuid | 否 | 确认时采用版本 |
+| `origin_seq` | bigint | 否 | 原确认的空间序号，须大于 0 |
+| `created_at` | timestamptz | 否 | 默认 clock_timestamp() |
+| `status` | text | 否 | 默认 pending，终态为 approved、rejected、withdrawn 或 expired |
+| `title` | text | 否 | 净题标题 |
+| `question` | jsonb | 是 | 待审的净题面与必要配图，终态清空 |
+| `basis` | text | 否 | 课程归属待定依据 |
+| `reason` | text | 否 | 学生可读原因，默认空串 |
+| `request_id` | uuid | 是 | 决定或撤回请求号 |
+| `decision_digest` | text | 是 | 处理人和决定正文摘要 |
+| `item_id` | uuid | 是 | 批准收录的课程题号 |
+| `entry_id` | uuid | 是 | 批准收录的个人入口号 |
+| `display_changed` | boolean | 否 | 是否切换停用的原展示版，默认 false |
+
+## 37. `product.recognition_batches`
+
+[迁移 0071](../../../../../src/m1/server/migrations/versions/0071_recognition.py) 创建以下四张暂存表。`(scope_id, request_id)` 唯一。按未关闭批次的 `expires_at` 建索引。关闭保留批次回执，释放候选、工作和图片。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `batch_id` | uuid | 否 | 主键 |
+| `scope_id` | uuid | 否 | 本人空间 |
+| `account_id` | uuid | 否 | 学生账号 |
+| `course_id` | uuid | 否 | 当前课程 |
+| `adoption_id` | uuid | 否 | 当前采用版本 |
+| `request_id` | uuid | 否 | 创建批次的请求号 |
+| `expires_at` | timestamptz | 否 | 默认创建时刻加 24 小时 |
+| `close_request` | uuid | 是 | 关闭请求号，开放时为空 |
+
+## 38. `product.recognition_images`
+
+`(batch_id, request_id)` 唯一。上传时校验登记的长度、类型、摘要与实际内容。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `batch_id` | uuid | 否 | 引用 recognition_batches |
+| `image_id` | uuid | 否 | 主键 |
+| `request_id` | uuid | 否 | 登记请求号 |
+| `media` | text | 否 | image/jpeg 或 image/png |
+| `size` | integer | 否 | 原始字节数，1–8388608 |
+| `digest` | text | 否 | 小写 SHA-256 十六进制串 |
+| `staged_key` | uuid | 是 | 完成上传后的暂存文件号 |
+| `created_at` | timestamptz | 否 | 默认 clock_timestamp() |
+
+## 39. `product.recognition_jobs`
+
+`(batch_id, request_id)` 唯一。一次工作只处理一张原图或一个区域，按工作号关联执行记录。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `work_id` | uuid | 否 | 主键，取本次工作执行号 |
+| `batch_id` | uuid | 否 | 引用 recognition_batches |
+| `request_id` | uuid | 否 | 识别请求号 |
+| `image_id` | uuid | 否 | 引用 recognition_images |
+| `command` | jsonb | 否 | 含图片号、可选区域、原候选引用和局部更正的请求 |
+| `state` | text | 否 | 默认 running，终态为 completed 或 failed |
+| `issues` | jsonb | 否 | 本次识别的问题，默认空数组 |
+| `created_at` | timestamptz | 否 | 默认 clock_timestamp() |
+
+## 40. `product.recognition_candidates`
+
+按 `(batch_id, created_at, candidate_id)` 建索引。原位置修订时更换工作号、递增修订，已确认的题不可再改。
+
+| 字段 | PostgreSQL 类型 | 可空 | 约束与用途 |
+| --- | --- | --- | --- |
+| `candidate_id` | uuid | 否 | 主键，标识候选位置 |
+| `batch_id` | uuid | 否 | 引用 recognition_batches |
+| `work_id` | uuid | 否 | 引用当前 recognition_jobs |
+| `content` | jsonb | 否 | 学生可读的识别结果，含修订号、状态、区域、题面、缺口和归属 |
+| `draft` | jsonb | 否 | 原始结构与已锁定的更正，不提供给审核端 |
+| `created_at` | timestamptz | 否 | 默认 clock_timestamp() |
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -1019,3 +1117,4 @@ E01-10迁移0006_account_usage实现以下四表。应用角色仅可读/插入�
 | v0.17 | 2026-11-29 | 空间首次创建时固定是否启用活动 Prompt |
 | v0.18 | 2026-12-11 | 对齐版本生成状态、任务与目标快照，登记历史配题工作表。 |
 | v0.19 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
+| v0.20 | 2026-12-27 | 登记迁移 0070、0071 新增的六张上传与审核业务表。 |

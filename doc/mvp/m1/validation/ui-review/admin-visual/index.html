@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>DeerMind · 管理端基础视觉评审</title>
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="sample.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="identity"><i data-icon="panels-top-left"></i>基础视觉评审 <small>v0.1</small></div>
+    <nav id="pages" aria-label="选择实际页面">
+      <button data-page="bank">课程题库</button>
+      <button data-page="target">学习目标</button>
+      <button data-page="knowledge">知识与任务</button>
+    </nav>
+    <button id="open" aria-haspopup="dialog"><i data-icon="sliders-horizontal"></i>设计说明</button>
+  </header>
+  <div class="tools">
+    <div class="switch" id="modes" role="group" aria-label="对照方式">
+      <button data-mode="before">调整前</button><button data-mode="after">调整后</button>
+      <button data-mode="compare"><i data-icon="columns-2"></i>并排对照</button>
+    </div>
+    <div class="display">
+      <label><i data-icon="monitor" id="deviceIcon"></i>
+        <select id="device" aria-label="画面尺寸">
+          <option value="desk">电脑 · 1366 × 768</option>
+          <option value="wide">平板横屏 · 1024 × 768</option>
+          <option value="tall">平板竖屏 · 768 × 1024</option>
+        </select>
+      </label>
+      <button id="zoom" aria-pressed="false">原尺寸</button>
+    </div>
+  </div>
+  <main>
+    <div class="caption">
+      <span id="message" aria-live="polite"></span>
+      <span id="scale"></span>
+    </div>
+    <div id="stage"></div>
+    <div class="hint"><i data-icon="lightbulb"></i><span id="takeaway"></span></div>
+  </main>
+  <dialog id="note" aria-labelledby="noteTitle">
+    <div class="noteTitle"><h2 id="noteTitle">基础视觉规范</h2><button id="close" aria-label="关闭设计说明"><i data-icon="x"></i></button></div>
+    <div class="noteBody">
+      <h3 id="exampleTitle"></h3><p id="detail"></p>
+      <h3>颜色与文字</h3>
+      <div class="swatches"></div>
+      <div class="types">
+        <strong>知识点标题</strong><b>知识含义</b><span>正文、筛选和操作</span><small>来源与补充说明</small>
+      </div>
+      <h3>状态标签</h3>
+      <div id="statusExample"></div>
+      <p>保持浅底，文字加深。待核验表示仍需查看，待完善表示已有缺项，停用保持中性。</p>
+      <h3>间距与轮廓</h3>
+      <div id="rhythm"></div>
+      <p>输入框与按钮圆角 6 px，工作区圆角 8 px。普通内容靠留白和细线分隔，浮层才使用投影。</p>
+      <h3>对照范围</h3>
+      <p>调整前使用阶段 1 的原始截图。调整后按图中可见内容重排，保留原统计数。所有业务控件均为静态示意，不连接服务。平板示例收起了侧栏。缺少同尺寸原图时仅展示建议稿。</p>
+    </div>
+  </dialog>
+  <script src="icons.js"></script>
+  <script src="sample.js"></script>
+  <script src="review.js"></script>
+</body>
+</html>

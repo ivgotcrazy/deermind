@@ -155,7 +155,7 @@ def finalize(
             if task is None:
                 continue  # 配对知识已在知识入选阶段被排除。
             first, review = [
-                answers(r, task.key, task.task_type == "knowledge", sources)
+                answers(r, task.key, task.task_type == "knowledge_understanding", sources)
                 for r in rounds[2 * i : 2 * i + 2]
             ]
             disputed = [

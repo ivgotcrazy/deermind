@@ -1,0 +1,56 @@
+/* A13 原件排序以连续列表呈现，首尾移动受文件顺序限制。 */
+#importLayer:empty{display:none}
+#importLayer{
+ position:absolute;inset:0;z-index:100;display:grid;place-items:center;grid-template-rows:minmax(0,1fr);
+ padding:24px;background:rgb(23 36 59 / 38%);color:#344663;font:inherit;--hit:36px;--inset:24px
+}
+#importLayer .in-panel{
+ display:flex;flex-direction:column;width:min(680px,100%);max-height:100%;overflow:hidden;
+ border-radius:8px;background:white;box-shadow:0 14px 36px rgb(23 36 59 / 18%);outline:none
+}
+#importLayer .in-small{width:min(440px,100%)}
+#importLayer :is(header,footer){display:flex;align-items:center;gap:12px;min-height:64px;padding:12px var(--inset);flex:none}
+#importLayer header{justify-content:space-between;border-bottom:1px solid var(--edge)}
+#importLayer footer{justify-content:flex-end;border-top:1px solid var(--edge);padding-block:16px}
+#importLayer h2{font-size:18px;font-weight:600;line-height:26px;color:var(--ink);margin:0}
+#importLayer button{
+ font:inherit;white-space:nowrap;height:var(--hit);border:1px solid #8492a9;
+ padding:0 12px;cursor:pointer;background:white;border-radius:6px
+}
+#importLayer .in-primary{background:var(--blue);border-color:var(--blue);color:white;font-weight:600}
+#importLayer .in-close{border:none;padding:0;color:var(--sub);width:var(--hit);margin-right:-8px}
+#importLayer .in-link,#importLayer .in-sort button{border:0;color:var(--blue);padding:0 8px;background:transparent}
+#importLayer button:enabled:hover{border-color:var(--blue);color:var(--blue);background:var(--tint)}
+#importLayer .in-primary:enabled:hover{color:white;background:#2044b6}
+#importLayer button:disabled{opacity:.56;cursor:not-allowed}
+#importLayer .in-sort button:disabled{color:#657793}
+#importLayer button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#importLayer .in-body,#intakeReason{margin:0;overflow:auto;overscroll-behavior:contain;min-height:0;overflow-wrap:anywhere;padding:20px var(--inset)}
+#importLayer strong{color:var(--ink)}
+#importLayer .in-meta,#importLayer .in-index{color:var(--sub);font-size:13px;line-height:20px}
+#intakeBook{display:flex;gap:12px;align-items:baseline;margin-bottom:6px}
+#intakeBook span{flex:none}
+#importLayer :is(.in-fail,.in-status){margin-top:12px;padding:10px 12px;border-radius:6px}
+#importLayer .in-fail{background:#fff0ee;color:#a12c27}
+#importLayer .in-status{background:#fdf6ec;color:#854d0e;margin-bottom:8px}
+#importLayer .in-error{color:#a12c27}
+#importLayer .in-empty{margin-top:16px;padding:24px;display:flex;flex-direction:column;align-items:center;gap:8px;border-radius:6px;background:#f6f8fc}
+#importLayer .in-empty>svg{color:var(--sub)}
+#importLayer .in-empty>div{display:flex;gap:12px;margin-top:8px}
+#importLayer .in-tools{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 12px}
+#importLayer .in-tools .in-meta{margin-top:2px}
+#importLayer ol{padding:0;margin:0;list-style:none;border-top:1px solid var(--edge)}
+#importLayer li{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:68px;border-bottom:1px solid var(--rule)}
+#importLayer li:hover{background:#f6f8fc}
+#importLayer .in-index{width:28px;text-align:center}
+#importLayer .in-img{width:36px;min-height:48px;border:1px solid var(--edge);border-radius:3px;display:grid;place-items:center;color:var(--sub);overflow:hidden}
+#importLayer img{object-fit:contain;display:block}
+#importLayer .in-file{flex:1;min-width:0;overflow-wrap:anywhere}
+#importLayer .in-file strong{display:block;margin-bottom:2px}
+#importLayer .in-sort{display:flex;align-items:center;gap:8px;padding-right:4px}
+#importLayer .in-sort [data-import=remove]{color:#b5242a}
+#importLayer .in-sort [data-import=remove]:enabled:hover{background:#fff0ee}
+#importLayer .in-run:not(:empty){background:var(--tint);padding:10px var(--inset);color:var(--blue);font-weight:600}
+@container (width < 1200px){
+ #importLayer{--hit:40px;--inset:20px;padding:16px}
+}

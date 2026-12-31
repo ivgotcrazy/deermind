@@ -1,0 +1,148 @@
+/* 只覆盖第七批样板。颜色、字号、控件与间距沿用管理端基础样例。 */
+#layer{grid-template-rows:minmax(0,1fr)}
+#layer.wide section{width:min(628px,calc(100% - 48px))}
+#layer .mobileNav{position:relative}
+#layer.mobileNav .closeX{position:absolute;right:12px;top:9px;z-index:3}
+#review select{max-width:30vw}
+.layout .inbox b{font-size:12px;background:#fff5e9;color:#854d0e;padding:0 6px;border-radius:4px}
+.layout .tgArea{display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.tgArea .sheet{flex:0 1 auto;min-height:0}
+.tgArea .hintBox,.hintBox,.titleLine,.tgFilters,.tgQuery,.tgPager,.tgPager label,.taskBar,.taskTools,.batch,.taskRow,.checkBar,.summaryMeta,.bookLine{display:flex;align-items:center;gap:12px}
+.layout .hintBox{padding:10px 14px;background:#eef5ff;border-radius:6px;flex:none;justify-content:space-between;overflow-wrap:anywhere}
+.layout .hintBox.warn{color:#754507;background:#fff6e9}
+.layout .hintBox.good{color:#24593b;background:#f0f9eb}
+.tgArea>.hintBox{border:1px solid var(--edge)}
+.layout .hintBox>.link{min-height:24px}
+.layout button.nameLink, .layout .nameLink{white-space:normal;text-align:left;overflow-wrap:anywhere;padding-left:0;line-height:22px}
+.tablet button:is(.link,.danger,.closeX){min-height:40px;min-width:40px}
+.layout button.danger{justify-content:center}
+.tablet .path button,.tablet .inbox,.tablet .toggleNav{min-height:40px}
+.tablet .toggleNav{min-width:40px}
+.layout .tgEmpty{display:grid;gap:10px;text-align:center;justify-items:center;padding:40px var(--cell);color:var(--sub)}
+.tgEmpty p:empty{display:none}
+.goalList{display:flex;flex-direction:column;max-height:100%}
+.goalList>.hintBox{margin:0 var(--cell) 14px}
+.tgFilters{padding:var(--cell);flex:none;display:grid;grid-template-columns:minmax(120px,1fr) minmax(196px,1.25fr) minmax(190px,1.6fr) auto auto}
+.tall .tgFilters{grid-template-columns:1fr 1.1fr auto auto}
+.tall .tgFilters .tgQuery{grid-column:1/-1;grid-row:1}
+.tgQuery{border:1px solid #8492a9;min-width:0;border-radius:6px;height:var(--control);color:var(--sub);gap:8px;padding-inline:11px;background:white}
+.tgQuery:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.tgQuery input{min-width:0;flex:1;border:0;outline:none;color:var(--ink);background:transparent;padding:0}
+.tgQuery input::placeholder,.layout input.field::placeholder{color:var(--sub)}
+#results,.checkScroll,.tgScroll{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#results{margin-inline:var(--cell)}
+.tgScroll table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+.tgScroll :is(th,td){padding:10px var(--table-edge);border-bottom:1px solid var(--rule);text-align:left;overflow-wrap:anywhere;height:60px}
+.tgScroll th{background:#f6f8fc;border-top:1px solid var(--rule);color:#40516a;height:44px;font-size:13px;white-space:nowrap;font-weight:600;position:sticky;z-index:1;top:0}
+.tgScroll td small{display:block;margin-top:2px}
+#goals td small.merged{display:none}
+#goals tr.marked td{background:#edf3ff}
+#goals tr:hover td{background:#f6f9ff}
+#goals th:nth-child(2){width:12%}
+#goals th:nth-child(3){width:22%}
+#goals th:nth-child(4){width:80px}
+#goals th:nth-child(5){width:98px}
+#goals th:nth-child(6){width:130px}
+#goals th:last-child{width:80px}
+.tall #goals :is(th,td):is(:nth-child(2),:nth-child(3)){display:none}
+.tall #goals td small.merged{display:block}
+.tgPager{gap:8px;min-height:68px;font-size:13px}
+.tgPager span{margin-right:auto}
+.tgPager button.aux,.tgPager .link,.tgPager .field{height:32px;min-width:32px;justify-content:center}
+.tgPager button.aux,.tgPager .link{padding:0}
+.tgPager button[aria-current=page]{background:var(--blue);color:white;font-weight:600}
+.tgPager label{gap:8px;margin-left:6px}
+.tgPager label input.field{width:50px;text-align:center;padding:0}
+.tablet .tgPager :is(button.aux,button.link,.field){height:40px;min-width:40px}
+.tgWizard .steps{display:grid;grid-template-columns:repeat(3,1fr)}
+.layout button.stepBtn{justify-content:center;border-radius:0;gap:10px;height:60px}
+.layout button.stepBtn:disabled{background:white;color:var(--sub)}
+button.stepBtn[aria-current]{box-shadow:inset 0 -3px var(--blue);color:var(--blue);font-weight:600}
+button.stepBtn[aria-current] span{color:white;background:var(--blue);border-color:var(--blue)}
+.tgWizard>.hintBox{margin:12px var(--cell) 0}
+.layout .stepActions{padding:14px var(--cell)}
+.stepActions #saveStatus{margin-left:auto}
+.tgWizard .courseStep{padding:24px var(--cell) 28px}
+.courseForm{width:min(600px,100%);margin-top:18px;display:grid;grid-template-columns:1fr;gap:7px}
+.courseForm>label{color:var(--ink);font-weight:600}
+.courseForm>label:not(:first-child){margin-top:12px}
+.courseForm .field{width:100%}
+.courseForm button.field{justify-content:space-between;padding-inline:11px}
+.inlineError{font-size:13px;color:#a12c27}
+.inlineError:empty{display:none}
+.nameField{position:relative}
+.nameField small{position:absolute;right:12px;top:50%;transform:translateY(-50%)}
+.nameField .field{padding-right:92px}
+.bookLine{color:var(--sub);margin:8px 0 2px}
+.bookLine b{color:var(--text)}
+.choices{display:grid;gap:4px;padding:14px 0}
+.layout .choices button.link{justify-content:space-between;padding:0 10px;min-height:44px}
+.layout .tgWizard.step2{flex:1}
+.taskBar{flex:none;padding:16px var(--cell);border-bottom:1px solid var(--rule)}
+.taskBar label{font-weight:600}
+.taskBar .field{min-width:190px}
+.count{margin-left:auto}
+.count b{color:var(--blue)}
+#taskArea{min-height:0;flex:1}
+.taskSplit{display:grid;grid-template-columns:minmax(0,46%) minmax(0,54%);height:100%;grid-template-rows:100%}
+.tall .taskSplit{grid-template-columns:50% 50%}
+.taskChoices{border-right:1px solid var(--rule);padding:16px var(--cell) 0;display:flex;flex-direction:column;min-height:0}
+.taskTools{display:grid;grid-template-columns:minmax(134px,.9fr) minmax(145px,1.3fr);gap:10px}
+.taskTools .field{padding-inline:8px}
+.batch{margin-block:8px;gap:6px;font-size:13px}
+.batch b{margin-right:auto;font-size:14px}
+#taskList,.taskDetails{overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+#taskList{border-top:1px solid var(--rule)}
+.taskRow{gap:0;border-bottom:1px solid var(--rule);padding:0 6px}
+.taskRow input{accent-color:var(--blue);width:17px;height:17px;cursor:pointer;margin:12px 9px 12px 6px;flex:none}
+.tablet .taskRow input{width:20px;height:20px}
+.taskRow:has(input:hover),.taskRow:hover{background:#f7f9fd}
+.taskRow.activeRow{background:var(--tint);box-shadow:inset 3px 0 var(--blue);color:var(--blue)}
+.layout button.taskName{display:grid;flex:1;text-align:left;gap:2px;white-space:normal;padding:10px 4px}
+.taskDetails{padding:20px var(--cell);overflow-wrap:anywhere}
+.titleLine{flex-wrap:wrap;gap:8px}
+.taskDetails .titleLine{margin-bottom:5px}
+.taskDetails h3{margin:20px 0 7px}
+.taskDetails ol{padding:0 0 0 20px;margin:0}
+.taskDetails ol li+li{margin-top:6px}
+.aspects{display:grid;grid-template-columns:42px minmax(0,1fr);margin:0;gap:8px}
+.aspects dt{color:var(--sub)}
+.aspects dd{margin:0}
+.taskHint{flex:none;padding:10px var(--cell);border-top:1px solid var(--rule)}
+.tgWizard.step2:not(:has(.taskSplit)){flex:0 1 auto}
+.studentExample h1{margin:6px 0 16px;overflow-wrap:anywhere}
+.studentExample article{padding:14px 16px;background:#f3f7ff;border-radius:8px;margin-bottom:12px}
+.studentExample article b{font-size:16px;color:var(--ink)}
+.studentExample article small{display:block}
+.goalSummary{padding:18px var(--cell) 0;overflow-wrap:anywhere;flex:none}
+.goalSummary h2{font-size:18px;line-height:26px}
+.goalSummary .summaryMeta{gap:0;flex-wrap:wrap;padding-top:10px;color:var(--sub)}
+.summaryMeta span+span{border-left:1px solid var(--edge);padding-left:14px;margin-left:14px}
+.goalSummary p{margin-top:6px}
+.goalSummary p strong{margin-right:12px}
+.tgWizard .checkBar{padding:8px var(--cell) 0;gap:18px;flex:none}
+.checkBar .tabBtn{height:48px;border-radius:0}
+.checkBar .tabBtn[aria-pressed=true]{color:var(--blue);box-shadow:inset 0 -3px var(--blue);font-weight:600}
+.checkBar .link:nth-last-of-type(2),.checkBar .tabBtn+.link,.checkBar .tag{margin-left:auto}
+.checkBar .tag+.link{margin-left:0}
+.checkScroll{margin-inline:var(--cell)}
+.checkScroll th:first-child{width:29%}
+#readiness th:nth-child(2){width:140px}
+#goalsUsed th:first-child{width:29%}
+#goalsUsed th:last-child{width:24%}
+.noticeTitle{font-size:16px;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+#layer .modalBody button.nameLink{display:flex;margin-bottom:6px}
+@media (max-height:610px){
+ .tgWizard button.stepBtn{height:44px}
+ .goalSummary{padding-top:10px}
+ .layout .stepActions{padding-block:8px}
+}
+
+
+.pickTask{display:grid;place-items:center;cursor:pointer;min-width:36px;height:44px}
+.tablet .pickTask{min-width:40px}
+.pickTask input{margin:0}
+.bind{display:grid;gap:12px;padding:var(--cell);justify-items:start}
+.tgScroll tbody tr{scroll-margin-block:50px 6px}
+#board .checkBar:has(.tabBtn+.tag) .link{margin-left:0}
+

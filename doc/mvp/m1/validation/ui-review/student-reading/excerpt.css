@@ -1,0 +1,41 @@
+.x-nav,.x-nav nav,.x-line{display:flex;align-items:center;gap:6px}
+.frame .x-nav{flex:none;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line);min-height:60px}
+.frame .x-nav button{font-size:16px;padding:0 12px;min-height:44px}
+.frame .x-nav button[aria-pressed=true]{background:var(--soft);color:var(--blue);font-weight:600}
+.frame .x-nav>b{font-size:18px;line-height:28px}
+.frame .x-lesson{padding-block:6px 18px}
+.frame .x-line{justify-content:space-between;min-height:44px}
+.frame .x-line h3{margin:0;font-size:18px;line-height:28px}
+.frame .x-line button{flex:none}
+.x-lesson .x-part{padding:10px 0 14px;scroll-margin-top:6px;font-size:18px;line-height:1.75;outline:0}
+.x-part+.x-part{border-top:1px solid var(--line)}
+.frame .x-part p{margin:4px 0 8px}
+.x-part .worked{margin:8px 0}
+.x-part .frac{margin-block:4px}
+.x-source,.x-note{font-size:15px;line-height:24px;color:var(--sub)}
+.x-source{margin-top:10px}
+.x-part .x-gap{padding:10px 14px;background:var(--amber,#fff7e9);border-radius:12px;color:var(--ochre)}
+.frame .x-part table{font-size:16px;line-height:26px;table-layout:fixed;margin:8px 0}
+.x-part th{background:var(--faint)}
+.x-chart{background:var(--faint);border-radius:14px;padding:12px 16px;display:grid;gap:8px;margin-top:14px}
+.x-chart>div{display:grid;grid-template-columns:5em 1fr 3em;align-items:center;gap:10px;font-size:16px;line-height:24px}
+.x-chart b{color:var(--ink);text-align:right}
+.x-track{height:16px;background:#dae5fa;border-radius:4px;overflow:hidden}
+.x-track i{display:block;height:100%;background:var(--blue)}
+.x-chart>div:last-child i{background:var(--teal)}
+.x-part.x-located{background:var(--faint);margin-inline:-10px;padding-inline:10px;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.x-nav.x-located{background:var(--faint);outline:none}
+.x-part,.x-empty,.x-nav nav{min-width:0}
+.frame .x-empty{text-align:center;color:var(--sub);font-size:16px;line-height:1.65;padding:32px 12px}
+.frame .x-empty h3{color:var(--ink)}
+.frame .x-empty p{margin:0}
+@container sample (960px <= width < 1150px){
+ .frame .x-nav{padding-inline:10px}
+ .frame .x-nav button{padding:0 7px}
+ .x-nav,.x-nav nav{gap:2px}
+}
+@container sample (width < 960px){
+ .frame .x-nav{padding-block:4px;min-height:52px}
+ .frame .x-part{padding-block:0 12px}
+ .frame .x-source{margin-bottom:4px}
+}

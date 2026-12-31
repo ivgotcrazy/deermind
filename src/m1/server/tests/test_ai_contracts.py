@@ -119,23 +119,27 @@ class AIContractTests(unittest.TestCase):
                 evaluation_config(1)[0],
             ):
                 assert config
-                for name, binding in config.purpose_bindings.items():
+                for binding in config.purpose_bindings.values():
                     profile = binding.profile
                     self.assertEqual(profile.connection_ref.id, "deepseek")
-                    if name.startswith(("book_unit_", "book_kc_")) or name in {
-                        "book_task_judge",
-                        "book_teaching",
-                    }:
-                        self.assertEqual(profile.model, "deepseek-v4-pro")
-                        self.assertEqual(profile.thinking, "high")
-                        self.assertIsNone(profile.temperature)
-                    else:
-                        self.assertEqual(profile.model, "deepseek-flash")
-                        self.assertEqual(profile.thinking, "disabled")
+                    self.assertEqual(profile.model, "deepseek-flash")
+                    self.assertEqual(profile.thinking, "disabled")
+                    self.assertEqual(profile.temperature, 0)
                     self.assertEqual(profile.adapter, "openai_chat")
                     self.assertEqual(profile.base_url, "https://api.deepseek.com")
                     self.assertEqual(model_credential(profile.credential_ref), "deepseek-test")
 
+    def test_deepseek_does_not_silently_accept_an_expensive_override(self) -> None:
+        with patch.dict(
+            "os.environ",
+            M1_MODEL_PROVIDER="deepseek",
+            M1_MATERIAL_MODEL_ENABLED="true",
+            M1_DEEPSEEK_MODEL="deepseek-v4-pro",
+        ):
+            with self.assertRaisesRegex(ValueError, "Flash"):
+                material_config()
+
+    @patch.dict("os.environ", M1_MODEL_PROVIDER="openai")
     def test_openai_material_page_counts_as_an_image(self) -> None:
         """带图片的学生材料须能进入预约，同时按图像尺寸估算。"""
         profile = evaluation_config(1)[0].purpose_bindings["interpret_submission"].profile

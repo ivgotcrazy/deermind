@@ -70,18 +70,27 @@ function compose() {
       page_ids: [...new Set(nodes.flatMap((n) => n.covered_page_ids))],
     },
     structured: false,
-    units: [{ key: 'whole', prompt: '', draw: false, answer_basis: null }],
+    units: [
+      {
+        key: 'whole',
+        prompt: '',
+        draw: false,
+        answer_basis: null,
+        responses: [{ key: 'r1', kind: 'free' }],
+        answer_key: {},
+        solutions: worked.value.map((n) => ({
+          origin: 'textbook',
+          content: nodeText(n),
+          source_node_id: n.node_id,
+          kc_refs: [],
+        })),
+      },
+    ],
     missing_materials: face.value.some((n) =>
       ['diagram', 'image', 'chart', 'table'].includes(n.node_kind),
     )
       ? ['请核对所选图表在学生题面中完整呈现。']
       : [],
-    solutions: worked.value.map((n) => ({
-      origin: 'textbook',
-      content: nodeText(n),
-      unit_keys: [],
-      kc_refs: [],
-    })),
   });
 }
 </script>

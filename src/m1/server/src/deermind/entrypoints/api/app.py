@@ -13,13 +13,16 @@ from deermind.bootstrap.assessment_models import AssessmentAuthoring
 from deermind.bootstrap.authentication import configure_authentication
 from deermind.bootstrap.courses import (
     STUDENT_VIEWS,
+    configure_answer_images,
     configure_conversation,
     configure_courses,
+    configure_intake,
+    configure_notebook,
     configure_rounds,
     configure_student_turns,
 )
 from deermind.bootstrap.database import database_lifespan
-from deermind.bootstrap.domain import configure_domain
+from deermind.bootstrap.domain import configure_domain, configure_notebook_proofs
 from deermind.bootstrap.evaluation import (
     configure_activity_configs,
     configure_claims,
@@ -39,6 +42,8 @@ from deermind.bootstrap.materials import (
     configure_material_intake,
     configure_materials,
 )
+from deermind.bootstrap.model_management import initialize_models
+from deermind.bootstrap.recognition import configure_recognition
 from deermind.bootstrap.settings import Settings
 from deermind.entrypoints.api.activity_configs import router as activity_router
 from deermind.entrypoints.api.auth import router
@@ -53,6 +58,13 @@ from deermind.entrypoints.api.errors import api_error
 from deermind.entrypoints.api.evaluation import router as evaluation_router
 from deermind.entrypoints.api.learning_targets import router as target_router
 from deermind.entrypoints.api.materials import router as materials_router
+from deermind.entrypoints.api.mistake_proof import router as proof_router
+from deermind.entrypoints.api.mistake_reviews import admin as review_router
+from deermind.entrypoints.api.mistake_reviews import student as progress_router
+from deermind.entrypoints.api.mistakes import router as mistake_router
+from deermind.entrypoints.api.model_management import router as model_router
+from deermind.entrypoints.api.notebook_batches import router as batch_router
+from deermind.entrypoints.api.pending import router as pending_router
 from deermind.entrypoints.api.realtime import Realtime
 from deermind.entrypoints.api.realtime import router as realtime_router
 from deermind.entrypoints.api.receipts import router as receipts_router
@@ -143,6 +155,7 @@ def create_app(
             # 启动阶段装配全部业务服务并挂载到 app.state，退出时随生命周期释放。
             async with database_lifespan() as engine:
                 app.state.database = engine
+                await initialize_models(engine)
                 app.state.auth, app.state.auth_config = await configure_authentication(engine)
                 app.state.usage = configure_usage(engine, settings.files_root)
 
@@ -168,15 +181,22 @@ def create_app(
 
                 targets = configure_targets(materials, claims)
                 app.state.learning_targets = targets
-                checks, spaces, applications = configure_courses(targets, configs)
+                checks, spaces, applications = configure_courses(targets)
                 app.state.course_checks = checks
                 app.state.course_spaces = spaces
                 app.state.course_applications = applications
 
                 conversation = configure_conversation(spaces, configs)
                 app.state.conversation = conversation
+                app.state.notebook = configure_notebook(conversation)
+                app.state.intake = configure_intake(spaces, app.state.notebook)
+                app.state.notebook_proofs = configure_notebook_proofs(
+                    engine, settings, app.state.notebook
+                )
+                app.state.recognition = configure_recognition(spaces, conversation, settings)
+                app.state.answer_images = configure_answer_images(conversation, settings)
                 turns = configure_student_turns(
-                    spaces, conversation, materials.attachments, settings, configs
+                    spaces, conversation, materials.attachments, settings
                 )
                 app.state.student_turns = turns.requests
                 app.state.detection_rounds = configure_rounds(turns)
@@ -271,6 +291,7 @@ def create_app(
 
     app.include_router(router)
     app.include_router(usage_router)
+    app.include_router(model_router)
     app.include_router(domain_router)
     app.include_router(materials_router)
     app.include_router(editions_router)
@@ -278,8 +299,14 @@ def create_app(
     app.include_router(activity_router)
     app.include_router(target_router)
     app.include_router(courses_router)
+    app.include_router(review_router)
+    app.include_router(pending_router)
     app.include_router(course_items_router)
     app.include_router(conversation_router)
+    app.include_router(mistake_router)
+    app.include_router(batch_router)
+    app.include_router(progress_router)
+    app.include_router(proof_router)
     app.include_router(receipts_router)
     app.include_router(realtime_router)
     app.add_middleware(RequestBodyLimit)

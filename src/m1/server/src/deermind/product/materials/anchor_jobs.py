@@ -22,6 +22,7 @@ from deermind.product.materials.anchors import (
     visible,
 )
 from deermind.product.materials.editions import read_edition
+from deermind.product.materials.teaching_model import validate_model
 from deermind.product.persistence.receipts import claim_request, complete_request
 from deermind.product.public.anchors import Anchor, AnchorBoard, AnchorCommand
 from deermind.product.public.authentication import SessionView
@@ -77,7 +78,7 @@ def anchor_entry(workflow: str, queue: str) -> Entry:
 
 
 async def inputs(
-    db: AsyncConnection, book: UUID, key: UUID
+    db: AsyncConnection, book: UUID, key: UUID, *, require_ready: bool = False
 ) -> tuple[TeachingModel, list[ContentNode], int, bool]:
     value = await read_edition(db, book, key)
     if (
@@ -90,7 +91,27 @@ async def inputs(
     tree = await read_edition(db, book, value.tree_id)
     if tree.status != "published":
         raise RequestError(409, "invalid_tree", "请先发布教材内容。")
+    if require_ready:
+        if (
+            value.pending is not None
+            or any(r.kind == "model" and r.resolution is None for r in value.reviews)
+            or not value.teaching.tasks
+            or any(t.assessment_requirements is None for t in value.teaching.tasks)
+        ):
+            raise RequestError(409, "incomplete", "请先处理待核对内容并补全教学任务。")
+        validate_model(value.teaching, tree.nodes)
     return value.teaching, tree.nodes, value.revision, value.status == "published"
+
+
+def confirmation_block(row: Anchor) -> str:
+    """审核界面和确认写入使用同一个缺项检查。"""
+    if row.status != "confirmation" or not row.requires_confirmation:
+        return "当前候选无需确认。"
+    if not row.card or not row.audit:
+        return "题卡或复核记录缺失，请重新核对。"
+    if not row.blind or len(row.blind.answers) != len(row.card.parts):
+        return "独立试答未覆盖每个小问，请重新核对。"
+    return card_blocker(row.card)
 
 
 def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
@@ -100,17 +121,7 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
     if not a:
         raise RequestError(422, "missing_role", "请选择一项任务和角色。")
     if cmd.action == "confirm":
-        if (
-            a.role != "independent"
-            or not a.requires_confirmation
-            or a.status != "confirmation"
-            or not a.card
-            or cmd.card != a.card
-            or not a.audit
-            or not a.blind
-            or len(a.blind.answers) != len(a.card.parts)
-            or card_blocker(a.card)
-        ):
+        if cmd.card != a.card or confirmation_block(a):
             raise RequestError(
                 409, "anchor_changed", "当前题卡无法确认，请刷新后核对题目和复核结果。"
             )
@@ -151,6 +162,8 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
         changed = a.model_copy(
             update={
                 "status": "excluded" if cmd.action == "exclude" else "rejected",
+                "approval": "",
+                "approval_note": "",
                 "reviewer": str(principal),
                 "reason": (cmd.reason + " " + cmd.response).strip(),
             }
@@ -220,8 +233,19 @@ class AnchorJobs:
                     {"id": key},
                 )
             ).first()
+            blocks = {
+                f"{row.task}/{row.role}": issue
+                for row in rows
+                if row.status == "confirmation" and (issue := confirmation_block(row))
+            }
             if not batch:
-                return AnchorBoard(revision=revision, generation=0, state="idle", rows=rows)
+                return AnchorBoard(
+                    revision=revision,
+                    generation=0,
+                    state="idle",
+                    rows=rows,
+                    confirmation_blocks=blocks,
+                )
             refs = (
                 await self.service.materials.domain.bank.current_anchors(db, key)
                 if published
@@ -254,6 +278,7 @@ class AnchorJobs:
             return AnchorBoard(
                 revision=revision,
                 generation=batch.generation,
+                confirmation_blocks=blocks,
                 state=batch.state,
                 rows=rows,
                 requests=batch.request_count or 0,
@@ -295,7 +320,9 @@ class AnchorJobs:
             if not source:
                 raise RequestError(404, "book_missing", "教材不存在。")
             await svc.materials.read_import(db, source.import_id, lock=True)
-            model, nodes, revision, published = await inputs(db, book, key)
+            model, nodes, revision, published = await inputs(
+                db, book, key, require_ready=cmd.action != "stop"
+            )
             args = {"id": key}
             await db.execute(
                 text(
@@ -446,7 +473,9 @@ class AnchorJobs:
             ).one()
             if batch.execution_id != run.execution_id:
                 raise PermissionError("建题批次已失效。")
-            model, nodes, revision, _ = await inputs(db, UUID(str(work.input_ref.path)), key)
+            model, nodes, revision, _ = await inputs(
+                db, UUID(str(work.input_ref.path)), key, require_ready=True
+            )
             if revision != batch.target_revision:
                 raise ValueError("版本已变更。")
             rows = await anchor_release.load_cards(db, key, model, nodes)

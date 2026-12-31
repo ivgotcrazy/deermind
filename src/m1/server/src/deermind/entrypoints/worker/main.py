@@ -39,11 +39,20 @@ from deermind.bootstrap.materials import (
 )
 from deermind.bootstrap.messaging import subscriptions
 from deermind.bootstrap.model_config import model_credential
+from deermind.bootstrap.notebook_proof import REVIEW as NOTEBOOK_REVIEW
+from deermind.bootstrap.notebook_proof import SOLVE as NOTEBOOK_SOLVE
+from deermind.bootstrap.notebook_proof import ProofActivities, configure_proofs
 from deermind.bootstrap.prompts import configure_prompts
+from deermind.bootstrap.recognition import PURPOSE as RECOGNIZE
+from deermind.bootstrap.recognition import RecognitionActivities, configure_recognition
 from deermind.bootstrap.services import create_worker
 from deermind.bootstrap.settings import Settings
+from deermind.bootstrap.student_operation import (
+    GREETING,
+    StudentActivities,
+    configure_detection,
+)
 from deermind.bootstrap.student_operation import PURPOSE as STUDENT_PURPOSE
-from deermind.bootstrap.student_operation import StudentActivities, configure_detection
 from deermind.bootstrap.supply_operation import CHECK, GENERATE, SOLVE, SupplyActivities
 from deermind.bootstrap.temporal import connect_temporal
 from deermind.bootstrap.waits import waits
@@ -102,17 +111,17 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
         claims = configure_claims(engine, settings)
         target_definitions = configure_targets(materials, claims)
         config = configure_activity_configs(engine, settings)
-        goals = configure_goals(target_definitions, config)
+        goals = configure_goals(target_definitions)
         # 学习空间与采纳；课程核对/申请本进程不直接使用，留空绑定。
-        _checks, spaces, _applications = configure_courses(target_definitions, config)
+        _checks, spaces, _applications = configure_courses(target_definitions)
 
         evaluation = configure_evaluation_operation(
             configure_evaluation_inputs(claims, spaces), settings.task_queue, claims.reader
         )
         conversation = configure_conversation(spaces, config)
-        student = configure_student_turns(
-            spaces, conversation, materials.attachments, settings, config
-        )
+        recognition = configure_recognition(spaces, conversation, settings).operation
+        proofs = configure_proofs(engine, settings.task_queue)
+        student = configure_student_turns(spaces, conversation, materials.attachments, settings)
         supply, generation = configure_task_supply(
             engine, materials.events, materials.reader, materials.attachments, settings
         )
@@ -123,6 +132,8 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                 *assistant.registry.entries.values(),
                 *analysis.registry.entries.values(),
                 *student.registry.entries.values(),
+                *recognition.registry.entries.values(),
+                *proofs.registry.entries.values(),
                 *generation.registry.entries.values(),
                 *evaluation.registry.entries.values(),
             ]
@@ -140,6 +151,8 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
         execution_limits = limits()
         calls = Calls(engine, entries, materials.attachments, prompts)
         analysis_activities = DomainAnalysisActivities(analysis, calls)
+        recognition_activities = RecognitionActivities(recognition, spaces, calls)
+        proof_activities = ProofActivities(proofs, calls)
         waiting = waits(entries)
 
         detection = configure_detection(
@@ -147,7 +160,7 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
             waiting,
             spaces.domain_for,
             claims.detail,
-            supply.read_supplied_question,
+            supply.read_detection_candidates,
         )
         student_activities = StudentActivities(
             student,
@@ -179,6 +192,10 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                     calls,
                     {
                         PURPOSE.schema_ref.model_dump_json(): PURPOSE.output,
+                        RECOGNIZE.schema_ref.model_dump_json(): RECOGNIZE.output,
+                        NOTEBOOK_SOLVE.schema_ref.model_dump_json(): NOTEBOOK_SOLVE.output,
+                        NOTEBOOK_REVIEW.schema_ref.model_dump_json(): NOTEBOOK_REVIEW.output,
+                        GREETING.schema_ref.model_dump_json(): GREETING.output,
                         STUDENT_PURPOSE.schema_ref.model_dump_json(): STUDENT_PURPOSE.output,
                         GENERATE.schema_ref.model_dump_json(): GENERATE.output,
                         SOLVE.schema_ref.model_dump_json(): SOLVE.output,
@@ -188,13 +205,18 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                 ),
                 analysis_activities.prepare,
                 analysis_activities.finish,
+                recognition_activities.prepare,
+                recognition_activities.finish,
+                proof_activities.prepare,
+                proof_activities.finish,
                 student_activities.prepare,
                 student_activities.prepare_mastery,
                 student_activities.follow_up_mastery,
                 student_activities.complete_mastery_follow_up,
-                student_activities.acknowledge_answer,
                 student_activities.prepare_memory,
                 student_activities.save_memory,
+                student_activities.prepare_greeting,
+                student_activities.save_greeting,
                 student_activities.detection_help,
                 student_activities.review,
                 student_activities.prepare_question,
@@ -224,6 +246,7 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
                     extra={"action": "worker_started", "outcome": "success"},
                 )
                 async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(student_activities.greetings(stopped))
                     tasks.create_task(retrieval.run(engine, stopped))
                     tasks.create_task(run_bridge(engine, transport, subscribers, stopped))
                     tasks.create_task(

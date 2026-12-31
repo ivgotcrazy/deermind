@@ -20,6 +20,7 @@ from deermind.product.accounts.usage import current_conditions
 from deermind.product.accounts.usage_events import record
 from deermind.product.accounts.usage_facts import GuardianFact, RelationFact
 from deermind.product.persistence.receipts import Receipt, claim_request, complete_request
+from deermind.product.public.auth_config import minimum_password_length
 from deermind.product.public.authentication import AuthError, SessionView
 from deermind.product.public.notice import TEST_NOTICE
 from sqlalchemy import text
@@ -32,9 +33,10 @@ class AccountManager:
     def __init__(self, engine: AsyncEngine, auth: AuthService, store: EventStore) -> None:
         self.engine, self.auth, self.store = engine, auth, store
 
-    async def _hash(self, password: str) -> str:
-        if not 15 <= len(password) <= 128:
-            raise AuthError(400, "invalid_request", "密码必须为15–128个字符。")
+    async def _hash(self, password: str, login: str) -> str:
+        minimum = minimum_password_length(login.strip().casefold())
+        if not minimum <= len(password) <= 128:
+            raise AuthError(400, "invalid_request", f"密码必须为{minimum}–128个字符。")
         return await asyncio.to_thread(self.auth.hasher.hash, password)
 
     async def update_student(
@@ -128,7 +130,7 @@ class AccountManager:
 
     async def bootstrap(self, *, login: str, name: str, password: str, operator: str) -> Receipt:
         """仅持部署凭据的维护入口可用；固定收据唯一键保证安装只引导一次。"""
-        hashed = await self._hash(password)
+        hashed = await self._hash(password, login)
         actor = Ref(owner="runtime", type="maintenance_operator", id=operator)
         async with self.engine.begin() as connection:
             if await connection.scalar(text("SELECT current_user")) != "deermind_migrator":
@@ -214,7 +216,7 @@ class AccountManager:
             raise AuthError(403, "test_accounts_only", "当前仅允许合成测试账号。")
         if session.account.role != "admin":
             raise AuthError(403, "forbidden", "仅管理员可以创建测试账号。")
-        hashed = await self._hash(password)
+        hashed = await self._hash(password, login)
         actor = Ref(owner="product", type="account", id=str(session.account.account_id))
         async with self.engine.begin() as connection:
             receipt = await claim_request(
@@ -337,7 +339,21 @@ class AccountManager:
         operator: str | None = None,
     ) -> Receipt:
         """普通管理员恢复学生；部署维护者可恢复管理员。旧会话凭据代次立即失效。"""
-        hashed = await self._hash(password)
+        # 仅短密码需要提前确认目标。写入时仍在锁内核对账号修订。
+        login = ""
+        if len(password) < 15:
+            async with self.engine.connect() as lookup:
+                login = (
+                    await lookup.scalar(
+                        text(
+                            "SELECT login_identifier FROM product.accounts "
+                            "WHERE account_id=:id AND revision=:revision"
+                        ),
+                        {"id": account_id, "revision": expected_revision},
+                    )
+                    or ""
+                )
+        hashed = await self._hash(password, login)
         # 有会话即记操作账号主体；无会话则记部署维护者主体。
         actor = (
             Ref(owner="product", type="account", id=str(session.account.account_id))

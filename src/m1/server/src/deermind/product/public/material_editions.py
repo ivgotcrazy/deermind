@@ -17,7 +17,7 @@ from deermind.spaces.domain.public import (
     TaskRef,
     UnderstandingRequirements,
 )
-from pydantic import Field, JsonValue, model_validator
+from pydantic import Field, JsonValue
 
 type NodeKind = Literal[
     "book",
@@ -136,7 +136,35 @@ class ModelMethod(FactModel):
     dependencies: list[TeachingDependency]
 
 
+class IntentRef(FactModel):
+    section_id: JsonUUID
+    id: Name
+
+
+class TeachingIntent(IntentRef):
+    description: Annotated[str, Field(pattern=r"\S")]
+    source_nodes: list[JsonUUID] = Field(min_length=1)
+    basis: list[Literal["直接讲授", "专门示范", "引导发现", "明确训练", "建立联系"]] = Field(
+        min_length=1
+    )
+    reason: Annotated[str, Field(pattern=r"\S")]
+
+
+class CapabilityRequirement(CompletionRequirement):
+    source_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
+
+
 class ModelKnowledge(FactModel):
+    chapter_id: JsonUUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    intent_refs: list[IntentRef] = Field(
+        default_factory=list[IntentRef], exclude_if=lambda value: not value
+    )
+    source_nodes: list[JsonUUID] = Field(
+        default_factory=list[JsonUUID], exclude_if=lambda value: not value
+    )
+    reuse_nodes: list[JsonUUID] = Field(
+        default_factory=list[JsonUUID], exclude_if=lambda value: not value
+    )
     key: Name
     name: Name
     meaning: str
@@ -210,9 +238,10 @@ class DraftAssessment(FactModel):
 
 
 class CapabilityTask(FactModel):
+    intent_refs: list[IntentRef] = Field(default_factory=list[IntentRef])
     key: Name
     name: Name
-    task_type: Literal["knowledge", "composite"]
+    task_type: Literal["knowledge_understanding", "knowledge_application"]
     knowledge_key: Name | None
     related_knowledge: list[TeachingKnowledge] = Field(default_factory=list[TeachingKnowledge])
     chapter_id: JsonUUID
@@ -220,16 +249,16 @@ class CapabilityTask(FactModel):
     description: str
     expected_output: str = ""
     completion_conditions: str = ""
-    requirements: list[CompletionRequirement] = Field(default_factory=list[CompletionRequirement])
+    capability_requirements: list[CapabilityRequirement] = Field(
+        default_factory=list[CapabilityRequirement]
+    )
     assessment_requirements: DraftAssessment | None = None
     insufficient_example: str = ""
     prerequisites: list[TeachingDependency] = Field(default_factory=list[TeachingDependency])
     reuse_nodes: list[JsonUUID] = Field(default_factory=list[JsonUUID])
 
-    @model_validator(mode="before")
-    @classmethod
-    def numbered_conditions(cls, value: object) -> object:
-        return normalize_requirements(value)
+    def published_requirements(self) -> list[CompletionRequirement]:
+        return [CompletionRequirement(id=r.id, text=r.text) for r in self.capability_requirements]
 
 
 # 历史快照仍能读出原有方法，新命令与生成合同只接收 CapabilityTask。
@@ -258,6 +287,7 @@ class TaskAdmission(FactModel):
 
 
 class CapabilityModel(FactModel):
+    intents: list[TeachingIntent] = Field(default_factory=list[TeachingIntent])
     knowledge: list[ModelKnowledge]
     tasks: list[CapabilityTask]
     item_links: list[BankTaskAssignment] = Field(default_factory=list[BankTaskAssignment])
@@ -265,6 +295,9 @@ class CapabilityModel(FactModel):
 
 # 草稿中的 key 用于同版互引，发布时才映射成领域对象的固定编号。
 class TeachingModel(FactModel):
+    merged_keys: dict[str, str] = Field(default_factory=dict[str, str])
+    intents: list[TeachingIntent] = Field(default_factory=list[TeachingIntent])
+    retired_requirements: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
     knowledge: list[ModelKnowledge]
     tasks: list[ModelTask]
     item_links: list[BankTaskAssignment] = Field(default_factory=list[BankTaskAssignment])
@@ -286,11 +319,20 @@ class EditionListItem(EditionInfo):
     source_count: int
     pending_review_count: int
     failure_reason: str | None = None
+    retry_execution_id: UUID | None = None
+
+
+type ReviewCategory = Literal[
+    "missing_understanding", "merge", "knowledge_use", "prerequisite", "cycle", "coverage", "legacy"
+]
 
 
 class ReviewFinding(FactModel):
     """一条待核对的提炼依据，涉及的原文节点和任务局部键均属于本版。"""
 
+    intent_refs: list[IntentRef] = Field(default_factory=list[IntentRef])
+    category: ReviewCategory = "legacy"
+    knowledge_keys: list[str] = Field(default_factory=list[str])
     title: str
     detail: str
     kind: Literal["model", "item", "note"]
@@ -308,6 +350,7 @@ class TeachingReview(ReviewFinding):
     reason: str = ""
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
+    allowed_actions: list[ReviewDecision] = Field(default_factory=list[ReviewDecision])
 
 
 type CheckState = Literal[
@@ -335,6 +378,8 @@ class SourceCheck(FactModel):
 
 
 class Edition(EditionInfo):
+    original_event_id: UUID | None = None
+    extraction_execution_id: UUID | None = None
     teaching: TeachingModel | list[TeachingTask] | None = None
     knowledge_admission: KnowledgeAdmission | None = None
     task_admission: TaskAdmission | None = None
@@ -359,7 +404,9 @@ class EditionCommand(FactModel):
         "edit_teaching",
         "review_teaching",
         "review_tree",
+        "retry_extraction",
     ]
+    execution_id: JsonUUID | None = None
     revision: int = Field(ge=1)
     teaching: CapabilityModel | None = None
     nodes: list[ContentNode] | None = None
@@ -382,9 +429,38 @@ class EditionUsage(FactModel):
     title: str
 
 
-# 目标固定提炼版，再由该版定位对应内容树及教学模型局部键。
+# 阅读端只传翻页与目录所需的材料，不暴露原件存储标识、内部待办或审核记录。
+class ReadingPage(FactModel):
+    page_id: UUID
+    name: str
+    printed: str | None
+
+
+class ReadingTree(FactModel):
+    edition_id: UUID
+    pages: list[ReadingPage]
+    nodes: list[ContentNode]
+
+
+class ReadingMethod(FactModel):
+    steps: str
+    rationale: str
+    applicability: str
+
+
+class ReadingTask(FactModel):
+    description: str
+    capability_requirements: list[CompletionRequirement]
+    methods: dict[str, ReadingMethod]
+
+
+class ReadingModel(FactModel):
+    edition_id: UUID
+    tree_id: UUID
+    entries: list[MapTask]
+    tasks: dict[str, ReadingTask]
+
+
 class StudentBook(FactModel):
-    tree: Edition
-    extraction: Edition
-    model_keys: dict[str, str] = Field(default_factory=dict[str, str])
-    related_tasks: list[MapTask] = Field(default_factory=list[MapTask])
+    tree: ReadingTree
+    extraction: ReadingModel

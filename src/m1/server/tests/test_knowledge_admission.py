@@ -207,7 +207,7 @@ class KnowledgeAdmissionTests(unittest.TestCase):
         winner = ModelTask(
             key="mastery",
             name="解释",
-            task_type="knowledge",
+            task_type="knowledge_understanding",
             knowledge_key=self.kc.key,
             chapter_id=node_id,
             source_nodes=[node_id],
@@ -219,7 +219,7 @@ class KnowledgeAdmissionTests(unittest.TestCase):
         app = winner.model_copy(
             update={
                 "key": "application",
-                "task_type": "composite",
+                "task_type": "knowledge_application",
                 "knowledge_key": None,
                 "prerequisites": [TeachingDependency(task_key="previous", reason="需要等分关系")],
             }
@@ -355,7 +355,7 @@ class KnowledgeAdmissionTests(unittest.TestCase):
             ModelTask(
                 key=f"t{i}",
                 name=k.name,
-                task_type="knowledge",
+                task_type="knowledge_understanding",
                 knowledge_key=k.key,
                 chapter_id=n.node_id,
                 source_nodes=[n.node_id],

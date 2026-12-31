@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID, uuid5
 
 from deermind.abstractions.events import Ref
+from deermind.abstractions.question import ResponseItem
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.material_editions import ContentNode, NodeKind
 from deermind.spaces.domain.bank_queries import (
@@ -34,7 +35,15 @@ CONTENT = BankItemContent(
     title="排成几组",
     statement="十五个物品，每组三个。",
     source=ManualOrigin(kind="manual"),
-    units=[BankUnit(key="count", prompt="有几组？", answer_basis="共五组。")],
+    structured=True,
+    units=[
+        BankUnit(
+            responses=[ResponseItem(key="r1", kind="free")],
+            key="count",
+            prompt="有几组？",
+            answer_basis="共五组。",
+        )
+    ],
 )
 APPROVED = BankItemView(
     course_id=COURSE,
@@ -93,7 +102,7 @@ class BankRules(TestCase):
         (item,) = textbook_items(TREE, nodes)
         assert item.source.kind == "textbook"
         self.assertEqual([c.role for c in item.source.clips], ["solution"])
-        self.assertEqual(item.solutions[0].content, "见教材原解图。")
+        self.assertEqual(item.units[0].solutions[0].content, "见教材原解图。")
         self.assertTrue(any("选区含有教材原解" in gap for gap in item.missing_materials))
 
     def test_original_clips_stay_with_their_question_unit_or_private_solution(self) -> None:
@@ -123,7 +132,7 @@ class BankRules(TestCase):
         self.assertEqual([u.prompt for u in item.units], ["第一问看图计算。", "第二问见下表。"])
         self.assertEqual([c.role for c in item.source.clips], ["statement", "unit", "solution"])
         self.assertEqual(item.source.clips[1].unit_key, item.units[0].key)
-        self.assertEqual(item.solutions[0].content, "私有答案")
+        self.assertEqual(item.units[0].solutions[0].content, "私有答案")
         self.assertEqual(len(item.missing_materials), 1)
 
     def test_exercise_directory_shares_material_without_other_questions_or_private_work(
@@ -141,9 +150,9 @@ class BankRules(TestCase):
         first, second = textbook_items(TREE, nodes)
         self.assertEqual(first.statement, "共用数据\n1. 问甲")
         self.assertEqual(second.statement, "共用数据\n2. 问乙")
-        self.assertEqual(first.units, [BankUnit()])
-        self.assertEqual(first.solutions[0].content, "答案甲\n解答分步")
-        self.assertFalse(second.solutions)
+        self.assertEqual([u.key for u in first.units], ["whole"])
+        self.assertEqual(first.units[0].solutions[0].content, "答案甲\n解答分步")
+        self.assertFalse(second.units[0].solutions)
         material = node(10, None, "group", "盒里原有 18 个物品，请看两种分法。")
         first, second = textbook_items(TREE, [material, *nodes[1:]])
         self.assertTrue(
@@ -160,7 +169,7 @@ class BankRules(TestCase):
         ]
         (item,) = textbook_items(TREE, nodes)
         self.assertEqual(item.statement, "排成几组？")
-        self.assertEqual([s.content for s in item.solutions], ["先分组再计数", "直接相除"])
+        self.assertEqual([s.content for s in item.units[0].solutions], ["先分组再计数", "直接相除"])
         self.assertIsNone(item.units[0].answer_basis)
 
     def test_heading_groups_split_numbered_questions_and_preserve_shared_material(self) -> None:
@@ -188,13 +197,13 @@ class BankRules(TestCase):
         ]
         (item,) = textbook_items(TREE, nodes)
         self.assertEqual([u.prompt for u in item.units], ["计算差值。", "解释变化。"])
-        self.assertEqual(item.solutions[0].unit_keys, [item.units[0].key])
+        self.assertTrue(item.units[0].solutions)
         with self.assertRaises(ValidationError):
             BankItemContent.model_validate(
                 {**CONTENT.model_dump(), "units": [item.units[0], item.units[0]]}
             )
 
-    def test_revise_pauses_supply_and_rejects_stale_directory_revision(self) -> None:
+    def test_only_drafts_can_change_and_stale_directory_revisions_are_rejected(self) -> None:
         cmd = BankCommand(
             request_id="revision",
             action="revise",
@@ -203,12 +212,12 @@ class BankRules(TestCase):
             content=CONTENT,
             change_note="补一问",
         )
-        upgraded = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, APPROVED)
-        self.assertIsNone(upgraded.selected_version)
-        structured = APPROVED.model_copy(
-            update={"content": CONTENT.model_copy(update={"structured": True})}
+        with self.assertRaisesRegex(RequestError, "已核验题"):
+            plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, APPROVED)
+        draft = APPROVED.model_copy(
+            update={"status": "draft", "selected_version": None, "edit_mode": "full"}
         )
-        new = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, structured)
+        new = plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, draft)
         self.assertEqual((new.version, new.revision), (2, 3))
         self.assertEqual((new.status, new.selected_version), ("draft", None))
         with self.assertRaisesRegex(RequestError, "已更新"):
@@ -278,8 +287,7 @@ class BankRules(TestCase):
                 review,
                 pending.model_copy(update={"content": confirmed}),
             )
-        self.assertTrue(confirmed.text_presentable(unit.key))
-        self.assertFalse(confirmed.text_presentable("graph"))
+        self.assertFalse(confirmed.text_presentable())
         self.assertEqual(confirmed.source, extracted.source)
 
         for incomplete in (
@@ -454,6 +462,24 @@ class PublishedMatchReplacementTests(IsolatedAsyncioTestCase):
 
 
 class PublicationTests(IsolatedAsyncioTestCase):
+    async def test_rebuilt_textbook_does_not_reuse_identifiers(self) -> None:
+        """批次回滚后可按原号重试。再次清空重建不得复用旧教材题号。"""
+        nodes = [node(10, None, "exercise", "一题"), node(11, None, "exercise", "另一题")]
+        old = {uuid5(TREE, f"textbook-item:{row.node_id}") for row in nodes}
+        db, sources = AsyncMock(), AsyncMock()
+        sources.tree_nodes.return_value = nodes
+        sources.domain.return_value = DOMAIN
+        db.execute.return_value = []
+        bank = CourseItemBank(Mock(), Mock(), Mock(), sources)
+        with patch.object(bank, "append", new_callable=AsyncMock):
+            first = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=30), TREE)
+            retry = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=30), TREE)
+            fresh = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=31), TREE)
+        self.assertEqual(first, retry)
+        self.assertEqual(len(set(first.item_ids)), 2)
+        self.assertTrue(old.isdisjoint(first.item_ids))
+        self.assertTrue(set(first.item_ids).isdisjoint(fresh.item_ids))
+
     async def test_collection_reuses_legacy_and_new_entries_without_revising_them(self) -> None:
         """既有人工题按唯一题根识别；重复收录新题不覆盖题版、判据或审核状态。"""
         nodes = [node(10, None, "example", "一题"), node(11, None, "exercise", "二题")]
@@ -506,10 +532,10 @@ class PublicationTests(IsolatedAsyncioTestCase):
         self.assertEqual((result.created, result.upgraded, result.existing), (0, 0, 3))
         append.assert_not_awaited()
 
-    async def test_student_supply_excludes_only_the_visual_units_and_missing_materials(
+    async def test_student_supply_requires_every_unit_and_all_materials(
         self,
     ) -> None:
-        """同一题的文字小问可练习，依图小问和无法判定的正式检测都不能下发。"""
+        """某问缺图时，即使只命中另一问也不能出题。"""
         nodes = [
             node(10, None, "exercise", "回答两个问题。"),
             node(11, 10, "subquestion", "计算三加四。"),
@@ -533,8 +559,9 @@ class PublicationTests(IsolatedAsyncioTestCase):
                 generated_from=None,
             ),
         ]
-        practice = await select_bank_units(
-            db, COURSE, can_assess=False, excluded_ids=set(), query="计算"
+        db.execute.return_value[0].revision = 1
+        practice, _ = await select_bank_units(
+            db, COURSE, can_assess=False, excluded_ids=set(), query="计算", encoder=None
         )
         self.assertEqual(practice, [])  # 旧版待重新拆问，不能凭文字自动恢复供选。
         item = item.model_copy(
@@ -547,14 +574,14 @@ class PublicationTests(IsolatedAsyncioTestCase):
             }
         )
         db.execute.return_value[0].content = item.model_dump(mode="json")
-        practice = await select_bank_units(
-            db, COURSE, can_assess=False, excluded_ids=set(), query="计算"
+        practice, _ = await select_bank_units(
+            db, COURSE, can_assess=False, excluded_ids=set(), query="计算", encoder=None
         )
-        self.assertEqual([u.prompt for u in practice], ["计算三加四。"])
-        self.assertEqual(
-            await select_bank_units(db, COURSE, can_assess=True, excluded_ids=set(), query="计算"),
-            [],
+        self.assertEqual(practice, [])
+        graded, _ = await select_bank_units(
+            db, COURSE, can_assess=True, excluded_ids=set(), query="计算", encoder=None
         )
+        self.assertEqual(graded, [])
 
     async def test_draft_assessment_requires_selected_version_and_unit_basis(self) -> None:
         """未审核、缺依据和停用均阻止登记评价用途，草稿题仍可作为仅练习关联。"""

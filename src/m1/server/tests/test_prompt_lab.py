@@ -8,7 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
+from deermind.abstractions.ai.calls import AIRejected
 from deermind.abstractions.encoding import canonical_json
+from deermind.abstractions.question import ResponseItem
 from deermind.bootstrap.book_operation import KC_JUDGE
 from deermind.product.public.anchors import Card, Part, Solve
 from pydantic import ValidationError
@@ -29,10 +31,10 @@ def sample() -> Sample:
                 description="按单位分组",
                 chapter_id=str(uuid4()),
                 knowledge_key=None,
-                task_type="composite",
+                task_type="knowledge_application",
                 source_nodes=[node],
                 assessment_requirements={"understanding": None, "transfer_constraint": None},
-                requirements=[{"id": "R1", "text": "写出组数"}],
+                capability_requirements=[{"id": "R1", "text": "写出组数"}],
             )
         ],
         "knowledge": [],
@@ -62,7 +64,16 @@ def example() -> Card:
     return Card(
         title="内部题名",
         stem="两支笔，每组一支。",
-        parts=[Part(prompt="分几组？", answer="两组", solution="逐支分组", basis="正确写出组数")],
+        parts=[
+            Part(
+                prompt="分几组？",
+                responses=[ResponseItem(key="r1", kind="free")],
+                answer_key={},
+                answer="两组",
+                solution="逐支分组",
+                basis="正确写出组数",
+            )
+        ],
     )
 
 
@@ -77,20 +88,42 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(runner, "ROOT", self.root))
         self.enterContext(patch.object(report, "ROOT", self.root))
 
-    async def test_unit_review_uses_high_and_a_real_output_limit(self) -> None:
+    async def test_unit_review_uses_flash_and_a_real_output_limit(self) -> None:
         handle = handle_for(KC_JUDGE, "核对知识", "合成材料")
         trace = Trace(preview=True)
         with patch("httpx2.AsyncHTTPTransport.handle_async_request") as send:
             await trace.execute(KC_JUDGE, handle)
             send.assert_not_called()
         wire = trace.attempts[0]["request"]
-        self.assertEqual(wire["model"], "deepseek-v4-pro")
-        self.assertEqual(wire["thinking"], {"type": "enabled"})
-        self.assertEqual(wire["reasoning_effort"], "high")
+        self.assertEqual(wire["model"], "deepseek-flash")
+        self.assertEqual(wire["thinking"], {"type": "disabled"})
+        self.assertNotIn("reasoning_effort", wire)
         self.assertEqual(wire["max_tokens"], 65_536)
         self.assertNotIn("max_completion_tokens", wire)
-        self.assertNotIn("temperature", wire)
-        self.assertGreater(await trace.remaining(handle), 1200)
+        self.assertEqual(wire["temperature"], 0)
+        self.assertLessEqual(await trace.remaining(handle), 360)
+
+    async def test_output_ceiling_applies_to_both_reservation_and_wire(self) -> None:
+        base = handle_for(KC_JUDGE, "核对知识", "合成材料")
+        for purpose_limit, run_limit in [(2048, 4096), (4096, 2048)]:
+            binding = base.binding.model_copy(update={"max_output_tokens": purpose_limit})
+            budget = base.budget.model_copy(update={"max_output_tokens": run_limit})
+            handle = handle_for(KC_JUDGE, "核对知识", "合成材料", (binding, budget))
+            trace = Trace(preview=True)
+            await trace.execute(KC_JUDGE, handle)
+            self.assertEqual(trace.attempts[0]["reserved_output"], 2048)
+            self.assertEqual(handle.output_limit, 2048)
+            self.assertEqual(trace.attempts[0]["request"]["max_tokens"], 2048)
+
+    async def test_non_flash_run_rejected_before_credential_lookup(self) -> None:
+        with patch.dict(os.environ, M1_MODEL_PROVIDER="openai"):
+            handle = handle_for(KC_JUDGE, "核对知识", "合成材料")
+        trace = Trace(preview=False)
+        with patch("quality.prompt_lab.transport.model_credential") as secret:
+            with self.assertRaises(AIRejected):
+                await trace.execute(KC_JUDGE, handle)
+            secret.assert_not_called()
+        self.assertEqual(trace.attempts, [])
 
     async def test_preview_assembles_wire_without_sending(self) -> None:
         s = sample()
@@ -152,10 +185,25 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
         s = s.model_copy(update={"card": example()})
         self.assertEqual(
             json.loads(s.step().prompt),
-            {"stem": "两支笔，每组一支。", "questions": ["分几组？"], "question_count": 1},
+            dict(
+                stem="两支笔，每组一支。",
+                question_type="solution",
+                pictures=[],
+                questions=[
+                    dict(
+                        key="1",
+                        prompt="分几组？",
+                        draw=False,
+                        pictures=[],
+                        responses=[dict(key="r1", kind="free", options=[])],
+                    )
+                ],
+                question_count=1,
+            ),
         )
-        self.assertEqual(s.check({"answers": [], "issue": ""}, False)[0], "invalid")
-        s = s.model_copy(update={"blind": Solve(answers=["独立求解"], issue="")})
+        self.assertEqual(s.check(dict(answers=[], responses={}, issue=""), False)[0], "invalid")
+        blind = Solve(answers=["独立求解"], responses={"1": {"r1": "两组"}}, issue="")
+        s = s.model_copy(update={"blind": blind})
         review = json.loads(s.step().prompt)
         self.assertEqual(review["card"]["parts"][0]["answer"], "两组")
         self.assertEqual(review["blind"]["answers"], ["独立求解"])
@@ -180,7 +228,7 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
             sample=s.model_dump(mode="json"),
             purpose="anchor_solve",
             state="review",
-            output=dict(answers=[], issue="资料不足"),
+            output=dict(answers=[], responses={}, issue="资料不足"),
         )
         dump(folder / "a.json", row)
         dump(folder / "b.json", {**row, "state": "failed", "id": "B"})

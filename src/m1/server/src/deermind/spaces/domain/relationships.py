@@ -75,8 +75,8 @@ def references(content: DefinitionContent) -> list[Relationship]:
 
 def validate_teaching_members(members: list[tuple[MemberRef, DefinitionContent]]) -> None:
     """按发布次序检查教材成员的精确版本，教学关联不能替代直接考查。"""
-    tasks = [c for _, c in members if isinstance(c, TaskDefinition) and c.task_type]
-    if not tasks:
+    tasks = [c for _, c in members if isinstance(c, TaskDefinition)]
+    if tasks and all(t.assessment_basis == "methods" and not t.task_type for t in tasks):
         return  # 保留旧版方法任务的发布路径。
     known: set[MemberRef] = set()
     direct: set[KnowledgeRef] = set()
@@ -84,10 +84,17 @@ def validate_teaching_members(members: list[tuple[MemberRef, DefinitionContent]]
         if ref in known:
             raise relationship_error("/members", "本次发布的成员重复。")
         if isinstance(content, TaskDefinition):
-            if (content.task_type == "knowledge") != bool(content.knowledge_ref):
+            if not content.task_type:
+                raise relationship_error("/task_type", "教材任务缺少任务类别。")
+            if (content.task_type == "knowledge_understanding") != bool(content.knowledge_ref):
                 raise relationship_error("/knowledge_ref", "知识任务须直接考查一个本版知识。")
             if content.knowledge_ref:
+                if content.knowledge_ref in direct:
+                    raise relationship_error("/knowledge_ref", "本版不能重复直接考查同一知识。")
                 direct.add(content.knowledge_ref)
+            dependencies = [edge.task_ref for edge in content.prerequisites]
+            if len(dependencies) != len(set(dependencies)):
+                raise relationship_error("/prerequisites", "前置任务不能重复。")
             related = [k.knowledge_ref for k in content.related_knowledge]
             if len(set(related)) != len(related) or content.knowledge_ref in related:
                 raise relationship_error("/related_knowledge", "关联知识不能与核心或其他关联重复。")
@@ -97,7 +104,7 @@ def validate_teaching_members(members: list[tuple[MemberRef, DefinitionContent]]
                     raise relationship_error(edge.path, "引用须指向本版已经列出的知识或任务。")
         known.add(ref)
     if any(r.kind == "kc" and r not in direct for r in known):
-        raise relationship_error("/members", "本版每个知识至少需要一个直接考查它的知识任务。")
+        raise relationship_error("/members", "本版每个知识须有且仅有一个知识任务直接考查。")
 
 
 def relationship_error(path: str, message: str, code: str = "invalid_reference") -> RequestError:

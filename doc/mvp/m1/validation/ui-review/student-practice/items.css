@@ -1,0 +1,39 @@
+.it-inputs{margin-top:10px;min-width:0}
+.it-inputs .it-kind{display:inline-block;font-size:14px;padding:0 10px;margin-bottom:8px;background:white;color:var(--blue);border:1px solid var(--line);border-radius:9px;line-height:24px}
+.it-inputs .it-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.it-inputs .it-choices.it-wide{grid-template-columns:1fr}
+.frame .it-inputs .it-option{display:flex;align-items:center;gap:12px;cursor:pointer;padding:8px 14px;border:1px solid var(--edge);border-radius:12px;background:white;min-height:52px;font-size:18px;line-height:1.6;overflow-wrap:anywhere;touch-action:manipulation}
+.frame .it-inputs .it-option:has(:checked){background:var(--soft);color:var(--blue);border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.frame .it-inputs .it-option:has(:disabled){cursor:default}
+.frame .it-inputs .it-option input{appearance:auto;flex:none;padding:0;margin:0;width:21px;height:21px;accent-color:var(--blue)}
+.frame .it-inputs .it-option:has(:focus-visible){outline:3px solid var(--blue);outline-offset:1px}
+.frame .it-inputs .it-option input:focus-visible{outline:none}
+.frame .it-inputs .it-text label,.it-written small{display:block;font-size:16px;color:var(--sub);margin:14px 0 6px}
+.frame .it-inputs .it-text textarea,#it-pad-input{display:block;width:100%;margin:0;background:white;border:1px solid var(--edge);border-radius:12px;font-size:18px;line-height:1.75;color:var(--ink);padding:10px 12px;resize:none;min-height:52px;max-height:168px;overflow:auto;scroll-margin-block:14px}
+.frame .it-inputs textarea:focus-visible,.frame .it-slot input:focus-visible,#it-pad-input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.it-written>div{padding:10px 12px;background:white;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.frame .it-inputs .it-capacity{font-size:15px;color:var(--ochre)}
+.frame .it-inputs .it-capacity[hidden]{display:none}
+.it-blanks,.it-eq{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.it-steps{line-height:1.55;margin-block:8px 12px}
+.it-blanks{background:white;border-radius:12px;min-height:68px;padding:10px 14px}
+.it-slot{display:inline-grid;justify-items:center;gap:4px;vertical-align:middle;max-width:100%;line-height:1.3}
+.it-slot i{width:100%;height:2px;background:var(--ink)}
+.frame .it-slot input{height:44px;min-width:44px;width:94px;max-width:100%;font-size:18px;line-height:1.4;border:1px solid var(--edge);background:var(--faint);border-radius:9px;text-align:center;padding:0 5px}
+.it-echo{font-weight:600;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;min-width:44px;text-align:center}
+.frame .it-dialog{gap:12px}
+.it-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.it-pad.it-symbols{grid-template-columns:repeat(5,minmax(0,1fr))}
+.frame .it-pad .action{height:46px;font-size:18px;padding-inline:4px}
+.it-pad.it-symbols button:last-child{grid-column:4 / span 2}
+.frame .it-pad-label{color:var(--sub);font-size:16px}
+@container sample (width < 960px){
+ .frame .it-inputs .it-option{padding-inline:12px}
+ .frame .it-inputs .it-text textarea{max-height:144px}
+}
+@container sample (height < 650px){
+ .frame .it-dialog{padding-block:10px;gap:6px}
+ .frame .it-dialog .sheet-head{top:-10px}
+ .it-pad{gap:4px}
+ .frame .it-pad .action{height:44px}
+}

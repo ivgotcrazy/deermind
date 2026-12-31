@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 树内的一条原页核对记录。选中时展开依据，并与左列原件联动。
+import { useResizeObserver } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { ElButton, ElTag } from 'element-plus';
 import { pendingCheck, type SourceCheck } from './bookOutline';
@@ -13,10 +14,31 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   locate: [];
+  compare: [];
+  reveal: [];
   close: [];
   correct: [];
   decide: [decision: 'kept' | 'reopen'];
 }>();
+const card = ref<HTMLElement>();
+// 子树展开时可滚动区域会变大。等相应层级实际取得空间后再次定位。
+useResizeObserver(
+  computed(() => {
+    if (!props.expanded || !card.value) return [];
+    const containers: HTMLElement[] = [card.value];
+    for (
+      let el = card.value.parentElement;
+      el && !el.classList.contains('el-tree');
+      el = el.parentElement
+    ) {
+      if (el.classList.contains('el-tree-node__children')) containers.push(el);
+    }
+    return containers;
+  }),
+  () => {
+    if (props.expanded) emit('reveal');
+  },
+);
 const labels: Record<SourceCheck['state'], string> = {
   text: '文字已对上',
   figure: '图示已对上',
@@ -44,6 +66,7 @@ watch(
 </script>
 <template>
   <article
+    ref="card"
     class="tree-check"
     :class="{ opened: expanded }"
     :data-check-key="check.key"
@@ -105,7 +128,7 @@ watch(
           @click="emit('correct')"
           >{{ nodeName ? '编辑节点' : '补内容节点' }}</ElButton
         >
-        <ElButton size="small" @click="emit('locate')">对照原页</ElButton>
+        <ElButton size="small" @click="emit('compare')">对照原页</ElButton>
         <ElButton
           v-if="editable && pendingCheck(check)"
           link

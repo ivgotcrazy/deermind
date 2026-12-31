@@ -9,7 +9,7 @@ from deermind.foundation.ai import store as ai_store
 from deermind.foundation.system.executions import store
 from deermind.foundation.system.executions.contracts import Caller, Entry, Registry
 from deermind.foundation.system.public.errors import RequestError
-from deermind.spaces.domain.item_bank.public import ParsingBank, TextbookOrigin
+from deermind.spaces.domain.item_bank.public import ParsingBank
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -65,12 +65,8 @@ async def enqueue(
         raise RequestError(422, "model_disabled", "教材解析服务未启用。")
     await lock_course(db, "question_course", course)
     current = await bank.read_for_parse(db, course, item)
-    if (
-        not isinstance(current.content.source, TextbookOrigin)
-        or current.status == "retired"
-        or current.revision != revision
-    ):
-        raise RequestError(409, "item_changed", "请刷新后选择未停用的教材原题。")
+    if not current.can_reparse or current.revision != revision:
+        raise RequestError(409, "item_changed", "题目已变化或不允许重新解析，请刷新。")
     # 只在失败或取消后生成新的受理键。并发重复点击不会产生额外费用。
     previous = (
         await db.execute(

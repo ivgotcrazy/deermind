@@ -14,16 +14,29 @@ from pydantic import (
     model_validator,
 )
 
+from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
+from deermind.abstractions.question import (
+    AnswerValue,
+    QuestionType,
+    ResponseItem,
+    ResponseOption,
+    check_responses,
+    question_type,
+)
 from deermind.foundation.system.public.errors import Issue
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.authentication import SessionView
 from deermind.spaces.domain.rich_content import RichContent, SourceRef, invalid, paragraph
 
 if TYPE_CHECKING:
-    from deermind.spaces.domain.item_bank.public import ParsingBank
+    from deermind.spaces.domain.item_bank.public import MaterialBank
 
 __all__ = [
+    "AnswerValue",
+    "QuestionType",
+    "ResponseItem",
+    "ResponseOption",
     "SAVE_ACTION",
     "CreateDomainRequest",
     "CreateDomainResponse",
@@ -296,13 +309,15 @@ class TaskDefinition(FactModel):
 
     name: NonBlank
     assessment_basis: Literal["methods", "task_requirements"] = "methods"
-    task_type: Literal["knowledge", "composite"] | None = None
+    task_type: Literal["knowledge_understanding", "knowledge_application"] | None = None
     knowledge_ref: KnowledgeRef | None = None
     related_knowledge: list[RelatedKnowledge] = Field(default_factory=list[RelatedKnowledge])
     responsibility: RichContent | None = None
     expected_output: RichContent | None = None
     completion_conditions: RichContent | None = None
-    requirements: list[CompletionRequirement] = Field(default_factory=list[CompletionRequirement])
+    capability_requirements: list[CompletionRequirement] = Field(
+        default_factory=list[CompletionRequirement]
+    )
     assessment_requirements: TaskAssessmentRequirements | None = None
     applicability: RichContent | None = None
     boundaries: RichContent | None = None
@@ -337,12 +352,12 @@ def task_gaps(content: TaskDefinition) -> list[Issue]:
     """汇总任务定义尚缺的教学字段，供保存和课程检查分别呈现。"""
     fields = [
         ("responsibility", content.responsibility, "认知责任"),
-        ("expected_output", content.expected_output, "预期表现"),
-        ("completion_conditions", content.completion_conditions, "完成条件"),
     ]
     if content.assessment_basis == "methods":
         fields.extend(
             [
+                ("expected_output", content.expected_output, "预期表现"),
+                ("completion_conditions", content.completion_conditions, "完成条件"),
                 ("applicability", content.applicability, "适用条件"),
                 ("boundaries", content.boundaries, "适用边界"),
             ]
@@ -352,6 +367,12 @@ def task_gaps(content: TaskDefinition) -> list[Issue]:
         for field, value, label in fields
         if value is None
     ]
+    if content.assessment_basis == "task_requirements" and not content.capability_requirements:
+        gaps.append(
+            Issue(
+                code="missing_content", path="/capability_requirements", message="请补充能力要求。"
+            )
+        )
     if content.assessment_basis == "task_requirements" and content.assessment_requirements is None:
         gaps.append(
             Issue(
@@ -909,25 +930,92 @@ class CardPicture(FactModel):
 
 class CardQuestion(FactModel):
     key: NonBlank
-    prompt: str
+    prompt: NonBlank
     draw: bool = False
     pictures: list[CardPicture] = []
+    responses: list[ResponseItem] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_responses(self) -> "CardQuestion":
+        check_responses(self.prompt, self.responses, self.draw)
+        return self
 
 
 class QuestionCard(FactModel):
+    question_type: QuestionType
     stem: str
-    questions: list[CardQuestion] = Field(min_length=1)
+    questions: list[CardQuestion] = Field(min_length=1, max_length=100)
     pictures: list[CardPicture] = []
 
+    @model_validator(mode="after")
+    def validate_questions(self) -> "QuestionCard":
+        if len(self.questions) != len({q.key for q in self.questions}):
+            raise ValueError("同一张题卡的小问键不能重复。")
+        if (
+            question_type({r.kind for q in self.questions for r in q.responses})
+            != self.question_type
+        ):
+            raise ValueError("题型与作答配置不一致。")
+        self.check_capacity()
+        return self
 
-class TaskInstance(FactModel):
+    def check_capacity(self, samples: dict[str, str] | None = None) -> None:
+        """按提交编码保守预留六张复用照片、最长选择值及每项留空确认。"""
+        photos = [str(UUID(int=i)) for i in range(6)]
+        parts: list[object] = []
+        blanks: list[dict[str, str]] = []
+        characters = 0
+        for unit in self.questions:
+            values: list[object] = []
+            keys = [r.key for r in unit.responses]
+            example = (samples or {}).get(unit.key, "1")
+            for r in unit.responses:
+                blanks.append({"unit_key": unit.key, "response_key": r.key})
+                value: object = False
+                if r.kind == "single":
+                    value = max((o.key for o in r.options), key=len)
+                elif r.kind == "multiple":
+                    value = [o.key for o in r.options]
+                elif r.kind in {"free", "blank"}:
+                    characters += len(example)
+                    value = [{"type": "text", "value": example}] if r.kind == "free" else example
+                    example = "1"
+                values.append(
+                    {"key": r.key, "value": value if len(canonical_json(value)) >= 4 else None}
+                )
+            parts.append(
+                {
+                    "unit_key": unit.key,
+                    "responses": values,
+                    "image_ids": photos,
+                    "image_targets": dict.fromkeys(photos, keys),
+                }
+            )
+        payload = {"parts": parts, "confirmed_blanks": blanks, "confirmed_digest": "0" * 64}
+        if characters > 4096 or len(canonical_json(payload).encode()) > 24_000:
+            raise ValueError("整题超出可提交容量（4096 字符或 24000 字节），请缩减题目。")
+
+
+class QuestionContent(FactModel):
     card: QuestionCard | None = Field(default=None, exclude_if=lambda v: v is None)
+    answer_key: dict[str, dict[str, AnswerValue]] = Field(default_factory=dict)
+    unit_bases: dict[str, str] = Field(default_factory=dict)
     title: NonBlank
-    task_ref: TaskRef
     statement: RichContent
     answer_basis: RichContent | None
     reference_solutions: list[ReferenceSolution]
     source_refs: list[SourceRef]
+
+
+class TaskInstance(QuestionContent):
+    task_ref: TaskRef
+
+
+class TopicQuestion(QuestionContent):
+    task_ref: None = None
+
+
+type PresentedQuestion = TaskInstance | TopicQuestion
 
 
 class CheckManualInstance(FactModel):
@@ -1033,7 +1121,7 @@ class BookDomainService[Tx](DomainService, Protocol):
     """教材发布与领域成员共用调用方提供的事务。"""
 
     @property
-    def bank(self) -> "ParsingBank[Tx]": ...
+    def bank(self) -> "MaterialBank[Tx]": ...
 
     async def collect_textbook_items(
         self, db: Tx, course: UUID, actor: Ref, request: UUID, tree: UUID

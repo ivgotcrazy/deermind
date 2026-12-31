@@ -1,6 +1,7 @@
 """库存不足时保留本次供题事实，按已固定条件执行生成与复核。"""
 
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID, uuid4, uuid5
@@ -24,6 +25,7 @@ from deermind.abstractions.executions import Authorization, Execution, RunInput,
 from deermind.abstractions.task_supply import (
     COMPLETED,
     DomainTaskSupplyCompleted,
+    SuppliedCandidate,
     SuppliedTask,
     TaskSupplyRequested,
     UnfilledSupply,
@@ -40,7 +42,13 @@ from deermind.spaces.domain.bank_queries import (
     previously_banked_statements,
     selected_bank_versions,
 )
-from deermind.spaces.domain.course_supply import freeze_question, question_snapshot, use_check_id
+from deermind.spaces.domain.course_supply import (
+    NotebookAuthorization,
+    authorized_original,
+    freeze_question,
+    question_snapshot,
+    use_check_id,
+)
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
     GeneratedQuestions,
@@ -53,6 +61,8 @@ from deermind.spaces.domain.instance_facts import InstanceVersion, project_insta
 from deermind.spaces.domain.instances import instance_event, validate_instance
 from deermind.spaces.domain.item_bank import facts as bank_facts
 from deermind.spaces.domain.public import QuestionCard, SolutionRef, TaskInstance, TaskRef
+from deermind.spaces.domain.question_matching.public import card_terms, duplicate_keys, similarity
+from deermind.spaces.domain.runtime_anchors import normalized
 
 OPERATION = "domain.supply_task"
 WORKFLOW = OPERATION
@@ -60,11 +70,17 @@ ACTOR = Ref(owner="domain", type="service", id="task_supply")
 
 
 # 生成按先前已保存的缺额、任务和允许方法工作，后续复核仍沿该依据。
+
+
+BANK_WINDOW = 5
+
+
 class Basis(FactModel):
+    allow_generation: bool = True
     scope_id: UUID
     trigger_event_id: UUID
     requested: TaskSupplyRequested
-    task: TaskRef
+    task: TaskRef | None
     methods: list[SolutionRef]
     existing: list[SuppliedTask]
     remaining: int
@@ -73,6 +89,9 @@ class Basis(FactModel):
     seen_statements: list[str]
 
     bank_units: list[BankSupplyUnit] = Field(default_factory=list[BankSupplyUnit])
+    similar_source: QuestionCard | None = Field(default=None, exclude_if=lambda v: v is None)
+    source_diagrams: list[str] = Field(default_factory=list[str], exclude_if=lambda v: not v)
+    anchor_refs: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     claim_rule: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
 
     def coverage_ids(self) -> set[str]:
@@ -82,7 +101,7 @@ class Basis(FactModel):
         if aspects == {"understanding"}:
             rows = understanding_rows(self.task_text)
             return {str(row["id"]) for row in rows} if rows else {"understanding"}
-        requirements = self.task_text.get("requirements")
+        requirements = self.task_text.get("capability_requirements")
         ids: set[str] = (
             {str(item["id"]) for item in requirements if isinstance(item, dict) and "id" in item}
             if isinstance(requirements, list)
@@ -94,14 +113,25 @@ class Basis(FactModel):
 
     def question_context(self) -> dict[str, JsonValue]:
         """生成与复核只受当次方面约束；保留完整 Task 定义供事后核对。"""
-        context = self.model_dump(mode="json", exclude={"bank_units", "task_text"})
+        context = self.model_dump(
+            mode="json",
+            exclude={
+                "bank_units": True,
+                "task_text": True,
+                "requested": {"notebook"},
+                "similar_source": {
+                    "pictures": {"__all__": {"jpeg"}},
+                    "questions": {"__all__": {"pictures": {"__all__": {"jpeg"}}}},
+                },
+            },
+        )
         aspect = next((a.path for a in self.requested.claim_aspects), None)
         task = dict(self.task_text)
         specific = task.pop("assessment_requirements", None)
         if aspect and isinstance(specific, dict):
             task["assessment_requirements"] = {aspect: specific.get(aspect)}
         if aspect == "understanding":
-            task.pop("requirements", None)
+            task.pop("capability_requirements", None)
         context["task_text"] = task
         context["active_aspect"] = aspect
         context["required_coverage_keys"] = sorted(self.coverage_ids())
@@ -131,7 +161,12 @@ def question_lines(
 
 
 def bind_review_lines(
-    basis: Basis, checks: QualityChecks, statements: list[str], *, bank: bool = False
+    basis: Basis,
+    checks: QualityChecks,
+    statements: list[str],
+    *,
+    bank: bool = False,
+    cards: list[QuestionCard] | None = None,
 ) -> QualityChecks:
     """模型只选本题短行号；程序从复核时固定的题面生成不可跨题面复用的引用。"""
     # 无评价目的时不采纳多报的覆盖引用，保留质量裁决。正式评价仍须逐项校验。
@@ -145,7 +180,9 @@ def bind_review_lines(
                 line.split("-")[0]: line
                 for line in question_lines(
                     statements[check.question_number - 1],
-                    basis.bank_units[check.question_number - 1].card if bank else None,
+                    basis.bank_units[check.question_number - 1].card
+                    if bank
+                    else (cards[check.question_number - 1] if cards else None),
                 )
             }
         coverage = {
@@ -162,7 +199,7 @@ def review_snapshot(
     labels = {"understanding": "理解专项", "transfer": "迁移条件"}
     for item in understanding_rows(basis.task_text):
         labels[str(item["id"])] = str(item["text"])
-    requirements = basis.task_text.get("requirements")
+    requirements = basis.task_text.get("capability_requirements")
     if isinstance(requirements, list):
         labels.update(
             {
@@ -173,6 +210,8 @@ def review_snapshot(
         )
     result = check.model_dump(mode="json")
     lines = question_lines(statement, card)
+    if "transfer" in basis.coverage_ids():
+        result["transfer_role"] = next((k for k in ("A", "B", "C") if k in basis.anchor_refs), None)
     result["coverage_line_ids"] = check.coverage
     result["coverage"] = {
         key: " … ".join(lines[line] for line in ids) for key, ids in check.coverage.items()
@@ -200,27 +239,100 @@ def coverage_passes(
     )
 
 
+class IncompleteReview(ValueError):
+    """题库复核遗漏候选或混淆编号，不代表无可用题目。"""
+
+
+def bank_decisions(basis: Basis, batches: list[QualityChecks]) -> tuple[Basis, QualityChecks]:
+    """每批从 1 编号，核对齐全后才映射到冻结候选的全局序号。"""
+    checked: list[QuestionCheck] = []
+    if not 1 <= len(batches) <= 2:
+        raise ValueError("题库复核批次不正确")
+    for n, batch in enumerate(batches):
+        start = n * BANK_WINDOW
+        window = basis.bank_units[start : start + BANK_WINDOW]
+        if not window or sorted(c.question_number for c in batch.checks) != list(
+            range(1, len(window) + 1)
+        ):
+            raise IncompleteReview("题库复核序号重复或不完整")
+        checked.extend(
+            c.model_copy(update={"question_number": start + c.question_number})
+            for c in batch.checks
+        )
+    units = basis.bank_units[: len(checked)]
+    limited = basis.model_copy(update={"bank_units": units})
+    return limited, bind_review_lines(
+        limited, QualityChecks(checks=checked), [u.question_text() for u in units], bank=True
+    )
+
+
+def matches_format(
+    requested: TaskSupplyRequested, card: QuestionCard | None, original: QuestionCard | None = None
+) -> bool:
+    """检测只看偏好。练习明确要求的作答方式不能用其他同主题题目替代。"""
+    if requested.purpose != "practice":
+        return True
+    if requested.question_type and (not card or card.question_type != requested.question_type):
+        return False
+    spec = requested.assessment_constraints or ""
+    if requested.notebook:
+        if not original or not card or requested.notebook.action != "similar":
+            return False
+        if duplicate_keys(original) & duplicate_keys(card):
+            return False
+        calculation = re.search(r"(?:^|[，。！,、\s]|我|想|请|这次)只想?练习?计算", spec)
+        if calculation and not requested.question_type:
+            if card.question_type not in ("fill", "solution") or any(
+                q.draw or any(r.kind not in ("free", "blank") for r in q.responses)
+                for q in card.questions
+            ):
+                return False
+        elif not requested.question_type:
+            if original.question_type != card.question_type:
+                return False
+            expected = [(q.draw, [r.kind for r in q.responses]) for q in original.questions]
+            actual = [(q.draw, [r.kind for r in q.responses]) for q in card.questions]
+            if expected != actual:
+                return False
+    if not card:
+        return True
+    kinds = [r.kind for q in card.questions for r in q.responses]
+    if requested.question_type == "choice":
+        if re.search(r"多(项)?选", spec) and "multiple" not in kinds:
+            return False
+        if re.search(r"单(项)?选", spec) and "single" not in kinds:
+            return False
+    if requested.question_type == "fill":
+        count = re.search(r"([1-9]|[一二两三四五六七八九])个?空", spec)
+        if count:
+            n = count[1].replace("两", "二")
+            if len(kinds) != (int(n) if n.isdigit() else "零一二三四五六七八九".index(n)):
+                return False
+    if re.search(r"(判断|对错|正误|正确或错误).{0,20}(写出?理由|说明理由|解释原因|说明原因)", spec):
+        return any({"boolean", "free"} <= {r.kind for r in q.responses} for q in card.questions)
+    return True
+
+
 def reviewed_bank(
     basis: Basis, checks: QualityChecks
 ) -> list[tuple[BankSupplyUnit, QuestionCheck]]:
-    seen = set(basis.seen_statements)
+    seen = {normalized(s) for s in basis.seen_statements}
     selected: list[tuple[BankSupplyUnit, QuestionCheck]] = []
     by_number = {c.question_number: c for c in checks.checks}
     for number in accepted_numbers(checks, len(basis.bank_units)):
         unit = basis.bank_units[number - 1]
+        if not matches_format(basis.requested, unit.card, basis.similar_source):
+            continue
+        required = basis.requested.part_count
+        if required is not None and (len(unit.card.questions) if unit.card else 1) != required:
+            continue
         check = by_number[number]
         statement = unit.question_text()
-        key = canonical_json(
-            question_snapshot(
-                basis.task, unit.title, statement, unit.answer_basis
-            ).statement.model_dump(mode="json")
-        )
-        if key in seen or not coverage_passes(basis, check, statement, unit.card):
+        keys = duplicate_keys(unit.card) if unit.card else {normalized(statement)}
+        if keys & seen or not coverage_passes(basis, check, statement, unit.card):
             continue
-        seen.add(key)
+        seen.update(keys)
         selected.append((unit, check))
-        if len(selected) == basis.remaining:
-            break
     return selected
 
 
@@ -239,19 +351,28 @@ def verified_questions(
     """从独立核验通过的候选中按缺额取题；重复、无效或多给的候选不占名额。"""
     instances: list[TaskInstance] = []
     questions: list[GeneratedQuestion] = []
-    seen = set(basis.seen_statements)
-    seen_texts = set(banked or ())
+    seen = {normalized(s) for s in basis.seen_statements}
+    seen_texts = {normalized(s) for s in banked or ()}
     for number in accepted_numbers(checks, len(proposed.questions)):
         if len(questions) + len(instances) >= basis.remaining:
             break
         candidate = proposed.questions[number - 1]
-        visible_text = " ".join(candidate.statement.split())
-        if basis.requested.course_id and visible_text in seen_texts:
+        if (
+            basis.requested.part_count is not None
+            and len(candidate.units) != basis.requested.part_count
+        ):
+            continue
+        card = candidate.card()
+        if not matches_format(basis.requested, card, basis.similar_source):
+            continue
+        keys = duplicate_keys(card)
+        if basis.requested.course_id and keys & (seen_texts | seen):
             continue
         if not coverage_passes(
             basis,
             next(c for c in checks.checks if c.question_number == number),
             candidate.statement,
+            card,
         ):
             continue
         if basis.requested.course_id:
@@ -260,19 +381,22 @@ def verified_questions(
             )
         else:
             try:
+                assert basis.task
                 fixed = materialize(
                     candidate, basis.task, basis.methods, basis.trigger_event_id, number
                 )
             except ValueError:
                 continue
         key = canonical_json(fixed.statement.model_dump(mode="json"))
-        if key in seen:
+        key = normalized(key)
+        if not basis.requested.course_id and key in seen:
             continue
-        seen.add(key)
         if basis.requested.course_id:
-            seen_texts.add(visible_text)
+            seen_texts.update(keys)
             questions.append(candidate)
         else:
+            seen.add(key)
+            assert isinstance(fixed, TaskInstance)
             instances.append(fixed)
     return instances, questions
 
@@ -298,7 +422,12 @@ class GenerateSupply:
         queue: str,
         config: ExecutionConfig | None,
         sources: CourseBankSources[AsyncConnection],
+        mistake_sets: Callable[[AsyncConnection, UUID, UUID], Awaitable[list[set[str]]]]
+        | None = None,
+        authorize_notebook: NotebookAuthorization | None = None,
     ) -> None:
+        self.mistake_sets = mistake_sets
+        self.authorize_notebook = authorize_notebook
         self.engine = engine
         self.events = events
         self.attachments = attachments
@@ -376,10 +505,10 @@ class GenerateSupply:
             acceptance_key=str(stored.trigger_event_id),
             input_ref=input_ref,
             seconds=600,
-            basis_refs=[stored.requested.task_ref, *stored.requested.allowed_method_refs],
+            basis_refs=[stored.requested.target, *stored.requested.allowed_method_refs],
             ai_config_ref=work_id,
         )
-        await ai_store.pin(db, execution, self.config)
+        await ai_store.pin(db, execution, self.config, parent=stored.requested.parent_execution)
         return Ref(owner="runtime", type="execution", id=str(work_id))
 
     async def basis(self, run: RunInput) -> Basis:
@@ -395,7 +524,7 @@ class GenerateSupply:
         checks: QualityChecks,
         check_candidate: UUID,
         bank_checks: QualityChecks | None = None,
-        bank_review: UUID | None = None,
+        bank_review: list[UUID] | None = None,
         generation_candidate: UUID | None = None,
     ) -> None:
         """将经复核并可物化的候选写入领域，按原触发保存完整供题结果。"""
@@ -408,6 +537,13 @@ class GenerateSupply:
         trigger = basis.trigger_event_id
         domain = execution.scope_id
         now = datetime.now(UTC)
+        incomplete = bool(bank_review and not bank_checks)
+        if proposed.questions and (incomplete or not basis.allow_generation):
+            raise ValueError("补题已关闭")
+        if bank_checks:
+            basis = basis.model_copy(
+                update={"bank_units": basis.bank_units[: len(bank_checks.checks)]}
+            )
         accepted = reviewed_bank(basis, bank_checks) if bank_checks else []
         reviews = {
             id(proposed.questions[c.question_number - 1]): c
@@ -432,14 +568,42 @@ class GenerateSupply:
                     accepted = [
                         (u, c) for u, c in accepted if selected.get(u.item_id) == u.item_version
                     ]
-                proposed_texts = {" ".join(q.statement.split()) for q in proposed.questions}
+                if (
+                    len(accepted) > basis.remaining
+                    and basis.requested.purpose == "practice"
+                    and self.mistake_sets
+                    and not basis.requested.notebook
+                ):
+                    groups = await self.mistake_sets(db, basis.scope_id, course)
+                    if groups:
+                        accepted.sort(
+                            key=lambda pair: (
+                                similarity(card_terms(pair[0].card), groups) if pair[0].card else 0
+                            ),
+                            reverse=True,
+                        )
+                if basis.requested.purpose != "assessment":
+                    accepted = accepted[: basis.remaining]
+                proposed_texts = {k for q in proposed.questions for k in duplicate_keys(q.card())}
                 banked = await previously_banked_statements(db, course, proposed_texts)
             generation_basis = basis.model_copy(
-                update={"remaining": basis.remaining - len(accepted)}
+                update={"remaining": max(0, basis.remaining - len(accepted))}
             )
             identities, course_questions = verified_questions(
                 generation_basis, proposed, checks, banked=banked
             )
+            locked: dict[tuple[str, UUID], int] = {}
+            target = basis.requested.notebook
+            if course and target and (accepted or course_questions):
+                # 按事件追加顺序锁课、空间，防止模型等待期间移出或停用的母题继续供题、入库。
+                for key in (("course", course), ("learning_space", basis.scope_id)):
+                    locked[key] = await lock_scope_sequence(db, *key)
+                original = await authorized_original(
+                    db, basis.scope_id, course, target, self.authorize_notebook
+                )
+                if not original or original.content.card() != basis.similar_source:
+                    accepted.clear()
+                    course_questions.clear()
             prepared, result, versions = await self._prepare(
                 basis,
                 execution,
@@ -451,12 +615,13 @@ class GenerateSupply:
                 bank_review,
                 reviews,
                 generation_candidate,
+                incomplete,
             )
             for instance in identities:
                 await validate_instance(db, domain, instance)
             scopes = {(draft.scope_kind, draft.scope_id) for draft in prepared.drafts}
             sequences = {
-                key: await lock_scope_sequence(db, *key)
+                key: locked[key] if key in locked else await lock_scope_sequence(db, *key)
                 for key in sorted(scopes, key=lambda value: (value[0], str(value[1])))
             }
             for event in await self.events.append(
@@ -486,9 +651,10 @@ class GenerateSupply:
         now: datetime,
         course_questions: list[GeneratedQuestion] | None = None,
         bank: list[tuple[BankSupplyUnit, QuestionCheck]] | None = None,
-        bank_review: UUID | None = None,
+        bank_review: list[UUID] | None = None,
         reviews: dict[int, QuestionCheck] | None = None,
         generation_candidate: UUID | None = None,
+        incomplete: bool = False,
     ) -> tuple[PreparedEvents, Ref, dict[UUID, InstanceVersion]]:
         trigger, scope, domain = basis.trigger_event_id, basis.scope_id, work.scope_id
         requested = basis.requested
@@ -508,13 +674,19 @@ class GenerateSupply:
                 unit.item_version,
                 unit.unit_key,
                 question_snapshot(basis.task, unit.title, prompt, unit.answer_basis).model_copy(
-                    update={"card": unit.card}
+                    update={
+                        "card": unit.card,
+                        "answer_key": unit.answer_key,
+                        "unit_bases": unit.unit_bases,
+                    }
                 ),
                 prompt,
                 unit.answer_basis,
                 bool(requested.claim_aspects and unit.answer_basis),
                 now,
-                reviewed_by=bank_review,
+                reviewed_by=bank_review[(checked.question_number - 1) // BANK_WINDOW]
+                if bank_review
+                else None,
                 review=review_snapshot(basis, checked, prompt, unit.card),
                 solution=unit.solution,
             )
@@ -528,7 +700,13 @@ class GenerateSupply:
             content = proposal.content(identity, use_check_id(trigger, identity, 1, "whole"))
             fixed = question_snapshot(
                 basis.task, proposal.title, proposal.statement, proposal.answer_basis
-            ).model_copy(update={"card": content.card(None)})
+            ).model_copy(
+                update={
+                    "card": content.card(),
+                    "answer_key": {u.key: u.answer_key for u in content.units},
+                    "unit_bases": {u.key: u.answer_basis for u in content.units},
+                }
+            )
             item, artifact = freeze_question(
                 requested,
                 trigger,
@@ -543,12 +721,19 @@ class GenerateSupply:
                 now,
                 generated_by=generation_candidate or check_candidate,
                 reviewed_by=check_candidate,
-                review=review_snapshot(basis, reviews[id(proposal)], proposal.statement)
+                review=review_snapshot(basis, reviews[id(proposal)], proposal.statement, fixed.card)
                 if reviews
                 else None,
                 solution=proposal.method_body,
             )
             artifact.payload["bank_content"] = content.model_dump(mode="json")
+            if origin := requested.notebook:
+                artifact.payload["derivation"] = {
+                    "item_id": str(origin.item_id),
+                    "version": origin.version,
+                    "purpose": origin.action,
+                    "question_type": requested.question_type,
+                }
             artifact.payload["purpose"] = requested.purpose
             artifact.payload["task_name"] = basis.task_text.get("name")
             items.append(item)
@@ -579,7 +764,7 @@ class GenerateSupply:
                 domain_id=domain,
                 kind="use_check",
                 input_ref=input_ref,
-                definition_refs=[requested.task_ref, *requested.allowed_method_refs],
+                definition_refs=[requested.target, *requested.allowed_method_refs],
                 payload={"ai_candidate_ref": str(check_candidate), "result": "passed"},
                 rule_ref=Ref(owner="domain", type="rule", id="generated_supply_quality", version=1),
                 model_call_ref=None,
@@ -651,13 +836,19 @@ class GenerateSupply:
             )
         batch_id, event_id = uuid5(trigger, "task-supply-batch"), uuid4()
         result = reference("supply_batch", batch_id)
-        still_missing = requested.count - len(items)
+        if requested.purpose == "assessment" and requested.count == 1 and len(items) > 1:
+            alternatives = [
+                SuppliedCandidate.model_validate(item.model_dump(exclude={"alternative_refs"}))
+                for item in items[1:]
+            ]
+            items = [items[0].model_copy(update={"alternative_refs": alternatives})]
+        still_missing = max(0, requested.count - len(items))
         missing = (
             [
                 UnfilledSupply(
                     count=still_missing,
                     condition=requested.assessment_constraints,
-                    reason="no_eligible_instance",
+                    reason="retrieval_incomplete" if incomplete else "no_eligible_instance",
                     retryable=True,
                 )
             ]

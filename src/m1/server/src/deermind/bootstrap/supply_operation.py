@@ -27,9 +27,12 @@ from deermind.spaces.domain.generated_tasks import (
     QualityChecks,
 )
 from deermind.spaces.domain.supply_generation import (
+    BANK_WINDOW,
     WORKFLOW,
     Basis,
     GenerateSupply,
+    IncompleteReview,
+    bank_decisions,
     bind_review_lines,
     question_lines,
     reviewed_bank,
@@ -44,21 +47,21 @@ from temporalio.exceptions import ActivityError, ApplicationError
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=10),
-    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=4),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=19),
+    Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=5),
     GeneratedQuestions,
 )
 SOLVE = Purpose(
     "solve_supply",
     Ref(owner="domain", type="ai_purpose", id="solve_supply", version=1),
-    Ref(owner="domain", type="prompt", id="solve_supply", version=2),
-    Ref(owner="domain", type="ai_schema", id="IndependentSolutions", version=1),
+    Ref(owner="domain", type="prompt", id="solve_supply", version=5),
+    Ref(owner="domain", type="ai_schema", id="IndependentSolutions", version=3),
     IndependentSolutions,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=11),
+    Ref(owner="domain", type="prompt", id="check_supply", version=22),
     Ref(owner="domain", type="ai_schema", id="QualityChecks", version=3),
     QualityChecks,
 )
@@ -72,7 +75,7 @@ def supply_config() -> ExecutionConfig | None:
         return None
     profile = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
     return ExecutionConfig(
-        revision="domain-supply-11",
+        revision="domain-supply-22",
         purpose_bindings={
             item.name: PurposeBinding(
                 contract_ref=item.contract_ref,
@@ -83,8 +86,8 @@ def supply_config() -> ExecutionConfig | None:
             )
             for item in (GENERATE, SOLVE, CHECK)
         },
-        # 题库核验、生成、独立解题、最终复核各留一次结构修正，总令牌上限不变。
-        budget=base.budget.model_copy(update={"max_model_requests": 8}),
+        # 至多两次题库核验、生成、独立解题、最终复核各留一次结构修正，总令牌上限不变。
+        budget=base.budget.model_copy(update={"max_model_requests": 14}),
     )
 
 
@@ -108,29 +111,42 @@ class SupplyWorkflow(PydanticAIWorkflow):
             source = Basis.model_validate_json(packed)
             material_refs = [
                 run.input_ref,
-                source.requested.task_ref,
+                source.requested.target,
                 *source.requested.allowed_method_refs,
             ]
-            bank_review = None
-            if source.bank_units:
+            reviews: list[str] = []
+            for offset in range(0, len(source.bank_units), BANK_WINDOW):
+                window = source.bank_units[offset : offset + BANK_WINDOW]
                 prompt = canonical_json(
                     {
                         "basis": source.question_context(),
+                        "required_question_numbers": list(range(1, len(window) + 1)),
                         "questions": [
                             {
+                                "question_number": number,
                                 "statement": unit.question_text(),
+                                "card": unit.card.model_dump(
+                                    mode="json",
+                                    exclude={
+                                        "pictures": True,
+                                        "questions": {"__all__": {"pictures"}},
+                                    },
+                                )
+                                if unit.card
+                                else None,
+                                "answer_key": unit.answer_key,
                                 "source_lines": question_lines(
                                     unit.question_text(), unit.card, display=True
                                 ),
                                 "answer_basis": unit.answer_basis,
                                 "reference_solution": unit.solution,
                             }
-                            for unit in source.bank_units
+                            for number, unit in enumerate(window, 1)
                         ],
                     }
                 )
                 inputs: list[UserContent] = [prompt]
-                for n, u in enumerate(source.bank_units, 1):
+                for n, u in enumerate(window, 1):
                     if u.card:
                         for k, pics in enumerate(
                             [u.card.pictures, *(q.pictures for q in u.card.questions)]
@@ -145,33 +161,48 @@ class SupplyWorkflow(PydanticAIWorkflow):
                                         ),
                                     ]
                                 )
-                bank_review = await execute_ai_task(
-                    self.check,
-                    PromptCallInput(
-                        run=run,
-                        step_key="check_bank",
-                        call_key="bank",
-                        purpose=CHECK.name,
-                        prompt_parts=["instructions"],
-                        prompt=prompt,
-                        material_refs=material_refs,
-                        tool_grants=[],
-                    ),
-                    user_content=inputs if len(inputs) > 1 else None,
-                )
-                packed = await workflow.execute_activity(
-                    "domain.supply_after_bank",
-                    args=[raw, str(bank_review)],
-                    result_type=str,
-                    **STEP_OPTIONS,
-                )
-                if Basis.model_validate_json(packed).remaining == 0:
-                    await workflow.execute_activity(
-                        "domain.supply_commit",
-                        args=[raw, None, None, str(bank_review)],
+                for attempt in range(2):
+                    if attempt:
+                        reviews.pop()
+                        prompt = "上次序号有误。按给定编号提交全部核验结果。\n" + prompt
+                        inputs[0] = prompt
+                    bank_review = await execute_ai_task(
+                        self.check,
+                        PromptCallInput(
+                            run=run,
+                            step_key=f"check_bank_{offset}_{attempt}",
+                            call_key=f"bank_{offset}_{attempt}",
+                            purpose=CHECK.name,
+                            prompt_parts=["instructions"],
+                            prompt=prompt,
+                            material_refs=material_refs,
+                            tool_grants=[],
+                        ),
+                        user_content=inputs if len(inputs) > 1 else None,
+                    )
+                    reviews.append(str(bank_review))
+                    packed = await workflow.execute_activity(
+                        "domain.supply_after_bank",
+                        args=[raw, reviews],
+                        result_type=str,
                         **STEP_OPTIONS,
                     )
-                    return str(bank_review)
+                    if packed:
+                        break
+                if (
+                    not packed
+                    or Basis.model_validate_json(packed).remaining == 0
+                    or (
+                        not source.allow_generation
+                        and offset + len(window) == len(source.bank_units)
+                    )
+                ):
+                    await workflow.execute_activity(
+                        "domain.supply_commit",
+                        args=[raw, None, None, reviews],
+                        **STEP_OPTIONS,
+                    )
+                    return reviews[-1]
             candidate = await execute_ai_task(
                 self.generate,
                 PromptCallInput(
@@ -230,7 +261,7 @@ class SupplyWorkflow(PydanticAIWorkflow):
                     raw,
                     str(candidate),
                     str(decision),
-                    str(bank_review) if bank_review else None,
+                    reviews,
                     str(solved),
                 ],
                 **STEP_OPTIONS,
@@ -267,23 +298,29 @@ class SupplyActivities:
         """返回本次供题工作的固定依据。"""
         return (await self.service.basis(RunInput.model_validate_json(raw))).model_dump_json()
 
-    @activity.defn(name="domain.supply_after_bank")
-    async def after_bank(self, raw: str, decision: str) -> str:
-        run = RunInput.model_validate_json(raw)
-        basis = await self.service.basis(run)
-        checks = QualityChecks.model_validate(
-            await self.calls.candidate_content(run, UUID(decision))
-        )
-        approved = reviewed_bank(
+    async def bank_checks(
+        self, run: RunInput, basis: Basis, decisions: list[str]
+    ) -> tuple[Basis, QualityChecks]:
+        return bank_decisions(
             basis,
-            bind_review_lines(
-                basis, checks, [u.question_text() for u in basis.bank_units], bank=True
-            ),
+            [
+                QualityChecks.model_validate(await self.calls.candidate_content(run, UUID(key)))
+                for key in decisions
+            ],
         )
+
+    @activity.defn(name="domain.supply_after_bank")
+    async def after_bank(self, raw: str, decisions: list[str]) -> str:
+        run = RunInput.model_validate_json(raw)
+        try:
+            basis, checks = await self.bank_checks(run, await self.service.basis(run), decisions)
+        except IncompleteReview:
+            return ""
+        approved = reviewed_bank(basis, checks)
         # 只为题库未补足的名额生成，避免重复使用已入选的题目。
         return basis.model_copy(
             update={
-                "remaining": basis.remaining - len(approved),
+                "remaining": max(0, basis.remaining - len(approved)),
                 "bank_units": [],
                 "seen_statements": [
                     *basis.seen_statements,
@@ -305,9 +342,7 @@ class SupplyActivities:
                     "questions": [
                         {
                             "question_number": n,
-                            "stem": q.stem,
-                            "prompts": [u.prompt for u in q.units],
-                            "answer_count": len(q.units),
+                            "card": q.card().model_dump(mode="json"),
                         }
                         for n, q in enumerate(questions, 1)
                     ]
@@ -322,7 +357,8 @@ class SupplyActivities:
                     {
                         **q.model_dump(mode="json"),
                         "statement": q.statement,
-                        "source_lines": question_lines(q.statement, display=True),
+                        "card": q.card().model_dump(mode="json"),
+                        "source_lines": question_lines(q.statement, q.card(), display=True),
                     }
                     for q in questions
                 ],
@@ -335,7 +371,7 @@ class SupplyActivities:
         raw: str,
         candidate: str | None,
         selected: str | None,
-        bank_review: str | None = None,
+        bank_review: list[str],
         solved: str | None = None,
     ) -> None:
         """在未完成的工作上读取生成和检查候选，提交供题结论。"""
@@ -354,19 +390,20 @@ class SupplyActivities:
         checked: dict[str, JsonValue] = (
             await self.calls.candidate_content(run, UUID(selected)) if selected else {"checks": []}
         )
-        bank_checks = (
-            QualityChecks.model_validate(await self.calls.candidate_content(run, UUID(bank_review)))
-            if bank_review
-            else None
-        )
         basis = await self.service.basis(run)
-        if bank_checks:
-            bank_checks = bind_review_lines(
-                basis, bank_checks, [u.question_text() for u in basis.bank_units], bank=True
-            )
+        bank_checks = None
+        if bank_review:
+            try:
+                _, bank_checks = await self.bank_checks(run, basis, bank_review)
+            except IncompleteReview:
+                if candidate:
+                    raise
         generated = GeneratedQuestions.model_validate(body)
         checks = bind_review_lines(
-            basis, QualityChecks.model_validate(checked), [q.statement for q in generated.questions]
+            basis,
+            QualityChecks.model_validate(checked),
+            [q.statement for q in generated.questions],
+            cards=[q.card() for q in generated.questions],
         )
         if candidate:
             answers = (
@@ -393,8 +430,8 @@ class SupplyActivities:
             run,
             generated,
             checks,
-            UUID(selected or str(bank_review)),
+            UUID(selected or bank_review[-1]),
             bank_checks,
-            UUID(bank_review) if bank_review else None,
+            [UUID(key) for key in bank_review],
             UUID(candidate) if candidate else None,
         )

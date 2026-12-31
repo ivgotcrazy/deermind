@@ -10,7 +10,17 @@ def _validate(draft: EventDraft, payload: EventPayload) -> None:
         not isinstance(payload, TaskSupplyRequested)
         or payload.request_ref != draft.owner_ref
         or payload.records
-        or payload.task_ref.owner != "domain"
+    ):
+        raise ValueError("Invalid supply request")
+    if payload.purpose != "assessment" and (
+        payload.claim_aspects or payload.transfer_role or payload.last_transfer_role
+    ):
+        raise ValueError("例题和随堂练习不能绑定评价方面或迁移类型")
+    if not payload.task_ref:
+        # 无任务请求的课程、主题与禁止评价约束由 TaskSupplyRequested 校验。
+        return
+    if (
+        payload.task_ref.owner != "domain"
         or payload.task_ref.type != "task"
         or payload.task_ref.version is None
         or (payload.course_id is None and not payload.allowed_method_refs)

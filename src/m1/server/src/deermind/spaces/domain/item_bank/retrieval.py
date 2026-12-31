@@ -1,4 +1,4 @@
-"""只收供选题版。公共材料、必要前问和本问组成题面，答案和解法分用途保存。"""
+"""按小问索引公共材料、设问和选项，命中后按题版供选。答案和解法只进私有用途。"""
 
 from uuid import UUID
 
@@ -13,26 +13,19 @@ from deermind.spaces.domain.item_bank.public import BankItemContent
 def fragments(item: BankItemContent) -> list[Fragment]:
     result: list[Fragment] = []
     for u in item.units:
-        selected = item.selection(u.key)
-        required = {q.key for q in selected}
-        parts = [item.title, item.statement, *(q.prompt for q in selected)]
-        parts.extend(
-            p.description
-            for p in item.pictures
-            if p.unit_key in (None, u.key) or p.unit_key in required
-        )
+        parts = [item.title, item.statement, u.prompt]
+        parts.extend(option.text for r in u.responses for option in r.options)
+        parts.extend(p.description for p in item.pictures if p.unit_key in (None, u.key))
         result.append(
             Fragment("unit:" + u.key, "question", "\n".join(x for x in parts if x), (u.key,))
         )
         answer = "\n".join(x for x in [u.answer, u.answer_basis] if x)
         if answer:
             result.append(Fragment("answer:" + u.key, "answer", answer, (u.key,), False))
-    for i, solution in enumerate(item.solutions):
-        result.append(
-            Fragment(
-                f"solution:{i}", "solution", solution.content, tuple(solution.unit_keys), False
+        for i, solution in enumerate(u.solutions):
+            result.append(
+                Fragment(f"solution:{u.key}:{i}", "solution", solution.content, (u.key,), False)
             )
-        )
     return result
 
 

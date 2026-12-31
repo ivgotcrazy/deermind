@@ -1,0 +1,90 @@
+/* 与已确认的「错题收录」共用蓝色勾选、定位框与两种对照布局。 */
+#upBoard,.up-surface{height:100%;min-height:0}
+#upBoard{container:upload / size}
+.up-surface{display:grid;place-items:center;overflow:auto}
+.up-row,.up-title{display:flex;align-items:center;gap:14px}
+.up-title{gap:18px}
+.up-title span,.up-picker .line span,.up-hint,.up-type,.up-field{color:var(--sub)}
+#upBoard button{min-width:44px}
+#upBoard button:disabled{cursor:default;color:#60718a;background:#edf1f7}
+#upBoard .action.primary:not(:disabled):hover{background:#214cbb}
+#upBoard .link{padding-inline:4px}
+#upBoard .action:not(.primary):hover{background:#dfeaff}
+#upBoard .action:focus-visible,#upBoard .link:focus-visible{outline-offset:1px}
+.up-picker{display:flex;flex-direction:column;gap:16px;padding:22px;width:min(628px,100% - 40px);margin:12px auto}
+.up-drop{border:1px dashed #99afcf;background:#f4f8ff;border-radius:14px;display:flex;align-items:center;flex-direction:column;padding:20px 16px;gap:6px;text-align:center}
+.up-drop>svg{color:var(--blue);padding:10px;border-radius:12px;background:white;box-shadow:-4px 4px #d6e5ff;margin-bottom:12px;transform:rotate(-6deg)}
+.up-drop p,.up-picker .line span{font-size:16px;color:var(--sub)}
+.up-picker .up-row{justify-content:center;flex-wrap:wrap;gap:10px}
+.up-picture{height:min(320px,42cqh);max-width:100%;margin-bottom:12px}
+.up-picture img,.up-open{height:100%;max-width:100%;object-fit:contain;display:block;border-radius:9px}
+.up-open{cursor:zoom-in}
+.up-err,#upCropError,#upWarning{color:#973e39}
+.up-screen{width:min(1136px,100% - 40px);height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px;padding:18px 0;min-height:0}
+.up-panel{min-height:0;overflow:hidden;display:grid;grid-template-columns:42% minmax(0,1fr)}
+.up-original,.up-list{display:flex;flex-direction:column;min-height:0;min-width:0;padding:12px 18px 0}
+.up-original{background:#f1f6fd;border-right:1px solid var(--line);padding-top:8px}
+.up-original .up-row{gap:10px;flex-wrap:wrap}
+.up-stage{flex:1;min-height:0;display:grid;place-items:center;margin:6px 0 16px;container-type:size}
+#upImage{width:min(100cqw,100cqh * var(--ratio));aspect-ratio:var(--ratio);position:relative;overflow:hidden;border-radius:10px;box-shadow:0 2px 8px #23486b16}
+#upImage img{display:block;width:100%;height:100%;object-fit:contain}
+.up-region{position:absolute;pointer-events:none;box-shadow:0 0 0 2px #ffffffb8;border:2px solid var(--blue);border-radius:8px}
+.up-cropping .up-panel{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+.up-cropping #upImage{touch-action:none;cursor:crosshair;user-select:none}
+.up-cropping #upImage:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+.up-cropping .up-original{border:0;position:relative;padding:16px}
+.up-cropping .up-stage{margin:0}
+.up-cropping .up-original>.up-row{position:absolute;top:12px;left:16px;flex-direction:column;z-index:1}
+.up-cropping .up-region{background:#285ce90f;box-shadow:0 0 0 2px #ffffffb8,0 0 0 100vmax #10284c57;border-radius:3px}
+.up-hint{text-align:center;padding:12px 18px}
+.up-list{padding-top:16px}
+.up-rows{min-height:0;overflow:auto;padding:6px 5px 16px;margin:6px -5px 0;overscroll-behavior:contain;overflow-wrap:anywhere}
+.up-card{border:1px solid var(--edge);border-radius:14px;padding:4px 14px 0;margin-bottom:12px}
+.up-card.up-check{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);background:#f5f9ff}
+.up-card label{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 0 12px;border-radius:8px;cursor:pointer}
+.up-card label:has(:disabled){cursor:default}
+#upBoard .up-card input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);margin:0}
+.up-prompt{width:100%;font-size:18px;line-height:1.75;white-space:pre-wrap}
+.up-prompt>span:not(.frac,.up-blank){display:block}
+.up-card>.up-row{border-top:1px solid var(--line);gap:10px;flex-wrap:wrap}
+.up-state{color:var(--teal);font-size:15px}
+.up-warning,.up-note{border-radius:10px;padding:10px 12px;margin:0 0 10px!important;background:var(--amber);color:var(--ochre)}
+.up-note{background:var(--soft);color:#214396}
+.up-rope{margin:8px auto;width:78%;text-align:center;color:var(--ink)}
+.up-rope span{display:block;width:66.667%;border-bottom:1px solid currentColor}
+.up-rope div{height:22px;border:1px solid #506783;background:linear-gradient(90deg,#b3d6ff 33%,#506783 33%,#506783 33.5%,#b3d6ff 33.5%,#b3d6ff 66.4%,#506783 66.4%,#506783 67%,white 67%);margin-block:6px}
+.up-blank{display:inline-block;width:42px;border-bottom:1px solid currentColor}
+.up-count{display:flex;flex-wrap:wrap;gap:6px 14px}
+.up-count b{color:var(--blue)}
+.up-foot button{flex:none}
+.up-field{display:block;margin:12px 0 10px}
+#upBoard textarea{display:block;border:1px solid var(--edge);background:white;font-size:18px;color:var(--ink);border-radius:10px;padding:8px 12px;min-height:48px;line-height:1.6;margin-top:6px}
+#upBoard textarea:focus{outline:2px solid var(--blue)}
+.up-shade{position:absolute;inset:0;display:grid;place-items:center;z-index:4;background:#1d31455e}
+.up-dialog{padding:22px;max-height:calc(100% - 20px);overflow:auto;width:min(456px,90%)}
+.up-dialog p{margin:12px 0 20px;line-height:1.75}
+.up-large{width:min(90%,780px);display:flex;flex-direction:column;gap:12px;overflow:hidden;min-height:0}
+.up-zoom{overflow:auto;min-height:0}
+.up-zoom img{width:100%;display:block}
+@container upload (width < 1100px){
+ .up-screen{width:calc(100% - 32px);padding-block:12px;gap:12px}
+ .up-original,.up-list{padding-inline:14px}
+ .up-original .up-row{gap:6px}
+ .up-original .up-row .link{font-size:15px}
+}
+@container upload (width < 960px){
+ .up-screen:not(.up-cropping) .up-panel{grid-template-columns:100%;grid-template-rows:39% minmax(0,1fr)}
+ .up-original{padding:6px 18px 0;border-right:0;border-bottom:1px solid var(--line)}
+ .up-stage{margin-bottom:12px}
+ .up-list{padding:12px 18px 0}
+ .up-cropping .up-original{padding-top:56px}
+ .up-cropping .up-original>.up-row{flex-direction:row;top:4px}
+}
+@container upload (height < 510px){
+ .up-screen{padding-block:8px;gap:6px}
+ .up-list{padding-top:4px}
+ .up-stage{margin-block:2px 6px}
+ .up-picker{gap:8px;padding:12px}
+ .up-drop{padding-block:8px}
+}
+

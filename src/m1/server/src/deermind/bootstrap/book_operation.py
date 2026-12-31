@@ -3,17 +3,21 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import lru_cache
 from uuid import UUID, uuid5
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
+from deermind.bootstrap.retrieval import local_encoder
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.system.files.uploads import MAX_BYTES
 from deermind.foundation.system.public.errors import RequestError
 from deermind.infrastructure.ai.agent import Purpose
 from deermind.infrastructure.files.originals import render_original_page
 from deermind.infrastructure.files.page_ink import include_margin_labels, include_side_captions
+from deermind.product.materials import extraction
+from deermind.product.materials import extraction_contracts as outputs
 from deermind.product.materials import knowledge_admission as admission
 from deermind.product.materials import task_admission as task_rules
 from deermind.product.materials import teaching_coverage as coverage
@@ -61,6 +65,7 @@ from deermind.product.materials.unit_teaching import (
 from deermind.product.public import anchors
 from deermind.product.public.material_editions import (
     BookPage,
+    ContentNode,
     Edition,
     EditionJob,
     KnowledgeAdmission,
@@ -134,14 +139,41 @@ KC_CATALOG = purpose(
 KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch, prompt_version=7)
 TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=11)
 UNIT_COVERAGE = purpose("book_unit_coverage", coverage.Audit, prompt_version=6)
-READ_QUESTION = purpose("book_question_read", QuestionReading, prompt_version=2)
-CHECK_QUESTION = purpose("book_question_check", QuestionReading, prompt_version=2)
+READ_QUESTION = purpose("book_question_read", QuestionReading, prompt_version=3, schema_version=2)
+CHECK_QUESTION = purpose("book_question_check", QuestionReading, prompt_version=3, schema_version=2)
+EXTRACTION_PURPOSES = (
+    purpose("book_section_intent", outputs.SectionIntents),
+    purpose("book_section_kc", outputs.SectionKnowledge),
+    purpose("book_section_application", outputs.SectionApplications),
+    purpose("book_kc_pair", outputs.KnowledgeComparison),
+    purpose("book_application_pair", outputs.ApplicationComparison),
+    purpose("book_kc_understanding", outputs.UnderstandingBatch),
+    purpose("book_teaching_use", outputs.TeachingUses),
+    purpose("book_prerequisite", outputs.Dependencies),
+    purpose("book_understanding_overlap", outputs.OverlapChecks),
+)
+EXTRACTION_LIMITS = {
+    "book_kc_pair": 4096,
+    "book_application_pair": 2048,
+    "book_teaching_use": 4096,
+    "book_prerequisite": 4096,
+    "book_understanding_overlap": 4096,
+}
+
+
+def anchor_parts(purpose: str, role: str, version: int | None = None) -> list[str]:
+    """按建题角色读取命题、质量复核片段。旧版命题只有通用指令。"""
+    if purpose == "anchor_review" or (purpose == "anchor_generate" and version != 1):
+        return ["instructions", role]
+    return ["instructions"]
+
+
 ANCHORS = (
-    purpose("anchor_generate", anchors.Card),
-    purpose("anchor_solve", anchors.Solve),
-    purpose("anchor_review", anchors.AnchorAudit, prompt_version=3, schema_version=2),
-    purpose("anchor_types", anchors.Assessment),
-    purpose("anchor_counter", anchors.Assessment),
+    purpose("anchor_generate", anchors.Card, prompt_version=5, schema_version=3),
+    purpose("anchor_solve", anchors.Solve, prompt_version=3, schema_version=2),
+    purpose("anchor_review", anchors.AnchorAudit, prompt_version=6, schema_version=2),
+    purpose("anchor_types", anchors.Assessment, prompt_version=3),
+    purpose("anchor_counter", anchors.Assessment, prompt_version=2),
 )
 ITEM_MATCH = purpose("book_item_match", ItemMatchBatch, prompt_version=5)
 ITEM_MATCH_CHECK = purpose(
@@ -176,6 +208,14 @@ async def corrected_outline(
 ) -> PageOutline:
     """核对和入库共用最终文字及裁图；两步均从本次固定原件取图。"""
     outline = proof.apply(outline, ink, unresolved if unresolved is not None else {})
+    if not any(n.source_box for n in outline.nodes):
+        return outline
+    data = await read_source_page(assistant, page)
+    return await asyncio.to_thread(correct_crops, outline, data)
+
+
+def correct_crops(outline: PageOutline, data: bytes) -> PageOutline:
+    """正式入库和离线回放使用同一份页图校正边缘标注。"""
     parts = [
         (n.key, n.source_box)
         for n in outline.nodes
@@ -190,15 +230,12 @@ async def corrected_outline(
     ]
     if not (parts or captions):
         return outline
-    data = await read_source_page(assistant, page)
     by_key: dict[str, list[int]] = {}
     if parts:
-        boxes = await asyncio.to_thread(include_margin_labels, data, [b for _, b in parts])
+        boxes = include_margin_labels(data, [b for _, b in parts])
         by_key.update(zip((k for k, _ in parts), boxes, strict=True))
     if captions:
-        boxes = await asyncio.to_thread(
-            include_side_captions, data, [by_key.get(k, b) for k, b in captions]
-        )
+        boxes = include_side_captions(data, [by_key.get(k, b) for k, b in captions])
         by_key.update(zip((k for k, _ in captions), boxes, strict=True))
     return outline.model_copy(
         update={
@@ -210,12 +247,55 @@ async def corrected_outline(
     )
 
 
+def unresolved_checks(
+    request_ref: UUID, i: int, page_id: UUID, outline: PageOutline, unresolved: dict[str, str]
+) -> list[SourceCheck]:
+    source_checks: list[SourceCheck] = []
+    if unresolved:
+        by_key = {n.key: n for n in outline.nodes}
+        for key, reason in unresolved.items():
+            row = by_key.get(key)
+            source_checks.append(
+                SourceCheck(
+                    key=f"{i}-proof-{key}",
+                    page_id=page_id,
+                    subject=(row.short_title or row.text[:40]) if row else "本页题目和配图",
+                    location=row.text[:80] if row else "本页",
+                    fact=row.text if row else "本页自动校对有一条未能定位的修订建议。",
+                    evidence=reason,
+                    state="unchecked",
+                    node_id=uuid5(request_ref, f"page{i}:{key}") if row else None,
+                    instruction="请对照原页，确认这段内容及配图属于哪道题或小问。",
+                )
+            )
+    return source_checks
+
+
+def locate_checks(source_checks: list[SourceCheck], nodes: list[ContentNode]) -> list[SourceCheck]:
+    if source_checks:
+        page_ids = {n.node_id: n.covered_page_ids for n in nodes}
+        source_checks = [
+            c
+            if c.node_id is None or c.page_id in page_ids.get(c.node_id, [])
+            else c.model_copy(
+                update={
+                    "state": "unchecked",
+                    "node_id": None,
+                    "evidence": "合并章节后需重新定位，请对照原页。",
+                }
+            )
+            for c in source_checks
+        ]
+    return source_checks
+
+
 def bind_completion(claim: TaskStandard, task: ModelTask) -> TaskStandard:
     """新草稿的共同判据直接使用发布要求，防止把理解专问混入普通题的得分条件。"""
     if not claim.performance:
         return claim
     common = PerformanceStandard(
-        pass_description=task.completion_conditions,
+        pass_description="；".join(r.text for r in task.capability_requirements)
+        or task.completion_conditions,
         fail_description="题面明确要求且能作答，学生提交后仍有必备要求未完成或结果错误。",
         unknown_description="题面未提供展示机会，或缺少可读取的作答记录。",
         aspects=[
@@ -271,6 +351,13 @@ class EditionActivities:
     def __init__(self, assistant: MaterialAssistant, calls: Calls) -> None:
         self.assistant = assistant
         self.calls = calls
+        encoder = local_encoder()
+
+        @lru_cache(maxsize=1024)
+        def encode(text: str) -> list[float]:
+            return encoder.encode(text, query=False)
+
+        self.encode = encode
 
     @activity.defn(name="material.outline_candidate")
     async def outline_candidate(self, body: str, candidate: str) -> str:
@@ -720,6 +807,21 @@ class EditionActivities:
             ).model_dump_json()
         if job.action == "extract":
             assert source is not None
+            if turn.input.get("section_extraction"):
+                keys = prior.split(",") if prior else []
+                if offset != len(keys):
+                    raise ValueError("教材提炼的已存候选与步骤不一致。")
+                saved = [await self.calls.candidate_content(run, UUID(key)) for key in keys]
+                step = await asyncio.to_thread(
+                    extraction.advance, turn.request_ref, source, saved, self.encode
+                )
+                if isinstance(step, extraction.Draft):
+                    return EditionInput(
+                        purpose="", prompt="", next_offset=None, finish_only=True
+                    ).model_dump_json()
+                return EditionInput(
+                    purpose=step.purpose, prompt=step.prompt, next_offset=offset + 1
+                ).model_dump_json()
             if turn.input.get("unit_teaching"):
                 return await self.unit_input(
                     run,
@@ -928,7 +1030,15 @@ class EditionActivities:
         nodes = []
         reviews: list[TeachingReview] = []
         source_checks: list[SourceCheck] | None = [] if audits is not None else None
-        if job.action == "extract":
+        if job.action == "extract" and turn.input.get("section_extraction"):
+            assert source is not None
+            draft = await asyncio.to_thread(
+                extraction.advance, turn.request_ref, source, values, self.encode
+            )
+            if not isinstance(draft, extraction.Draft):
+                raise ValueError("领域模型缺少必需步骤，未保存草稿。")
+            teaching, reviews, pages = draft.model, draft.reviews, source.pages
+        elif job.action == "extract":
             assert source is not None
             scopes = None
             plans: list[UnitPlan] = []
@@ -1077,29 +1187,16 @@ class EditionActivities:
                                 ink[i - 1] if ink else [],
                                 unresolved,
                             )
-                            if unresolved and source_checks is not None:
-                                by_key = {n.key: n for n in outline.nodes}
-                                for key, reason in unresolved.items():
-                                    row = by_key.get(key)
-                                    source_checks.append(
-                                        SourceCheck(
-                                            key=f"{i}-proof-{key}",
-                                            page_id=pages[i - 1].page_id,
-                                            subject=(row.short_title or row.text[:40])
-                                            if row
-                                            else "本页题目和配图",
-                                            location=row.text[:80] if row else "本页",
-                                            fact=row.text
-                                            if row
-                                            else "本页自动校对有一条未能定位的修订建议。",
-                                            evidence=reason,
-                                            state="unchecked",
-                                            node_id=uuid5(turn.request_ref, f"page{i}:{key}")
-                                            if row
-                                            else None,
-                                            instruction="请对照原页，确认这段内容及配图属于哪道题或小问。",
-                                        )
+                            if source_checks is not None:
+                                source_checks.extend(
+                                    unresolved_checks(
+                                        turn.request_ref,
+                                        i,
+                                        pages[i - 1].page_id,
+                                        outline,
+                                        unresolved,
                                     )
+                                )
                             if audits:
                                 inv, report, *crop = audits[i - 1]
                                 inventory = PageInventory.model_validate(
@@ -1140,19 +1237,7 @@ class EditionActivities:
                     source.nodes if source else None,
                 )
                 if source_checks:
-                    page_ids = {n.node_id: n.covered_page_ids for n in nodes}
-                    source_checks = [
-                        c
-                        if c.node_id is None or c.page_id in page_ids.get(c.node_id, [])
-                        else c.model_copy(
-                            update={
-                                "state": "unchecked",
-                                "node_id": None,
-                                "evidence": "合并章节后需重新定位，请对照原页。",
-                            }
-                        )
-                        for c in source_checks
-                    ]
+                    source_checks = locate_checks(source_checks, nodes)
             except ValueError as exc:
                 await self.assistant.finish(
                     run, None, [], f"原页校对未通过：{exc}", "needs_input", []

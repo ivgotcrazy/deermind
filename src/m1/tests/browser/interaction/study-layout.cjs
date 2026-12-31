@@ -326,7 +326,10 @@ async function run() {
       consent.waitFor(),
       page.getByRole('button', { name: '切换学习空间' }).waitFor(),
     ]);
-    if (await consent.isVisible()) await consent.click();
+    if (await consent.isVisible()) {
+      await consent.click();
+      await page.getByRole('button', { name: '确认参与', exact: true }).click();
+    }
     await page.getByRole('button', { name: '切换学习空间' }).waitFor();
     const reader = page.getByRole('navigation', { name: '教材章节' });
     const input = page.getByLabel('输入消息');

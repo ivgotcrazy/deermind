@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DeerMind · M1 设计评审</title>
+  <link rel="stylesheet" href="review.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+<header>
+  <button id="toggle" class="icon" aria-label="打开或收起目录" title="目录" data-icon="menu"></button>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7.5 8.7 16 13l8.5-4.3v12L16 25l-8.5-4.3z" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round"/><path d="M16 13v12M11 6v4.5M21 6v4.5" stroke="white" stroke-width="2" stroke-linecap="round"/></svg>DeerMind</div>
+  <span class="title">设计评审</span><button id="globalReview" class="phase" title="M1 阶段 1 · 全局评审">全局评审</button>
+  <span id="saveState" role="status"></span>
+  <button id="summary" data-icon="chart">总览</button>
+  <button id="guide" data-icon="book">规范</button>
+  <button id="backup" class="primary" data-icon="box">评审记录</button>
+</header>
+<div class="layout">
+  <nav aria-label="评审目录" id="nav">
+    <div class="query">
+      <div id="mode" class="switch"><button data-kind="pages">页面</button><button data-kind="flows">流程</button></div>
+      <div id="sides" class="tabs"></div>
+      <label class="search"><span data-icon="search"></span><input type="search" id="find" placeholder="搜索名称、编号或操作" aria-label="搜索当前范围"></label>
+      <div class="row controls"><select aria-label="筛选评审状态" id="filter"></select><span id="count"></span></div>
+    </div>
+    <div class="list" id="list"></div>
+    <button id="progress"></button>
+  </nav>
+  <button id="shade" aria-label="关闭目录"></button>
+  <main>
+    <div class="content">
+      <section id="target" aria-label="评审内容"></section>
+      <aside id="review" aria-label="记录评审"></aside>
+    </div>
+  </main>
+</div>
+<dialog id="pop" aria-labelledby="dialogTitle"></dialog>
+<input hidden id="picture" type="file" accept="image/png,image/jpeg,image/webp">
+<input hidden id="restore" type="file" accept=".json,application/json">
+<div id="toast" role="status"></div>
+</body>
+</html>

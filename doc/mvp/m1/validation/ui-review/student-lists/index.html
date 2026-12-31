@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeerMind · 学生端长列表评审</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;font:16px/1.55 "Microsoft YaHei","PingFang SC",sans-serif;background:#ecf1fa;color:#192e4e}
+header,.how,nav{display:flex;align-items:center;gap:14px}
+header{background:white;padding:10px 20px;border-bottom:1px solid #d6e1f1;flex-wrap:wrap}
+h1{font-size:18px;margin:0;font-weight:700;display:flex;align-items:center;gap:10px}
+h1 small{font-size:14px;color:#315ed8;background:#eef4ff;border-radius:10px;padding:5px 10px}
+select,button,a{border-radius:10px;min-height:44px;font:inherit;color:#244fc6;border:1px solid #c2d2eb;padding:0 13px;background:white;cursor:pointer}
+select{min-width:256px;max-width:100%;color:#192e4e}
+nav{margin-left:auto;gap:6px}
+a{display:inline-flex;align-items:center;text-decoration:none}
+button[aria-pressed=true],a{background:#315ed8;border-color:#315ed8;color:white}
+:focus-visible{outline:3px solid #2363dc;outline-offset:2px}
+.how{padding:8px 20px;font-size:15px;min-height:58px}
+.how strong{color:#2850ac;white-space:nowrap}
+.how p{margin:0;flex:1;max-width:1000px}
+#reset{margin-left:auto;white-space:nowrap}
+main{display:grid;place-items:center;flex:1;min-height:0;padding:0 12px 12px}
+#canvas{width:100%;height:100%;min-height:0;position:relative;overflow:hidden}
+iframe{position:absolute;transform-origin:0 0;border:0;background:white;border-radius:12px;box-shadow:0 0 0 1px #dae2f2}
+@media(max-width:1130px){h1 small{display:none}header{gap:9px;padding:8px 12px}button,select,a{font-size:15px;padding-inline:9px}.how{padding:7px 12px}.how strong{display:none}select{min-width:0}}
+@media(max-width:930px){h1{font-size:16px}header{display:grid;grid-template-columns:auto 1fr auto}nav{grid-row:2;grid-column:1/4;margin:0}nav button{flex:1}.how{font-size:14px}}
+</style></head>
+<body>
+<header>
+<h1>长列表评审 <small id="number"></small></h1>
+<select id="scene" aria-label="选择评审场景"></select>
+<nav aria-label="预览尺寸"><button data-device="fit">自适应</button><button data-device="pc">电脑</button><button data-device="wide">平板横屏</button><button data-device="tall">平板竖屏</button></nav>
+<a href="#" id="open" target="_blank" rel="noopener">打开样板 ↗</a>
+</header>
+<div class="how"><strong id="counter"></strong><p id="hint"></p><button id="reset">重置场景</button></div>
+<main><div id="canvas"><iframe title="学生端高保真样板" id="demo"></iframe></div></main>
+<script>
+const examples=[
+ ['archive','maLong','掌握情况','20 条一批','48 项已评价。拉到列表底部，首次加载失败时重试。点开后续能力，关闭后检查返回位置。'],
+ ['archive','goalsLong','学习目标','按章节展开','第一节有 43 项，末批只剩 3 项。试试收起这一节再展开，核对已加载范围。'],
+ ['archive','recordLong','学习记录','20 条一批','选择 12 月 2 日，或直接搜索「课堂回顾」。尚未翻到的记录也能找到。'],
+ ['archive','recordMore','学习记录 · 重试','追加失败','首次追加会失败。保留前 20 条，重试后检查下一批记录。'],
+ ['archive','storyLong','学习回顾','向上翻阅','先显示最近 20 条消息。向上加载并重试，检查原来读到的句子有没有移动。'],
+ ['archive','homeLong','首页 · 接着学','显示最近 3 条','展开其他未完成的教学，再点「查看全部教学记录」。从档案回到首页，原来的输入和展开状态仍在。'],
+ ['archive','prizes','我的成就','一次展示','三类徽章直接查看。点开未获得的徽章，确认获得条件。'],
+ ['entry','long','选择学习目标','10 张卡片一批','25 项目标。加载两批后打开末尾的目标，再取消并返回。'],
+ ['entry','moreRetry','选择目标 · 重试','追加失败','加载下一批，先检查旧卡片仍可操作，再在原处重试。'],
+ ['entry','longSpaces','已有学习空间','10 张卡片一批','滚动看末批空间，返回顶部可直接回到列表开始。'],
+ ['entry','spaceMore','顶栏切换空间','追加失败','在浮层里试追加和重试。切换查看目标后再返回，核对列表位置。'],
+ ['entry','longAccount','账号内切换空间','10 张卡片一批','在账号中选择切换空间，打开较长的同名目标列表。'],
+ ['room','directoryLong','教材目录 · 分层浏览','按章节展开','展开第三节，点「长颈鹿的饮水量」定位到第 8 页。回目录检查原章节状态，点卡片仍从本节首页开始。'],
+ ['room','skillsLong','学习室 · 能力项','10 张卡片一批','加载更多再查看其中一项，切换辅助面板后返回。更改章节或状态时统计按全部匹配项计算。'],
+ ['room','wrongLong','学习室 · 错题本','10 张卡片一批','27 道错题。打开末批原题再返回。可另开样板模拟断网后重试。'],
+ ['room','chatLong','学习室 · 对话','向上翻阅','向上翻到最早的可见消息，点击查看更早的消息，核对阅读位置和未发送的草稿。'],
+ ['detection','scopeLong','正式检测 · 选择范围','20 条一批','先勾选一项，再搜「检验分配」找到末批能力。选中后清空搜索，核对已选总数。有配套样题的能力共 5 项。'],
+ ['archive','notebookLong','错题本 · 找原题','10 张卡片一批','试搜「8/11」找到最后一道。清除筛选后加载更多。竖屏打开原题再返回，横屏左右对照。'],
+ ['archive','notebookMore','错题本 · 重试','追加失败','加载更多失败后原位重试，再分别筛选来源。两种来源有重合，同一道题合计只算一次。']
+];
+const files={archive:'Archive',entry:'Entry',room:'Room',detection:'Detection'};
+const byId=id=>document.getElementById(id);
+const menu=byId('scene'),box=byId('canvas'),demo=byId('demo');
+const devices={pc:[1366,768],wide:[1024,768],tall:[768,1024]};
+const params=new URLSearchParams(location.search);
+let device=Object.hasOwn(devices,params.get('device'))?params.get('device'):'fit';
+function fit(){
+ const w=box.clientWidth,h=box.clientHeight;
+ const [width,height]=devices[device]||[Math.max(768,w),Math.max(640,h)];
+ const k=Math.min(w/width,h/height,1);
+ demo.width=width;demo.height=height;
+ Object.assign(demo.style,{left:(w-width*k)/2+'px',top:(h-height*k)/2+'px',transform:'scale('+k+')'});
+ document.querySelectorAll('[data-device]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.device===device));
+}
+function select(){
+ const [kind,key,label,tag,hint]=examples[menu.selectedIndex];
+ const version=kind==='room'?'06':'02';
+ const src=location.pathname.includes('/output/playwright/')?'../m1-student-'+kind+'-v'+version+'/DeerMind-Student-'+files[kind]+'-v0.'+version[1]+'.html':'../student-'+kind+'/index.html';
+ byId('open').href=src+'?scene='+key;
+ byId('number').textContent=(menu.selectedIndex+1)+' / '+examples.length;
+ byId('hint').textContent=hint;byId('counter').textContent=tag;
+ demo.title=label;demo.src=src+'?pure&scene='+key;
+ fit()
+}
+examples.forEach(([,key,label],i)=>menu.add(new Option(String(i+1).padStart(2,'0')+'　'+label,key)));
+if(examples.some(t=>t[1]===params.get('scene')))menu.value=params.get('scene');
+menu.onchange=select;byId('reset').onclick=select;
+document.querySelectorAll('[data-device]').forEach(b=>b.onclick=()=>{device=b.dataset.device;fit()});
+new ResizeObserver(fit).observe(box);select();
+</script>
+</body>
+</html>

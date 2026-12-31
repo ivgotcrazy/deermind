@@ -1,0 +1,37 @@
+.anchorEdit{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;color:var(--text);--ae-pad:20px}
+.tablet .anchorEdit{--ae-pad:16px}
+.aeHeader,.aeSwitcher,.aeRow,.aeFoot,.aeRow label,.aeDraw{display:flex;min-width:0;align-items:center;gap:10px}
+.aeHeader,.aeSwitcher,.aeFoot{padding-inline:var(--ae-pad);flex:none}
+.aeHeader{border-bottom:1px solid var(--rule)}
+.anchorEdit small{color:var(--sub);font-size:13px;line-height:20px;font-weight:400}
+.aeHeader small{margin-left:auto}
+.anchorEdit button.aeTab{padding:0 4px;height:46px;border-radius:0;border-bottom:2px solid transparent}
+.anchorEdit .aeTab[aria-pressed=true]{color:var(--blue);font-weight:600;border-color:var(--blue)}
+.aeSwitcher{padding-block:12px;gap:14px}
+.aeSwitcher select{width:180px}
+.aeScroll{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;scroll-padding:26px 4px;overscroll-behavior:contain}
+.aeGrid,.aeCol,.aeField,.aeResponse{display:grid;min-width:0;align-content:start;grid-template-columns:minmax(0,1fr);gap:16px}
+.aeGrid{padding:4px var(--ae-pad) var(--ae-pad);grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.tall .aeGrid{grid-template-columns:minmax(0,1fr);gap:16px}
+.aeCol{overflow-wrap:anywhere}
+.aeCol>button,.aeResponse>button{justify-self:start}
+.aeField{gap:6px}
+.aeField label,.aeRow b,.aeInfo b,.aeHeader b{font-weight:600;color:var(--ink)}
+.aeField label small{margin-left:8px}
+.anchorEdit input[type=text],.anchorEdit textarea{border-radius:6px;border:1px solid #8492a9;color:var(--ink);line-height:22px;padding:6px 10px;min-width:0;width:100%;font:inherit}
+.anchorEdit input[type=text]{height:var(--control)}
+.anchorEdit textarea{resize:vertical;min-height:64px}
+.anchorEdit :is(input,textarea):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.anchorEdit :is(input,textarea)[aria-invalid=true]{border-color:#b5242a;outline-color:#b5242a}
+.anchorEdit input:is([type=checkbox],[type=radio]){margin:0;width:16px;height:16px;accent-color:var(--blue)}
+.aeResponse,.aeInfo{padding:12px 14px;border-radius:6px;background:#f6f8fc;border:1px solid var(--rule);gap:10px}
+.aeResponse select{flex:1;min-width:100px}
+.aeOption input[type=text]{flex:1}
+.aeDraw,.aeRow label{width:max-content;cursor:pointer;min-height:var(--control)}
+.aeOption label{min-width:38px}
+.aeInfo{align-self:start}
+.anchorEdit .aeInfo h3,.anchorEdit .aeInfo p{margin:0}
+.aeFoot{border-top:1px solid var(--rule);padding-block:12px;justify-content:flex-end}
+.aeFoot>:first-child{margin-right:auto;overflow-wrap:anywhere}
+#ae-warning{color:#b5242a;font-size:13px;line-height:20px;max-height:60px;overflow:auto}
+.layout.tablet .anchorEdit button{min-height:40px}

@@ -16,7 +16,7 @@ from deermind.abstractions.events import (
 )
 from deermind.abstractions.task_supply import SuppliedTask
 from deermind.foundation.system.projections.receipts import application
-from deermind.spaces.domain.public import TaskRef
+from deermind.spaces.domain.public import QuestionContent, TaskRef
 from deermind.spaces.evaluation.public import ClaimRef
 from deermind.spaces.interaction.public import AssessmentTarget
 from pydantic import JsonValue
@@ -47,19 +47,51 @@ class TaskUseFact(FactModel):
     provided_message_ref: UUID
 
 
+async def last_transfer(db: AsyncConnection, scope: UUID, task: TaskRef) -> str | None:
+    """只看已出示并实际指定为迁移评价的题目，准备、讲例和仅反馈练习不推进。"""
+    return await db.scalar(
+        text("""
+    SELECT method_conditions->>'transfer_role' FROM interaction.task_uses
+    WHERE scope_id=:scope AND method_conditions->'task_ref'=CAST(:task AS jsonb)
+      AND method_conditions->>'transfer_role' IN ('A','B','C')
+    ORDER BY prepared_at DESC,task_use_id DESC LIMIT 1
+    """),
+        {"scope": scope, "task": task.model_dump_json()},
+    )
+
+
 def assessment_conditions(
-    task: TaskRef, supplied: SuppliedTask, answer_basis: JsonValue
+    task: TaskRef | None,
+    supplied: SuppliedTask,
+    answer_basis: JsonValue,
+    question: QuestionContent | None = None,
 ) -> dict[str, JsonValue]:
     """固定本次真正能评价的方面与判据，练习相关题只保存空评价范围。"""
+    private = (
+        question.model_dump(mode="json", include={"answer_key", "unit_bases"}) if question else {}
+    )
+    if not task:
+        if supplied.can_assess or supplied.claim_aspects:
+            raise ValueError("无任务题不得产生评价证据")
+        return {
+            **private,
+            "assessment_targets": [],
+            "answer_basis": answer_basis,
+            "use_check_ref": supplied.use_check_ref.model_dump(mode="json"),
+        }
     if supplied.can_assess is None:
-        return {}
+        return private
     claims: dict[ClaimRef, set[str]] = {}
     for ref in supplied.claim_aspects:
         if supplied.can_assess and ref.revision and ref.path:
             claim = ClaimRef(claim_id=UUID(ref.id), revision=ref.revision)
             claims.setdefault(claim, set()).add(ref.path)
     return {
+        **private,
         "task_ref": task.model_dump(mode="json"),
+        "transfer_role": supplied.transfer_role
+        if supplied.can_assess and supplied.verified_aspect == "transfer"
+        else None,
         "assessment_targets": [
             AssessmentTarget(task_ref=task, claim_ref=claim, aspect_codes=sorted(codes)).model_dump(
                 mode="json"
@@ -201,3 +233,12 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                 )
             },
         )
+        if table == SUBMISSION:
+            await db.execute(
+                text("SELECT product.record_participation(NULL,NULL,:id)"),
+                {"id": UUID(str(record.content.value["submission_id"]))},
+            )
+        elif table == ANSWER_FEEDBACK:
+            await db.execute(
+                text("SELECT product.record_success(:id)"), {"id": event.draft.event_id}
+            )

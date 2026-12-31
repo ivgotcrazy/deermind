@@ -18,6 +18,7 @@ from deermind.abstractions.events import (
     StoredEvent,
 )
 from deermind.abstractions.executions import Execution, RunInput
+from deermind.abstractions.question import QuestionType
 from deermind.abstractions.task_supply import COMPLETED, SuppliedTask, TaskSupplyRequested
 from deermind.abstractions.waits import Condition, WaitCall
 from deermind.foundation.system.projections.receipts import application
@@ -36,6 +37,70 @@ REVISION = "interaction.plan_revisions"
 PROGRESS = "interaction.plan_progress"
 
 
+class DetectionScope(FactModel):
+    """序号只引用当前采用快照，未匹配时不得扩大到整门课。"""
+
+    question_type: QuestionType | None = None
+    question_limit: int | None = Field(default=None, gt=0)
+    transfer_role: Literal["A", "B", "C"] | None = None
+    whole: bool = False
+    chapters: list[int] = Field(default_factory=list[int])
+    tasks: list[int] = Field(default_factory=list[int])
+    aspects: list[Literal["independent", "understanding", "transfer"]] = Field(
+        default_factory=lambda: []
+    )
+
+    def select(
+        self, goals: list[UUID], chapter_goals: list[list[UUID]], keys: list[str]
+    ) -> list[str]:
+        if self.transfer_role and self.aspects != ["transfer"]:
+            return []
+        if not (self.whole or self.tasks or self.chapters):
+            return []
+        if any(not 1 <= n <= len(goals) for n in self.tasks) or any(
+            not 1 <= n <= len(chapter_goals) for n in self.chapters
+        ):
+            return []
+        allowed = set(goals)
+        if self.tasks:
+            allowed.intersection_update(goals[n - 1] for n in self.tasks)
+        if self.chapters:
+            allowed.intersection_update(
+                item for n in self.chapters for item in chapter_goals[n - 1]
+            )
+        prefixes = {str(v) for v in allowed}
+        return [
+            k
+            for k in keys
+            if k.partition(":")[0] in prefixes
+            and (not self.aspects or k.partition(":")[2] in self.aspects)
+        ]
+
+
+def scoped_requirements(
+    course: CourseSnapshot, required: "PlanRequirements", scope: DetectionScope
+) -> "PlanRequirements":
+    goals = [g.item_id for g in course.items]
+    chapters = [
+        [g.item_id for g in course.items if c.chapter_id in g.chapter_refs] for c in course.chapters
+    ]
+    keys = set(scope.select(goals, chapters, [i.key for i in required.items]))
+    seen: set[tuple[UUID, int, tuple[str, ...]]] = set()
+    selected: list[PlanRequirement] = []
+    for item in required.items:
+        key = (item.task_ref.object_id, item.task_ref.version, tuple(item.aspects))
+        if item.key in keys and key not in seen:
+            if scope.question_type:
+                item = item.model_copy(update={"question_type": scope.question_type})
+            selected.append(item)
+            seen.add(key)
+            if len(selected) == scope.question_limit:
+                break
+    return PlanRequirements(
+        selected, required.gaps if selected else ["请在学习目标里选一个要检测的章节或内容。"]
+    )
+
+
 class PlanRef(FactModel):
     plan_id: UUID
     revision: int
@@ -43,6 +108,7 @@ class PlanRef(FactModel):
 
 # 要求固定任务版本与可供题的方法来源，供题批次返回后还会复核。
 class PlanRequirement(FactModel):
+    question_type: QuestionType | None = None
     key: str
     task_ref: TaskRef
     task_title: str | None = None
@@ -77,6 +143,7 @@ class PlanWait(FactModel):
 class PlanIdentity(FactModel):
     plan_id: UUID
     activity_id: UUID
+    source_input_ref: UUID
     scope_id: UUID
     created_at: datetime
 
@@ -86,6 +153,7 @@ class PlanRevision(FactModel):
     plan_id: UUID
     revision: int
     adoption_ref: UUID
+    source_revision: int
     purpose: str
     items: list[PlanItem]
     coverage: dict[str, JsonValue]
@@ -97,9 +165,11 @@ class PlanRevision(FactModel):
 class PlanProgress(FactModel):
     plan_id: UUID
     plan_revision: int
+    detection_id: UUID | None = None
     confirmed_by_input: UUID | None
     status: Literal["prepared", "confirmed", "finished", "cancelled", "superseded"]
     cancelled_items: list[dict[str, JsonValue]]
+    system_unmeasured_items: list[str] = Field(default_factory=list[str])
     current_round_ref: UUID | None
 
 
@@ -124,6 +194,7 @@ def prepared_plan(
     identity = PlanIdentity(
         plan_id=plan_id,
         activity_id=UUID(activity_ref.id),
+        source_input_ref=UUID(work.input_ref.id),
         scope_id=work.scope_id,
         created_at=now,
     )
@@ -132,6 +203,7 @@ def prepared_plan(
         revision=1,
         adoption_ref=adoption,
         purpose="learning_target_check",
+        source_revision=activity_ref.revision or 1,
         items=items,
         coverage={"planned_method_checks": len(items)},
         gaps=gaps,
@@ -208,6 +280,14 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
         # 事件已投影过，重复应用直接返回。
         if not apply:
             return
+        await db.execute(
+            text(
+                "UPDATE interaction.plan_progress s SET status='superseded' "
+                "FROM interaction.detection_plans h WHERE s.plan_id=h.plan_id "
+                "AND h.scope_id=:scope AND s.status='prepared'"
+            ),
+            {"scope": event.draft.scope_id},
+        )
         for row in event.payload.records:
             # 表类型须属于三类题单记录，且正文为已解码内联内容。
             if row.record_type not in {PLAN, REVISION, PROGRESS} or not isinstance(
@@ -350,11 +430,13 @@ def supply_request(
     payload = TaskSupplyRequested(
         request_ref=owner,
         supply_input_ref=work.input_ref,
+        parent_execution=work.execution_id,
         domain_id=domain,
         course_id=item.course_id,
         claim_aspects=item.claim_aspects,
         activity_ref=activity_ref,
         purpose="assessment",
+        question_type=item.question_type,
         task_ref=Ref(
             owner="domain",
             type="task",

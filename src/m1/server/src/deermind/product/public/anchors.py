@@ -1,11 +1,17 @@
 """领域模型草稿的基准题、盲解与审核合同。正式题版由课程题库管理。"""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from deermind.abstractions.events import FactModel
 from deermind.abstractions.material_intake import JsonUUID
-from pydantic import Field
+from deermind.abstractions.question import (
+    AnswerValue,
+    ResponseItem,
+    check_answer_key,
+    check_responses,
+)
+from pydantic import Field, model_validator
 
 type Role = Literal["independent", "A", "B", "C"]
 type Category = Literal["A", "B", "C"]
@@ -14,10 +20,19 @@ ROLES: tuple[Role, ...] = ("independent", "A", "B", "C")
 
 
 class Part(FactModel):
+    draw: bool = Field(default=False, exclude_if=lambda v: not v)
     prompt: Detail
     answer: Detail
     solution: Detail
     basis: Detail
+    responses: list[ResponseItem] = Field(min_length=1)
+    answer_key: dict[str, AnswerValue]
+
+    @model_validator(mode="after")
+    def validate_responses(self) -> Self:
+        check_responses(self.prompt, self.responses, self.draw)
+        check_answer_key(self.responses, self.answer_key, complete=True)
+        return self
 
 
 class Card(FactModel):
@@ -28,6 +43,7 @@ class Card(FactModel):
 
 class Solve(FactModel):
     answers: list[Detail]
+    responses: dict[str, dict[str, AnswerValue]]
     issue: str
 
 
@@ -93,6 +109,7 @@ class AnchorBoard(FactModel):
     tokens: int = 0
     seconds: int = 0
     inactive: list[str] = Field(default_factory=list[str])
+    confirmation_blocks: dict[str, str] = Field(default_factory=dict[str, str])
     history: list[str] = Field(default_factory=list[str])
 
 

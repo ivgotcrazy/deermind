@@ -1,4 +1,4 @@
-"""课程身份和学习目标所引用的版本化教学指引。"""
+"""课程身份与内置教学指引。"""
 
 from datetime import datetime
 from typing import Literal
@@ -7,7 +7,7 @@ from uuid import NAMESPACE_URL, uuid5
 from deermind.abstractions.events import FactModel
 from deermind.abstractions.material_intake import JsonUUID
 from deermind.product.public.materials import Name
-from pydantic import Field, computed_field
+from pydantic import Field
 
 
 class CourseRecord(FactModel):
@@ -31,7 +31,6 @@ class SaveCourse(CourseRecord):
 type GuideKind = Literal["explanation", "question", "detection", "chat"]
 
 
-# family 标识同一指引的版本系列，每个已发布版本有自己的 id，目标引用具体版本。
 class ActivityGuide(FactModel):
     id: JsonUUID
     family: JsonUUID
@@ -42,18 +41,25 @@ class ActivityGuide(FactModel):
     body: str = Field(min_length=1, max_length=4096)
 
 
-# expected_event 属于编辑基线，用于识别基于过期版本的写入。
-class SaveGuide(ActivityGuide):
-    request_id: JsonUUID
-    expected_event: JsonUUID | None = None
-
-
-class GuideRow(ActivityGuide):
-    source_event_id: JsonUUID
-
-    @computed_field
-    @property
-    def is_default(self) -> bool:
-        return self.status == "published" and self.id == uuid5(
-            NAMESPACE_URL, f"deermind:activity-guide:{self.activity}:default:v1"
+def default_guides() -> list[ActivityGuide]:
+    """课程采用时固定内置指引，目标只选择任务。"""
+    defaults: dict[GuideKind, tuple[str, str]] = {
+        "explanation": (
+            "教学",
+            "围绕学生的问题制定简短计划。分步讲解，按反馈调整，阶段结束前通常先确认学生是否还有疑问。",
+        ),
+        "chat": ("自由交谈", "了解学生想做什么。不确定时澄清，推荐新的学习活动后请学生确认。"),
+        "detection": ("检测", "只在已确认的范围内出题，作答期间不提供解题帮助，不穿插其他活动。"),
+    }
+    return [
+        ActivityGuide(
+            id=uuid5(NAMESPACE_URL, f"deermind:activity-guide:{kind}:default:v1"),
+            family=uuid5(NAMESPACE_URL, f"deermind:activity-guide:{kind}"),
+            activity=kind,
+            name=name,
+            version=1,
+            status="published",
+            body=body,
         )
+        for kind, (name, body) in defaults.items()
+    ]

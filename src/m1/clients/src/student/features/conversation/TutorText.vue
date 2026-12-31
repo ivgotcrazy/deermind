@@ -1,10 +1,14 @@
 <script setup lang="ts">
 // 按解析结果展示导师文字、示意分数和图表，未解析图形保留原文。
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import { ChevronLeft, ChevronRight } from '@lucide/vue';
+import { Button } from '../../components/ui/button';
 import ContentChart from '../../../shared/content/ContentChart.vue';
 import { readTutorText } from './tutorMarkdown';
 
 const { text } = defineProps<{ text: string }>();
+// 分数图初始完整可见。回看只演示构图，不推进教学计划。
+const step = ref<Record<number, number>>({});
 const passages = computed(() => readTutorText(text));
 </script>
 
@@ -14,11 +18,36 @@ const passages = computed(() => readTutorText(text));
       <!-- eslint-disable-next-line vue/no-v-html -- 仅渲染 readTutorText 生成的片段；更换渲染器时须复核 HTML 转义及公式信任设置。 -->
       <div v-if="part.kind === 'prose'" class="reading-prose" v-html="part.html"></div>
       <figure v-else-if="part.kind === 'fraction'" class="fraction">
-        <figcaption>{{ part.caption }}</figcaption>
+        <figcaption>
+          {{ part.caption }}
+          <span v-if="part.total > 1" class="steps">
+            <Button
+              variant="ghost"
+              aria-label="上一步"
+              :disabled="step[index] === 1"
+              @click="step[index] = (step[index] ?? 3) - 1"
+              ><ChevronLeft
+            /></Button>
+            {{ step[index] ?? 3 }} / 3
+            <Button
+              variant="ghost"
+              aria-label="下一步"
+              :disabled="(step[index] ?? 3) === 3"
+              @click="step[index] = (step[index] ?? 3) + 1"
+              ><ChevronRight
+            /></Button>
+          </span>
+        </figcaption>
         <div class="segments" aria-hidden="true">
-          <span v-for="n in part.total" :key="n" :class="{ taken: n <= part.taken }"></span>
+          <span
+            v-for="n in step[index] === 1 ? 1 : part.total"
+            :key="n"
+            :class="{ taken: (step[index] ?? 3) === 3 && n <= part.taken }"
+          ></span>
         </div>
-        <span class="parts-label">共 {{ part.total }} 等份，取其中 {{ part.taken }} 份</span>
+        <span v-if="step[index] === 1" class="parts-label">把整条看作单位“1”</span>
+        <span v-else-if="step[index] === 2" class="parts-label">平均分成 {{ part.total }} 份</span>
+        <span v-else class="parts-label">共 {{ part.total }} 等份，取其中 {{ part.taken }} 份</span>
       </figure>
       <ContentChart
         v-else-if="part.kind === 'bars'"
@@ -127,8 +156,29 @@ const passages = computed(() => readTutorText(text));
   padding: 0.8rem 1rem;
 }
 .fraction {
+  border: 1px solid #dce7fc;
+  border-radius: 14px;
+  background: #f3f7ff;
   display: grid;
   gap: 0.55rem;
+}
+.fraction figcaption,
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.steps {
+  font: var(--study-font-meta);
+  white-space: nowrap;
+  color: #4260a4;
+}
+.steps button {
+  background: white;
+  cursor: pointer;
+  min-width: 32px;
+  padding: 6px;
 }
 figcaption {
   font: var(--study-font-section);

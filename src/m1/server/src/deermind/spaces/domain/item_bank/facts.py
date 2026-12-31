@@ -1,5 +1,6 @@
 """将每次课程题库决定写入事件，投影保留元数据、只追加的正文和关联依据。"""
 
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -22,8 +23,10 @@ from deermind.spaces.domain.item_bank.public import (
     BankItemContent,
     BankLink,
     BankStatus,
+    ExternalOrigin,
     GeneratedOrigin,
 )
+from deermind.spaces.domain.question_matching.public import card_keys
 
 EVENT = "CourseItemBankChanged"
 RECORD = "domain.bank_change"
@@ -37,7 +40,7 @@ class BankChange(FactModel):
     version: int
     selected_version: int | None
     status: BankStatus
-    action: BankAction
+    action: BankAction | Literal["lock_face"]
     change_note: str
     actor: Ref
     content: BankItemContent | None
@@ -79,6 +82,7 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         != Ref(owner="domain", type="bank_item", id=record.record_id, revision=value.revision)
         or (value.link is not None) != (value.action in {"link", "unlink"})
         or (value.content is not None) != (value.action in {"create", "revise"})
+        or (value.action == "lock_face" and value.status != "draft")
         or (value.selected_version is not None) != (value.status == "approved")
     ):
         raise ValueError("Bank decision does not match its item, course or action")
@@ -87,6 +91,11 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
 REGISTRATION = EventRegistration(
     EVENT, 1, "domain", "course", EventPayload, validate, {(RECORD, 1): BankChange}
 )
+
+
+def strict_key(content: BankItemContent) -> str:
+    """空串标识不完整题面，与尚未计算摘要的存量题区分。"""
+    return card_keys(content.card())[0] if content.text_presentable() else ""
 
 
 async def project(db: AsyncConnection, event: StoredEvent) -> None:
@@ -99,6 +108,7 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
         "event": event.draft.event_id,
         "time": event.recorded_at,
         "actor": value.actor.model_dump_json(),
+        "strict_key": strict_key(value.content) if value.content else None,
     }
     async with application(db, "domain.course_item_bank.v1", 1, event.draft.event_id) as apply:
         if not apply:
@@ -135,11 +145,14 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
             await db.execute(
                 text("""
                 INSERT INTO domain.bank_entry
-                    (course_id,item_id,revision,status,selected_version,generated_from,source_event_id)
-                VALUES (:course_id,:item_id,:revision,:status,:selected_version,:generated,:event)
+                    (course_id,item_id,revision,status,selected_version,generated_from,
+                     source_event_id,face_locked,strict_key)
+                VALUES (:course_id,:item_id,:revision,:status,:selected_version,:generated,
+                        :event,:locked,:strict_key)
             """),
                 {
                     **args,
+                    "locked": isinstance(origin, ExternalOrigin),
                     "generated": origin.generated_id
                     if isinstance(origin, GeneratedOrigin)
                     else None,
@@ -149,11 +162,18 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
             updated = await db.scalar(
                 text("""
                 UPDATE domain.bank_entry SET revision=:revision,status=:status,
-                    selected_version=:selected_version,source_event_id=:event
+                    selected_version=:selected_version,source_event_id=:event,
+                    strict_key=coalesce(:strict_key,strict_key),
+                    face_locked=face_locked OR :lock_face
                 WHERE item_id=:item_id AND course_id=:course_id AND revision=:previous
+                  AND (NOT :lock_face OR (status='draft' AND NOT face_locked))
                 RETURNING revision
             """),
-                {**args, "previous": value.revision - 1},
+                {
+                    **args,
+                    "previous": value.revision - 1,
+                    "lock_face": value.action == "lock_face",
+                },
             )
             if updated is None:
                 raise ValueError("Bank events must advance the catalog revision in order")

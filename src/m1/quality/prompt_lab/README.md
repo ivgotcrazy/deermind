@@ -15,7 +15,7 @@ cat > "$demo/experiment.json" <<'JSON'
   "id": "materials",
   "version": 1,
   "question": "题干引用的材料是否齐全？",
-  "model": {"provider": "deepseek", "name": "deepseek-v4-pro", "thinking": "high"},
+  "model": {"provider": "deepseek", "name": "deepseek-flash", "thinking": "disabled"},
   "limits": {"max_requests": 4, "max_output_tokens": 4096}
 }
 JSON
@@ -49,7 +49,7 @@ lab compare --baseline materials-a --candidate materials-check
 
 - **输入与输出**均为 JSON 对象。可选 `input.schema.json` 在本地检查输入。结构支持嵌套对象、数组、布尔值、整数、数值、字符串，字符串支持 `enum` 和 `minLength`，数组支持 `minItems`。属性名须为可用的 Python 标识符，避免下划线开头及模型保留名。每个对象列全必填字段，关闭额外字段。拒绝其余关键字。只支持文本和 JSON，不会自动读取图片、附件或外部引用。
 - **引用检查**可在 `experiment.json` 设置 `"references":[{"input":"nodes[].id","output":"results[].refs[]"}]`。每个输入样本提供唯一的非空字符串 ID；每个输出引用必须在本样本中。规则不发给模型。程序不验证语义，空结果和一致的错误仍需人工核对。
-- **受控模型**按部署允许的配置匹配。DeepSeek Pro 使用 `high`，普通 DeepSeek 配置使用 `disabled`，OpenAI 配置使用 `provider_default`。模型名必须与对应配置一致。凭据沿用环境变量，不能写进文件。每轮最多外发一次，无自动修复或重试。批次上限适用于一次运行；同一计划用新名称再运行会产生新费用。
+- **受控模型**　本轮运行只允许 DeepSeek Flash，思考档为 `disabled`。模型名必须与配置一致。历史输出可离线对照。凭据沿用环境变量，不能写进文件。每轮最多外发一次，无自动修复或重试。新名称重跑会产生新费用。
 - **冻结与留档**存放在 `.artifacts/prompt-lab/experiments/<名称>/`。预览包含 `plan.snapshot`，修改工作文件后需重新预览才能使用新定义。实际发送前重新组装并比对请求。任何执行或校验失败返回非零，已执行结果仍可查看。离线重验只应用新的输出结构和引用规则，报告保留原结论。对比两个真实运行时需分别预览并运行两个计划。
 - **报告**按样本对齐各轮。单组多轮可横向滚动，双组逐轮并排。人工结论可导出为文件。报告含输入与结果，应按原始材料的访问范围保存。
 
@@ -107,3 +107,41 @@ lab compare --baseline b --candidate check-b
 - 单纯的文本请求只做输出格式校验，不具备完整业务校验。首批业务适配范围限独立基准题，未接入学生会话、外部图片、工具执行和真实工作流持久化。正式模型输入的版本适配仅将旧 transfer 读取为约束，未改动导出文件。
 - 生成校验通过不保证题目正确。复核模型也有误判。按「需复核」筛选并抽查通过项，分别记录判断和理由。「人工评审」保存在当前浏览器，导出 JSON 可跨设备保存。导入只覆盖与当前实验、样本和结果指纹匹配的评语。
 - 记录含教材片段和模型响应。只使用获准的脱敏资料，留在本机，不提交实验目录，不把报告发布为公共网站。
+
+## 领域模型提炼的离线核对
+
+在 `src/m1` 执行，使用与 Worker 同版的向量模型文件和 Prompt。此命令无需供应商凭据，禁止用人工合稿代替首稿。
+
+```bash
+M1_EMBEDDING_DIR=/path/to/encoder server/.venv/bin/python -m quality.prompt_lab verify-extraction \
+  --source .artifacts/prompt-lab/extraction/capture.json \
+  --original .artifacts/prompt-lab/extraction/original.json
+```
+
+本地快照包含提炼版编号 `identity`、已发布的教材内容详情 `source` 和按正式执行顺序排列的 `steps`。每步仅含用途 `purpose`、完整指令 `instructions`、请求正文 `prompt` 和已接受的业务响应 `response`。同一步重试只取最终接受的候选。先核对附件所属执行与摘要，勿将凭据、学生消息、原文件内容放入快照。
+
+`--original` 使用同一提炼版的自动原稿详情。命令调用正式提炼程序逐步组装输入，遇到指令、用途、业务输入不一致或缺失响应时停止，报告首个差异。全部匹配后对照完整模型和核对项，任何差异均返回非零状态。
+
+### 离线提炼工作台
+
+在本机用已脱敏的完整快照作为基线，按需增加同版实验副本。输出文件不得已存在。
+
+```bash
+server/.venv/bin/python -m quality.prompt_lab workbench \
+  --source capture.json --other experiment.json --output .artifacts/compare.html
+```
+
+两个输入共用正式提炼程序和本地编码器。报告依次显示解析记录、执行详情和实验对照。按节点或任务键筛选步骤，在响应及输入间核对。短编号只对当次教材解析有效。指令、输入或步骤失配时仍输出诊断，命令返回非零，后续裁决未知。报告包含原文及响应，只放在本机忽略目录。没有额外网络请求，不能据此估算原始调用账单。
+
+### 离线核对教材原页
+
+从 src/m1 运行，输入为单份顺序 PDF 及同次解析的本地快照。命令不连接业务库或调用模型。
+
+```bash
+server/.venv/bin/python -m quality.prompt_lab verify-originals \
+  --source tree-replay.json --original first.pdf
+```
+
+快照沿用提炼回放的 identity、source、steps。source 为未人工编辑的内容树，checksum 为所上传 PDF 的 SHA-256。每步还需保留实际输入的 material_refs（写入 refs）和按模型请求顺序计算的图片 SHA-256 数组 images。重试只选取最终采用响应对应的请求，保留原始字节顺序。脱敏快照放在本地忽略目录，不包含账号或密钥。
+
+按页核对来源、指令、实际图片序列与候选传递，复用正式裁图、归属、核对项和内容树组装。节点按身份比对，兄弟次序仍逐项核对。缺图或首处差异返回非零退出码。该命令不能判断模型原先对教材的理解是否正确。

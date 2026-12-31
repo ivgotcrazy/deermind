@@ -6,12 +6,11 @@ from typing import Literal
 from uuid import UUID, uuid4, uuid5
 
 from deermind.abstractions.ai.contracts import (
-    HIGH_OUTPUT_TOKENS,
-    HIGH_REQUEST_SECONDS,
+    Budget,
     ExecutionConfig,
 )
 from deermind.abstractions.encoding import canonical_json
-from deermind.abstractions.event_reading import EventFilter, EventPartRef
+from deermind.abstractions.event_reading import EventPartRef
 from deermind.abstractions.events import EventDraft, EventPayload, FactRecord, ProducerAccess, Ref
 from deermind.abstractions.executions import Authorization, Execution, RunInput, State
 from deermind.abstractions.hashing import digest
@@ -28,11 +27,9 @@ from deermind.product.materials.anchor_jobs import AnchorJobs, anchor_entry
 from deermind.product.materials.editions import MaterialEditions, new_draft, pages_of, read_edition
 from deermind.product.materials.facts import IMPORT, MaterialImportFact, record
 from deermind.product.materials.focused_revision import revise_item
-from deermind.product.materials.knowledge_admission import BOUNDARY_SAMPLES
 from deermind.product.materials.proposals import MaterialProposal
 from deermind.product.materials.question_jobs import enqueue, parsing_entry
 from deermind.product.materials.receiving import MaterialReceiving, import_ref
-from deermind.product.materials.unit_teaching import unit_plans
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.material_assistant import (
     CONVERSE,
@@ -92,6 +89,7 @@ class MaterialAssistant:
         attachments: FactAttachments,
         config: ExecutionConfig | None,
         queue: str,
+        extraction_limits: tuple[Budget, int] | None = None,
     ) -> None:
         self.engine = engine
         self.materials = materials
@@ -100,6 +98,7 @@ class MaterialAssistant:
         self.reader = reader
         self.attachments = attachments
         self.config = config
+        self.extraction_limits = extraction_limits
         self.registry = Registry(
             [
                 anchor_entry(WORKFLOW, queue),
@@ -433,25 +432,14 @@ class MaterialAssistant:
                 output_limit = config.budget.max_output_tokens
                 batch_seconds = 250
                 if job.action == "extract":
-                    assert source is not None
-                    draft = config.purpose_bindings.get("book_unit_draft")
-                    if draft and draft.profile.thinking == "high":
-                        # 推理与正文共用输出额度。推理不会写入后续请求的上下文。
-                        output_limit = HIGH_OUTPUT_TOKENS
-                        batch_seconds = 2 * (HIGH_REQUEST_SECONDS + 30)
-                    plans = unit_plans(source.nodes, with_outline=True)
-                    batches = plans[-1].review + 1 if plans else 1
-                    # 预算按原文规模预留；双轮判断只对实际候选分批调用。
-                    batches += 2 * len(plans) + max(
-                        2, len(source.nodes)
-                    )  # 每单元各一次对读和终审。
-                    # 整单元复核同时携带单元初稿，格式修复还会附上一份模型输出。
-                    # 底座按 UTF-8 字节预留，两份输出均须有空间。
-                    input_limit += 2 * 4 * config.budget.max_output_tokens
+                    if self.extraction_limits is None:
+                        raise RequestError(503, "configuration_unavailable", "未配置领域提炼预算。")
+                    budget, seconds = self.extraction_limits
+                    config = config.model_copy(update={"budget": budget})
                 if job.action == "tree":
                     batches *= 5  # 原页清单、初识、整理、校样修正及最终逐项核对。
                 # 每批预留一次修复机会，整轮预算在受理时固定。
-                if batches > 1 or job.action == "extract":
+                if batches > 1 and job.action != "extract":
                     budget = config.budget.model_copy(
                         update={
                             "max_input_tokens": input_limit,
@@ -498,18 +486,10 @@ class MaterialAssistant:
                     "review_outline": bool(job and job.action == "tree"),
                     "proof_outline": bool(job and job.action == "tree"),
                     "source_inventory": bool(job and job.action == "tree"),
-                    "unit_teaching": bool(job and job.action == "extract"),
+                    "section_extraction": bool(job and job.action == "extract"),
                     "bind_completion": bool(job and job.action == "assess"),
                     "check_single_claim": bool(job and job.action == "assess"),
-                    "keyed_unit_knowledge": bool(job and job.action in {"extract", "assess"}),
-                    "unit_outline": bool(job and job.action == "extract"),
-                    "knowledge_admission": bool(job and job.action == "extract"),
-                    "task_admission": bool(job and job.action == "extract"),
-                    "teaching_coverage": bool(job and job.action == "extract"),
-                    "compact_unit_review": bool(job and job.action == "extract"),
-                    "boundary_sample_limit": BOUNDARY_SAMPLES
-                    if job and job.action == "extract"
-                    else None,
+                    "keyed_unit_knowledge": bool(job and job.action == "assess"),
                     "edition_job": job.model_dump(mode="json") if job else None,
                     "edition_context": edition_context,
                     "textbook_id": str(imported["textbook_id"]),
@@ -767,6 +747,10 @@ class MaterialAssistant:
                         "revision": reserved.revision + 1,
                     }
                 )
+                if turn.input.get("section_extraction"):
+                    edition = edition.model_copy(
+                        update={"extraction_execution_id": turn.runtime_ref}
+                    )
                 await self.editions.persist(connection, actor, edition, turn.request_ref)
             batches: list[Ref] = []
             focus = turn.input.get("focus_candidate")
@@ -1130,32 +1114,122 @@ class MaterialAssistant:
             )
             await self._occupation(connection, turn.import_id, None, next_seq)
 
+    async def retry_extraction(
+        self,
+        db: AsyncConnection,
+        actor: Ref,
+        identity: UUID,
+        edition: Edition,
+        execution_id: UUID,
+        request_id: str,
+    ) -> None:
+        """版本命令持有导入锁，按原轮次和冻结的调用配置恢复同一执行。"""
+        imported = await self.materials.read_import(db, identity)
+        if imported["active_request_ref"] is not None:
+            raise RequestError(409, "material_busy", "教材正在处理其他请求。")
+        try:
+            turn = await self._turn(db, edition.edition_id, identity)
+        except LookupError as exc:
+            raise RequestError(409, "not_retryable", "未找到原提炼轮次。") from exc
+        if (
+            turn.runtime_ref != execution_id
+            or turn.state != "failed"
+            or turn.input.get("section_extraction") is not True
+            or not edition.tree_id
+        ):
+            raise RequestError(409, "not_retryable", "不能恢复此轮提炼。")
+        source = await read_edition(db, edition.textbook_id, edition.tree_id)
+        context = turn.input.get("edition_context")
+        if (
+            imported["source_revision"] != turn.input.get("source_revision")
+            or imported["textbook_id"] != edition.textbook_id
+            or source.status != "published"
+            or not isinstance(context, dict)
+            or context.get("source") != source.model_dump(mode="json")
+        ):
+            raise RequestError(409, "source_changed", "教材来源已改变，请重新提炼。")
+        work = await store.load(db, execution_id, lock=True)
+        if (
+            work.scope_id != identity
+            or work.entry_ref != CONVERSE
+            or work.input_ref != turn_ref(turn.request_ref)
+            or work.state != "failed"
+            or work.ai_config_ref != execution_id
+        ):
+            raise RequestError(409, "not_retryable", "原执行已变更或已取消。")
+        config = await ai_store.configuration(db, execution_id)
+        if (
+            not self.config
+            or not self.extraction_limits
+            or not await ai_store.matches_pinned(
+                db, self.config.model_copy(update={"budget": self.extraction_limits[0]}), config
+            )
+        ):
+            raise RequestError(409, "configuration_changed", "提炼配置已变更，请重新提炼。")
+        blocker = await ai_store.retry_blocker(db, execution_id, config)
+        if blocker:
+            raise RequestError(
+                409,
+                blocker,
+                "原执行额度已耗尽。"
+                if blocker == "budget_exhausted"
+                else "上次调用的用量尚未确认，暂不能继续。",
+            )
+        now = datetime.now(UTC)
+        resumed = turn.model_copy(
+            update={"state": "accepted", "error": None, "result_ref": None, "updated_at": now}
+        )
+        await self._publish(
+            db,
+            actor,
+            resumed,
+            facts.RESUMED,
+            facts.TurnResumed(
+                import_id=identity,
+                request_ref=turn.request_ref,
+                records=[
+                    record(facts.TURN, turn.request_ref, resumed),
+                    record(IMPORT, identity, self._advance(imported, now)),
+                ],
+            ),
+        )
+        await self._occupation(db, identity, turn.request_ref, imported["next_message_seq"])
+        await commands.retry(
+            db,
+            self.registry,
+            Caller(actor, "product", frozenset({(SCOPE, identity)}), frozenset({"retry"})),
+            execution_id,
+            request_id=request_id,
+            seconds=self.extraction_limits[1],
+        )
+
     async def receipt(
         self, principal: UUID, _session_id: UUID, query: ReceiptQuery
     ) -> ReceiptView[MaterialTurnResult]:
         """查询受理身份及业务轮次的终态，使重试可定位原回复和候选。"""
-        try:
-            async with self.engine.connect() as connection:
-                turn = await self._turn(
-                    connection,
-                    _turn_identity(principal, query.resource_id, query.request_id),
-                    query.resource_id,
+        identity = _turn_identity(principal, query.resource_id, query.request_id)
+        async with self.engine.connect() as connection:
+            row = (
+                (
+                    await connection.execute(
+                        text(
+                            "SELECT * FROM product.material_turn"
+                            " WHERE request_ref=:id AND import_id=:scope"
+                        ),
+                        {"id": identity, "scope": query.resource_id},
+                    )
                 )
-        except LookupError:
-            # 无对应轮次收据，按未找到返回。
+                .mappings()
+                .one_or_none()
+            )
+        if row is None:
             return ReceiptView[MaterialTurnResult](receipt_state="not_found")
+        turn = _turn_from_row(row)
         status = "accepted" if turn.state == "accepted" else "completed"
         result = None
         if status == "completed":
-            # 已完成轮次回读结束事件事实以组装结果。
-            found = await self.reader.query_metadata(
-                SCOPE,
-                turn.import_id,
-                filters=EventFilter(event_types=(facts.FINISHED,), correlation_id=turn.request_ref),
-                limit=1,
-            )
-            metadata = _LIST_OF_OBJECTS.validate_python(found["items"])
-            event_id = UUID(str(metadata[0]["event_id"]))
+            # 同一轮次恢复后可能多次结束，以当前投影对应的结束事件为准。
+            event_id = row["source_event_id"]
             items = await self.reader.read_facts(
                 SCOPE,
                 turn.import_id,

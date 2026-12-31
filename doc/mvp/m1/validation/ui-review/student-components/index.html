@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeerMind · 学生端通用组件评审 v0.5</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../student-foundations/sample.css">
+<link rel="stylesheet" href="../student-layout/layout.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<header class="control">
+ <div class="rbar"><h1>学生端组件 <small>v0.5</small></h1>
+ <div id="scenes" role="group" aria-label="场景"></div>
+ <div id="sizes" role="group" aria-label="设备"></div>
+ <div id="modes" role="group" aria-label="前后对照"></div>
+ <button type="button" id="zoom">原尺寸</button></div>
+ <div class="rbar secondary"><span id="help"></span><div id="variants" role="group" aria-label="场景状态"></div><button id="reset">还原样例</button></div>
+</header>
+<main id="stage" aria-label="页面对照"></main>
+<footer class="explain"><b id="reason"></b><span id="fact"></span><p>调整前为历史验收截图。调整后可试操作本页组件，导航和其他页面操作仅作定位。拍照、发送和提交均为本地模拟，讲评使用预置样例，不上传文件或评价输入。</p></footer>
+<script src="../student-foundations/symbols.js"></script>
+<script src="../student-foundations/sample.js"></script>
+<script src="../student-layout/pages.js"></script>
+<script src="components.js"></script>
+<script src="review.js"></script>
+</body>
+</html>

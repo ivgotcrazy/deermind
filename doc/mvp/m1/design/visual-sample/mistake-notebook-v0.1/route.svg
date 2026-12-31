@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 166" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#e9f3ff"/><stop offset="1" stop-color="#f7fcff"/></linearGradient>
+    <g id="pine"><path d="M0 0v18" stroke="#608575" stroke-width="3"/><path d="M-10 10-4 0h-4l8-15L8 0H4l6 10Z" fill="#72bea4"/></g>
+  </defs>
+  <rect width="560" height="166" rx="16" fill="url(#sky)"/>
+  <circle cx="448" cy="32" r="15" fill="#ffce6b"/>
+  <path d="M114 45q6-12 15-10 12-24 31-5 15-2 19 15M371 30q7-9 14-8 13-16 24 0 9-1 12 8" fill="white"/>
+  <path d="M0 80Q54 49 116 77Q182 26 247 68Q302 83 330 72Q386 55 399 60Q506 18 560 66V100H0Z" fill="#d4e8fc"/>
+  <path d="M0 77Q62 60 118 87Q175 68 234 87Q322 73 387 83Q483 56 560 84V104H0Z" fill="#b5e2d2"/>
+  <path d="M0 90Q90 81 170 91T320 92Q417 95 560 83V103H0Z" fill="#9bd6b4"/>
+  <use href="#pine" x="20" y="74"/><use href="#pine" x="92" y="78"/>
+  <use href="#pine" x="456" y="74"/><use href="#pine" x="540" y="72"/>
+  <rect x="36" y="62" width="40" height="33" rx="2" fill="#ffedbd"/>
+  <path d="M29 66 56 43 83 66Z" fill="#ed8851"/><path d="M59 95V77H70V95" fill="#cea079"/>
+  <rect x="42" y="73" width="11" height="10" fill="#7fb5f5"/>
+  <g transform="translate(507 67)"><path d="M0 2v26m-9-20 9 9 8-9" stroke="#926347" stroke-width="5"/><path d="M-19 9C-35 0-20-15-16-14-14-36 14-32 16-15 37-8 21 17 9 11Q-4 17-19 9" fill="#56b194"/><path d="M-12-10q1-7 7-9" stroke="#a8de82" stroke-width="4"/></g>
+  <g transform="translate(324.8 84)" stroke-width="3">
+    <g stroke="#344f7a"><circle cx="-17" r="11"/><circle cx="17" r="11"/></g>
+    <path stroke="#3060cc" d="M17 0 10-18H5m7 5-21 1L-17 0H0l12-13M0 0l-12-17"/>
+    <path stroke="#2a3960" d="M-16-18h9"/>
+    <path d="M-9-19 1-13-4-1" stroke="#394869" stroke-width="6"/>
+    <path d="M-10-22 -3-35" stroke="#ff944b" stroke-width="11"/>
+    <path d="M-4-34 3-22 11-20" stroke="#de895e" stroke-width="4"/>
+    <circle cy="-45" cx="2" r="8" fill="#ffbf88"/>
+    <path d="M-8-45q1-17 19-7l2 5-14-1-3 5Z" fill="#345fcb"/>
+  </g>
+  <path d="M0 99H560" stroke="#fff" stroke-width="6"/>
+  <path d="M56 100H504" stroke="#adc5e8" stroke-width="7"/>
+  <path d="M56 100H324.8" stroke="#386bef" stroke-width="7"/>
+  <g fill="white" stroke-width="3">
+    <g stroke="#386bef"><circle cx="56" cy="100" r="5"/><circle cx="145.6" cy="100" r="5"/><circle cx="235.2" cy="100" r="5"/><circle cx="324.8" cy="100" r="5"/></g>
+    <g stroke="#809dce"><circle cx="414.4" cy="100" r="5"/><circle cx="504" cy="100" r="5"/></g>
+  </g>
+  <path d="M56 113v6H324.8v-6" stroke="#386bef" stroke-width="1.5"/>
+  <g text-anchor="middle" font-family="Microsoft YaHei, sans-serif" fill="#32496c" font-size="15">
+    <text x="56" y="33">家</text><text x="504" y="29">公园</text>
+    <text x="190.4" y="145" fill="#244cba" font-size="18" font-weight="bold">18 千米</text>
+  </g>
+</svg>

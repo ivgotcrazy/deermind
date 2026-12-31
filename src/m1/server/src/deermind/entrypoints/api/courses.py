@@ -14,6 +14,7 @@ from deermind.product.public.authentication import AccountView
 from deermind.product.public.courses import (
     AdoptionView,
     ApplicationHead,
+    BadgeReceipt,
     CourseApplyReceipt,
     CourseApplyService,
     CourseCheckCommand,
@@ -21,7 +22,11 @@ from deermind.product.public.courses import (
     CourseCheckService,
     CourseConfirmCommand,
     CourseOptions,
+    DeferredRetest,
+    DeferRetest,
+    LearningGrowth,
     LearningSpaceService,
+    ShowBadges,
     SpaceChapterContent,
     SpaceCommand,
     SpaceGoalView,
@@ -232,7 +237,58 @@ async def space_workspace(
     return await service.workspace(account, space_id)
 
 
-# 按空间读取当前目标结果。
+@router.get(
+    "/learning-spaces/{space_id}/growth", responses=ERRORS, operation_id="product_learning_growth"
+)
+async def learning_growth(
+    request: Request,
+    response: Response,
+    space_id: UUID,
+    month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
+    expected: ExpectedSession = None,
+) -> LearningGrowth:
+    account = await reader(request, response, expected, student_only=True)
+    service: LearningSpaceService = request.app.state.course_spaces
+    return await service.growth(account, space_id, month)
+
+
+@router.post(
+    "/learning-spaces/{space_id}/badge-notices",
+    responses=ERRORS,
+    operation_id="product_show_badges",
+)
+async def show_badges(
+    request: Request,
+    response: Response,
+    space_id: UUID,
+    body: ShowBadges,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> BadgeReceipt:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    service: LearningSpaceService = request.app.state.course_spaces
+    return await service.show_badges(account, space_id, body)
+
+
+@router.post(
+    "/learning-spaces/{space_id}/retest-deferrals",
+    response_model=DeferredRetest,
+    responses=ERRORS,
+    operation_id="product_defer_retest",
+)
+async def defer_retest(
+    request: Request,
+    response: Response,
+    space_id: UUID,
+    body: DeferRetest,
+    expected: ExpectedSession = None,
+    csrf: CsrfToken = None,
+) -> DeferredRetest:
+    account = await reader(request, response, expected, csrf, writing=True, student_only=True)
+    service: LearningSpaceService = request.app.state.course_spaces
+    return await service.defer_retest(account, space_id, body)
+
+
 @router.get(
     "/learning-spaces/{space_id}/goal",
     response_model=SpaceGoalView,

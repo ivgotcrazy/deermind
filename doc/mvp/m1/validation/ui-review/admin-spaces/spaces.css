@@ -1,0 +1,134 @@
+/* 学习空间沿用管理端的工作区、抽屉和表格样式。 */
+.layout .spArea{display:flex;flex-direction:column;gap:16px;overflow:hidden}
+.spArea>.sheet{min-height:0}
+.spList{display:flex;flex-direction:column}
+.spList .tgScroll{margin-inline:var(--cell)}
+.spTools,.spRow,.spName,.spTabs,.evTools>div,.spSummary,.spChange{display:flex;align-items:center;gap:12px}
+.spTools,.evTools{padding:var(--cell)}
+.spTools .tgQuery{flex:1;max-width:580px;display:flex}
+.spList .hintBox,.spNote,#evError{margin:0 var(--cell) 12px}
+.spNote{color:var(--sub);overflow-wrap:anywhere}
+#evError{color:#ad2424}
+.spTools label,.evTools label{font-weight:600;color:var(--ink)}
+#roster th:first-child{width:20%}
+#roster th:nth-child(2){width:24%}
+#roster th:last-child{width:20%}
+.spList td:has(.nameLink){padding-block:6px}
+.spList .tgScroll td .nameLink{max-width:100%;justify-content:flex-start;font-weight:600}
+.spList td:last-child span{white-space:nowrap}
+.spList tbody tr:hover td{background:#f6f9ff}
+.spList tbody .marked td{background:var(--tint)}
+.spList .tgScroll td>button{padding-inline:0}
+.tall #roster th:last-child{width:150px}
+.spArea .spTop{flex:none}
+.spName{padding:14px var(--cell) 8px;gap:24px;overflow-wrap:anywhere}
+.spName>div{min-width:0}
+.spName>div:first-child{border-right:1px solid var(--rule);padding-right:24px;max-width:28%}
+.spName>div:nth-child(2){flex:1}
+.spName small,.spSummary small{display:block}
+.spName b{font-size:16px;color:var(--ink)}
+.spName h1,.spName b{display:block;line-height:26px}
+.spTabs{padding-inline:var(--cell);gap:24px}
+.spTabs button{height:44px;padding-inline:4px;border-radius:0}
+.spTabs [aria-pressed=true]{color:var(--blue);box-shadow:inset 0 -3px;font-weight:600}
+.spRow{justify-content:space-between;flex-wrap:wrap;gap:8px}
+.spRow>*{min-width:0;overflow-wrap:anywhere}
+.spBody,.spBook nav{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.spBook{display:grid;grid-template-columns:244px minmax(0,1fr)}
+.spBook nav{padding:var(--cell) 12px;border-right:1px solid var(--rule)}
+.spBook nav h2{padding:0 8px 12px}
+.spBook nav button{display:flex;width:100%;min-height:48px;justify-content:space-between;padding:0 10px;gap:4px}
+.spBook nav button[aria-pressed=true]{background:var(--tint);color:var(--blue);font-weight:600}
+.spBook nav button small{font-weight:400}
+.tall .spBook{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.tall .spBook nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:12px 16px;gap:8px;border:0;border-bottom:1px solid var(--rule)}
+.tall .spBook nav h2{grid-column:1/-1;padding:0}
+.tall .spBook nav button{display:grid;justify-items:center;justify-content:stretch;gap:0;padding-block:6px}
+.readingBlock{padding:16px var(--cell) var(--cell);max-width:840px;margin-inline:auto}
+.readingBlock .spRow{padding-bottom:12px;border-bottom:1px solid var(--rule)}
+.readingBlock h3{font-size:17px;line-height:28px;margin-top:24px}
+.readingBlock p,.readingBlock .hintBox{margin-block:12px;line-height:26px}
+.barModel{display:flex;margin:26px 0;width:min(100%,420px);border:1px solid #526991;border-radius:4px;overflow:hidden}
+.barModel span{flex:1;height:52px}
+.barModel span+span{border-left:1px solid #526991}
+.barModel .dark{background:#84acff}
+.barModel .pale{background:#dceaff}
+.barModel.ex1 .dark,.barModel.ex1 span{background:#c3dcff}
+.barModel.ex1 span:nth-child(odd){border-left-width:3px}
+.barModel.ex1 span:first-child{border:0}
+.barModel.ex2 .pale{background:white}
+.equation{font-size:18px;color:var(--ink);margin-top:20px}
+.frac{display:inline-grid;text-align:center;vertical-align:middle;line-height:1.18;margin-inline:2px;font-variant-numeric:lining-nums}
+.frac>span{padding:1px 3px}
+.frac span+span{border-top:1px solid currentColor}
+.comparisons,.facts{display:grid;grid-template-columns:110px 1fr;gap:10px 12px;overflow-wrap:anywhere;margin-block:16px}
+.facts dt,.comparisons dt{color:var(--sub)}
+.facts dd,.comparisons dd{min-width:0;color:var(--ink);margin:0}
+.spGoal{padding:0 var(--cell)}
+.spGoal>h2:first-child{margin-top:16px}
+.spGoal>h2+p{margin:4px 0 0;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.spSummary{gap:24px;padding:16px 0;border-bottom:1px solid var(--rule)}
+.spSummary>div:first-child{min-width:96px;border-right:1px solid var(--rule);padding-right:20px}
+.spSummary small{margin-top:4px}
+.spSummary button{margin-left:auto}
+.spBadge{display:inline-block;background:#f0f3f8;border-radius:4px;font-size:13px;line-height:22px;font-weight:500;padding-inline:8px;color:#455571;white-space:nowrap;vertical-align:middle}
+.spBadge.ok{background:#e7f7f0;color:#096445}
+.spBadge.warning{background:#fff3df;color:#834502}
+.subhead{padding-top:12px}
+.spTask{padding:16px 0;scroll-margin:8px}
+.spTask+.spTask{border-top:1px solid var(--rule)}
+.spTask .spRow{margin-bottom:10px}
+.spTask h2{font-size:15px}
+.spTask h2 span{margin-left:8px}
+.spTask.located{box-shadow:inset 3px 0 var(--blue);padding-inline:14px;background:#f7faff}
+.spTask:focus-visible{outline-offset:-2px}
+.aspectLine{display:grid;grid-template-columns:10% 18% 1fr 1fr 104px;align-items:center;gap:8px;justify-items:start;padding:4px 12px;min-height:44px}
+.aspectLine:nth-of-type(even){background:#f6f8fc}
+.aspectLine>*:last-child{justify-self:end}
+.spKnowledge{border:1px solid var(--edge);border-radius:6px;margin-block:8px;padding:0 16px}
+.spGroup{padding:10px 0}
+.spGroup+.spGroup{border-top:1px solid var(--rule)}
+.spGroup .nameLink{margin-top:4px}
+.evTools{display:grid;grid-template-columns:164px 1fr 1.2fr 1fr auto;gap:12px;align-items:end;padding-bottom:12px}
+.evTools label{min-width:0;font-size:13px}
+.evTools input{width:100%;margin-top:4px;font-size:14px}
+.evTools input[aria-invalid=true]{border-color:#b5242a}
+.tall .evTools{grid-template-columns:1fr 1fr auto}
+.tall .evTools label:nth-of-type(4){grid-column:1/3}
+.tall .evTools>div{grid-column:3;grid-row:2;justify-content:flex-end}
+.spList .eventMeta{margin-inline:var(--cell);padding-bottom:8px}
+#eventList th:first-child{width:11%}
+#eventList th:nth-child(3){width:24%}
+#eventList th:nth-child(4){width:18%}
+#eventList th:last-child{width:104px}
+#eventList tr span{white-space:nowrap}
+#layer.drawer>section{width:min(560px,90%)}
+#layer .modalTitle,#layer .modalFoot{padding:12px var(--cell)}
+#layer .modalBody{padding:var(--cell)}
+#layer .modalBody h2{margin-block:12px}
+#layer .modalBody h3{margin-top:18px}
+#layer .modalBody .link{padding-inline:0}
+#layer .modalBody .spContext{color:var(--sub);border-bottom:1px solid var(--rule);padding-bottom:12px;overflow-wrap:anywhere}
+#layer .modalBody .answer{padding:14px 16px;border-radius:6px;background:#f6f8fc;margin-block:8px;line-height:26px;overflow-wrap:anywhere}
+.answer .hintBox{margin:10px 0;background:#fff1dc}
+.spChange{min-height:40px;background:#eef4ff;padding:8px 12px;border-radius:6px;margin-bottom:12px}
+.proofRow{padding:12px 0;border-top:1px solid var(--rule)}
+.proofRow p{color:var(--text)}
+#drawerBody details{border-top:1px solid var(--rule);margin-top:12px}
+#drawerBody summary{cursor:pointer;color:var(--blue);padding-block:12px;min-height:44px}
+#drawerBody summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#layer.drawer .modalFoot button+button{margin-left:auto}
+.tall #layer.drawer>section{width:600px}
+.tablet .toggleNav,.tablet #layer .closeX,.tablet .spTabs button{min-width:40px}
+.layout .spTabs button{padding:0 4px}
+.layout .spList :is(input,select).field{font:inherit}
+.layout .spList input.field::placeholder{color:var(--sub)}
+
+.tablet .spTabs button,.tablet .toggleNav,.tablet .inbox,.tablet .path button{min-height:40px}
+.tablet button.link{justify-content:center}
+.spGroup button.nameLink{justify-content:flex-start}
+.spList [aria-invalid=true]{outline-offset:2px}
+
+#divisionTable{overflow:visible}
+#divisionTable th{position:static}
+#divisionTable .tgPager{flex-wrap:wrap;padding-block:8px}

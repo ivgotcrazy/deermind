@@ -1,5 +1,6 @@
 """装配学习助手的模型、输入与持久回复步骤。"""
 
+import asyncio
 import json
 import os
 from base64 import b64decode
@@ -21,7 +22,7 @@ from deermind.abstractions.task_supply import SuppliedTask
 from deermind.abstractions.waits import WaitCall
 from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_credential, model_profile
-from deermind.bootstrap.question_images import feedback_material, unpack_feedback
+from deermind.bootstrap.question_images import student_material, unpack_feedback
 from deermind.bootstrap.student_tools import configure_student_tools
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.system.executions import store
@@ -29,16 +30,16 @@ from deermind.foundation.system.waits.service import Waits
 from deermind.infrastructure.ai.agent import Purpose, build_agent
 from deermind.infrastructure.ai.execution import execute_ai_task
 from deermind.infrastructure.temporal.waits import WaitSignals
-from deermind.spaces.domain.public import TaskInstance, TaskRef
+from deermind.spaces.domain.public import PresentedQuestion, TaskRef
 from deermind.spaces.evaluation.public import ClaimDetail, ClaimRef
-from deermind.spaces.interaction import mastery_wait, memory_steps
+from deermind.spaces.interaction import greetings, mastery_wait, memory_steps
 from deermind.spaces.interaction.detection_help import prepare_help
 from deermind.spaces.interaction.detection_preparation import DetectionPreparation, PlanWork
 from deermind.spaces.interaction.learning_materials import TOOL_REFS, reply_materials
 from deermind.spaces.interaction.mastery_wait import MasteryFollowUp
-from deermind.spaces.interaction.public import PREPARE_DETECTION, QuestionPart
+from deermind.spaces.interaction.public import PREPARE_DETECTION, SUBMIT_ANSWER, QuestionPart
 from deermind.spaces.interaction.reply_candidate import ReplyCandidate
-from deermind.spaces.interaction.student_context import ACKNOWLEDGE_ANSWER, ReadQuestion
+from deermind.spaces.interaction.student_context import ReadQuestion
 from deermind.spaces.interaction.student_turns import StudentTurns
 from deermind.spaces.interaction.task_facts import assessment_conditions
 from deermind.spaces.interaction.teaching_questions import (
@@ -58,10 +59,46 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=29),
-    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=12),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=42),
+    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=22),
     ReplyCandidate,
 )
+
+
+GREETING = Purpose(
+    "growth_greeting",
+    Ref(owner="interaction", type="ai_purpose", id="growth_greeting", version=1),
+    Ref(owner="interaction", type="prompt", id="growth_greeting", version=1),
+    Ref(owner="interaction", type="ai_schema", id="Greeting", version=1),
+    greetings.Greeting,
+)
+
+
+def greeting_config() -> ExecutionConfig:
+    return ExecutionConfig(
+        revision="growth-greeting-1",
+        purpose_bindings={
+            GREETING.name: PurposeBinding(
+                contract_ref=GREETING.contract_ref,
+                prompt_ref=GREETING.prompt_ref,
+                schema_ref=GREETING.schema_ref,
+                tool_refs=[],
+                profile=model_profile("student"),
+                max_output_tokens=128,
+            )
+        },
+        budget=Budget(
+            max_model_requests=1,
+            max_tool_attempts=0,
+            max_repairs=0,
+            max_input_tokens=4096,
+            max_output_tokens=128,
+            max_total_tokens=4224,
+            max_input_bytes=16384,
+            max_result_bytes=4096,
+            finalize_reserve_seconds=15,
+        ),
+    )
 
 
 def student_config() -> ExecutionConfig | None:
@@ -70,7 +107,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-24",
+        revision="student-conversation-41",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -100,7 +137,8 @@ def configure_detection(
     domain_for: Callable[[AsyncConnection, UUID], Awaitable[UUID]],
     read_claim: Callable[[UUID, int | None], Awaitable[ClaimDetail]],
     supplied: Callable[
-        [AsyncConnection, UUID, UUID], Awaitable[tuple[TaskInstance, SuppliedTask, UUID] | None]
+        [AsyncConnection, UUID, UUID],
+        Awaitable[list[tuple[PresentedQuestion, SuppliedTask, UUID]]],
     ],
 ) -> DetectionPreparation:
     """从固定 Claim 修订读取任务，接入供题和持久等待。"""
@@ -124,6 +162,7 @@ class StudentWorkflow(PydanticAIWorkflow):
     """编排学生输入的应答、检测、教学复核和掌握度跟进。"""
 
     agent: ClassVar[Agent[CallHandle, BaseModel]]
+    greeter: ClassVar[Agent[CallHandle, BaseModel]]
 
     def __init__(self) -> None:
         self.signals = WaitSignals()
@@ -139,27 +178,52 @@ class StudentWorkflow(PydanticAIWorkflow):
         run = RunInput.model_validate_json(raw)
         try:
             await workflow.execute_activity("runtime.execution_started", raw, **STEP_OPTIONS)
+            if run.implementation_ref.id == greetings.NAME:
+                material = await workflow.execute_activity(
+                    "interaction.prepare_greeting", raw, result_type=str, **STEP_OPTIONS
+                )
+                value = ""
+                if material:
+                    result = await execute_ai_task(
+                        self.greeter,
+                        PromptCallInput(
+                            run=run,
+                            step_key="greeting",
+                            call_key="growth-greeting",
+                            purpose=GREETING.name,
+                            prompt_parts=["instructions"],
+                            prompt=material,
+                            material_refs=[run.input_ref],
+                            tool_grants=[],
+                        ),
+                    )
+                    value = str(result)
+                await workflow.execute_activity(
+                    "interaction.save_greeting", args=[raw, value], **STEP_OPTIONS
+                )
+                return raw
             if run.implementation_ref.id == PREPARE_DETECTION:
                 # 检测准备子流程：不进入对话回复，直接完成准备后返回。
                 await self._prepare_detection(raw, None)
                 return raw
-            # 同一输入可能已开检测、登记供题后中断，此时当前活动已不同于原意图识别时。
-            if workflow.patched(
-                "resume_registered_chat_detection"
-            ) and await self._prepare_detection(raw, None, restore=True):
-                return raw
-            if workflow.patched("student_activity_memory"):
-                # 只有含此补丁的新历史才执行摘要步骤，否则重放会多出一次 Activity。
-                await self._refresh_memory(run, raw)
+            is_submission = run.implementation_ref.id == SUBMIT_ANSWER
+            if not is_submission:
+                # 检测反馈即使迟到，也只处理原作答，不可触发当前活动的摘要、开轮或出题。
+                if workflow.patched(
+                    "resume_registered_chat_detection"
+                ) and await self._prepare_detection(raw, None, restore=True):
+                    return raw
+                if workflow.patched("student_activity_memory"):
+                    await self._refresh_memory(run, raw)
             context = await workflow.execute_activity(
                 "interaction.student_context", raw, result_type=str, **STEP_OPTIONS
             )
-            if context == ACKNOWLEDGE_ANSWER:
-                # 本轮仅为确认答案，落确认后直接返回，不生成回复。
+            mode = json.loads(context.partition("\n本轮输入（JSON）\n")[0]).get("mode")
+            if is_submission and mode == "program_feedback":
                 await workflow.execute_activity(
-                    "interaction.acknowledge_answer", raw, **STEP_OPTIONS
+                    "interaction.student_finish", args=[raw, None], **STEP_OPTIONS
                 )
-                return context
+                return raw
             context, images = unpack_feedback(context)
             prompt, refs, tools = reply_materials(context, run.input_ref)
             candidate = await execute_ai_task(
@@ -176,8 +240,12 @@ class StudentWorkflow(PydanticAIWorkflow):
                 ),
                 user_content=feedback_inputs(prompt, images),
             )
+            if is_submission:
+                await workflow.execute_activity(
+                    "interaction.student_finish", args=[raw, str(candidate)], **STEP_OPTIONS
+                )
+                return str(candidate)
             post_close = False
-            mode = json.loads(context.partition("\n本轮输入（JSON）\n")[0]).get("mode")
             if workflow.patched("student_answer_mastery") and mode == "detection_message":
                 updated = await self._evaluation_follow_up(run, raw, str(candidate))
                 if updated:
@@ -410,17 +478,17 @@ def feedback_inputs(prompt: str, images: list[tuple[str, str]]) -> list[UserCont
 
 
 def post_round_reply(candidate: ReplyCandidate) -> ReplyCandidate:
-    """检测帮助已结束时，将带教学内容的后续回复归为普通答疑。"""
+    """检测帮助已结束时，将带教学内容的后续回复归为教学。"""
     if candidate.intent == "detection_help" and candidate.teaching is not None:
-        # 帮助回复带教学内容时，归并为答疑意图。
-        return candidate.model_copy(update={"intent": "question_answer"})
+        # 帮助回复带教学内容时，归并为教学意图。
+        return candidate.model_copy(update={"intent": "explanation"})
     return candidate
 
 
 def rule_review_context(context: str, draft: ReplyCandidate) -> str:
     """筛出教学规则引用缺失或重复的候选，返回复核材料。"""
     teaching = draft.teaching
-    if teaching is None or draft.intent not in {"explanation", "question_answer"}:
+    if teaching is None or draft.intent != "explanation":
         # 无教学内容，或意图不属于可核对范围，不生成复核上下文。
         return ""
     packed, separator, raw_input = context.partition("\n本轮输入（JSON）\n")
@@ -476,7 +544,8 @@ class StudentActivities:
         waits: Waits,
         domain_for: Callable[[AsyncConnection, UUID], Awaitable[UUID]],
         question: Callable[
-            [AsyncConnection, UUID, UUID], Awaitable[tuple[TaskInstance, SuppliedTask, UUID] | None]
+            [AsyncConnection, UUID, UUID],
+            Awaitable[tuple[PresentedQuestion, SuppliedTask, UUID, bool] | None],
         ],
         fixed_question: ReadQuestion,
         detection: DetectionPreparation,
@@ -486,14 +555,16 @@ class StudentActivities:
         self.waits, self.domain_for, self.question = waits, domain_for, question
         self.fixed_question = fixed_question
         self.detection = detection
+        tools = configure_student_tools(service.engine, service.read_course, calls)
+        StudentWorkflow.greeter = build_agent(GREETING, calls, tools, model_credential)
         StudentWorkflow.agent = build_agent(
             PURPOSE,
             calls,
-            configure_student_tools(service.engine, service.read_course, calls),
+            tools,
             model_credential,
             first_batch_limit=2,
         )
-        StudentWorkflow.__pydantic_ai_agents__ = [StudentWorkflow.agent]
+        StudentWorkflow.__pydantic_ai_agents__ = [StudentWorkflow.agent, StudentWorkflow.greeter]
 
     @activity.defn(name="interaction.student_context")
     async def prepare(self, raw: str) -> str:
@@ -501,7 +572,7 @@ class StudentActivities:
         context = await self.service.context_builder.build(
             RunInput.model_validate_json(raw), self.fixed_question
         )
-        return feedback_material(context)
+        return await student_material(self.service.conversation.attachments, context)
 
     @activity.defn(name="interaction.wait_for_mastery")
     async def prepare_mastery(self, raw: str, candidate: str) -> str:
@@ -551,10 +622,27 @@ class StudentActivities:
             wording,
         )
 
-    @activity.defn(name="interaction.acknowledge_answer")
-    async def acknowledge_answer(self, raw: str) -> None:
-        """通过学生轮次服务落定本次作答确认。"""
-        await self.service.acknowledge_answer(RunInput.model_validate_json(raw))
+    async def greetings(self, stopped: asyncio.Event) -> None:
+        """按空间受理已提交事实，不占用学生当前的对话位置。"""
+        if self.service.requests.config:
+            await greetings.run(
+                self.service.engine, self.service.registry, greeting_config(), stopped
+            )
+
+    @activity.defn(name="interaction.prepare_greeting")
+    async def prepare_greeting(self, raw: str) -> str:
+        return await greetings.material(
+            self.service.engine, self.service.registry, RunInput.model_validate_json(raw)
+        )
+
+    @activity.defn(name="interaction.save_greeting")
+    async def save_greeting(self, raw: str, candidate_id: str) -> None:
+        run = RunInput.model_validate_json(raw)
+        wording = ""
+        if candidate_id:
+            value = await self.calls.candidate_content(run, UUID(candidate_id))
+            wording = greetings.Greeting.model_validate(value).wording
+        await greetings.save(self.service.engine, self.service.registry, run, wording)
 
     @activity.defn(name="interaction.prepare_memory")
     async def prepare_memory(self, raw: str) -> str:
@@ -596,7 +684,7 @@ class StudentActivities:
         context = await self.service.context_builder.build(
             run, self.fixed_question, post_close=True
         )
-        return feedback_material(context)
+        return await student_material(self.service.conversation.attachments, context)
 
     @activity.defn(name="interaction.student_review")
     async def review(self, raw: str, context: str, candidate_id: str) -> str:
@@ -622,9 +710,11 @@ class StudentActivities:
         run = RunInput.model_validate_json(raw)
         if candidate_id:
             candidate = await self.calls.candidate_content(run, UUID(candidate_id))
-            if ReplyCandidate.model_validate(candidate).intent != "detection":
+            choice = ReplyCandidate.model_validate(candidate)
+            if choice.intent != "detection" or choice.detection_scope is None:
                 # 候选不是检测意图，无需准备检测计划。
                 return ""
+            return (await self.detection.prepare(run, choice.detection_scope)).model_dump_json()
         return (await self.detection.prepare(run)).model_dump_json()
 
     @activity.defn(name="interaction.finish_detection_plan")
@@ -645,7 +735,7 @@ class StudentActivities:
         if (
             proposal.question is None
             or proposal.teaching is None
-            or (proposal.intent != "explanation" and proposal.intent != "question_answer")
+            or proposal.intent != "explanation"
             or proposal.teaching.action != "reply"
         ):
             # 缺题目、教学定位不符或动作不是回复，不触发出题等待。
@@ -676,8 +766,10 @@ class StudentActivities:
         if got is None:
             # 未取到匹配的供题。
             return None
-        question, supplied, cause = got
-        if question.task_ref != request.task:
+        question, supplied, cause, notebook = got
+        # 指定错题以供题时锁定的练习用途为准，不能被模型改成带答案的例题。
+        purpose = "practice" if notebook else request.purpose
+        if not notebook and not request.redo and question.task_ref != request.task:
             # 供题所属任务与请求不一致。
             return None
         # 在题目参考解法中匹配供题带出的解法引用。
@@ -695,21 +787,23 @@ class StudentActivities:
                 part_id="question",
                 type="question",
                 title=question.title,
-                purpose=request.purpose,
+                purpose=purpose,
                 task_use_ref=Ref(owner="interaction", type="task_use", id=str(identity)),
                 statement=question.statement,
                 card=question.card,
                 # 仅示范用途附带已解出的解法。
                 worked_solution=(solution or question.answer_basis)
-                if request.purpose == "example"
+                if purpose == "example"
                 else None,
             ),
+            practice_request=supplied.practice_request,
             instance_ref=supplied.task_instance_ref,
             method_refs=supplied.matched_method_refs,
             assessment_conditions=assessment_conditions(
                 question.task_ref,
                 supplied,
                 question.answer_basis.model_dump(mode="json") if question.answer_basis else None,
+                question,
             ),
             supply_event_id=cause,
         )
@@ -718,7 +812,7 @@ class StudentActivities:
     async def finish(
         self,
         raw: str,
-        candidate_id: str,
+        candidate_id: str | None,
         checked_id: str | None = None,
         supply_ready: bool = False,
         post_close: bool = False,
@@ -730,8 +824,16 @@ class StudentActivities:
         if work.state == "completed" and work.active_attempt_id == run.attempt_id:
             # 执行已由本次尝试完成，重复收尾不覆盖结果。
             return
+        if candidate_id is None:
+            if run.implementation_ref.id != SUBMIT_ANSWER:
+                raise ValueError("消息回复需要模型候选。")
+            await self.service.finish_feedback(run, None, None)
+            return
         saved = await self.calls.candidate_content(run, UUID(candidate_id))
         original = ReplyCandidate.model_validate(saved)
+        if run.implementation_ref.id == SUBMIT_ANSWER:
+            await self.service.finish_feedback(run, original, UUID(candidate_id))
+            return
         if post_close:
             # 帮助关闭后的轮次先归并意图。
             original = post_round_reply(original)
@@ -751,6 +853,7 @@ class StudentActivities:
                 candidate = candidate.model_copy(
                     update={
                         "question": original.question,
+                        "cancel_practice": original.cancel_practice,
                         "ready_for_feedback": original.ready_for_feedback,
                     }
                 )

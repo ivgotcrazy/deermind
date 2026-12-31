@@ -17,13 +17,14 @@ type Body<O> = O extends { requestBody: { content: { 'application/json': infer B
 type Query<O> = O extends { parameters: { query?: infer Q } } ? Q : never;
 type Params<O> = O extends { parameters: { path: infer P } } ? P : never;
 type Session = Pick<components['schemas']['SessionView'], 'session_id' | 'csrf_token'>;
-type Options = { session?: Session; signal?: AbortSignal };
+type Options = { session?: Session; signal?: AbortSignal; headers?: Record<string, string> };
 
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly retryAfter?: number,
   ) {
     super(message);
   }
@@ -37,7 +38,7 @@ async function send<T>(
   body?: unknown,
   expectedStatus = 200,
 ): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...options.headers };
   if (options.session) {
     headers['X-Expected-Session'] = options.session.session_id;
     if (method !== 'get') headers['X-CSRF-Token'] = options.session.csrf_token;
@@ -63,7 +64,13 @@ async function send<T>(
       'message' in detail &&
       typeof detail.message === 'string'
     ) {
-      throw new ApiError(response.status, detail.code, detail.message);
+      const delay = response.headers.get('Retry-After');
+      throw new ApiError(
+        response.status,
+        detail.code,
+        detail.message,
+        delay && /^\d+$/.test(delay) ? Number(delay) : undefined,
+      );
     }
     throw new Error('服务返回的错误格式不正确，请先查询原请求结果。');
   }

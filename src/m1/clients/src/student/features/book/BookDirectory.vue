@@ -1,333 +1,276 @@
 <script setup lang="ts">
-// 按章节层级呈现教材目录、原页入口和去重后的任务数。
 import { computed, ref } from 'vue';
-import { ArrowUpRight, BookOpen, ChevronRight } from '@lucide/vue';
-import type { BookTypes, MapTask, Node } from '../../../shared/book/editions';
+import { BookOpen, ChevronRight } from '@lucide/vue';
 import { Button } from '../../components/ui/button';
-import { states, type State } from './taskProgress';
-
+import OriginalPage from '../../../shared/book/OriginalPage.vue';
+import type { BookSession, BookTypes, Node } from '../../../shared/book/editions';
+import type { Ability } from './goalProgress';
 const props = defineProps<{
   title: string;
-  sections: { node: Node; title: string; ancestors: string[]; hasChildren: boolean }[];
-  pages: BookTypes['BookPage'][];
-  entries: MapTask[];
-  stateOf: (task: MapTask) => State;
-  notice: string;
+  sections: { node: Node; title: string; hasChildren: boolean }[];
+  pages: BookTypes['ReadingPage'][];
+  rows: { node: Node; title: string }[];
+  entries: Ability[];
+  current: string;
+  space: string;
+  session: BookSession;
 }>();
 const emit = defineEmits<{ original: [id: string]; tasks: [id: string] }>();
-const roots = props.sections.filter((s) => !s.ancestors.length);
-const expanded = ref(new Set(roots.length === 1 ? [roots[0]!.node.node_id] : []));
-const located = ref('');
-const visible = computed(() =>
-  props.sections.filter((s) => s.ancestors.every((id) => expanded.value.has(id))),
+const expanded = ref(new Set<string>()),
+  limit = ref(10);
+const pageIndex = computed(
+  () => new Map(props.pages.map((p, n) => [p.page_id, p.printed || String(n + 1)])),
 );
-const pagesById = computed(
-  () =>
-    new Map(
-      props.pages.map((p, index) => [
-        p.page_id,
-        {
-          id: p.page_id,
-          label: p.printed ? '第 ' + p.printed + ' 页' : '原件第 ' + (index + 1) + ' 页',
-          index,
-        },
-      ]),
-    ),
-);
-const sectionsById = computed(() => new Map(props.sections.map((s) => [s.node.node_id, s])));
-const childCounts = computed(() => {
-  const counts = new Map<string, number>();
-  for (const s of props.sections) {
-    const parent = s.ancestors.at(-1);
-    if (parent) counts.set(parent, (counts.get(parent) ?? 0) + 1);
-  }
-  return counts;
-});
-const summary = computed(() => {
-  // 一个任务版本可以关联多节。先按任务身份归集，再计算每个上级章节的数量。
-  const buckets = new Map<string, Map<string, State>>();
-  const direct = new Set<string>();
-  for (const task of props.entries) {
-    const section = sectionsById.value.get(task.chapter_id);
-    if (!section) continue;
-    direct.add(task.chapter_id);
-    const key = task.task_ref.object_id + ':' + task.task_ref.version;
-    const state = props.stateOf(task);
-    for (const id of [...section.ancestors, section.node.node_id]) {
-      const bucket = buckets.get(id) ?? new Map<string, State>();
-      bucket.set(key, state);
-      buckets.set(id, bucket);
-    }
-  }
-  return new Map(
-    [...buckets].map(([id, bucket]) => {
-      const required = [...bucket.values()].filter((s) => s !== 'optional');
-      const met = required.filter((s) => s === 'met').length;
-      const needsWork = required.filter((s) => s === 'strengthen').length;
-      let progress = '';
-      if (met) progress = met + ' 项已达标';
-      else if (needsWork) progress = needsWork + ' 项待加强';
-      else if (required.includes('observed')) progress = states.observed;
-      else if (required.length && required.every((s) => s === 'unprepared'))
-        progress = states.unprepared;
-      else if (required.length) progress = states.unknown;
-      return [
-        id,
-        {
-          label: required.length
-            ? '目标任务 ' + required.length + ' 项'
-            : '可选学习 · ' + bucket.size + ' 项任务',
-          progress,
-          complete: required.length > 0 && met === required.length,
-          direct: direct.has(id),
-        },
-      ];
+const chapters = computed(() =>
+  props.sections
+    .filter((s) => !s.hasChildren)
+    .map(({ node, title }) => {
+      const id = node.node_id,
+        pages = node.covered_page_ids;
+      const first = pages[0] ?? '',
+        last = pages.at(-1) ?? '';
+      const items = props.entries.filter((r) => r.chapters.includes(id));
+      const locations = props.rows.filter(
+        (r) =>
+          r.node.parent_id === id &&
+          r.node.covered_page_ids[0] &&
+          ['group', 'example', 'exercise'].includes(r.node.node_kind),
+      );
+      return { id, title, first, last, here: pages.includes(props.current), items, locations };
     }),
-  );
-});
-const lines = computed(() =>
-  visible.value.map((s) => {
-    const source = s.node.covered_page_ids
-      .map((id) => pagesById.value.get(id))
-      .filter((p) => p !== undefined)
-      .sort((a, b) => a.index - b.index)[0];
-    return { ...s, id: s.node.node_id, source, summary: summary.value.get(s.node.node_id) };
-  }),
 );
-function toggle(id: string) {
-  if (expanded.value.has(id)) expanded.value.delete(id);
-  else expanded.value.add(id);
-}
-function read(id: string, page: string) {
-  located.value = id;
-  emit('original', page);
-}
-function tasks(id: string) {
-  located.value = id;
-  emit('tasks', id);
-}
 </script>
-
 <template>
-  <section class="directory" aria-label="章节目录">
-    <header class="book-heading">
-      <BookOpen class="book-icon" :size="22" aria-hidden="true" />
-      <h3>{{ title }}</h3>
-    </header>
-    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
-    <p v-if="!lines.length">暂无章节目录。</p>
-    <ul v-else class="contents">
-      <li
-        v-for="s in lines"
-        :key="s.id"
-        :data-section="s.id"
-        :class="{ nested: s.ancestors.length, located: located === s.id }"
-        :style="{ '--depth': Math.min(4, s.ancestors.length) }"
-      >
-        <div class="entry">
-          <div v-if="s.hasChildren" class="chapter-line">
-            <Button
-              variant="ghost"
-              class="name branch"
-              :aria-label="(expanded.has(s.id) ? '收起 ' : '展开 ') + s.title"
-              :aria-expanded="expanded.has(s.id)"
-              @click="toggle(s.id)"
-            >
-              <ChevronRight class="chevron" :size="15" aria-hidden="true" /><span>{{
-                s.title
-              }}</span>
-            </Button>
-            <Button
-              v-if="s.source"
-              variant="ghost"
-              class="page-link"
-              :aria-label="s.title + '，' + s.source.label"
-              @click="read(s.id, s.source.id)"
-            >
-              {{ s.source.label }}<ArrowUpRight aria-hidden="true" :size="13" />
-            </Button>
-          </div>
-          <Button
-            v-else-if="s.source"
+  <header>
+    <h3>{{ sections.find((s) => s.node.node_kind === 'unit')?.title || title }}</h3>
+    <Button variant="ghost" @click="emit('tasks', '')"
+      >全部 {{ entries.length }} 项能力<ChevronRight
+    /></Button>
+    <Button class="back" variant="secondary" :disabled="!current" @click="emit('original', current)"
+      ><BookOpen />继续阅读 · 第 {{ pageIndex.get(current) }} 页</Button
+    >
+  </header>
+  <ol class="chapter-list" aria-label="教材目录">
+    <li v-for="s in chapters.slice(0, limit)" :key="s.id">
+      <div class="chapter">
+        <Button
+          class="read"
+          variant="ghost"
+          :aria-current="s.here ? 'location' : undefined"
+          :disabled="!s.first"
+          @click="emit('original', s.first)"
+        >
+          <span class="cover"
+            ><OriginalPage
+              v-if="s.first"
+              :model-value="s.first"
+              :pages="pages"
+              :session="session"
+              :url="'/api/m1/learning-spaces/' + space + '/book/pages'"
+              ><template #page="{ image }"><img :src="image" alt="" /></template></OriginalPage
+          ></span>
+          <span class="heading"
+            ><b>{{ s.title }}</b
+            ><small v-if="s.here">正在阅读 · 第 {{ pageIndex.get(current) }} 页</small></span
+          >
+          <span class="summary">{{
+            s.items
+              .slice(0, 2)
+              .map((a) => a.item.title)
+              .join('、')
+          }}</span>
+          <small v-if="s.first" class="pages"
+            >第 {{ pageIndex.get(s.first)
+            }}{{ s.last === s.first ? '' : '–' + pageIndex.get(s.last) }} 页</small
+          >
+        </Button>
+        <Button variant="ghost" class="skills" @click="emit('tasks', s.id)"
+          >{{ s.items.length }} 项能力<ChevronRight
+        /></Button>
+      </div>
+      <template v-if="s.locations.length"
+        ><Button
+          variant="ghost"
+          :aria-expanded="expanded.has(s.id)"
+          @click="expanded.has(s.id) ? expanded.delete(s.id) : expanded.add(s.id)"
+          ><ChevronRight />本节内容 · {{ s.locations.length }} 处</Button
+        >
+        <template v-if="expanded.has(s.id)"
+          ><Button
+            v-for="item in s.locations"
+            :key="item.node.node_id"
+            class="location"
             variant="ghost"
-            class="leaf"
-            :aria-label="s.title + '，' + s.source.label"
-            @click="read(s.id, s.source.id)"
-          >
-            <span class="leaf-title">{{ s.title }}</span>
-            <span class="page-label"
-              >{{ s.source.label }}<ArrowUpRight aria-hidden="true" :size="13"
-            /></span>
-          </Button>
-          <strong v-else class="leaf-title">{{ s.title }}</strong>
-          <div
-            v-if="
-              s.summary && (!expanded.has(s.id) || s.summary.direct || childCounts.get(s.id) !== 1)
-            "
-            class="metadata"
-            :class="{ 'under-branch': s.hasChildren }"
-          >
-            <Button
-              variant="ghost"
-              class="tasks-link"
-              :aria-label="s.title + '，' + s.summary.label"
-              @click="tasks(s.id)"
-            >
-              {{ s.summary.label }}<ChevronRight aria-hidden="true" :size="12" />
-            </Button>
-            <span
-              v-if="s.summary.progress"
-              class="attainment"
-              :class="{ complete: s.summary.complete }"
-              >{{ s.summary.progress }}</span
-            >
-          </div>
-        </div>
-      </li>
-    </ul>
-  </section>
+            @click="emit('original', item.node.covered_page_ids[0]!)"
+            >{{ item.title
+            }}<small>第 {{ pageIndex.get(item.node.covered_page_ids[0]!) }} 页</small></Button
+          ></template
+        >
+      </template>
+    </li>
+    <li v-if="chapters.length > limit">
+      <Button variant="link" @click="limit += 10">查看更多章节</Button>
+    </li>
+    <li v-if="!chapters.length">暂时没有章节目录。</li>
+  </ol>
 </template>
-
 <style scoped>
-.directory {
-  color: var(--foreground);
-}
-.book-heading {
+header,
+.heading {
   display: flex;
+  gap: 6px;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0 1rem;
-  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
-.book-icon {
-  flex: none;
-  box-sizing: content-box;
-  padding: 0.55rem;
-  background: var(--study-note);
-  color: var(--study-selected-ink);
-  border-radius: 0.45rem;
+header {
+  padding: 12px 16px;
 }
-.book-heading h3 {
+h3 {
   margin: 0;
-  font: var(--study-font-title);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
 }
-.notice {
-  margin: 0.6rem 0 0;
-  font: var(--study-font-meta);
-  color: var(--study-warning);
+button {
+  color: #315ed8;
+  min-height: 44px;
+  gap: 3px;
+  font-size: 16px;
+  padding-inline: 6px;
 }
-.contents {
-  padding: 0;
+ol {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 2px 16px 16px;
   margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
-.contents li {
+.chapter {
+  position: relative;
   min-width: 0;
 }
-.contents li:not(.nested) {
-  margin-top: 0.75rem;
-  padding-block: 0.25rem;
-}
-.contents li:not(.nested) ~ li:not(.nested) {
-  border-top: 1px solid var(--border);
-  padding-top: 0.85rem;
-}
-.nested {
-  margin-inline-start: calc(0.8rem + (var(--depth) - 1) * 0.85rem);
-  padding-inline-start: 1.5rem;
-  border-inline-start: 1px solid var(--study-rail-line);
-}
-.entry {
-  padding: 0.25rem 0.35rem;
-  border-radius: 0.35rem;
-}
-.located > .entry {
-  background: var(--study-note);
-}
-.chapter-line,
-.directory .leaf {
+.read {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr 44px;
   align-items: center;
-  gap: 0.4rem;
-}
-.directory .name,
-.directory .leaf,
-.directory .page-link,
-.directory .tasks-link {
-  min-width: 0;
-  height: auto;
-  padding: 0.2rem 0;
-  border-radius: 0.25rem;
-  text-align: start;
+  gap: 2px 16px;
+  padding: 12px 16px 0;
+  border: 1px solid #dae5fa;
+  border-radius: 16px;
+  color: #182c49;
+  text-align: left;
   white-space: normal;
 }
-.directory .name,
-.directory .leaf,
-.leaf-title {
-  justify-content: start;
-  font: var(--study-font-section);
+.read[aria-current] {
+  background: #f0f6ff;
+  border-color: #315ed8;
 }
-.directory .name {
-  gap: 0.4rem;
+.cover {
+  grid-row: 1/4;
+  margin-bottom: 12px;
+  width: 64px;
+  aspect-ratio: 1087/1536;
+  border-radius: 5px;
+  background: white;
+  box-shadow:
+    0 0 0 1px #dae5fa,
+    0 2px 5px #24395114;
+  overflow: hidden;
 }
-.chevron {
-  flex: none;
-  color: var(--muted-foreground);
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
-[aria-expanded='true'] > .chevron {
+.cover :deep(.original-view) {
+  overflow: hidden;
+  height: 100%;
+  pointer-events: none;
+}
+.heading b {
+  font-size: 18px;
+  line-height: 26px;
+}
+.heading small {
+  color: #315ed8;
+}
+.summary {
+  line-height: 24px;
+  color: #344967;
+}
+.pages {
+  padding-right: 106px;
+  color: #536984;
+}
+.skills {
+  position: absolute;
+  right: 5px;
+  bottom: 1px;
+  padding-inline: 9px;
+}
+button[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
-.directory .leaf {
-  width: 100%;
-  justify-content: stretch;
-}
-.nested .leaf-title {
-  font: 500 0.96rem/1.5 var(--study-font-family);
-}
-.directory .page-link,
-.directory .page-label,
-.directory .tasks-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  color: var(--study-selected-ink);
-  font: var(--study-font-meta);
-}
-.directory .page-link,
-.directory .page-label {
-  white-space: nowrap;
-  justify-self: end;
-}
-.metadata {
+.location {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.65rem;
-  margin-block: 0.15rem 0.3rem;
+  width: 100%;
+  justify-content: space-between;
+  white-space: normal;
+  height: auto;
+  text-align: left;
 }
-.under-branch {
-  margin-inline-start: 1.4rem;
+.location small {
+  flex: none;
 }
-.attainment {
-  font: var(--study-font-meta);
-  color: var(--muted-foreground);
-}
-.complete {
-  color: var(--primary);
-}
-@container textbook (max-width: 22rem) {
-  .chapter-line,
-  .directory .leaf {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+@container textbook (max-width:550px) {
+  header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding-block: 10px 2px;
+    gap: 4px;
   }
-  .directory .page-label,
-  .directory .page-link {
-    justify-self: start;
+  .back {
+    grid-column: 2;
+    grid-row: 1/3;
+    align-self: start;
+    margin-top: 3px;
+    padding-inline: 10px;
   }
-  .chapter-line .page-link {
-    margin-inline-start: 1.4rem;
+  .read {
+    padding: 12px 12px 0;
+    column-gap: 12px;
+  }
+  .cover {
+    width: 59px;
+  }
+}
+@container textbook (max-width:410px) {
+  .back svg {
+    display: none;
+  }
+  h3 {
+    margin: 0;
+    font-size: 18px;
+  }
+  .read {
+    column-gap: 10px;
+  }
+  .cover {
+    width: 54px;
+  }
+}
+@container textbook (min-width:706px) {
+  ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

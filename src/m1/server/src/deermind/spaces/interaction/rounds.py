@@ -8,9 +8,16 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, Ref
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.authentication import AccountView
-from deermind.spaces.domain.public import TaskInstance
+from deermind.spaces.domain.public import PresentedQuestion
 from deermind.spaces.interaction import conversation_facts as facts
-from deermind.spaces.interaction import detection_plans, history, round_facts, task_facts
+from deermind.spaces.interaction import (
+    detection_page,
+    detection_plans,
+    history,
+    round_facts,
+    task_facts,
+)
+from deermind.spaces.interaction.blueprints import entry_node
 from deermind.spaces.interaction.conversation import (
     Conversation,
     activity_change,
@@ -19,7 +26,9 @@ from deermind.spaces.interaction.conversation import (
     lock_position,
     message_event,
     next_position,
+    notice_events,
     ref,
+    return_after_reply,
     revise,
     store_position,
 )
@@ -27,6 +36,7 @@ from deermind.spaces.interaction.public import (
     CONTROL_ACTIVITY,
     ActivityControlReceipt,
     ActivityControlResult,
+    ActivityView,
     CurrentConversation,
     OpenDetectionRound,
     QuestionPart,
@@ -44,7 +54,7 @@ class OpenedRound:
     events: list[EventDraft]
     input_id: UUID
     message_id: UUID
-    round_ref: Ref
+    subject_ref: Ref
     activity_ref: Ref
 
 
@@ -96,7 +106,7 @@ class DetectionRounds:
                 current=await history.current(db, scope),
                 outcome="changed",
                 committed_refs=[
-                    opened.round_ref,
+                    opened.subject_ref,
                     opened.activity_ref,
                     ref("message", opened.message_id),
                 ],
@@ -126,10 +136,12 @@ class DetectionRounds:
     ) -> OpenedRound:
         """聊天确认和题单按钮共用开轮事务；聊天沿用已受理的输入。"""
         leaf = current.current_activity
+        starting = command.action == "start_detection"
         # 叶活动必须是活跃的检测活动，且引用与预期修订一致。
         if (
             leaf is None
-            or leaf.type != "detection"
+            or (leaf.type == "detection") == starting
+            or (starting and current.prepared_plan != command.plan_ref)
             or leaf.run_state != "active"
             or leaf.activity_ref != command.activity_ref
             or leaf.activity_ref.revision != command.expected_activity_revision
@@ -140,14 +152,19 @@ class DetectionRounds:
             scope,
             state.identity.adoption_ref,
             "detection",
-            state.identity.settings_id,
+            None if starting else state.identity.settings_id,
         )
-        # 当前蓝图节点须授权本次开轮动作。
-        if not config or not any(
-            node.node_id == leaf.node_id and command.action in node.allowed_actions
+        if not config or config.gaps:
+            raise RequestError(409, "blocked", "检测配置不可用。")
+        first = entry_node(config.definition.blueprint)
+        if not first or not any(
+            node.node_id == (first.node_id if starting else leaf.node_id)
+            and command.action in node.allowed_actions
             for node in config.definition.blueprint.nodes
         ):
-            raise RequestError(409, "blocked", "当前蓝图节点尚不能开始这一轮。")
+            raise RequestError(409, "blocked", "当前不能开始这一轮。")
+        if not starting:
+            await detection_page.check(db, scope, principal, leaf.activity_ref.activity_id)
         plan = await self._plan(db, scope, leaf.activity_ref.activity_id, command)
         if plan.adoption_ref != UUID(adoption.id):
             # 题单对应的采用已变更，题单失效。
@@ -174,6 +191,7 @@ class DetectionRounds:
                 )
             ).all()
         )
+        used.update(plan.system_unmeasured_items)
         items = [
             detection_plans.PlanItem.model_validate_json(canonical_json(item))
             for item in plan.items
@@ -183,9 +201,6 @@ class DetectionRounds:
             # 题单项均已使用，题单完成。
             raise RequestError(409, "stale_plan", "题单已完成。")
         task = await self.read_question(db, selected.supplied.task_instance_ref)
-        if task is None or task.task_ref != selected.requirement.task_ref:
-            # 题目实例缺失或任务与要求不符，题单失效。
-            raise RequestError(409, "stale_plan", "题目不可用，请重新准备题单。")
         exposed = await db.scalar(
             text(
                 "SELECT 1 FROM interaction.task_uses WHERE scope_id=:scope "
@@ -193,9 +208,49 @@ class DetectionRounds:
             ),
             {"scope": scope, "id": selected.supplied.task_instance_ref.id},
         )
-        if exposed:
-            # 题目实例已在本空间用过，避免重复出题。
-            raise RequestError(409, "stale_plan", "该题已使用，请重新准备题单。")
+        if task and task.card and not exposed:
+            from deermind.spaces.interaction.uploads import seen_at_open
+
+            exposed = await seen_at_open(db, scope, task.card)
+        if task is None or task.task_ref != selected.requirement.task_ref or exposed:
+            if starting:
+                raise RequestError(409, "stale_plan", "首题已使用或不可用，请重新准备题单。")
+            return await self._unavailable(
+                db,
+                scope,
+                principal,
+                request,
+                adoption,
+                command,
+                leaf,
+                state,
+                plan.confirmed_by_input,
+                [*plan.system_unmeasured_items, selected.item_id],
+                len(used) + 1,
+                len(items),
+                bool(exposed),
+            )
+        if starting:
+            started = await self.conversation.begin(
+                db,
+                scope,
+                principal,
+                adoption,
+                config.config_ref,
+                config.definition,
+                "detection",
+                "检测",
+                plan.source_event_id,
+                parent_id=leaf.activity_ref.activity_id,
+                input_id=accepted_input,
+                initial_node=first.node_id,
+                request_ref=request,
+            )
+            await detection_page.start(db, scope, principal, started.activity_id, accepted_input)
+            state = await history.activity_at(db, scope, started.activity_id)
+            command = command.model_copy(
+                update={"activity_ref": started, "expected_activity_revision": started.revision}
+            )
         sequence, epoch = await next_position(db, scope)
         opened = self._drafts(
             scope,
@@ -208,12 +263,131 @@ class DetectionRounds:
             sequence,
             epoch + (accepted_input is None),
             accepted_input,
+            unmeasured=plan.system_unmeasured_items,
         )
         await self.conversation.append(db, scope, principal, request, opened.events)
         await store_position(
-            db, scope, leaf.activity_ref.activity_id, sequence, epoch + (accepted_input is None)
+            db, scope, state.identity.activity_id, sequence, epoch + (accepted_input is None)
         )
         return opened
+
+    @staticmethod
+    def _acceptance(
+        scope: UUID,
+        adoption: Ref,
+        command: OpenDetectionRound,
+        input_id: UUID,
+        epoch: int,
+        now: datetime,
+    ) -> EventDraft:
+        input_ref = ref("input", input_id)
+        input_row = facts.InputFact(
+            input_id=input_id,
+            scope_id=scope,
+            request_id=command.request_id,
+            kind="activity_control",
+            input=command.model_dump(mode="json"),
+            turn_epoch=epoch,
+            accepted_at=now,
+        )
+        accepted = draft(
+            scope,
+            facts.ACCEPTED,
+            input_ref,
+            facts.InputAccepted(
+                input_ref=input_ref,
+                adoption_ref=adoption,
+                records=[facts.record(facts.INPUT, input_id, input_row)],
+            ),
+            command.request_id,
+        )
+        return accepted
+
+    async def _unavailable(
+        self,
+        db: AsyncConnection,
+        scope: UUID,
+        principal: UUID,
+        request: UUID,
+        adoption: Ref,
+        command: OpenDetectionRound,
+        leaf: ActivityView,
+        state: history.ActivityState,
+        confirmed: UUID,
+        omitted: list[str],
+        ordinal: int,
+        total: int,
+        exposed: bool,
+    ) -> OpenedRound:
+        """只在检测中跳过无法出示的固定项，禁止生成作答或评价。"""
+        done = ordinal == total
+        plan = command.plan_ref
+        activity = state.identity.activity_id
+        now = datetime.now(UTC)
+        input_id, message_id = uuid4(), uuid4()
+        seq, epoch = await next_position(db, scope)
+        epoch += 1
+        accepted = self._acceptance(scope, adoption, command, input_id, epoch, now)
+        progress = detection_plans.PlanProgress(
+            plan_id=plan.plan_id,
+            plan_revision=plan.revision,
+            confirmed_by_input=confirmed,
+            detection_id=activity,
+            status="finished" if done else "confirmed",
+            cancelled_items=[],
+            system_unmeasured_items=omitted,
+            current_round_ref=None,
+        )
+        plan_ref = ref("detection_plan", plan.plan_id, plan.revision)
+        unavailable = round_facts.Unmeasured(
+            plan_ref=plan_ref,
+            item_id=omitted[-1],
+            reason="already_seen" if exposed else "unavailable",
+            source_input_ref=ref("input", input_id),
+            records=[
+                facts.record(detection_plans.PROGRESS, f"{plan.plan_id}:{plan.revision}", progress)
+            ],
+        )
+        change = revise(
+            state.position,
+            "completed" if done else "active",
+            "end" if done else state.position.node_id,
+            command.action,
+            now,
+            input_id=input_id,
+        )
+        wording = (
+            await round_facts.overview(db, activity)
+            if done
+            else f"第 {ordinal} 题无法出示，记为系统未测，不计入评价。请继续下一题。"
+        )
+        events = [
+            accepted,
+            activity_change(state.identity, change, command.request_id),
+            draft(scope, round_facts.UNMEASURED, plan_ref, unavailable, command.request_id),
+            *notice_events(
+                scope,
+                activity,
+                message_id,
+                seq,
+                wording,
+                now,
+                input_id=input_id,
+                request=command.request_id,
+            ),
+        ]
+        next_leaf: UUID | None = activity
+        if done:
+            next_leaf, seq, _, back = await return_after_reply(
+                db, scope, leaf, seq, input_id, command.request_id
+            )
+            events.extend(back)
+            await detection_page.release(db, scope, activity)
+        await self.conversation.append(db, scope, principal, request, events)
+        await store_position(db, scope, next_leaf, seq, epoch)
+        return OpenedRound(
+            events, input_id, message_id, plan_ref, ref("activity", activity, change.revision)
+        )
 
     @staticmethod
     async def _plan(
@@ -221,17 +395,19 @@ class DetectionRounds:
         scope: UUID,
         activity: UUID,
         command: OpenDetectionRound,
-    ) -> Row[tuple[UUID, list[object], str, UUID | None]]:
+    ) -> Row[tuple[UUID, list[object], str, UUID | None, UUID, list[str]]]:
         fixed = command.plan_ref
         row = (
             await db.execute(
                 text(
-                    "SELECT v.adoption_ref,v.items,p.status,p.confirmed_by_input "
+                    "SELECT v.adoption_ref,v.items,p.status,p.confirmed_by_input,h.source_event_id,"
+                    "p.system_unmeasured_items "
                     "FROM interaction.detection_plans h "
                     "JOIN interaction.plan_revisions v USING(plan_id) "
                     "JOIN interaction.plan_progress p "
                     "ON (p.plan_id,p.plan_revision)=(v.plan_id,v.revision) "
-                    "WHERE h.scope_id=:scope AND h.activity_id=:activity AND v.plan_id=:id "
+                    "WHERE h.scope_id=:scope AND COALESCE(p.detection_id,h.activity_id)=:activity "
+                    "AND v.plan_id=:id "
                     "AND v.revision=:revision AND NOT EXISTS ("
                     "SELECT 1 FROM interaction.plan_revisions newer "
                     "WHERE newer.plan_id=v.plan_id AND newer.revision>v.revision) FOR UPDATE OF p"
@@ -255,12 +431,13 @@ class DetectionRounds:
         command: OpenDetectionRound,
         active: history.ActivityState,
         selected: detection_plans.PlanItem,
-        task: TaskInstance,
+        task: PresentedQuestion,
         adoption: Ref,
         confirmed: UUID | None,
         seq: int,
         epoch: int,
         accepted_input: UUID | None = None,
+        unmeasured: list[str] | None = None,
     ) -> OpenedRound:
         now = datetime.now(UTC)
         input_id = accepted_input or uuid4()
@@ -283,26 +460,7 @@ class DetectionRounds:
         activity_ref = ref("activity", activity, change.revision)
         plan = command.plan_ref
         plan_ref = ref("detection_plan", plan.plan_id, plan.revision)
-        input_row = facts.InputFact(
-            input_id=input_id,
-            scope_id=scope,
-            request_id=command.request_id,
-            kind="activity_control",
-            input=command.model_dump(mode="json"),
-            turn_epoch=epoch,
-            accepted_at=now,
-        )
-        accepted = draft(
-            scope,
-            facts.ACCEPTED,
-            input_ref,
-            facts.InputAccepted(
-                input_ref=input_ref,
-                adoption_ref=adoption,
-                records=[facts.record(facts.INPUT, input_id, input_row)],
-            ),
-            command.request_id,
-        )
+        accepted = DetectionRounds._acceptance(scope, adoption, command, input_id, epoch, now)
         message = facts.MessageFact(
             message_id=message_id,
             scope_id=scope,
@@ -340,6 +498,7 @@ class DetectionRounds:
                     task.task_ref,
                     selected.supplied,
                     task.answer_basis.model_dump(mode="json") if task.answer_basis else None,
+                    task,
                 ),
             },
             prepared_at=now,
@@ -368,9 +527,11 @@ class DetectionRounds:
             plan_id=plan.plan_id,
             plan_revision=plan.revision,
             confirmed_by_input=confirmed or input_id,
+            detection_id=activity,
             status="confirmed",
             cancelled_items=[],
             current_round_ref=round_id,
+            system_unmeasured_items=unmeasured or [],
         )
         task_created = draft(
             scope,

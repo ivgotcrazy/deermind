@@ -1,0 +1,97 @@
+/* A55 使用已通过的 A45 课程框架。队列与详情在同一个居中弹层中切换。 */
+.sQueue>section,.sCase>section{width:min(1016px,100% - 48px)}
+.sReceipt>section{width:min(696px,100% - 48px)}
+.sLinked>section,.sZoom>section{width:min(780px,100% - 48px)}
+.a45 .sCase .modalTitle,.a45 .sQueue .modalTitle{justify-content:flex-start;gap:16px}
+.scopeCourse{border-left:1px solid var(--edge);padding-left:16px;color:var(--sub);font-size:14px;line-height:18px}
+.sCase .closeX,.sQueue .closeX{margin-left:auto}
+.scopeBody{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:0;overflow-wrap:anywhere;line-height:24px}
+.scopeBody:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.sSubject,.sFilters,.sFilters>div,.sSubhead,.sFig figcaption,.sPrompt,.sReason>div,.scopeFoot .link{display:flex;align-items:center;gap:12px}
+.sSubject{padding:20px 24px 0}
+.a45 .sSubject h1{font-size:20px;line-height:28px;margin:0;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.sSubject>span:last-child{white-space:nowrap;margin-left:auto;font-size:13px;color:var(--sub)}
+.sColumns{display:grid;grid-template-columns:minmax(0,1.58fr) minmax(316px,1fr);gap:24px;padding:16px 24px 24px}
+.sPaper,.sDecision{min-width:0;overflow-wrap:anywhere}
+.sDecision{border-left:1px solid var(--rule);padding-left:24px;color:var(--text)}
+.a45 .sDecision h3,.sSubhead,.sReason label{font-size:15px;line-height:24px;font-weight:600;color:var(--ink);margin:0 0 10px}
+.sSubhead{gap:8px}
+.sSubhead>span{font-weight:400;font-size:13px;color:var(--sub);margin-left:4px}
+.sSubhead svg{color:var(--blue)}
+.sPaper{color:var(--text);font-size:15px;line-height:28px}
+.sPaper>p{margin:0}
+.sEffect,.sReason{border-top:1px solid var(--rule);margin-top:20px;padding-top:18px}
+.sEffect p+p{margin-top:8px}
+.sFig{margin:14px 0 12px;padding:12px 12px 2px;border:1px solid var(--edge);border-radius:8px}
+.layout .sPicture{padding:0;background:white;cursor:zoom-in;display:flex;width:100%;justify-content:center}
+.sFig figcaption{justify-content:space-between;color:var(--sub);font-size:13px;margin-top:4px}
+.sFig .bankClip{max-height:none}
+.sZoom .modalBody .bankClip{margin:auto;max-width:100%!important}
+.sPart{padding-top:12px}
+.sPart+.sPart{margin-top:12px;border-top:1px solid var(--rule)}
+.sPrompt{align-items:baseline;gap:10px}
+.sPrompt>b{width:24px;line-height:24px;border-radius:5px;background:var(--tint);color:#244bc7;text-align:center;font-size:14px;flex:none}
+.sOptions{display:flex;flex-wrap:wrap;gap:10px 22px;margin:10px 0 0 34px}
+.sBlank{display:inline-block;width:68px;border-bottom:1px solid var(--input,#8492a9)}
+.sReason label{display:block;margin-bottom:4px}
+.sReason label span,.sReason #reasonError{color:#a12c27}
+.sReason p,.sReason>div{font-size:13px;line-height:21px;color:var(--sub)}
+.sReason>div{justify-content:space-between;align-items:flex-start}
+#sLength{white-space:nowrap}
+#sReason{width:100%;display:block;padding:8px 12px;margin:10px 0 6px;font:inherit;color:var(--ink);min-height:112px;resize:vertical;border-radius:6px;border:1px solid #8492a9;line-height:24px}
+#sReason[aria-invalid=true]{border-color:#b5242a}
+.a45 .sDanger{height:var(--control);background:white;border:1px solid #b5242a;color:#a12c27;padding:0 14px}
+.a45 .sDanger:hover{background:#fff0ee}
+.scopeFoot .spacer{flex:1}
+.scopeFoot button.link{gap:6px}
+.sReceipt .scopeBody{padding:16px 24px 24px}
+.scopeLine{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:baseline;border-bottom:1px solid var(--rule);padding:14px 0}
+.scopeLine>span,.sEnd,.scopeSummary,.sFilters>span{color:var(--sub)}
+.scopeLine>div{white-space:pre-line}
+.sEnd{margin-top:14px;font-size:13px}
+.sLinked .partHead{justify-content:space-between}
+.sLinked .sCallout{margin:16px 0}
+.sCallout,#sMessage,.sInline,.sQuote{padding:12px 16px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sCallout:not(.warning),.sQuote,.sInline{background:#edf3ff;color:#263f7a}
+.sQuote{margin-top:12px}
+.sInline,.a45 #sMessage{background:#fdf6ec;color:#854d0e;margin:0 20px 16px}
+.sPaper .sInline{margin:14px 0}
+.sPending{margin-bottom:12px}
+.sQueue .scopeBody{padding:0 var(--cell) 2px}
+.sQueue .sInline{margin-inline:var(--cell)}
+.sFilters{padding:16px var(--cell);gap:20px}
+.sFilters .selectBox{width:156px}
+.scopeRow{display:grid;align-items:center;grid-template-columns:minmax(180px,1.32fr) 128px 112px minmax(144px,1fr) 56px;gap:8px;min-height:56px;border-bottom:1px solid var(--rule);padding:8px var(--table-edge);line-height:22px}
+.scopeRow.qHeading{position:sticky;top:0;min-height:42px;z-index:1}
+.scopeRow:not(.qHeading):hover{background:#f7f9fd}
+.scopeRow.picked{background:#edf3ff;box-shadow:inset 3px 0 var(--blue)}
+.scopeRow b{color:var(--ink)}
+.scopeRow>div:last-child{min-width:0}
+.scopeSummary{font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.scopeEmpty{display:flex;justify-content:center;align-items:center;flex-direction:column;gap:12px;padding:52px 8px;color:var(--sub)}
+.a45 .sQueue .pager{padding:14px 0 16px;align-items:center}
+.a45 .sQueue .pager .selectBox{width:128px}
+.a45.tablet .sQueue .pager :is(button,input,select){min-height:38px}
+.a45.tablet :is(.sCase,.sQueue,.sReceipt,.sLinked,.sZoom) button{min-height:40px}
+.a45.tablet .sQueue .scopeRow button{min-width:44px}
+.a45.tall .sQueue>section,.a45.tall .sCase>section{width:calc(100% - 32px)}
+.a45.tall .sQueue .scopeRow{gap:6px}
+.tall .sSubject{padding:16px 16px 0}
+.tall .sColumns{grid-template-columns:minmax(0,1fr) 276px;padding:16px;gap:16px}
+.tall .sDecision{padding-left:16px}
+.tall .sFilters{flex-wrap:wrap;gap:8px}
+.tall .sReceipt .scopeBody{padding:16px}
+.tall .scopeLine{grid-template-columns:90px minmax(0,1fr)}
+.a45 :is(.sQueue,.sCase,.sZoom,.sLinked) button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.a45 .sQueue .scopeRow{scroll-margin-top:50px}
+
+.sWaiting .scopeRow{grid-template-columns:minmax(0,1fr) 21% 18% 64px}
+.sWaiting .scopeRow>:nth-child(4){display:none}
+.sBrief{display:none}
+.tall .sQueue .scopeRow{grid-template-columns:minmax(0,1fr) 19% 18% 54px}
+.tall .sQueue .scopeRow>:nth-child(4){display:none}
+.tall .sQueue .sBrief{display:-webkit-box;color:var(--sub);font-size:13px;line-height:21px;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.sCase .sColumns .sFig .bankClip{max-width:min(100%,300px)!important}
+.sCase .sColumns .sFig.widePic .bankClip{max-width:100%!important}
+.sQueue .scopeBody,.sCase .scopeBody{scroll-padding-block:6px}
+

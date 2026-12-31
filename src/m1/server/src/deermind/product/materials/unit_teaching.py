@@ -193,7 +193,9 @@ class UnitDraft(FactModel):
                         **links(t),
                         "chapter_id": ref(t.chapter_id),
                         "source_nodes": [ref(n) for n in t.source_nodes],
-                        "task_type": "knowledge" if t.knowledge else "composite",
+                        "task_type": "knowledge_understanding"
+                        if t.knowledge
+                        else "knowledge_application",
                         "knowledge_key": t.knowledge.key if t.knowledge else None,
                     }
                     for t in self.tasks
@@ -281,8 +283,8 @@ class KeyedUnitDraft(FactModel):
                     raise ValueError(f"任务 {task.key} 的关联知识 {link.knowledge_key} 不存在。")
             for prerequisite in task.prerequisites:
                 key = prerequisite.task_key
-                if key not in available or (task.knowledge_key and not available[key]):
-                    raise ValueError(f"任务 {task.key} 的前置任务 {key} 不存在或类型不符。")
+                if key not in available:
+                    raise ValueError(f"任务 {task.key} 的前置任务 {key} 不存在。")
             tasks.append(
                 ResolvedUnitTask(
                     **task.model_dump(exclude={"knowledge_key", "prerequisites"}),

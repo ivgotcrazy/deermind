@@ -8,8 +8,7 @@ from uuid import uuid4
 import httpx2
 from deermind.abstractions.ai.calls import AIRejected, CallService
 from deermind.abstractions.ai.contracts import (
-    HIGH_OUTPUT_TOKENS,
-    HIGH_REQUEST_SECONDS,
+    FLASH_REQUEST_SECONDS,
     Budget,
     CallHandle,
     CallInput,
@@ -21,7 +20,7 @@ from deermind.abstractions.ai.tools import ToolService
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import material_config
-from deermind.bootstrap.model_config import model_credential
+from deermind.bootstrap.model_config import FLASH_MODELS, model_credential
 from deermind.infrastructure.ai.agent import Purpose, build_agent
 from deermind.infrastructure.ai.models import provider_model
 from pydantic_ai.models import Model
@@ -44,17 +43,15 @@ def handle_for(
             update={"prompt_ref": purpose.prompt_ref, "schema_ref": purpose.schema_ref}
         )
         budget = config.budget
-        if binding.profile.thinking == "high":
-            budget = budget.model_copy(update={"max_output_tokens": HIGH_OUTPUT_TOKENS})
-    high = binding.profile.thinking == "high"
+        if binding.max_output_tokens:
+            budget = budget.model_copy(update={"max_output_tokens": binding.max_output_tokens})
     run = RunInput(
         execution_id=uuid4(),
         attempt_id=uuid4(),
         input_ref=purpose.prompt_ref,
         implementation_ref=purpose.contract_ref,
         ai_config_ref=None,
-        deadline_at=datetime.now(UTC)
-        + timedelta(seconds=2 * HIGH_REQUEST_SECONDS + 40 if high else 360),
+        deadline_at=datetime.now(UTC) + timedelta(seconds=2 * FLASH_REQUEST_SECONDS + 40),
     )
     return CallHandle(
         input=CallInput(
@@ -89,7 +86,9 @@ class Trace:
         return ()
 
     async def remaining(self, handle: CallHandle) -> float:
-        left = (handle.input.run.deadline_at - datetime.now(UTC)).total_seconds() - 20
+        left = (
+            handle.input.run.deadline_at - datetime.now(UTC)
+        ).total_seconds() - handle.budget.finalize_reserve_seconds
         if left <= 0:
             raise AIRejected("time_exhausted")
         return left
@@ -113,12 +112,11 @@ class Trace:
         if (
             len(self.attempts) > 1 + h.budget.max_repairs
             or estimate > h.budget.max_input_tokens
-            or sum(a.get("estimate", 0) + h.budget.max_output_tokens for a in self.attempts)
-            + estimate
+            or sum(a.get("estimate", 0) + h.output_limit for a in self.attempts) + estimate
             > h.budget.max_total_tokens
         ):
             raise AIRejected("budget_exhausted")
-        self.attempts[-1].update(estimate=estimate, repair=repair)
+        self.attempts[-1].update(estimate=estimate, repair=repair, reserved_output=h.output_limit)
         return ModelRequestFact(
             call_id=h.call_id,
             attempt_id=h.attempt_id,
@@ -127,7 +125,7 @@ class Trace:
             model=h.binding.profile.model,
             request_ref=ref,
             reserved_input_tokens=estimate,
-            reserved_output_tokens=h.budget.max_output_tokens,
+            reserved_output_tokens=h.output_limit,
             actual_input_tokens=None,
             actual_output_tokens=None,
             usage_state="reserved",
@@ -156,6 +154,8 @@ class Trace:
         self.attempts[-1]["request"] = body
         if self.preview:
             raise AIRejected("preview_only")
+        if body.get("model") not in FLASH_MODELS:
+            raise AIRejected("configuration_unavailable")
         if self.before_send:
             self.before_send(body)
             self.attempts[-1]["sent"] = True
@@ -169,15 +169,20 @@ class Trace:
 
     async def execute(self, purpose: Purpose, handle: CallHandle) -> dict[str, Any] | None:
         # 仅实现 ControlledModel 在无工具、无缓存时访问的端口。未提供的操作一律无法执行。
+        profile = handle.binding.profile
+        if not self.preview and (
+            profile.connection_ref.id != "deepseek"
+            or profile.model not in FLASH_MODELS
+            or profile.thinking != "disabled"
+        ):
+            raise AIRejected("configuration_unavailable")
         agent = build_agent(
             purpose,
             cast(CallService, self),
             cast(ToolService, self),
             (lambda _: "preview") if self.preview else model_credential,
             factory=self.model,
-            request_timeout=HIGH_REQUEST_SECONDS
-            if handle.binding.profile.thinking == "high"
-            else 160,
+            request_timeout=FLASH_REQUEST_SECONDS,
         )
         try:
             result = await agent.run(

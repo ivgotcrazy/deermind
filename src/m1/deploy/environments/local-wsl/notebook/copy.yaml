@@ -1,0 +1,82 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dm-nb-copy
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  nodeSelector: { kubernetes.io/hostname: deermind-m1 }
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+  containers:
+    - name: snapshot
+      image: deermind/server:qt-1226g
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities: { drop: ['ALL'] }
+      resources:
+        requests: { cpu: 100m, memory: 96Mi }
+        limits: { cpu: 1000m, memory: 512Mi }
+      volumeMounts:
+        - { name: source, mountPath: /source, readOnly: true }
+        - { name: target, mountPath: /target }
+      env:
+        - { name: M1_NATS_ADDRESS, value: 'nats://dm-nb-nats:4222' }
+        - { name: M1_NATS_DEPLOYMENT, value: local-wsl }
+        - { name: M1_NATS_USER, value: maintenance }
+        - name: M1_NATS_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: deermind-nats, key: maintenance-password }
+      command: ['python', '-c']
+      args:
+        - |
+          import asyncio
+          import hashlib
+          import shutil
+          from pathlib import Path
+          from deermind.bootstrap.messaging import subscriptions
+          from deermind.foundation.system.delivery.contracts import specifications
+          from deermind.infrastructure.nats.connection import MessagingSettings, connect
+
+          async def initialize():
+              cfg = MessagingSettings.from_environment()
+              if cfg.address != "nats://dm-nb-nats:4222":
+                  raise RuntimeError("wrong broker")
+              async with connect(cfg) as client:
+                  await client.initialize(specifications(subscriptions()))
+                  for name in (cfg.stream, cfg.failures):
+                      if (await client.js.stream_info(name)).state.messages:
+                          raise RuntimeError("stage already consumed")
+
+          def digest(path):
+              with path.open("rb") as src:
+                  return hashlib.file_digest(src, "sha256").digest()
+
+          asyncio.run(initialize())
+          source, target = Path("/source"), Path("/target")
+          count = 0
+          for path in source.rglob("*"):
+              if path.is_symlink():
+                  raise RuntimeError("unexpected link")
+              if path.is_file():
+                  dest = target / path.relative_to(source)
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  if not dest.exists():
+                      shutil.copyfile(path, dest)
+                  if dest.is_symlink() or digest(path) != digest(dest):
+                      raise RuntimeError("snapshot mismatch")
+                  count += 1
+          if not count or sum(p.is_file() for p in target.rglob("*")) != count:
+              raise RuntimeError("file count mismatch")
+          print("verified files", count)
+  volumes:
+    - name: source
+      persistentVolumeClaim: { claimName: deermind-files, readOnly: true }
+    - name: target
+      persistentVolumeClaim: { claimName: dm-nb-files }

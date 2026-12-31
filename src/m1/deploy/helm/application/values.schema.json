@@ -12,6 +12,70 @@
     "messaging"
   ],
   "properties": {
+    "extraction": {
+      "type": "object",
+      "required": ["seconds", "budget"],
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "max_model_requests": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_input_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_output_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_total_tokens": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_input_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_result_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "finalize_reserve_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_repairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "max_tool_attempts": {
+              "const": 0
+            }
+          },
+          "required": [
+            "max_model_requests",
+            "max_input_tokens",
+            "max_output_tokens",
+            "max_total_tokens",
+            "max_input_bytes",
+            "max_result_bytes",
+            "finalize_reserve_seconds",
+            "max_repairs",
+            "max_tool_attempts"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "materialAssistant": {
       "type": "object",
       "required": ["enabled"],
@@ -172,6 +236,15 @@
         },
         "localHttp": {
           "type": "boolean"
+        },
+        "localTestAccounts": {
+          "type": "object",
+          "required": ["admin", "student"],
+          "additionalProperties": false,
+          "properties": {
+            "admin": { "type": "string", "minLength": 1 },
+            "student": { "type": "string", "minLength": 1 }
+          }
         },
         "trustedProxies": {
           "type": "array",

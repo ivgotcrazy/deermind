@@ -1,20 +1,22 @@
 # M1 教材与教学核心闭环
 
-> **版本**：v0.83<br>
+> **版本**：v0.92<br>
 > **文档性质**：M1 业务导航、文档分工与工作包记录<br>
-> **状态**：阶段一。第一单元本地合稿已评审，供题和判读抽样待评审。<br>
+> **状态**：阶段七第一单元联合验收尚未整体签收。产品与技术质量优化项待确认。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：当前进度见[整体实施规划](engineering/Delivery_Plan.md#m1-roadmap)，历史记录按批次保留。<br>
 > **写作规范**：[设计文档规范 v1.1](../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：按业务问题串联产品规则、工程设计和验收证据，区分前批工作包与本轮进度。<br>
+> **更新日期**：2026-12-30<br>
+> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
 
 ---
 
 **先看 [M1 产品总体设计](design/Content_and_Model_Reference.md)，再看 [系统总体设计](engineering/System_Design.md)。** 前者串起教材、任务、出题和评价，后者说明各模块怎样协作。要看当前做到了哪一步，直接查[实施与交付计划 §1.13](engineering/Delivery_Plan.md#m1-roadmap)。
 
-第一单元《分数除法》是本轮验证范围。[领域模型本地合稿](validation/Unit1_Model_Review.md)已通过评审，供题和判读仍是离线抽样，待评审。正式自动稿、课程发布和学生端联验尚待完成。清空重建安排在实施计划指定阶段。
+**当前评审入口**　[M1 UI 和交互优化专项](validation/ui-review/README.md)已完成[阶段 5 设计定稿](validation/ui-review/Stage5_Joint_Review.md#freeze)。[阶段 6 工程设计与实施规划](engineering/implementation/UI_Interaction_Implementation.md) v0.5 已记录评审通过，阶段 7 实施中，可在[本地工作台](validation/ui-review/index.html)核对样板。[M1 产品与技术质量优化专项](validation/M1_Quality_Review.md)保留第一单元质量问题与待决项。按原始问题编号查证据，见[实施问题与优化跟踪清单](validation/Implementation_Issues.md)。
+
+第一单元《分数除法》已完成[阶段一合稿与抽样](validation/Design_Baseline_Review.md)，[阶段七](validation/Stage7_Implementation.md)已记录自动稿、发布和学生端同日联验。后续验收见[题型专项](engineering/implementation/Question_Types_Implementation.md#L258)与[错题本专项](engineering/implementation/Mistake_Notebook_Implementation.md#L552)。错题本已完成测试库重建和第 412 版工程验证，待用户评审。整册与真实学习效果另行验证。
 
 ## 按业务问题查文档
 
@@ -22,7 +24,7 @@
 
 | 要解决的问题 | 产品规则 | 工程设计 | 验收与证据 |
 | --- | --- | --- | --- |
-| 教材怎样变成知识和任务 | [教材与出处](design/model/Material_Content_and_Learning_Map.md) · [提炼流程](design/model/Domain_Model_Extraction.md#overview) · [任务关系](design/model/KC_Task_Relationships.md) | [提炼工程大纲](design/model/Domain_Model_Extraction.md#engineering) · [联合实施](engineering/implementation/Joint_Implementation_Design.md) | [合稿复核](validation/Unit1_Model_Review.md) · [自动稿验收](validation/KC_Task_Acceptance.md) |
+| 教材怎样变成知识和任务 | [教材与出处](design/model/Material_Content_and_Learning_Map.md) · [提炼流程](design/model/Domain_Model_Extraction.md#overview) · [任务关系](design/model/KC_Task_Relationships.md) | [提炼实施设计](engineering/implementation/Domain_Model_Extraction_Implementation.md) · [联合实施](engineering/implementation/Joint_Implementation_Design.md) | [合稿复核](validation/Unit1_Model_Review.md) · [自动稿验收](validation/KC_Task_Acceptance.md) |
 | 发布前准备什么题，学习时怎样供题 | [题库与供题](design/items/Item_Bank_and_Supply.md) · [基准题](design/items/Independent_Anchor_Items.md) | [发布与供题](engineering/implementation/Joint_Implementation_Design.md#3-发布前建题与发布后纠错) · [领域空间](engineering/modules/Domain_Space_Design.md) | [独立题](validation/Unit1_Anchor_Sample.md) · [迁移及同构](validation/Unit1_Transfer_Sample.md) |
 | 学生怎样开始学习、检测和回顾 | [交互活动与学生端](design/interaction/Interaction_Activities.md) | [学生交互实施](engineering/implementation/student_interaction/Student_Interaction_Implementation.md) · [客户端](engineering/modules/Client_Design.md) | [技术验证](validation/Batch_0_Technical_Validation.md) · [待验场景](validation/Validation_Plan.md) |
 | 一次作答能否计入掌握度 | [任务与评价](design/model/Task_Claim_Assessment.md) | [交互与评价交接](engineering/implementation/Joint_Implementation_Design.md#6-学生交互和评价) · [评估空间](engineering/modules/Evaluation_Space_Design.md) | [供题与判读抽样](validation/Unit1_Runtime_Sample.md) |
@@ -31,6 +33,8 @@
 ## 四个专项怎样配合
 
 [领域模型提炼](design/model/Domain_Model_Extraction.md#overview)准备课程和评价对象，[交互活动](design/interaction/Interaction_Activities.md)组织学生的学习过程。[检索](design/Retrieval_Scenarios.md)在备课和学习时提供候选，[Prompt Lab](engineering/tools/Prompt_Lab.md#lab-progress)供开发阶段离线验证。基准题衔接课程发布与当次用题，跨模块执行顺序由[联合实施设计 §9](engineering/implementation/Joint_Implementation_Design.md#9-执行次序和退出条件)维护。
+
+**本轮交付范围。** 见[八阶段规划](engineering/Delivery_Plan.md#m1-roadmap)和[四专项结项清单](engineering/Delivery_Plan.md#m1-closeout)。阶段七验第一单元主线，阶段八核对整册、四专项签收和工程交接。新发模型请求统一用 Flash，模型效果优化后置。
 
 <details>
 <summary>查看产品、工程与验证文档之间的关系</summary>
@@ -220,3 +224,12 @@ LC-01本轮已按新Domain模型适配并做mock检查。LC-02–04的产品语�
 | v0.81 | 2026-12-19 | 指向学习闭环各阶段的实施与验收安排，标明旧试点的证据范围。 |
 | v0.82 | 2026-12-20 | 增加本轮设计基线和评审入口，分开历史工作包与主线进度。 |
 | v0.83 | 2026-12-20 | 按业务问题串联产品规则、工程设计和验收证据，区分前批工作包与本轮进度。 |
+| v0.84 | 2026-12-20 | 登记阶段一评审通过及 P3 设计入口。 |
+| v0.85 | 2026-12-22 | 增加四专项范围、八阶段交付与整体完成的统一入口。 |
+| v0.86 | 2026-12-22 | 整体实施规划评审通过，转入阶段二开发。 |
+| v0.87 | 2026-12-27 | 修正当前阶段导航，补入质量评审、题型和错题本验证入口。 |
+| v0.88 | 2026-12-27 | 增加 UI 和交互优化子专项及阶段 0 评审入口。 |
+| v0.89 | 2026-12-27 | 登记阶段 0 通过及阶段 1 全局评审。 |
+| v0.90 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
+| v0.91 | 2026-12-30 | 同步 UI 阶段 6 送审稿及实施状态。 |
+| v0.92 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |

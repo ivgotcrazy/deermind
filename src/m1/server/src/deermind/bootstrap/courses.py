@@ -7,24 +7,31 @@ from deermind.bootstrap.settings import Settings
 from deermind.bootstrap.student_materials import StudentMaterialSources, read_study_method_name
 from deermind.bootstrap.student_operation import student_config
 from deermind.foundation.system.events.attachments import FactAttachments
+from deermind.infrastructure.files.answer_pictures import inspect_photo
+from deermind.infrastructure.files.local import LocalFiles
 from deermind.product.learning.course_applications import CourseApplications
 from deermind.product.learning.course_checks import CourseChecks
 from deermind.product.learning.course_spaces import CourseSpaces
 from deermind.product.learning.targets import TargetDefinitions
+from deermind.product.notebook.intake import Intake
 from deermind.product.persistence import receipts
 from deermind.product.public.authentication import AccountView
 from deermind.product.public.courses import AdoptionView, CourseSnapshot
+from deermind.spaces.domain.challenge_stock import challenge_stock
 from deermind.spaces.domain.course_readiness import check_methods
 from deermind.spaces.domain.supply import TaskSupply
 from deermind.spaces.evaluation.goal_results import GoalResults
 from deermind.spaces.evaluation.publication import MasteryPublication
+from deermind.spaces.interaction.answer_images import AnswerImages
 from deermind.spaces.interaction.configurations import ActivityConfigs
 from deermind.spaces.interaction.conversation import Conversation
 from deermind.spaces.interaction.conversation_facts import ACCEPTED, COMPLETED
 from deermind.spaces.interaction.guide_flow import guide_config
+from deermind.spaces.interaction.notebook import Notebook
 from deermind.spaces.interaction.public import ActivityType, ConfigView
 from deermind.spaces.interaction.rounds import DetectionRounds
 from deermind.spaces.interaction.student_turns import StudentTurns
+from deermind.spaces.interaction.uploads import UploadNotebook
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -34,25 +41,34 @@ STUDENT_VIEWS = {
 }
 
 
+def configure_answer_images(conversation: Conversation, settings: Settings) -> AnswerImages:
+    storage = LocalFiles(settings.files_root, backend=settings.files_backend)
+    return AnswerImages(conversation, inspect_photo, storage.discard_staged)
+
+
 def configure_rounds(turns: StudentTurns) -> DetectionRounds:
     """接入活动配置和固定题面读取，供检测轮使用。"""
-    return DetectionRounds(
-        turns.conversation, turns.activity_config, TaskSupply.read_fixed_question
-    )
+    return DetectionRounds(turns.conversation, turns.activity_config, TaskSupply.read_for_delivery)
 
 
 def configure_courses(
-    targets: TargetDefinitions, configs: ActivityConfigs
+    targets: TargetDefinitions,
 ) -> tuple[CourseChecks, CourseSpaces, CourseApplications]:
     """将目标、固定配置和方法核验连接到课程检查、空间和确认服务。"""
-    checks = CourseChecks(targets, configs.fixed_config, check_methods)
-    spaces = CourseSpaces(checks, GoalResults.current, GoalResults.progress, read_study_method_name)
+    checks = CourseChecks(targets, check_methods)
+    spaces = CourseSpaces(
+        checks,
+        GoalResults.current,
+        GoalResults.at_time,
+        GoalResults.progress,
+        read_study_method_name,
+    )
     return checks, spaces, CourseApplications(checks)
 
 
-def configure_goals(targets: TargetDefinitions, configs: ActivityConfigs) -> GoalResults:
+def configure_goals(targets: TargetDefinitions) -> GoalResults:
     """由学习空间提供固定采用版本及依据保护，供目标判断保存结果。"""
-    _checks, spaces, _applications = configure_courses(targets, configs)
+    _checks, spaces, _applications = configure_courses(targets)
     return GoalResults(
         targets.materials.events,
         targets.materials.reader,
@@ -72,8 +88,23 @@ def configure_conversation(spaces: CourseSpaces, configs: ActivityConfigs) -> Co
         return await spaces.adopted(db, await spaces.adoption(db, space.current_adoption_ref))
 
     return Conversation(
-        spaces.engine, configs.events, configs.reader, receipts, authorize, configs.attachments
+        spaces.engine,
+        configs.events,
+        configs.reader,
+        receipts,
+        authorize,
+        configs.attachments,
+        spaces.materials.domain.bank,
+        spaces.fixed_adoption,
     )
+
+
+def configure_notebook(conversation: Conversation) -> Notebook:
+    return Notebook(conversation)
+
+
+def configure_intake(spaces: CourseSpaces, notebook: Notebook) -> Intake:
+    return Intake(spaces, notebook.conversation.bank, UploadNotebook(notebook))
 
 
 def configure_student_turns(
@@ -81,7 +112,6 @@ def configure_student_turns(
     conversation: Conversation,
     attachments: FactAttachments,
     settings: Settings,
-    configs: ActivityConfigs,
 ) -> StudentTurns:
     """以空间固定的采用版本提供活动配置、掌握度和可补读材料。"""
 
@@ -102,18 +132,6 @@ def configure_student_turns(
                 config = guide_config(kind, guide, reference)
                 if config is not None:
                     return config, adopted.snapshot
-        if fixed_id is not None:
-            # 命令显式指定配置：按编号取，并核对它属于本课程快照。
-            fixed = await configs.detail(kind, fixed_id)
-            if fixed.config_ref not in adopted.snapshot.activity_config_refs:
-                raise ValueError("Activity configuration is outside the adopted course")
-            return fixed, adopted.snapshot
-        for reference in adopted.snapshot.activity_config_refs:
-            if reference.type != "activity_config":
-                continue
-            resolved = await configs.fixed_config(reference)
-            if resolved.definition.activity_type == kind:
-                return resolved, adopted.snapshot
         return None, adopted.snapshot
 
     publications = MasteryPublication(spaces.engine)
@@ -137,5 +155,9 @@ def configure_student_turns(
         read_mastery,
         sources.catalogue,
         sources.read,
-        TaskSupply.read_fixed_question,
+        TaskSupply.read_for_delivery,
+        sources.check_page,
+        sources.page_image,
+        spaces.current_goal,
+        (GoalResults.current, challenge_stock),
     )

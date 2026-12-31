@@ -32,3 +32,16 @@ resources:
   client:
     requests: { cpu: 25m, memory: 32Mi }
     limits: { cpu: 100m, memory: 64Mi }
+# 领域提炼每轮硬上限，受理后按实际调用扣减。
+extraction:
+  seconds: 14400
+  budget:
+    max_model_requests: 112
+    max_tool_attempts: 0
+    max_repairs: 1
+    max_input_tokens: 160000
+    max_output_tokens: 65536
+    max_total_tokens: 1600000
+    max_input_bytes: 8388608
+    max_result_bytes: 1048576
+    finalize_reserve_seconds: 60

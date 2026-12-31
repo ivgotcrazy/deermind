@@ -7,6 +7,8 @@ from typing import Any
 from deermind.bootstrap.domain_operation import DomainAnalysisWorkflow
 from deermind.bootstrap.evaluation_operation import EvaluationWorkflow, TeachingWorkflow
 from deermind.bootstrap.material_operation import MaterialWorkflow
+from deermind.bootstrap.notebook_proof import NotebookProofWorkflow
+from deermind.bootstrap.recognition import RecognitionWorkflow
 from deermind.bootstrap.settings import Settings
 from deermind.bootstrap.student_operation import StudentWorkflow
 from deermind.bootstrap.supply_operation import SupplyWorkflow
@@ -34,6 +36,8 @@ def create_worker(
         workflows=[
             StorageProbe,
             MaterialWorkflow,
+            RecognitionWorkflow,
+            NotebookProofWorkflow,
             DomainAnalysisWorkflow,
             StudentWorkflow,
             SupplyWorkflow,

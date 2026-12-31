@@ -7,7 +7,6 @@ import { useBookPageImages } from './bookPageImages';
 const props = defineProps<{
   source: BookTypes['TextbookOrigin'];
   units: BookTypes['BankUnit'][];
-  solutions: BookTypes['WorkedSolution'][];
   book: string;
   session: BookSession;
 }>();
@@ -25,7 +24,9 @@ const clips = computed(() =>
     )
       return [];
     const solution = c.solution_node_id
-      ? props.solutions.findIndex((s) => s.source_node_id === c.solution_node_id)
+      ? props.units
+          .flatMap((u) => u.solutions ?? [])
+          .findIndex((s) => s.source_node_id === c.solution_node_id)
       : -1;
     return [
       {

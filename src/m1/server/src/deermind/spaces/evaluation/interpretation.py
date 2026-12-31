@@ -10,7 +10,13 @@ from deermind.abstractions.events import FactModel, Ref
 from deermind.spaces.domain.public import SolutionRef
 from deermind.spaces.evaluation.inputs import EvaluationMaterials
 from deermind.spaces.evaluation.public import STANDARD_ASPECTS, ClaimRef
-from deermind.spaces.interaction.public import EvaluationMaterial
+from deermind.spaces.interaction.public import (
+    AnswerInk,
+    AnswerPart,
+    AnswerText,
+    EvaluationMaterial,
+    UnitResult,
+)
 from pydantic import Field, JsonValue
 
 type Judgement = Literal["met", "not_met", "unknown"]
@@ -25,6 +31,8 @@ type HistoryKey = tuple[UUID, int, UUID | None, int | None, str]
 class QuotedSource(FactModel):
     material: Index
     quote: Wording
+    unit_key: str | None = None
+    response_key: str | None = None
 
 
 class ExecutionCheck(FactModel):
@@ -67,6 +75,9 @@ class Interpretation(FactModel):
 class EvidenceSpan(FactModel):
     ref: EventPartRef
     quote: str
+    unit_key: str | None = None
+    response_key: str | None = None
+    objective_match: bool | None = None
 
 
 # 条件取值与支持它的正式片段绑定，未知和不适用分别保留。
@@ -171,6 +182,46 @@ def prompt(
     comparisons: list[EvaluationMaterial] | None = None,
 ) -> str:
     """按固定候选编号装载原文及判据，输入不包含已有概率。"""
+    if bundle.source.source_kind == "teaching":
+        # 教学只判实际讲授的内容。保留原编号和逐项依据，不重复发送作答规则和领域快照。
+        compact: list[dict[str, JsonValue]] = []
+        for index, choice in enumerate(choices(bundle), 1):
+            definition = choice.definition
+            rows = definition.get("criteria")
+            rule = definition.get("rule")
+            expected = (
+                [
+                    row["judgement_basis"]
+                    for row in rows
+                    if isinstance(row, dict) and "judgement_basis" in row
+                ]
+                if isinstance(rows, list)
+                else []
+            )
+            compact.append(
+                {
+                    "choice": index,
+                    "task_title": definition["task_title"],
+                    "task_ref" if choice.method is None else "method": definition[
+                        "task_ref" if choice.method is None else "method"
+                    ],
+                    "aspect": choice.aspect,
+                    "criteria": expected
+                    or ([rule.get("judgement_basis")] if isinstance(rule, dict) else []),
+                }
+            )
+        return canonical_json(
+            {
+                "source_kind": "teaching",
+                "choices": compact,
+                "materials": [
+                    {"material_number": number, **item.model_dump(mode="json")}
+                    if item.role == "teaching"
+                    else {"role": item.role}
+                    for number, item in enumerate(bundle.source.materials, 1)
+                ],
+            }
+        )
     return canonical_json(
         {
             "source_kind": bundle.source.source_kind,
@@ -178,12 +229,13 @@ def prompt(
             "choices": [
                 {
                     **item.definition,
+                    "choice": index,
                     # 命中历史条件则带上，否则留空。
                     "historical_condition": fact.model_dump(mode="json")
                     if (fact := (historical or {}).get(_history_key(item)))
                     else None,
                 }
-                for item in choices(bundle)
+                for index, item in enumerate(choices(bundle), 1)
             ],
             "comparison_questions": [item.model_dump(mode="json") for item in (comparisons or [])],
             "domain_facts": [
@@ -220,6 +272,97 @@ class InvalidCitation(ValueError):
     """引文未命中本次材料，只能重新取证，不能据此评价。"""
 
 
+class InvalidChoice(ValueError):
+    """模型给出的评价对象编号越界，不能按小问或材料编号猜测归属。"""
+
+
+def _is_blank_slot(materials: list[EvaluationMaterial], unit: str, key: str) -> bool:
+    """字符串既可能是填空，也可能是选项键。仅原题明确的填空允许引用局部文字。"""
+    question = next((m.content for m in materials if m.role == "question"), None)
+    conditions = question.get("method_conditions") if isinstance(question, dict) else None
+    card = conditions.get("question_card") if isinstance(conditions, dict) else None
+    units = card.get("questions") if isinstance(card, dict) else None
+    if not isinstance(units, list):
+        return False
+    for item in units:
+        if isinstance(item, dict) and item.get("key") == unit:
+            responses = item.get("responses")
+            return isinstance(responses, list) and any(
+                isinstance(r, dict) and r.get("key") == key and r.get("kind") == "blank"
+                for r in responses
+            )
+    return False
+
+
+def _answer_span(
+    materials: list[EvaluationMaterial], content: dict[str, JsonValue], quoted: QuotedSource
+) -> EvidenceSpan:
+    """仅核对明确定位的原作答项，不能用摘要、邻项同文或照片占位冒充作答。"""
+    raw = content["parts"]
+    if not isinstance(raw, list) or not quoted.unit_key or not quoted.response_key:
+        raise InvalidCitation("缺少作答位置。")
+    for index, row in enumerate(raw, 1):
+        if not isinstance(row, dict) or row.get("unit_key") != quoted.unit_key:
+            continue
+        part = AnswerPart.model_validate_json(canonical_json(row))
+        for item in part.responses:
+            if item.key != quoted.response_key:
+                continue
+            quote, value = quoted.quote, item.value
+            objective: bool | None = None
+            label = {"unit_key": part.unit_key, "response_key": item.key}
+            blanks = content.get("confirmed_blanks")
+            attachments = content.get("attachments")
+            photos = {str(image) for image in part.photos_for(item.key)}
+            if not quote.strip():
+                raise InvalidCitation("作答引用为空。")
+            if quote == "【留空】":
+                found = (
+                    value is None and not photos and isinstance(blanks, list) and label in blanks
+                )
+            elif quote.startswith("【照片") and quote.endswith("】"):
+                found = isinstance(attachments, list) and any(
+                    quote == f"【照片{i}】"
+                    and isinstance(link, dict)
+                    and link.get("image_id") in photos
+                    and link.get("file_ref")
+                    for i, link in enumerate(attachments, 1)
+                )
+            elif quote.startswith("【作图】"):
+                found = (
+                    isinstance(value, list)
+                    and quote == f"【作图】{index}"
+                    and any(isinstance(b, AnswerInk) for b in value)
+                )
+            elif isinstance(value, list) and any(not isinstance(b, str) for b in value):
+                found = any(isinstance(b, AnswerText) and quote in b.value for b in value)
+            else:
+                verified = content.get("program_results")
+                if isinstance(verified, list):
+                    for result in verified:
+                        unit = UnitResult.model_validate(result)
+                        if unit.unit_key == part.unit_key:
+                            if unit.status == "unknown":
+                                raise InvalidCitation("本问缺少有效判据。")
+                            if value is not None:
+                                objective = item.key not in unit.incorrect_keys
+                if isinstance(value, str):
+                    found = quote == value or (
+                        quote in value and _is_blank_slot(materials, part.unit_key, item.key)
+                    )
+                else:
+                    found = value is not None and quote == canonical_json(value)
+            if found:
+                return EvidenceSpan(
+                    ref=materials[quoted.material - 1].ref,
+                    quote=quote,
+                    unit_key=part.unit_key,
+                    response_key=item.key,
+                    objective_match=objective,
+                )
+    raise InvalidCitation("引用未命中指定小问的原作答项。")
+
+
 def _span(
     materials: list[EvaluationMaterial], quoted: QuotedSource, source_kind: str
 ) -> EvidenceSpan:
@@ -229,6 +372,8 @@ def _span(
     material = materials[quoted.material - 1]
     expected = "answer" if source_kind == "answer" else "teaching"
     content = material.content
+    if material.role == expected == "answer" and isinstance(content, dict) and "parts" in content:
+        return _answer_span(materials, content, quoted)
     if isinstance(content, dict):
         # 优先取正文文本；教学材料再退回到 content 字段。
         content = content.get("text") or (
@@ -314,11 +459,11 @@ def check(
     for item in interpretation.unattributed:
         for quote in item.source_spans:
             _span(materials, quote, kind)
+    if any(candidate.choice > len(options) for candidate in interpretation.candidates):
+        raise InvalidChoice("Evaluation candidate is outside the adopted scope")
     methods: dict[tuple[UUID, str, str], set[UUID]] = {}
     # 首轮遍历统计同一引文被哪些解法引用，供后续判定方法是否未归属。
     for candidate in interpretation.candidates:
-        if candidate.choice > len(options):
-            raise ValueError("Evaluation candidate is outside the adopted scope")
         if candidate.method_source is None:
             continue
         choice = options[candidate.choice - 1]
@@ -329,8 +474,6 @@ def check(
         methods.setdefault(identity, set()).add(choice.method.object_id)
     results: dict[int, CheckedEvidence] = {}
     for candidate in interpretation.candidates:
-        if candidate.choice > len(options):
-            raise ValueError("Evaluation candidate is outside the adopted scope")
         choice = options[candidate.choice - 1]
         fragment = [_span(materials, quote, kind) for quote in candidate.source_spans]
         signature = (
@@ -338,13 +481,21 @@ def check(
             if candidate.method_source and choice.method
             else None
         )
-        checks = candidate.execution_checks
+        # 教学只核实讲解片段，不接受任何作答判据结论。原候选单独保留供审计。
+        checks = candidate.execution_checks if kind == "answer" else []
         for criterion in checks:
             # 判据必须属于当前解法，不得跨解法套用。
             if criterion.criterion_id not in choice.criterion_ids:
                 raise ValueError("Evaluation candidate used a criterion from another method")
-            for quote in criterion.sources:
-                _span(materials, quote, kind)
+            spans = [_span(materials, quote, kind) for quote in criterion.sources]
+            if (
+                criterion.judgement == "met" and any(s.objective_match is False for s in spans)
+            ) or (
+                criterion.judgement == "not_met"
+                and spans
+                and all(s.objective_match is True for s in spans)
+            ):
+                raise InvalidCitation("判据结论与所引客观作答值冲突。")
             # 给出明确判定结论时必须附带来源引文。
             if criterion.judgement != "unknown" and not criterion.sources:
                 raise ValueError("An explicit criterion judgement requires a source")

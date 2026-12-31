@@ -6,19 +6,24 @@ from uuid import UUID, uuid4
 
 from deermind.bootstrap.book_operation import ClaimCheck, bind_completion
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.materials.editions import reading_view
 from deermind.product.materials.retrieval import adopted, chapter_nodes, documents
-from deermind.product.materials.teaching_copy import editable_copy, legacy_review
+from deermind.product.materials.teaching_copy import editable_copy, edited_model, legacy_review
 from deermind.product.materials.teaching_model import build_teaching
 from deermind.product.public.material_editions import (
+    BookPage,
     CapabilityModel,
+    CapabilityRequirement,
     ContentNode,
     DraftAssessment,
     Edition,
+    IntentRef,
     ModelKnowledge,
     ModelMethod,
     ModelTask,
     TeachingConcept,
     TeachingDependency,
+    TeachingIntent,
     TeachingModel,
     TeachingTask,
 )
@@ -65,7 +70,7 @@ class BookModelTests(unittest.TestCase):
         )
         self.task = ModelTask(
             key="recognize",
-            task_type="knowledge",
+            task_type="knowledge_understanding",
             knowledge_key="fraction",
             insufficient_example="仅报答案",
             chapter_id=self.chapter.node_id,
@@ -98,6 +103,177 @@ class BookModelTests(unittest.TestCase):
             ],
             tasks=[self.task],
         )
+
+    def test_intent_scope_and_capability_sources(self) -> None:
+        section = self.chapter.node_id
+        source = self.source.node_id
+        ref = IntentRef(section_id=section, id="I1")
+        intent = TeachingIntent(
+            **ref.model_dump(),
+            description="理解分率",
+            source_nodes=[source],
+            basis=["直接讲授"],
+            reason="教材定义分率",
+        )
+        base = {"intent_refs": [ref], "source_nodes": [source], "chapter_id": section}
+        kc = self.model.knowledge[0].model_copy(update=base)
+        row = CapabilityRequirement(id="R1", text="说明部分与整体的关系", source_nodes=[source])
+        task = self.task.model_copy(
+            update={
+                **base,
+                "expected_output": "",
+                "completion_conditions": "",
+                "capability_requirements": [row],
+                "assessment_requirements": DraftAssessment(
+                    understanding=None, transfer_constraint=None
+                ),
+            }
+        )
+        model = TeachingModel(intents=[intent], knowledge=[kc], tasks=[task])
+        self.assertEqual(TeachingModel.model_validate_json(model.model_dump_json()), model)
+        nodes = [self.chapter, self.source]
+        _, members, _ = build_teaching(uuid4(), model, nodes, transfer_decisions={task.key: True})
+        published = members[-1][1]
+        assert isinstance(published, TaskDefinition)
+        self.assertEqual(
+            published.capability_requirements, [CompletionRequirement(id="R1", text=row.text)]
+        )
+        self.assertIsNone(published.completion_conditions)
+        self.assertIsNone(published.expected_output)
+        for change in [
+            {"intent_refs": [ref.model_copy(update={"section_id": uuid4()})]},
+            {"capability_requirements": list[CapabilityRequirement]()},
+            {"capability_requirements": [row.model_copy(update={"source_nodes": [section]})]},
+            {"capability_requirements": [row.model_copy(update={"source_nodes": []})]},
+            {"assessment_requirements": self.task.assessment_requirements},
+        ]:
+            with self.subTest(change=change), self.assertRaises(RequestError):
+                build_teaching(
+                    uuid4(),
+                    model.model_copy(update={"tasks": [task.model_copy(update=change)]}),
+                    nodes,
+                )
+
+        def command(m: TeachingModel) -> CapabilityModel:
+            return CapabilityModel.model_validate(
+                m.model_dump(
+                    exclude={
+                        "merged_keys": True,
+                        "retired_requirements": True,
+                        "tasks": {"__all__": {"methods"}},
+                    }
+                )
+            )
+
+        updated = task.model_copy(
+            update={"capability_requirements": [row.model_copy(update={"id": "R2"})]}
+        )
+        after = edited_model(model, command(model.model_copy(update={"tasks": [updated]})))
+        self.assertEqual(after.retired_requirements, {task.key: ["R1"]})
+        with self.assertRaisesRegex(RequestError, "复用"):
+            edited_model(after, command(model))
+        with self.assertRaisesRegex(RequestError, "教学意图"):
+            edited_model(model, command(model).model_copy(update={"intents": []}))
+
+    def test_student_view_exposes_only_adopted_definitions_and_directory(self) -> None:
+        page = BookPage(
+            page_id=uuid4(), source_id=uuid4(), file_id=uuid4(), name="第一页", index=1, printed="2"
+        )
+        section = self.chapter.model_copy(
+            update={"content": {"text": "分率", "internal": "审核备注"}}
+        )
+        tree = Edition(
+            edition_id=uuid4(),
+            textbook_id=uuid4(),
+            kind="tree",
+            number=1,
+            tree_id=None,
+            status="published",
+            revision=1,
+            created_at=datetime.now(UTC),
+            pages=[page],
+            nodes=[section, self.source],
+            entries=[],
+            pending=[self.source],
+            issues=["管理员核对项"],
+        )
+        edition = uuid4()
+        req = CompletionRequirement(id="R1", text="说明分率对应的整体")
+        task = self.task.model_copy(update={"capability_requirements": [req]})
+        other = task.model_copy(
+            update={
+                "key": "outside",
+                "name": "未选任务",
+                "task_type": "knowledge_application",
+                "knowledge_key": None,
+            }
+        )
+        task = task.model_copy(
+            update={
+                "prerequisites": [
+                    TeachingDependency(
+                        task_key=other.key, reason="未选任务", source_nodes=[self.source.node_id]
+                    )
+                ]
+            }
+        )
+        model = self.model.model_copy(update={"tasks": [task, other]})
+        entries, _, _ = build_teaching(edition, model, tree.nodes)
+        extraction = tree.model_copy(
+            update={
+                "kind": "extraction",
+                "edition_id": edition,
+                "tree_id": tree.edition_id,
+                "teaching": model,
+                "entries": entries,
+            }
+        )
+        ref = entries[-1].task_ref
+        scope = {(ref.object_id, ref.version)}
+        view = reading_view(tree, extraction, scope)
+        self.assertEqual(view.tree.pages[0].page_id, page.page_id)
+        self.assertEqual(view.tree.nodes[0].content, {"text": "分率"})
+        self.assertIsNone(view.tree.nodes[1].content)
+        # 原页点选只需要归一化坐标，不得带出审校、答案或原文件标识。
+        box = [10, 30, 420, 560]
+        clip = {"page_id": str(page.page_id), "box": box, "private": "审核备注"}
+        located = self.source.model_copy(
+            update={
+                "covered_page_ids": [page.page_id],
+                "content": {"source_clip": clip, "solution": "隐藏解法"},
+            }
+        )
+        shown = reading_view(
+            tree.model_copy(update={"nodes": [section, located]}), extraction, scope
+        )
+        self.assertEqual(
+            shown.tree.nodes[1].content,
+            {"source_clip": {"page_id": str(page.page_id), "box": box}},
+        )
+        self.assertEqual(view.extraction.tasks[str(ref.object_id)].capability_requirements, [req])
+        self.assertEqual([e.task_ref for e in view.extraction.entries], [ref])
+        self.assertFalse(view.extraction.entries[0].prerequisites)
+        self.assertEqual(len(entries[-1].prerequisites), 1)
+        for forbidden in (
+            "审核备注",
+            "管理员核对项",
+            "未选任务",
+            "仅报答案",
+            "pending",
+            "reviews",
+            str(page.file_id),
+            str(page.source_id),
+            str(entries[0].task_ref.object_id),
+        ):
+            self.assertNotIn(forbidden, view.model_dump_json())
+        self.assertFalse(reading_view(tree, extraction, set()).extraction.tasks)
+        with self.assertRaisesRegex(RequestError, "正式定义"):
+            reading_view(tree, extraction.model_copy(update={"teaching": None}), scope)
+        with self.assertRaisesRegex(RequestError, "目标任务"):
+            reading_view(tree, extraction, {(ref.object_id, 2)})
+        for changes in ({"edition_id": uuid4()}, {"textbook_id": uuid4()}, {"status": "draft"}):
+            with self.assertRaisesRegex(RequestError, "不匹配"):
+                reading_view(tree.model_copy(update=changes), extraction, scope)
 
     def test_draft_is_not_a_transfer_decision(self) -> None:
         nodes = [self.chapter, self.source]
@@ -302,7 +478,7 @@ class BookModelTests(unittest.TestCase):
             update={
                 "key": "apply",
                 "name": "计算",
-                "task_type": "composite",
+                "task_type": "knowledge_application",
                 "knowledge_key": None,
                 "prerequisites": [TeachingDependency(task_key=self.task.key, reason="识别分率")],
             }
@@ -323,7 +499,7 @@ class BookModelTests(unittest.TestCase):
         reverse = self.task.model_copy(
             update={"prerequisites": [TeachingDependency(task_key="apply", reason="无效")]}
         )
-        with self.assertRaisesRegex(RequestError, "知识任务"):
+        with self.assertRaisesRegex(RequestError, "循环"):
             build_teaching(edition, model.model_copy(update={"tasks": [reverse, composite]}), nodes)
         for tasks in ([composite], [self.task, self.task.model_copy(update={"key": "second"})]):
             with self.assertRaises(RequestError):
@@ -390,7 +566,7 @@ class BookModelTests(unittest.TestCase):
             update={
                 "key": "later",
                 "name": "求部分量",
-                "task_type": "composite",
+                "task_type": "knowledge_application",
                 "knowledge_key": None,
                 "reuse_nodes": [],
                 "prerequisites": [TeachingDependency(task_key=first.key, reason="先辨认单位量")],

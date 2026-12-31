@@ -15,7 +15,6 @@ from deermind.abstractions.events import (
 )
 from deermind.foundation.system.projections.receipts import application
 from deermind.foundation.system.public.errors import Issue
-from deermind.product.public.catalog import ActivityGuide
 from deermind.product.public.learning_targets import GoalItem, TargetRef, TargetView
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -37,7 +36,6 @@ class TargetHead(FactModel):
 class TargetVersion(FactModel):
     textbook_id: UUID | None = None
     domain_id: UUID | None = None
-    activity_guides: list[ActivityGuide]
     extraction_id: UUID | None = None
     assessment_id: UUID | None = None
     target_id: UUID
@@ -54,7 +52,6 @@ class TargetVersion(FactModel):
     ) -> TargetView:
         """将固定目标版本还原为管理视图，已发布状态由调用方另行提供。"""
         return TargetView(
-            activity_guides=self.activity_guides,
             target_ref=TargetRef(target_id=self.target_id, revision=self.revision),
             textbook_id=textbook_id,
             domain_id=domain_id or self.domain_id,

@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 from deermind.abstractions.command_receipts import CommandReceipt, ReceiptCommands
@@ -22,16 +22,20 @@ from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.authentication import AccountView
 from deermind.product.public.courses import AdoptionView
+from deermind.spaces.domain.item_bank.public import NotebookBank
 from deermind.spaces.interaction import conversation_facts as facts
 from deermind.spaces.interaction import (
+    detection_page,
     detection_plans,
     help_facts,
     history,
     memory_facts,
+    mistake_facts,
     provision_facts,
     round_facts,
     task_facts,
     teaching_opportunities,
+    upload_facts,
 )
 from deermind.spaces.interaction.conversation_facts import ref as ref
 from deermind.spaces.interaction.public import (
@@ -45,11 +49,15 @@ from deermind.spaces.interaction.public import (
     ActivitySearchPage,
     ActivityType,
     ActivityView,
+    CurrentConversation,
     CurrentView,
     DirectoryView,
+    LearningInputCommand,
     MessagePage,
     PresentationCommand,
     PresentationReceipt,
+    RecordFilter,
+    RecordStatus,
     ResolvedActivityConfig,
     RunState,
 )
@@ -161,7 +169,7 @@ def notice_events(
 def message_event(
     message: facts.MessageFact, activity: UUID | None, request: str | None
 ) -> EventDraft:
-    """正式消息保存原文，活动归属可在分类后补齐。"""
+    """正式消息保存原文和受理时的活动。"""
     owner = ref("message", message.message_id)
     return draft(
         message.scope_id,
@@ -210,6 +218,86 @@ def assign_message(message: facts.MessageFact, activity: UUID, request: str | No
     )
 
 
+async def receive_message(
+    db: AsyncConnection,
+    adoption: AdoptionView,
+    current: CurrentConversation,
+    message: facts.MessageFact,
+    request: str,
+    command: LearningInputCommand | None,
+) -> tuple[UUID, list[EventDraft]]:
+    """先确定原话的归属。之后教师即使切换活动，也不能改变这条消息。"""
+    leaf = current.current_activity
+    if any(item.type == "detection" for item in current.path):
+        raise RequestError(409, "interaction_busy", "请先完成或结束当前检测。")
+    if command and (
+        command.expected_path_revision != current.latest_message_seq
+        or command.entry == "activity"
+        and (
+            leaf is None or leaf.run_state != "active" or command.activity_ref != leaf.activity_ref
+        )
+    ):
+        raise RequestError(409, "revision_conflict", "学习位置已变化，请刷新后再发送。")
+    if leaf and (command is None or command.entry == "activity"):
+        owner = leaf.activity_ref.activity_id
+        return owner, [
+            message_event(message, owner, request),
+            assign_message(message, owner, request),
+        ]
+
+    guide = next((g for g in adoption.snapshot.activity_guides if g.activity == "chat"), None)
+    if not guide:
+        raise RequestError(503, "configuration_unavailable", "当前课程缺少交谈指引。")
+    changes: list[EventDraft] = []
+    now = message.committed_at
+    if leaf:
+        for previous in reversed(
+            await history.lineage(db, message.scope_id, leaf.activity_ref.activity_id)
+        ):
+            chat = previous.identity.type == "free_chat"
+            position = revise(
+                previous.position,
+                "completed" if chat else "paused",
+                "end" if chat else previous.position.node_id,
+                "new_conversation",
+                now,
+                input_id=message.source_input_ref,
+            )
+            changes.append(activity_change(previous.identity, position, request))
+    owner = uuid4()
+    activity = facts.ActivityFact(
+        activity_id=owner,
+        scope_id=message.scope_id,
+        root_id=owner,
+        parent_id=None,
+        type="free_chat",
+        name="自由交谈",
+        config_ref=None,
+        guide_ref=guide.id,
+        adoption_ref=UUID(adoption.adoption_ref.id),
+        started_at=now,
+        first_message_ref=message.message_id,
+    )
+    started = facts.RevisionFact(
+        activity_id=owner,
+        revision=1,
+        node_id="work",
+        run_state="active",
+        return_point=None,
+        related_round_ref=None,
+        reason="started",
+        source_input_ref=message.source_input_ref,
+        source_trigger_ref=None,
+        created_at=now,
+    )
+    return owner, [
+        *changes,
+        message_event(message, owner, request),
+        activity_change(activity, started, request),
+        assign_message(message, owner, request),
+    ]
+
+
 def event_access(
     scope: UUID, principal: UUID, source_events: frozenset[UUID] = frozenset()
 ) -> ProducerAccess:
@@ -233,6 +321,8 @@ class Conversation:
         receipts: ReceiptCommands[AsyncConnection],
         authorize: Authorize,
         attachments: FactAttachments,
+        bank: NotebookBank[AsyncConnection],
+        fixed_adoption: Callable[[AsyncConnection, UUID, UUID], Awaitable[AdoptionView]],
     ) -> None:
         self.engine = engine
         self.events = events
@@ -240,6 +330,8 @@ class Conversation:
         self.receipts = receipts
         self.authorize = authorize
         self.attachments = attachments
+        self.bank = bank
+        self.fixed_adoption = fixed_adoption
 
     async def append(
         self,
@@ -273,10 +365,15 @@ class Conversation:
                 round_facts.STARTED,
                 round_facts.CLOSED,
                 round_facts.CANCELLED_PLAN,
+                round_facts.UNMEASURED,
             }:
                 await round_facts.project(db, item)
             elif item.draft.event_type == help_facts.HANDLED:
                 await help_facts.project(db, item)
+            elif item.draft.event_type == mistake_facts.REMOVED:
+                await mistake_facts.project(db, item)
+            elif item.draft.event_type == upload_facts.EVENT:
+                await upload_facts.project(db, item)
             elif item.draft.event_type in provision_facts.EVENTS:
                 await provision_facts.project(db, item)
             elif item.draft.event_type == memory_facts.SAVED:
@@ -290,6 +387,12 @@ class Conversation:
             else:
                 await facts.project(db, item)
 
+    async def rotate_page(self, account: AccountView, scope: UUID) -> int:
+        async with self.engine.begin() as db:
+            await self.authorize(db, account, scope, True)
+            await lock_position(db, scope)
+            return await detection_page.rotate(db, scope, account.account_id)
+
     async def search_history(
         self,
         account: AccountView,
@@ -299,12 +402,31 @@ class Conversation:
         since: datetime | None,
         cursor: str | None,
         limit: int,
+        keyword: str = "",
+        learning_only: bool = False,
+        continuable: bool = False,
+        day: date | None = None,
+        record_type: RecordFilter | None = None,
+        record_status: RecordStatus | None = None,
     ) -> ActivitySearchPage:
         """在会话可查看的空间内按活动类型、状态与时间搜索历史活动。"""
         async with self.engine.connect() as db:
             await self.authorize(db, account, scope, False)
             return await history.search(
-                db, account.account_id, scope, kind, state, since, cursor, limit
+                db,
+                account.account_id,
+                scope,
+                kind,
+                state,
+                since,
+                cursor,
+                limit,
+                keyword,
+                learning_only,
+                continuable,
+                day,
+                record_type,
+                record_status,
             )
 
     async def read(
@@ -322,8 +444,19 @@ class Conversation:
         """查询位置和历史，读取不占输入入口。"""
         async with self.engine.connect() as db:
             adoption = await self.authorize(db, account, scope, False)
+            current = await history.current(db, scope)
+            leaf = current.current_activity
+            if account.role == "student" and leaf and leaf.type == "detection":
+                if not await detection_page.owns(
+                    db, scope, account.account_id, leaf.activity_ref.activity_id
+                ):
+                    if view != "current":
+                        raise RequestError(409, "page_required", "请在原检测页继续。")
+                    return CurrentView(
+                        current=current.model_copy(update={"path": [leaf], "current_round": None}),
+                        occupied=True,
+                    )
             if view == "current":
-                current = await history.current(db, scope)
                 retryable = None
                 if account.role == "student" and current.active_input_id is None:
                     retryable = await history.retryable_work(
@@ -347,7 +480,7 @@ class Conversation:
             )
             if account.role == "student":
                 # 此前已验证空间归属。管理员使用专门的空间证据入口查看作答。
-                await history.attach_submitted_answers(db, scope, page.items)
+                await history.attach_submitted_answers(db, scope, page.items, position=current)
             return page
 
     async def replay_control(self, scope: UUID, saved: CommandReceipt) -> ActivityControlReceipt:
@@ -493,7 +626,8 @@ class Conversation:
             if before.active_input_id is not None:
                 # 空间尚有进行中输入，拒绝并发控制。
                 raise RequestError(409, "interaction_busy", "正在处理上一条，请稍候。")
-            if before.current_round and before.current_round.state == "open":
+            detection = command.action in {"interrupt_detection", "skip_question"}
+            if detection != bool(before.current_round):
                 # 进行中的检测轮须先闭环，再做活动控制。
                 raise RequestError(409, "blocked", "请先完成或结束当前检测轮。")
             path = await history.lineage(db, scope, command.activity_ref.activity_id)
@@ -501,8 +635,18 @@ class Conversation:
                 # 沿引用找不到活动路径。
                 raise RequestError(404, "not_found", "找不到这个活动。")
             leaf = path[-1]
-            if leaf.position.revision != command.expected_activity_revision or (
-                leaf.position.revision != command.activity_ref.revision
+            if command.action == "resume":
+                await history.check_open(db, scope, leaf.identity.root_id)
+            if (
+                (leaf.identity.type == "detection") != detection
+                or command.action == "pause"
+                and leaf.identity.type == "free_chat"
+            ):
+                raise RequestError(409, "blocked", "当前学习不能执行此操作。")
+            if (
+                before.latest_message_seq != command.expected_path_revision
+                or leaf.position.revision != command.expected_activity_revision
+                or (leaf.position.revision != command.activity_ref.revision)
             ):
                 # 实际修订与命令携带的预期/引用修订不符，乐观锁冲突。
                 raise RequestError(409, "revision_conflict", "活动已变化，请刷新后再试。")
@@ -511,7 +655,25 @@ class Conversation:
                 if before.current_activity
                 else None
             )
+            changes: list[tuple[history.ActivityState, RunState, str]]
             changes, current_leaf, wording = await control_changes(db, command, path, before_id)
+            if detection:
+                opened = before.current_round
+                assert opened is not None
+                if command.action == "skip_question":
+                    await detection_page.check(db, scope, account.account_id, before_id)
+                    if opened.state != "open":
+                        raise RequestError(409, "round_closed", "本题已结束。")
+                    if opened.ordinal < opened.total:
+                        changes = [(leaf, "active", leaf.position.node_id)]
+                        current_leaf = before_id
+                        wording = "本题已跳过，不计入评价。"
+                else:
+                    changes[0] = (leaf, "cancelled", "end")
+                    wording = "检测已中断。已提交的作答已保留，其余题目不计入评价。"
+                if current_leaf != before_id:
+                    assert before_id is not None
+                    await detection_page.release(db, scope, before_id)
             return await self._save_control(
                 db, account, scope, adoption, command, saved, changes, current_leaf, leaf, wording
             )
@@ -555,6 +717,37 @@ class Conversation:
             command.request_id,
         )
         history_events: list[EventDraft] = [accepted]
+        if command.action in {"interrupt_detection", "skip_question"}:
+            opened = await history.current_round(db, subject.identity.activity_id)
+            assert opened is not None
+            if opened.state == "open":
+                closed, more = await round_facts.close_payload(
+                    db,
+                    opened,
+                    input_id,
+                    "skipped" if command.action == "skip_question" else "finished",
+                    None,
+                    now,
+                )
+                history_events.append(
+                    draft(
+                        scope, round_facts.CLOSED, closed.revision_ref, closed, command.request_id
+                    )
+                )
+                if not more and command.action == "skip_question":
+                    wording = await round_facts.overview(db, subject.identity.activity_id)
+            else:
+                cancelled = await round_facts.cancel_remaining(db, subject.identity, input_ref)
+                if cancelled:
+                    history_events.append(
+                        draft(
+                            scope,
+                            round_facts.CANCELLED_PLAN,
+                            cancelled.plan_ref,
+                            cancelled,
+                            command.request_id,
+                        )
+                    )
         revision_refs: list[Ref] = []
         for state, run_state, node in changes:
             if run_state == "completed":
@@ -873,17 +1066,24 @@ async def control_changes(
             ),
             {"id": identity.activity_id},
         )
-        if (
-            current is not None
-            or child
-            or any(item.position.run_state != "paused" for item in path)
-        ):
-            # 已有进行活动、存在子活动，或路径上有非暂停活动，均不可恢复。
+        if child or any(item.position.run_state != "paused" for item in path):
+            # 存在待续子活动，或路径上有非暂停活动，均不可恢复。
             raise RequestError(409, "revision_conflict", "只能恢复已暂停的叶活动。")
         restored: list[tuple[history.ActivityState, RunState, str]] = [
             (item, "waiting_child", item.position.node_id) for item in path[:-1]
         ]
         restored.append((leaf, "active", leaf.position.node_id))
+        if current is not None:
+            previous = await history.lineage(db, identity.scope_id, current)
+            if not previous or previous[-1].position.run_state != "active":
+                raise RequestError(409, "revision_conflict", "学习位置已变化。")
+            old: list[tuple[history.ActivityState, RunState, str]] = []
+            for item in reversed(previous):
+                if item.identity.type == "free_chat":
+                    old.append((item, "completed", "end"))
+                else:
+                    old.append((item, "paused", item.position.node_id))
+            restored = old + restored
         return restored, identity.activity_id, "继续「" + identity.name + "」。"
     if current != identity.activity_id or leaf.position.run_state != "active":
         # 暂停/结束只能作用于当前活跃叶活动。

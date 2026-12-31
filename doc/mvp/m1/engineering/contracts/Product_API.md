@@ -1,11 +1,11 @@
 # M1 Product API
 
-> **版本**：v0.20<br>
+> **版本**：v0.22<br>
 > **状态**：设计合同；已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：同步 M1 目录调整后的文档引用。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：登记错题识别、逐题确认与课程归属审核合同。
 
 本册沿用 P 编号定位合同。现行课程在 `/api/m1/course-catalog` 管理，按领域创建课程，在课下导入一本教材。[教材版本](#material-editions)处理内容树、领域模型及核对。P14—P16 的独立待入库和章节方法关联适用于早期数据，当前目标采用 P17 的整项任务。
 
@@ -1154,6 +1154,26 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 
 创建教材允许空文件列表。随后在导入资源的 `/files` 提交已登记原件。`/originals/remove` 校验当前修订、确认范围和内容树引用，成功后保留教材登记。教材删除检查发布树和学习空间，领域删除检查仍有效的教材。内容树删除检查所有有效提炼，提炼删除检查所有评估套（含草稿）及历史目标版本。
 
+## 题库管理权限
+
+题库查询对外返回题版和目录状态，以及 `edit_mode`、`can_reparse`、`can_approve`。管理员按服务端权限操作，不能通过重新解析或迟到写回改变已经锁定的题面。题库端不返回个人收录信息。
+
+## P29 学生错题识别、确认与课程归属审核
+
+[识别批次](../../../../../src/m1/server/src/deermind/entrypoints/api/notebook_batches.py)和[确认与审核](../../../../../src/m1/server/src/deermind/entrypoints/api/mistake_reviews.py)沿用会话校验。学生须绑定当前页面和本人空间，管理员按课程查询。所有 POST 携带 `request_id: UUID`，写入校验防伪令牌。下表以 `S = /api/m1/learning-spaces/{scope_id}/mistakes`、`B = S/batches/{batch_id}`、`C = /api/m1/courses/{course_id}/items/scope-reviews` 简写。
+
+| 方法与路径 | 请求 | 返回 |
+| --- | --- | --- |
+| 学生 `POST S/batches`、`GET B`、`POST B/close` | 创建与关闭只传请求号 | `RecognitionBatch` 含批次号、到期时间、状态、图片、工作和候选列表。24 小时过期。关闭后各列表为空，已收录和待审结果保留 |
+| 学生 `POST B/images`、`PUT B/images/{image_id}` | 先登记 `media, size, digest`，后按同一媒体类型上传 JPEG 或 PNG 原始字节。最多 8 MiB，摘要为 SHA-256 小写十六进制 | `image_id, uploaded`。重复 PUT 仍核对长度与摘要 |
+| 学生 `POST B/recognitions` | `image_id`，可附选区 `region`、候选引用 `replaces` 与局部更正 `edits`。框选和更正不能同时提交 | 202 返回 `work_id, image_id, state, issues`。通过 `GET B` 查询结果 |
+| 学生 `POST B/confirm` | `selected` 为 1–100 个不重复的候选引用，每项含 `candidate_id, revision` | `request_id, results`。逐项含原引用、`status, reason, entry_id, display_changed, review_id`。状态限 `added / existing / pending / failed`，客户端按结果计数 |
+| 学生 `GET S/reviews`、管理员 `GET C` | 可选 `status, cursor, limit`，管理员可另传 `offset`。每页默认 20 条，最多 100 条 | `items, pending_count, total, next_cursor`。待审数按全部状态统计，总数按当前筛选统计 |
+| 学生 `POST S/reviews/{review_id}/withdraw` | 待审修订号 `revision` | 本人审核进度 `ScopeReview` |
+| 管理员 `GET C/{review_id}`、`POST C/{review_id}/decision` | 决策传 `revision`、`decision`（`approve / reject`）。`reason` 最多 500 字符，驳回必填 | 详情增加 `basis` 与仅待审时可见的 `card`。决策返回 `ScopeReview` |
+
+同批逐道确认，各自提交。请求中断后用原请求号和正文重放。明确失败的单题经补正后另发新请求。归属待审 `pending` 为修订 1，`approved / rejected / withdrawn / expired` 为修订 2。批准并收录时才记已见。学生可读个人入口号，管理员可读课程题号。识别、更正与重试细节及完整样例见[错题本工程设计 §4、§7](../implementation/Mistake_Notebook_Implementation.md#intake)。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -1178,3 +1198,5 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 | v0.18 | 2026-11-30 | 增加活动目录的系统默认版本标记 |
 | v0.19 | 2026-12-11 | 对齐教材审核、目标整选 Task、当前掌握度、复测建议及空间教材读取。 |
 | v0.20 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
+| v0.21 | 2026-12-27 | 同步阶段 1 的题库管理权限。 |
+| v0.22 | 2026-12-27 | 增加 P29 错题识别、逐题确认、进度与课程归属审核。 |

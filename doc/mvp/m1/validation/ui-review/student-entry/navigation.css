@@ -1,0 +1,35 @@
+.frame .mast .links,.frame .mast .avatar-button{flex:none;white-space:nowrap}
+.frame .mast .course{min-width:0;max-width:360px;flex:0 1 auto;white-space:nowrap}
+.frame .mast .course>span{display:flex;gap:5px;min-width:0;align-items:baseline}
+.frame .mast .course>span>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frame .course b{font-size:14px;color:var(--sub);font-weight:500}
+@container sample (width < 1050px){
+ .frame .mast .course>span>span>span{display:none}
+ .frame .mast .links{gap:12px;margin-left:6px}
+ .frame .mast .links span{padding-inline:5px}
+ .frame .mast .course{gap:5px}
+}
+@container sample (width < 845px){
+ .frame .mast .links{gap:8px;margin-left:0}
+ .frame .mast .links span{min-width:44px;justify-content:center;padding-inline:4px}
+ .frame .mast{gap:10px}
+}
+
+.frame .account-card{width:min(100%,420px)}
+.frame .account-card .entry>svg:last-child:not(:first-child){margin-left:auto}
+.person{display:flex;gap:16px;align-items:center}
+.person h3{margin-bottom:4px}
+.person div div{color:var(--sub)}
+#layer:has(.account-card){place-items:start end;padding:72px max(24px,(100% - 1370px)/2) 12px}
+.frame .sheet.account-card{max-height:calc(100cqh - 84px)}
+.frame .mast .avatar-button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0}
+.frame .mast button.course{border:0;background:transparent;cursor:pointer;padding:0}
+.frame .sheet:is(.account-card,.nav-switch,.nav-confirm){display:flex;flex-direction:column;gap:12px;padding:20px;overflow:auto;max-width:100%;text-align:left}
+.frame .sheet.nav-switch,.frame .sheet.nav-confirm{width:min(100%,530px)}
+.frame .sheet:is(.account-card,.nav-switch,.nav-confirm) .sheet-head{display:flex;align-items:center;gap:10px;flex-shrink:0;margin:0}
+.frame .sheet:is(.account-card,.nav-switch,.nav-confirm) .sheet-head .link{margin-left:auto}
+.frame .sheet:is(.account-card,.nav-switch) .entry{min-height:48px;display:flex;align-items:center;gap:12px;padding:8px 12px;width:100%;justify-content:flex-start;text-align:left}
+.frame .nav-space span{margin-right:auto}
+.frame .nav-space small{display:block;font-size:14px;color:var(--sub)}
+.frame .nav-confirm .actions{display:flex;justify-content:flex-end;gap:16px}
+.frame .mast [role=button]{cursor:pointer}

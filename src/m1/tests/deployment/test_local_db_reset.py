@@ -5,6 +5,7 @@ import json
 import os
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/reset-local-db.py"
@@ -15,6 +16,48 @@ spec.loader.exec_module(reset)
 
 
 class ResetBoundaryTests(unittest.TestCase):
+    def test_short_credentials_require_matching_local_deployment(self) -> None:
+        """短密码只供本地部署已指定的两名测试用户复用。"""
+        accounts = {
+            "admin_login": "review-manager",
+            "student_login": "review-child",
+            "admin_password": "a" * 6,
+            "student_password": "b" * 6,
+        }
+        env = [
+            {"name": "M1_AUTH_LOCAL_HTTP", "value": "true"},
+            {"name": "M1_LOCAL_ADMIN_LOGIN", "value": accounts["admin_login"]},
+            {"name": "M1_LOCAL_STUDENT_LOGIN", "value": accounts["student_login"]},
+        ]
+        api = {"spec": {"template": {"spec": {"containers": [{"env": env}]}}}}
+        with TemporaryDirectory() as folder, patch.object(reset, "kube") as kube:
+            path = Path(folder) / "accounts.json"
+            path.write_text(json.dumps(accounts))
+            path.chmod(0o600)
+            with patch.object(reset, "ACCOUNTS", path):
+                kube.return_value = json.dumps(api)
+                self.assertEqual(reset.credentials(), accounts)
+                env[-1]["value"] = "other-child"
+                kube.return_value = json.dumps(api)
+                with self.assertRaises(ValueError):
+                    reset.credentials()
+
+    def test_dedicated_files_volume_is_required(self) -> None:
+        mount = {"name": "files", "mountPath": "/data/files"}
+        claim = {"claimName": "dm-nb-files"}
+        spec: dict[str, object] = {
+            "volumes": [{"name": "files", "persistentVolumeClaim": claim}],
+            "containers": [{"volumeMounts": [mount]}],
+        }
+        reset.verify_files(spec)
+        claim["claimName"] = "another-app"
+        with self.assertRaises(RuntimeError):
+            reset.verify_files(spec)
+        claim["claimName"] = "deermind-files"
+        mount["subPath"] = "shared"
+        with self.assertRaises(RuntimeError):
+            reset.verify_files(spec)
+
     def test_refuses_remote_cluster_before_reading_apps(self) -> None:
         with patch.object(reset, "kube", return_value="https://other:6443") as kube:
             with self.assertRaises(RuntimeError):

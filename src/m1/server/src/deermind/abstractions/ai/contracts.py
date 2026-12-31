@@ -12,7 +12,7 @@ from deermind.abstractions.executions import RunInput
 Positive = Annotated[int, Field(gt=0)]
 NonNegative = Annotated[int, Field(ge=0)]
 HIGH_OUTPUT_TOKENS = 65_536
-HIGH_REQUEST_SECONDS = 1_200
+FLASH_REQUEST_SECONDS = 160
 
 
 class Budget(FactModel):
@@ -49,6 +49,9 @@ class ModelProfile(FactModel):
     model: NonEmpty
     thinking: Literal["disabled", "provider_default", "high"]
     temperature: Literal[0] | None
+    timeout_seconds: Annotated[int, Field(ge=1, le=600)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def controlled_address(self) -> "ModelProfile":
@@ -74,14 +77,22 @@ class PurposeBinding(FactModel):
     schema_ref: Ref
     tool_refs: list[Ref]
     profile: ModelProfile
+    routing_step: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    routing_source: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    max_output_tokens: Annotated[int, Field(gt=0, le=HIGH_OUTPUT_TOKENS)] | None = None
 
 
 class ExecutionConfig(FactModel):
     """工作配置快照；恢复沿用同一份配置，凭据每次从当前秘密存储取得。"""
 
     revision: NonEmpty
+    model_revision: int | None = Field(default=None, exclude_if=lambda v: v is None)
     purpose_bindings: dict[str, PurposeBinding]
     budget: Budget
+
+    def binding(self, purpose: str, step: str) -> PurposeBinding | None:
+        """同一用途允许指定业务步骤覆盖默认模型，不改变原有用途和工具权限。"""
+        return self.purpose_bindings.get(f"{purpose}@{step}") or self.purpose_bindings.get(purpose)
 
     @model_validator(mode="after")
     def nonempty_bindings(self) -> "ExecutionConfig":
@@ -124,3 +135,10 @@ class CallHandle(FactModel):
     binding: PurposeBinding
     budget: Budget
     candidate_ref: UUID | None
+
+    @property
+    def output_limit(self) -> int:
+        """用途只能收紧工作上限。请求、记账和回放共用同一值。"""
+        maximum = self.budget.max_output_tokens
+        limit = self.binding.max_output_tokens
+        return maximum if limit is None else min(limit, maximum)

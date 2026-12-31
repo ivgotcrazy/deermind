@@ -13,8 +13,8 @@ async function copy() {
 }
 </script>
 <template>
-  <ElButton link class="record-id" :aria-label="'复制 ID ' + id" :title="id" @click="copy">
-    {{ id.slice(0, 8) }}<Copy :size="13" />
+  <ElButton link class="record-id" :aria-label="'复制完整编号 ' + id" :title="id" @click="copy">
+    {{ id.slice(0, 8) }}…<Copy :size="15" />
   </ElButton>
 </template>
 <style scoped>
@@ -26,12 +26,13 @@ async function copy() {
   gap: 6px;
   align-items: center;
   font:
-    13px ui-monospace,
+    13px Consolas,
     monospace;
   color: #52637f;
   background: transparent;
   border: 0;
-  padding: 2px 0;
+  min-height: var(--admin-hit);
+  padding: 0;
   cursor: pointer;
 }
 .record-id:hover {

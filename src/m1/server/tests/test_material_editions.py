@@ -60,7 +60,13 @@ class DraftSourcesTest(unittest.TestCase):
         )
         old = old.model_copy(update={"item_links": [link]})
         incoming = CapabilityModel.model_validate(
-            old.model_dump(exclude={"tasks": {"__all__": {"methods", "requirements"}}})
+            old.model_dump(
+                exclude={
+                    "merged_keys": True,
+                    "retired_requirements": True,
+                    "tasks": {"__all__": {"methods", "capability_requirements"}},
+                }
+            )
         )
         corrected = edited_model(old, incoming)
         self.assertEqual(corrected.item_links, [link.model_copy(update={"can_assess": False})])
@@ -75,7 +81,7 @@ class DraftSourcesTest(unittest.TestCase):
             CompletionRequirement(id="first", text="算对"),
             CompletionRequirement(id="second", text="解释"),
         ]
-        task = model.tasks[0].model_copy(update={"requirements": reqs})
+        task = model.tasks[0].model_copy(update={"capability_requirements": reqs})
         other = task.model_copy(update={"key": "other"})
         link = BankTaskAssignment(
             task_key=task.key,
@@ -89,9 +95,17 @@ class DraftSourcesTest(unittest.TestCase):
         )
         keep = link.model_copy(update={"task_key": "other", "origin": "manual"})
         previous = model.model_copy(update={"tasks": [task, other], "item_links": [link, keep]})
-        payload = previous.model_dump(exclude={"tasks": {"__all__": {"methods"}}})
+        payload = previous.model_dump(
+            exclude={
+                "merged_keys": True,
+                "retired_requirements": True,
+                "tasks": {"__all__": {"methods"}},
+            }
+        )
         incoming = CapabilityModel.model_validate(payload)
-        reordered = incoming.tasks[0].model_copy(update={"requirements": list(reversed(reqs))})
+        reordered = incoming.tasks[0].model_copy(
+            update={"capability_requirements": list(reversed(reqs))}
+        )
         updated = edited_model(
             previous, incoming.model_copy(update={"tasks": [reordered, incoming.tasks[1]]})
         )
@@ -101,7 +115,9 @@ class DraftSourcesTest(unittest.TestCase):
             previous, incoming.model_copy(update={"tasks": [revised, incoming.tasks[1]]})
         )
         self.assertEqual(corrected.item_links, [keep])
-        self.assertEqual([r.id for r in corrected.tasks[0].requirements], ["second", "first"])
+        self.assertEqual(
+            [r.id for r in corrected.tasks[0].capability_requirements], ["second", "first"]
+        )
         with self.assertRaisesRegex(RequestError, "人工"):
             edited_model(
                 previous,
@@ -114,15 +130,15 @@ class DraftSourcesTest(unittest.TestCase):
         """旧客户端没有结构化要求字段，前插一项不会挪用原有的覆盖编号。"""
         model, _ = self.assemble_with(self.nodes[1].node_id)
         old = model.tasks[0].model_copy(
-            update={"completion_conditions": "说明；列式", "requirements": []}
+            update={"completion_conditions": "说明；列式", "capability_requirements": []}
         )
         previous = model.model_copy(update={"tasks": [old]})
-        payload = old.model_dump(exclude={"methods", "requirements"})
+        payload = old.model_dump(exclude={"methods", "capability_requirements"})
         incoming = CapabilityModel.model_validate(
             {"knowledge": [], "tasks": [{**payload, "completion_conditions": "画图；列式；说明"}]}
         )
         updated = edited_model(previous, incoming)
-        ids = {r.text: r.id for r in updated.tasks[0].requirements}
+        ids = {r.text: r.id for r in updated.tasks[0].capability_requirements}
         self.assertEqual((ids["说明"], ids["列式"]), ("R1", "R2"))
         self.assertNotIn(ids["画图"], {"R1", "R2"})
 
@@ -316,7 +332,7 @@ class DraftSourcesTest(unittest.TestCase):
                         key="solve",
                         name="练习",
                         chapter_id=chapter.node_id,
-                        task_type="composite",
+                        task_type="knowledge_application",
                         knowledge_key=None,
                         source_nodes=[],
                         description="求解",
@@ -334,8 +350,8 @@ class DraftSourcesTest(unittest.TestCase):
             self.edition, [self.batch.model_copy(update={"tasks": [task]})], self.nodes
         )
 
-    def test_shared_core_preserves_both_tasks_without_duplicate_warning(self) -> None:
-        """同一知识的两个独立表现都应留在发布目录，复用不增加核心数量。"""
+    def test_each_knowledge_has_one_direct_task_independent_of_teaching_use(self) -> None:
+        """理解任务直接考查知识，其他任务的教学运用不能替代直接考查。"""
         source = self.nodes[1].node_id
         batch = PairedTeachingBatch.model_validate(
             {
@@ -350,7 +366,7 @@ class DraftSourcesTest(unittest.TestCase):
                 "tasks": [
                     {
                         **self.batch.tasks[0].model_dump(),
-                        "task_type": "knowledge",
+                        "task_type": "knowledge_understanding",
                         "knowledge_key": "k",
                         "key": key,
                         "name": name,
@@ -366,15 +382,29 @@ class DraftSourcesTest(unittest.TestCase):
                 "gaps": [],
             }
         )
-        model, reviews = assemble_teaching_draft(self.edition, [batch], self.nodes)
+        with self.assertRaisesRegex(RequestError, "重复直接考查"):
+            assemble_teaching_draft(self.edition, [batch], self.nodes)
+        single = batch.model_copy(update={"tasks": batch.tasks[:1]})
+        model, reviews = assemble_teaching_draft(self.edition, [single], self.nodes)
         self.assertFalse(reviews)
         entries, members, _ = build_teaching(self.edition, model, self.nodes)
-        self.assertEqual(len(members), 3)
-        self.assertEqual(entries[0].knowledge, entries[1].knowledge)
-        self.assertNotEqual(entries[0].task_ref, entries[1].task_ref)
+        self.assertEqual(len(members), 2)
+        self.assertEqual(entries[0].knowledge, [members[0][0]])
         validate_teaching_members(members)
         with self.assertRaisesRegex(RequestError, "本版"):
             validate_teaching_members(members[1:])
+        with self.assertRaisesRegex(RequestError, "知识任务"):
+            validate_teaching_members(members[:1])
+        # 用不同任务身份引用相同知识，防止仅检查任务标识或使用集合去重。
+        _, other, _ = build_teaching(
+            self.edition,
+            model.model_copy(
+                update={"tasks": [model.tasks[0].model_copy(update={"key": "other"})]}
+            ),
+            self.nodes,
+        )
+        with self.assertRaisesRegex(RequestError, "重复直接考查"):
+            validate_teaching_members([*members, other[-1]])
         teaching = TeachingKnowledge(knowledge_key="k", reason="课堂示范", source_nodes=[source])
         related = self.batch.tasks[0].model_copy(
             update={"key": "apply", "source_nodes": [source], "related_knowledge": [teaching]}
@@ -389,6 +419,32 @@ class DraftSourcesTest(unittest.TestCase):
         self.assertEqual([r.kind for r in references(published[-1][1])], ["task_related_knowledge"])
         with self.assertRaisesRegex(RequestError, "知识任务"):
             validate_teaching_members([published[0], published[-1]])
+        # 两类任务可互为教学准备，但不能形成闭环。
+        direct, application = merged.tasks
+        after_use = direct.model_copy(
+            update={
+                "prerequisites": [
+                    TeachingDependency(
+                        task_key=application.key, reason="先试算", source_nodes=[source]
+                    )
+                ]
+            }
+        )
+        reverse = application.model_copy(
+            update={
+                "prerequisites": [
+                    TeachingDependency(task_key=direct.key, reason="先理解", source_nodes=[source])
+                ]
+            }
+        )
+        for pair, first in [([after_use, application], application), ([direct, reverse], direct)]:
+            rows, definitions, _ = build_teaching(
+                self.edition, merged.model_copy(update={"tasks": pair}), self.nodes
+            )
+            self.assertEqual(rows[0].task_key, first.key)
+            validate_teaching_members(definitions)
+        with self.assertRaisesRegex(RequestError, "循环"):
+            validate_model(merged.model_copy(update={"tasks": [after_use, reverse]}), self.nodes)
         for bad in (
             [teaching, teaching],
             [teaching.model_copy(update={"knowledge_key": "unknown"})],
@@ -519,6 +575,40 @@ class DraftSourcesTest(unittest.TestCase):
         self.assertEqual(len(members), 1)
         self.assertEqual(entries[0].task_ref, entries[1].task_ref)
 
+    def test_reuse_keeps_group_instruction_only_with_its_own_exercise(self) -> None:
+        """同一节中其他栏目的正文不能为孤立的栏目标题作证。"""
+        section, exercise, _, _ = self.nodes
+        later = section.model_copy(update={"node_id": uuid4()})
+        group = exercise.model_copy(
+            update={
+                "node_id": uuid4(),
+                "parent_id": later.node_id,
+                "node_kind": "group",
+                "content": {"text": "算一算，说一说。"},
+            }
+        )
+        inside = exercise.model_copy(update={"node_id": uuid4(), "parent_id": group.node_id})
+        outside = exercise.model_copy(update={"node_id": uuid4(), "parent_id": later.node_id})
+        nodes = [*self.nodes, later, group, inside, outside]
+        model, _ = self.assemble_with(exercise.node_id)
+
+        def check(*ids: UUID) -> list[UUID]:
+            task = model.tasks[0].model_copy(update={"reuse_nodes": list(ids)})
+            entries, _, _ = build_teaching(
+                self.edition, model.model_copy(update={"tasks": [task]}), nodes
+            )
+            return entries[1].source_nodes
+
+        self.assertEqual(check(group.node_id, inside.node_id), [group.node_id, inside.node_id])
+        self.assertEqual(check(inside.node_id, group.node_id), [inside.node_id, group.node_id])
+        for refs in (
+            [group.node_id],
+            [group.node_id, outside.node_id],
+            [later.node_id, inside.node_id],
+        ):
+            with self.assertRaisesRegex(RequestError, "复用正文"):
+                check(*refs)
+
     def test_inconsistent_batch_graph_or_unknown_chapter_fails(self) -> None:
         with self.assertRaises(RequestError):
             assemble_teaching_draft(self.edition, [self.batch, self.batch], self.nodes)
@@ -607,6 +697,20 @@ class ReviewCommandTest(unittest.IsolatedAsyncioTestCase):
             teaching=CapabilityModel(knowledge=[], tasks=[]),
         )
 
+    async def test_student_binding_is_checked_before_reading_a_different_edition(self) -> None:
+        connection = MagicMock()
+        connection.return_value.__aenter__.return_value = self.db
+        self.enterContext(patch.object(self.service.engine, "connect", connection))
+        self.db.scalar.return_value = self.identity
+        with self.assertRaisesRegex(RequestError, "采用的版本"):
+            await self.service.for_target(self.book, uuid4(), 1, uuid4(), set())
+        self.read.assert_not_awaited()
+        self.db.scalar.return_value = None
+        self.assertIsNone(
+            await self.service.for_target(self.book, uuid4(), 1, self.identity, set())
+        )
+        self.read.assert_not_awaited()
+
     async def test_review_and_model_edit_persist_and_complete_together(self) -> None:
         """模型校验失败时不能先写完成；修正后的模型和核对项共用一个事件。"""
         original = TeachingModel.model_validate(
@@ -618,7 +722,7 @@ class ReviewCommandTest(unittest.IsolatedAsyncioTestCase):
                     {
                         "key": "master-k",
                         "name": "原任务",
-                        "task_type": "knowledge",
+                        "task_type": "knowledge_understanding",
                         "knowledge_key": "k",
                         "chapter_id": uuid4(),
                         "source_nodes": [],
@@ -659,7 +763,11 @@ class ReviewCommandTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.teaching, TeachingModel(knowledge=[], tasks=[]))
         self.assertEqual(saved.issues, self.value.issues)
         self.assertEqual(saved.reviews[0].resolution, "resolved")
-        self.assertEqual(saved.reviews[1], self.notes[1])
+        self.assertEqual(saved.reviews[0].allowed_actions, ["reopen"])
+        self.assertEqual(
+            saved.reviews[1],
+            self.notes[1].model_copy(update={"allowed_actions": ["resolved", "kept"]}),
+        )
 
     async def test_command_rejects_published_stale_and_untargeted(self) -> None:
         """未选核对项、旧修订和已发布版本均不能写入处理决定。"""
@@ -809,10 +917,22 @@ class ReviewCommandTest(unittest.IsolatedAsyncioTestCase):
         self.db.execute.side_effect = [snapshot, nodes, snapshot, nodes]
         reread = await read_edition(self.db, self.book, self.identity)
         self.assertEqual(reread.issues, self.value.issues)
-        self.assertEqual(reread.reviews, reviews)
+        self.assertEqual(
+            reread.reviews,
+            [
+                reviews[0].model_copy(update={"allowed_actions": ["reopen"]}),
+                reviews[1].model_copy(update={"allowed_actions": ["resolved", "kept"]}),
+            ],
+        )
         del row["pending"]["reviews"]
         old = await read_edition(self.db, self.book, self.identity)
-        self.assertEqual(old.reviews, legacy_reviews(self.identity, self.value.issues))
+        self.assertEqual(
+            old.reviews,
+            [
+                item.model_copy(update={"allowed_actions": ["resolved", "kept"]})
+                for item in legacy_reviews(self.identity, self.value.issues)
+            ],
+        )
 
 
 class BookTreeTest(unittest.TestCase):

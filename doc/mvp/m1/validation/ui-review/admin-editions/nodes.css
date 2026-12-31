@@ -1,0 +1,36 @@
+.layout .nodeInfo h2{font-size:18px;line-height:26px;font-weight:600;margin:6px 0}
+.nodeInfo .sourceLine,.nodeTools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.nodeInfo .sourceLine{margin-bottom:12px;color:var(--sub)}
+.nodeBlock{padding:12px 0;border-top:1px solid var(--rule)}
+.nodeTools{justify-content:space-between;color:var(--ink)}
+.nodeTools .rowActions{gap:12px}
+.nodeBlock summary,.editBody summary{cursor:pointer;color:var(--blue);line-height:var(--control);min-height:32px}
+.nodeBlock .clipWindow{margin-top:8px}
+.nodeBlock pre{padding:12px;background:#f4f7fc;overflow-wrap:anywhere;white-space:pre-wrap;font:13px/21px Consolas,monospace;border-radius:6px}
+.layout .nodeBlock button.partLink{white-space:normal;text-align:left;padding-left:0}
+.nodeBlock .partLink svg{flex:none}
+.layout .editBody .formGrid{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end}
+.layout .editBody .formGrid:has(#place):has(#role:not([hidden])){grid-template-columns:1fr 1fr}
+.layout .editBody .formGrid .field{min-width:0}
+.layout .editBody #origin{padding-inline:12px 8px;display:flex;gap:4px;justify-content:space-between;text-align:left;background:#fff}
+#origin span{overflow:hidden;text-overflow:ellipsis}
+#origin svg{flex:none}
+#sourceChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+#sourceChoices label{display:flex;align-items:center;gap:8px;min-height:var(--control);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;cursor:pointer}
+#sourceChoices label:has(:checked){color:var(--blue);background:var(--tint);border-color:#bacdf9}
+#sourceChoices label:has(:disabled){background:#f4f7fc;color:var(--sub);border-color:#dce3ee;cursor:default}
+#sourceChoices input{margin:0;width:16px;height:16px;accent-color:var(--blue)}
+#pickHint{font-size:13px;color:var(--sub)}
+.layout .editBody #clipSource{margin:0;width:auto}
+.tablet .editBody summary,.tablet .nodeBlock summary{min-height:40px;line-height:40px}
+#board.tablet :is(.editBody,.editFoot,.nodeInfo,.cropActions) button:not(.field){min-height:40px}
+#board.tablet .clipHead{flex-wrap:wrap;gap:8px}
+.editBody .notice{line-height:22px}
+#board .editBody textarea[aria-invalid=true]{border-color:#b5242a}
+
+#layer.drawer section:has(.nodeInfo){min-height:0}
+#layer.drawer .modalBody:has(.nodeInfo){padding-block:16px}
+#layer.drawer .nodeInfo .nodeBlock{padding-block:8px}
+#layer.drawer .nodeInfo .partLink{min-height:var(--control)}
+#layer.drawer .nodeInfo .nodeBlock p{margin:4px 0}
+

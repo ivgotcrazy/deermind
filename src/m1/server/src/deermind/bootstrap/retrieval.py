@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from functools import cache
 from pathlib import Path
 from uuid import UUID
 
@@ -56,6 +57,16 @@ async def current(db: AsyncConnection, course: UUID, source: Source) -> bool:
     return await books.current(db, course, source)
 
 
+@cache
+def local_encoder() -> LocalEncoder:
+    return LocalEncoder(Path(os.environ.get("M1_EMBEDDING_DIR", "/opt/deermind/embedding")))
+
+
 async def run(engine: AsyncEngine, stopped: asyncio.Event) -> None:
-    directory = Path(os.environ.get("M1_EMBEDDING_DIR", "/opt/deermind/embedding"))
-    await worker.run(engine, stopped, refresh, current, LocalEncoder(directory))
+    encoder = local_encoder()
+    try:
+        await asyncio.to_thread(encoder.encode, "预热", query=True)
+    except (ImportError, OSError, RuntimeError, ValueError):
+        # 索引工作由 worker 记录失败和重试，精确引用不依赖向量。
+        pass
+    await worker.run(engine, stopped, refresh, current, encoder)

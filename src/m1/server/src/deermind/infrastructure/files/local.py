@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 from typing import BinaryIO, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from deermind.abstractions.files import FileBytes
 
@@ -84,6 +84,16 @@ class LocalFiles:
                     os.fsync(directory)
             finally:
                 os.close(directory)
+
+    def discard_staged(self, identity: UUID) -> None:
+        """限已锁定过期或未被采用的暂存件，文件名仅由服务端 UUID 派生。"""
+        fd = self._open_root()
+        try:
+            os.unlink(f"{identity.hex}.blob", dir_fd=fd)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(fd)
 
     def read(self, file: FileBytes, *, max_bytes: int) -> bytes:
         """按登记长度/hash检查后才返回内容；缺失或损坏不以空内容代替。"""

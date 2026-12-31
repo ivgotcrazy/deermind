@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import Execution, RunInput, State
 from deermind.foundation.system.executions import commands, store
@@ -17,7 +16,6 @@ from deermind.spaces.interaction import (
     provision_facts,
     teaching_opportunities,
 )
-from deermind.spaces.interaction.answer_feedback import read_answer_context
 from deermind.spaces.interaction.conversation import (
     Conversation,
     assign_message,
@@ -52,6 +50,7 @@ class Reply:
     text: str
     content: TeachingCard | DetectionPlanPart | None = None
     message_activity: UUID | None = None
+    memory: memory_facts.Remember | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +59,7 @@ class TeachingReply:
 
     text: str
     memory: memory_facts.Remember | None
+    pages: tuple[str, ...] = ()
 
 
 async def complete_turn(
@@ -72,12 +72,12 @@ async def complete_turn(
     reply: Reply | TeachingReply,
 ) -> None:
     """调用方提交事务时，正式结果、回执和空间占用的释放一起生效。"""
-    result = await _save_result(conversation, db, work, outcome, reply)
+    result = await save_result(conversation, db, work, outcome, reply)
     await commands.complete(db, registry, run, result)
     await set_active_input(db, work.scope_id, None)
 
 
-async def _save_result(
+async def save_result(
     service: Conversation,
     db: AsyncConnection,
     work: Execution,
@@ -107,7 +107,12 @@ async def _save_result(
             message_seq=sequence,
             role="assistant",
             parts=[
-                TextPart(part_id="text", type="text", text=reply.text),
+                TextPart(
+                    part_id="text",
+                    type="text",
+                    text=reply.text,
+                    textbook_pages=list(reply.pages) if isinstance(reply, TeachingReply) else [],
+                ),
                 *([card.part] if card else []),
                 *([plan] if plan else []),
             ],
@@ -141,13 +146,39 @@ async def _save_result(
             if provided:
                 # 本轮产生了求助记录，追加求助事件。
                 commands_to_save.append(provided)
-            if reply.memory is not None:
-                update = await remember_from_reply(db, work, message, saved_activity, reply.memory)
-                if update:
-                    # 记忆条目有更新，追加记忆修订事件。
-                    commands_to_save.append(
-                        draft(scope, memory_facts.SAVED, update.memory_ref, update, request_id)
-                    )
+        if reply.memory is not None and saved_activity is not None:
+            update = await remember_from_reply(db, work, message, saved_activity, reply.memory)
+            if update:
+                # 记忆条目有更新，追加记忆修订事件。
+                commands_to_save.append(
+                    draft(scope, memory_facts.SAVED, update.memory_ref, update, request_id)
+                )
+            if reply.memory.scope == "space":
+                # 模型不能替存储层确认跨活动约定已经生效。
+                receipt = (
+                    ("我已取消这条约定。" if reply.memory.resolves else "已记下这条约定。")
+                    if update
+                    else "这次没有更改已保存的约定。"
+                )
+                body = (
+                    reply.text + "\n\n" + receipt if isinstance(reply, TeachingReply) else receipt
+                )
+                message = message.model_copy(
+                    update={
+                        "parts": [
+                            TextPart(
+                                part_id="text",
+                                type="text",
+                                text=body,
+                                textbook_pages=list(reply.pages)
+                                if isinstance(reply, TeachingReply)
+                                else [],
+                            ),
+                            *message.parts[1:],
+                        ]
+                    }
+                )
+                commands_to_save[0] = message_event(message, activity, request_id)
         if card is not None and leaf is not None and activity is not None:
             assert saved_activity is not None
             if card.part.purpose == "practice":
@@ -161,20 +192,6 @@ async def _save_result(
                 presented_card(scope, card, leaf, saved_activity, message, request_id)
             )
         if activity is not None:
-            # 回查本次输入对应的学生原话消息。
-            original = await db.scalar(
-                text(
-                    "SELECT to_jsonb(m)-'source_event_id' FROM interaction.messages m "
-                    "WHERE scope_id=:scope AND source_input_ref=:input AND role='student'"
-                ),
-                {"scope": scope, "input": input_id},
-            )
-            if original is None and not await read_answer_context(db, input_id):
-                # 受理输入既无原话消息也无作答上下文，数据不完整，报错。
-                raise RuntimeError("Accepted student input is missing its message")
-            if original is not None:
-                origin = facts.MessageFact.model_validate_json(canonical_json(original))
-                commands_to_save.append(assign_message(origin, activity, request_id))
             commands_to_save.append(assign_message(message, activity, request_id))
         messages.append(message.message_id)
         next_leaf = current_leaf
@@ -207,7 +224,13 @@ async def _save_result(
     snapshot = current.model_copy(
         update={
             "active_input_id": None,
-            "allowed_actions": ["pause", "finish"] if current.current_activity else [],
+            "allowed_actions": (
+                []
+                if not current.current_activity or current.current_activity.type == "detection"
+                else ["finish"]
+                if current.current_activity.type == "free_chat"
+                else ["pause", "finish"]
+            ),
         }
     )
     await service.append(
@@ -255,9 +278,9 @@ async def finalize_turn(
         return
     if state == "cancelled":
         # 取消记为 cancelled 结果，其余异常记为 failed 并附原因引用。
-        await _save_result(conversation, db, work, "cancelled", None)
+        await save_result(conversation, db, work, "cancelled", None)
     else:
-        await _save_result(conversation, db, work, "failed", None, cause)
+        await save_result(conversation, db, work, "failed", None, cause)
     await set_active_input(db, work.scope_id, None)
 
 

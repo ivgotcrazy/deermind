@@ -153,6 +153,27 @@ async def remember_from_reply(
         {"scope": work.scope_id, "id": UUID(work.input_ref.id)},
     )
     original = StudentInput.model_validate_json(canonical_json(raw))
+    if proposal.scope == "space":
+        active = await memory_facts.space_entries(db, work.scope_id)
+        change = memory_facts.space_change(
+            proposal,
+            original.text or "",
+            work.input_ref,
+            [memory_facts.Entry.model_validate_json(canonical_json(m.content)) for m in active],
+        )
+        if change is None:
+            return None
+        prior = next((m for m in active if str(m.memory_id) == change.entry_id), None)
+        return memory_facts.revise(
+            work.scope_id,
+            ref("activity", activity.identity.activity_id, activity.position.revision),
+            work.input_ref,
+            "space",
+            message.message_seq,
+            change.model_dump(mode="json"),
+            [work.input_ref, ref("message", message.message_id)],
+            prior,
+        )
     items = await memory_facts.read(db, work.scope_id, activity.identity.activity_id)
     previous = next((value for value in items if value.kind == "entries"), None)
     provided = ref("message", message.message_id).model_copy(update={"path": "/parts/0"})

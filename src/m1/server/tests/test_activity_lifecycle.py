@@ -1,14 +1,13 @@
 """聊天活动边界：固定来源、确认时点与真实的进度记录。"""
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 from deermind.abstractions.events import Ref
-from deermind.product.public.catalog import ActivityGuide, GuideKind, GuideRow
+from deermind.product.public.catalog import ActivityGuide, GuideKind
 from deermind.spaces.interaction import chat_lifecycle, student_context
 from deermind.spaces.interaction.blueprints import entry_node, validate_blueprint
 from deermind.spaces.interaction.guide_flow import guide_config
@@ -42,10 +41,13 @@ class DetectionGuideTests(IsolatedAsyncioTestCase):
             service, MagicMock(), AsyncMock(return_value=(None, course)), AsyncMock(), None, None
         )
         submission = SimpleNamespace(
-            round_id=record_id, instance_ref=None, answer={"text": "四分之一"}
+            round_id=record_id,
+            instance_ref=None,
+            conditions={},
+            answer={"text": "四分之一", "review_keys": ["q1"]},
         )
         position = SimpleNamespace(
-            current_round=SimpleNamespace(state="closed", can_continue=False)
+            current_activity=None, current_round=SimpleNamespace(state="closed", can_continue=False)
         )
         for answer, mode in ((None, "detection_message"), (submission, "answer_feedback")):
             with (
@@ -56,6 +58,7 @@ class DetectionGuideTests(IsolatedAsyncioTestCase):
                     student_context, "read_answer_context", AsyncMock(return_value=answer)
                 ),
                 patch.object(student_context.history, "current", AsyncMock(return_value=position)),
+                patch.object(student_context, "next_request", AsyncMock(return_value=None)),
                 patch.object(
                     student_context.history,
                     "lifecycle_context",
@@ -69,20 +72,6 @@ class DetectionGuideTests(IsolatedAsyncioTestCase):
 
 
 class GuideTests(TestCase):
-    def test_seed_contains_one_default_for_each_activity(self) -> None:
-        seed = Path(__file__).resolve().parents[2] / "scripts/activity-guide-defaults.json"
-        rows = [
-            GuideRow.model_validate(dict(item, source_event_id=uuid4()))
-            for item in json.loads(seed.read_text(encoding="utf-8"))
-        ]
-        self.assertCountEqual(
-            [row.activity for row in rows], ["explanation", "question", "detection", "chat"]
-        )
-        for row in rows:
-            self.assertTrue(row.is_default)
-            self.assertFalse(row.model_copy(update={"id": uuid4()}).is_default)
-            self.assertFalse(row.model_copy(update={"status": "retired"}).is_default)
-
     def test_four_published_guides_keep_the_exact_selection(self) -> None:
         kinds: tuple[tuple[ActivityType, GuideKind], ...] = (
             ("explanation", "explanation"),
@@ -143,45 +132,30 @@ class ConfirmationTests(IsolatedAsyncioTestCase):
             patch.object(chat_lifecycle.history, "current", AsyncMock(return_value=current)),
             patch.object(chat_lifecycle.history, "activity_at", AsyncMock(return_value=state)),
             patch.object(chat_lifecycle.store, "authorization", AsyncMock(return_value=owner)),
-            patch.object(chat_lifecycle, "revise", return_value="revision"),
+            patch.object(
+                chat_lifecycle.round_facts, "overview", AsyncMock(return_value="整单反馈")
+            ),
+            patch.object(chat_lifecycle, "revise", return_value="revision") as revise,
             patch.object(chat_lifecycle, "activity_change") as changed,
         ):
-            wording = await chat_lifecycle.ask_after_detection(
+            wording = await chat_lifecycle.finish_detection(
                 service, db, work, "反馈已给出。", "answer-123"
             )
         changed.assert_called_once_with(state.identity, "revision", "answer-123")
         service.append.assert_awaited_once()
-        self.assertIn("还有想问", wording)
+        self.assertEqual("整单反馈", wording)
+        self.assertEqual("completed", revise.call_args.args[1])
 
-    async def test_no_repeated_question_on_retry_or_in_an_old_space(self) -> None:
-        scope, input_id = uuid4(), uuid4()
-        work = AsyncMock(scope_id=scope, input_ref=SimpleNamespace(id=str(input_id)))
-        leaf = SimpleNamespace(activity_ref=SimpleNamespace(activity_id=uuid4()))
-        for guide, reason, more in (
-            (uuid4(), "awaiting_feedback", False),
-            (None, "started", False),
-            (uuid4(), "started", True),
-        ):
-            with self.subTest(reason=reason, more=more):
-                pos = SimpleNamespace(
-                    current_activity=leaf,
-                    current_round=SimpleNamespace(state="closed", can_continue=more),
-                )
-                state = SimpleNamespace(
-                    identity=SimpleNamespace(guide_ref=guide),
-                    position=SimpleNamespace(reason=reason),
-                )
-                service = AsyncMock()
-                with (
-                    patch.object(chat_lifecycle.history, "current", AsyncMock(return_value=pos)),
-                    patch.object(
-                        chat_lifecycle.history, "activity_at", AsyncMock(return_value=state)
-                    ),
-                ):
-                    self.assertEqual(
-                        await chat_lifecycle.ask_after_detection(
-                            service, AsyncMock(), work, "已提交。", "request-1"
-                        ),
-                        "已提交。",
-                    )
-                service.append.assert_not_awaited()
+    async def test_between_questions_feedback_is_withheld(self) -> None:
+        work = AsyncMock(scope_id=uuid4())
+        current = SimpleNamespace(
+            current_activity=SimpleNamespace(),
+            current_round=SimpleNamespace(state="closed", can_continue=True),
+        )
+        service = AsyncMock()
+        with patch.object(chat_lifecycle.history, "current", AsyncMock(return_value=current)):
+            wording = await chat_lifecycle.finish_detection(
+                service, AsyncMock(), work, "正确答案123", "request-1"
+            )
+        self.assertNotIn("123", wording)
+        service.append.assert_not_awaited()

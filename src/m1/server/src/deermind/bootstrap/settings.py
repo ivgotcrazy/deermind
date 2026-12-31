@@ -13,6 +13,7 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    allow_question_generation: bool = True
     files_root: Path
     files_backend: Literal["local", "pvc"] = "pvc"
     temporal_address: str = Field(min_length=1)

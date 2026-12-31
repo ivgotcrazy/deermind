@@ -1,0 +1,27 @@
+.dmVersions table th:last-child,.tablet .dmVersions table th:last-child {width:27%;min-width:286px}
+.layout .dmVersions :is(td,th) {white-space:nowrap}
+.dmVersions td .link {white-space:nowrap}
+.layout .dmVersions .rowActions button {padding-inline:0}
+.layout .dmVersions .rowActions {gap:16px}
+.layout .dmVersions td button[data-act^="v-review:"] {padding-left:0}
+.layout .dmVersions .rowActions .danger[disabled] {color:#7c879a}
+.layout .dmVersions .emptyVersions p {margin:0}
+.tall .dmVersions td:first-child {width:32%}
+.tall .dmVersions .rowActions {gap:12px}
+.tablet .dmVersions .panelTop {height:56px}
+.modelSource {display:block;margin:16px 0;font-weight:600}
+.modelSource .field {margin-top:6px;width:100%}
+.layout .modelJob li {white-space:nowrap}
+.layout .modelJob .progressInfo>small {display:block;line-height:22px}
+.layout .modelJob .rowActions {margin-top:16px}
+.tall .modelJob ol {gap:8px}
+.tall .modelJob li {gap:6px}
+.layout .dmVersions th {height:44px;font-size:13px;line-height:20px;font-weight:600}
+.layout .dmVersions td {height:60px;font-variant-numeric:tabular-nums}
+.layout .dmVersions .rowActions .danger {position:relative;margin-left:8px}
+.layout .dmVersions .rowActions .danger:not(:only-child):before {content:"";position:absolute;left:-12px;height:16px;width:1px;background:var(--edge)}
+.tablet .dmVersions .rowActions button {min-width:40px}
+.tablet .dmVersions .rowActions {gap:12px}
+.tablet .dmVersions .rowActions .danger {justify-content:flex-end;margin-left:0}
+.tablet .dmVersions .rowActions .danger:not(:only-child):before {left:-4px}
+.layout .dmVersions button:disabled:hover {background:#f3f5f8;color:#78869d}

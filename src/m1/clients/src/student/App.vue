@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 组合学生端身份入口、课程选择与学习空间，依会话状态展示对应页面。
 import AuthGate from '../shared/auth/AuthGate.vue';
+import UsageConfirmation from './UsageConfirmation.vue';
 import CourseSelection from './CourseSelection.vue';
 import StudentSignIn from './StudentSignIn.vue';
 </script>
@@ -10,6 +11,16 @@ import StudentSignIn from './StudentSignIn.vue';
     <AuthGate role="student">
       <template #entry="entry">
         <StudentSignIn v-bind="entry" />
+      </template>
+      <template #usage="{ session, signOut, error, refresh }">
+        <UsageConfirmation
+          :session-id="session.session_id"
+          :csrf-token="session.csrf_token"
+          :name="session.account.display_name"
+          :auth-error="error"
+          @changed="refresh"
+          @exit="signOut"
+        />
       </template>
       <template
         #workspace="{
@@ -43,9 +54,5 @@ import StudentSignIn from './StudentSignIn.vue';
 .student-app {
   max-width: none;
   padding: 0;
-}
-.student-app > :deep(.auth-card) {
-  width: min(calc(100% - 2rem), 40rem);
-  margin: 2rem auto;
 }
 </style>

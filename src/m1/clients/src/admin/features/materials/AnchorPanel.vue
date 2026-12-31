@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core';
+import { allowDiscard } from '../domain/catalogDisplay';
+import ResponseEditor from './ResponseEditor.vue';
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import {
   ElButton,
+  ElCheckbox,
   ElDialog,
   ElInput,
   ElMessageBox,
@@ -29,7 +33,8 @@ const board = ref<BookTypes['AnchorBoard']>(),
   busy = ref(false),
   error = ref(''),
   query = ref(''),
-  filter = ref('');
+  filter = ref(new URLSearchParams(location.search).get('pending') === 'anchors' ? 'todo' : '');
+const roleFilter = ref('');
 const labels = { independent: '独立', A: 'A · 解读表征', B: 'B · 辨别条件', C: 'C · 输入类别' };
 const states = {
   confirmation: '待确认',
@@ -48,6 +53,8 @@ const stages = {
   stopped: '已停止',
   failed: '处理失败',
 };
+const narrow = useMediaQuery('(max-width:959px)');
+const changed = computed(() => board.value && board.value.revision !== props.edition.revision);
 const published = props.edition.status === 'published';
 const tasks = computed(() =>
   Array.isArray(props.edition.teaching) ? [] : (props.edition.teaching?.tasks ?? []),
@@ -86,15 +93,13 @@ const rows = computed(() =>
   all.value.filter(
     (a) =>
       (!filter.value || (filter.value === 'todo' ? needs(a) : a.status === filter.value)) &&
-      (!query.value || task(a)?.name.includes(query.value.trim())),
+      (!roleFilter.value || roleFilter.value === a.role) &&
+      (!query.value.trim() ||
+        task(a)?.name.includes(query.value.trim()) ||
+        a.card?.title.includes(query.value.trim())),
   ),
 );
-const queue = computed(() =>
-  all.value.filter(
-    (a) =>
-      a.status === 'confirmation' && (!query.value || task(a)?.name.includes(query.value.trim())),
-  ),
-);
+const queue = computed(() => rows.value.filter((a) => a.status === 'confirmation'));
 const selected = ref<Row>(),
   draft = ref<BookTypes['Card']>(),
   mode = ref<Command['action']>(),
@@ -103,6 +108,53 @@ const selected = ref<Row>(),
   response = ref(''),
   opened = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
+const block = computed(() =>
+  selected.value
+    ? board.value?.confirmation_blocks?.[selected.value.task + '/' + selected.value.role]
+    : '',
+);
+const criteria = computed(() => {
+  const role = selected.value?.role;
+  if (!role || role === 'independent') return [];
+  return [
+    'G1',
+    'G2',
+    'G3',
+    'G4',
+    'G5',
+    'G6',
+    ...Array.from({ length: { A: 3, B: 4, C: 5 }[role] }, (_, i) => role + (i + 1)),
+  ];
+});
+const criterion = ref('');
+const mustRespond = computed(
+  () =>
+    selected.value?.initial?.decision === 'try' ||
+    (!!selected.value?.counter && selected.value.counter.decision !== 'exclude'),
+);
+const invalidDecision = computed(() =>
+  mode.value === 'exclude'
+    ? !criteria.value.includes(criterion.value) ||
+      !/^\S{5}/u.test(reason.value.trim()) ||
+      (mustRespond.value && !response.value.trim())
+    : mode.value === 'reject' && !reason.value.trim(),
+);
+let initialCard = '';
+async function leaveReview(close = true) {
+  if (busy.value) return;
+  const dirty =
+    reason.value.trim() ||
+    response.value.trim() ||
+    criterion.value ||
+    (close && approvalNote.value.trim()) ||
+    (mode.value === 'edit' && initialCard !== JSON.stringify(draft.value));
+  if (dirty && !(await allowDiscard())) return;
+  mode.value = undefined;
+  reason.value = '';
+  response.value = '';
+  criterion.value = '';
+  if (close) opened.value = false;
+}
 let tick = 0;
 async function load() {
   clearTimeout(timer);
@@ -117,7 +169,7 @@ async function load() {
       );
     error.value = '';
     if (value.revision !== props.edition.revision) error.value = '领域模型已修改，请重新打开。';
-    if (running.value) timer = setTimeout(load, 3000);
+    if (!changed.value && running.value) timer = setTimeout(load, 3000);
   } catch (e) {
     if (!controller.signal.aborted) error.value = String(e);
   }
@@ -132,23 +184,54 @@ function inspect(row: Row | undefined) {
   selected.value = row;
   opened.value = true;
   mode.value = undefined;
+  criterion.value = '';
   approvalNote.value = '';
   reason.value = '';
   response.value = '';
-  draft.value = row.card ? JSON.parse(JSON.stringify(row.card)) : undefined;
+  draft.value = undefined;
+}
+async function skipReview() {
+  if (approvalNote.value.trim() && !(await allowDiscard())) return;
+  inspect(nextReview());
 }
 function nextReview() {
-  const index = queue.value.findIndex((a) => a.task === selected.value?.task);
+  const index = queue.value.findIndex(
+    (a) => a.task === selected.value?.task && a.role === selected.value?.role,
+  );
   return queue.value[index + 1] ?? queue.value[0];
 }
-const blank = () => ({ prompt: '', answer: '', basis: '', solution: '' });
+const blank = (): BookTypes['Card']['parts'][number] => ({
+  responses: [{ key: 'r1', kind: 'free', options: [] }],
+  answer_key: {},
+  prompt: '',
+  draw: false,
+  answer: '',
+  basis: '',
+  solution: '',
+});
 function edit() {
-  if (!draft.value) draft.value = { title: '', stem: '', parts: [blank()] };
+  draft.value = selected.value?.card
+    ? JSON.parse(JSON.stringify(selected.value.card))
+    : { title: '', stem: '', parts: [blank()] };
+  initialCard = JSON.stringify(draft.value);
   mode.value = 'edit';
 }
 async function send(action: Command['action'], a?: Row) {
   const current = board.value;
-  if (!current || busy.value || current.revision !== props.edition.revision) return;
+  if (!current || busy.value || changed.value || invalidDecision.value) return;
+  if (action === 'confirm' && (block.value || (a?.reason.trim() && !approvalNote.value.trim())))
+    return;
+  if (action === 'exclude' && a) {
+    try {
+      await ElMessageBox.confirm(
+        '排除「' + labels[a.role] + '」后，本任务不再采用此类迁移题。确认排除？',
+        '排除迁移类型',
+        { confirmButtonText: '确认排除', cancelButtonText: '取消' },
+      );
+    } catch {
+      return;
+    }
+  }
   if (action === 'replace' || action === 'regenerate') {
     try {
       await ElMessageBox.confirm(
@@ -162,7 +245,7 @@ async function send(action: Command['action'], a?: Row) {
     }
   }
   busy.value = true;
-  const next = action === 'confirm' && queue.value.length > 1 ? nextReview()?.task : undefined;
+  const next = action === 'confirm' && queue.value.length > 1 ? nextReview() : undefined;
   try {
     await post(
       path,
@@ -176,10 +259,12 @@ async function send(action: Command['action'], a?: Row) {
         reason:
           action === 'confirm'
             ? approvalNote.value
-            : action === 'reject' || action === 'exclude'
-              ? reason.value
-              : '',
-        response: action === 'exclude' ? response.value : '',
+            : action === 'exclude'
+              ? criterion.value + ' ' + reason.value.trim()
+              : action === 'reject'
+                ? reason.value.trim()
+                : '',
+        response: action === 'exclude' && mustRespond.value ? response.value.trim() : '',
         card: action === 'edit' ? draft.value : action === 'confirm' ? a?.card : undefined,
       },
       options,
@@ -187,11 +272,10 @@ async function send(action: Command['action'], a?: Row) {
     if (!next) opened.value = false;
     await load();
     if (action === 'confirm' && !error.value) {
-      const following = queue.value.find((r) => r.task === next);
+      const following = queue.value.find((r) => r.task === next?.task && r.role === next.role);
       if (following) inspect(following);
       else {
         opened.value = false;
-        if (!queue.value.length && filter.value === 'confirmation') filter.value = '';
       }
     }
   } catch (e) {
@@ -203,125 +287,167 @@ async function send(action: Command['action'], a?: Row) {
 </script>
 <template>
   <section class="anchors">
-    <p v-if="taskKey && all.length" class="meta">
-      迁移评价 ·
-      {{
-        blocked
-          ? '等待基准题核验'
-          : all.some((a) => a.role !== 'independent' && a.status === 'accepted')
-            ? '开启'
-            : '三类均已排除，关闭'
-      }}
-    </p>
-    <header>
-      <div>
-        <strong>{{ board ? stages[board.state] : '读取基准题…' }}</strong>
-        <p v-if="board">
-          任务就绪 {{ readyTasks }} / {{ taskKey ? 1 : tasks.length }} · 已通过
-          {{ all.filter((a) => a.status === 'accepted').length }} 张 · 已排除
-          {{ all.filter((a) => a.status === 'excluded').length }} 类 · 待处理 {{ blocked }} 项
-        </p>
-      </div>
-      <div class="commands">
-        <ElButton
-          v-if="queue.length && !running"
-          type="primary"
-          :disabled="busy"
-          @click="inspect(queue[0])"
-        >
-          审核独立题 · {{ queue.length }}
-        </ElButton>
-        <ElButton
-          v-if="running"
-          :disabled="busy || board?.state === 'stopping'"
-          @click="send('stop')"
-          >停止本批</ElButton
-        >
-        <ElButton
-          v-else-if="!published || pending"
-          :type="queue.length ? 'default' : 'primary'"
-          :disabled="busy || !pending"
-          @click="send('prepare')"
-          >{{ board?.generation ? '继续未完成项' : '生成基准题' }}</ElButton
-        >
-      </div>
-    </header>
-    <p v-if="!running && queue.length" class="meta">
-      逐张确认独立题后，点击「继续未完成项」生成对应的迁移题。
-    </p>
-    <p v-if="board?.generation" class="meta">
-      最近一批 · {{ board.seconds }} 秒 · {{ board.requests }} 次请求 ·
-      {{ board.tokens.toLocaleString() }} Token
-    </p>
-    <p v-if="board?.error || error" role="alert">
-      {{ error || board?.error }} <ElButton link @click="load">刷新</ElButton>
-    </p>
-    <div class="filters">
-      <ElInput v-if="!taskKey" v-model="query" clearable placeholder="按任务名称搜索" />
-      <ElSelect v-model="filter" clearable placeholder="全部状态"
-        ><ElOption value="todo" label="需处理" /><ElOption
-          v-for="(label, k) in states"
-          :key="k"
-          :value="k"
-          :label="label"
-      /></ElSelect>
+    <div :class="{ 'catalog-paper': !taskKey }">
+      <p v-if="taskKey && all.length" class="meta">
+        迁移评价 ·
+        {{
+          blocked
+            ? '等待基准题核验'
+            : all.some((a) => a.role !== 'independent' && a.status === 'accepted')
+              ? '开启'
+              : '三类均已排除，关闭'
+        }}
+      </p>
+      <header>
+        <div>
+          <strong>{{
+            board ? stages[board.state] : error ? '基准题读取失败' : '读取基准题…'
+          }}</strong>
+          <p v-if="board">
+            任务就绪 {{ readyTasks }} / {{ taskKey ? 1 : tasks.length }} · 已通过
+            {{ all.filter((a) => a.status === 'accepted').length }} 张 · 已排除
+            {{ all.filter((a) => a.status === 'excluded').length }} 类 · 待处理 {{ blocked }} 项
+          </p>
+        </div>
+        <div v-if="board && !changed && !error" class="commands">
+          <ElButton
+            v-if="queue.length && !running"
+            type="primary"
+            :disabled="busy"
+            @click="inspect(queue[0])"
+          >
+            审核基准题 · {{ queue.length }}
+          </ElButton>
+          <ElButton
+            v-if="running"
+            :disabled="busy || board?.state === 'stopping'"
+            @click="send('stop')"
+            >停止本批</ElButton
+          >
+          <ElButton
+            v-else-if="!published || pending"
+            :type="queue.length ? 'default' : 'primary'"
+            :disabled="busy || !pending"
+            @click="send('prepare')"
+            >{{ board?.generation ? '继续未完成项' : '生成基准题' }}</ElButton
+          >
+        </div>
+      </header>
+      <p v-if="!running && queue.length" class="meta">
+        确认独立题后，点击「继续未完成项」生成迁移题。拟采用的迁移题也需逐张确认。
+      </p>
+      <p v-if="board?.generation" class="meta">
+        最近一批 · {{ board.seconds }} 秒 · {{ board.requests }} 次请求 ·
+        {{ board.tokens.toLocaleString() }} Token
+      </p>
+      <p v-if="board?.error || error" role="alert">
+        {{ error || board?.error }} <ElButton link @click="load">刷新</ElButton>
+      </p>
     </div>
-    <PagedTable :data="rows" :filter-key="query + filter" empty-text="暂无符合条件的基准题">
-      <ElTableColumn v-if="!taskKey" label="任务" min-width="160"
-        ><template #default="{ row }">{{ task(row as Row)?.name }}</template></ElTableColumn
+    <div v-if="board" :class="{ 'catalog-paper': !taskKey }">
+      <div class="filters">
+        <ElInput
+          v-if="!taskKey"
+          v-model="query"
+          clearable
+          aria-label="搜索任务或题名"
+          placeholder="搜索任务或题名"
+        />
+        <ElSelect v-model="filter" aria-label="按状态筛选" clearable placeholder="全部状态"
+          ><ElOption value="todo" label="需处理" /><ElOption
+            v-for="(label, k) in states"
+            :key="k"
+            :value="k"
+            :label="label"
+        /></ElSelect>
+        <ElSelect v-model="roleFilter" clearable aria-label="按角色筛选" placeholder="全部角色">
+          <ElOption v-for="(label, key) in labels" :key="key" :value="key" :label="label" />
+        </ElSelect>
+        <ElButton
+          link
+          type="primary"
+          @click="
+            roleFilter = '';
+            filter = '';
+            query = '';
+          "
+          >重置</ElButton
+        >
+        <span>{{ rows.length }} 项</span>
+      </div>
+      <PagedTable
+        v-if="board"
+        :data="rows"
+        :filter-key="JSON.stringify([query, filter, roleFilter])"
+        empty-text="暂无符合条件的基准题"
       >
-      <ElTableColumn label="角色" width="127"
-        ><template #default="{ row }">{{ labels[(row as Row).role] }}</template></ElTableColumn
-      >
-      <ElTableColumn label="基准题" min-width="145"
-        ><template #default="{ row }"
-          >{{ row.card?.title || '—' }}
-          <p v-if="row.reason && row.status !== 'accepted'" class="hint">
-            {{ row.reason }}
-          </p></template
-        ></ElTableColumn
-      >
-      <ElTableColumn label="状态" width="108"
-        ><template #default="{ row }"
-          ><ElTag
-            :type="needs(row as Row) ? 'warning' : row.status === 'accepted' ? 'success' : 'info'"
-            >{{ inactive(row as Row) ? '原题停用' : states[(row as Row).status] }}</ElTag
-          ></template
-        ></ElTableColumn
-      >
-      <ElTableColumn label="操作" width="72"
-        ><template #default="{ row }"
-          ><ElButton link type="primary" @click="inspect(row as Row)">{{
-            row.status === 'confirmation' ? '审核' : needs(row as Row) ? '处理' : '查看'
-          }}</ElButton></template
-        ></ElTableColumn
-      >
-    </PagedTable>
+        <ElTableColumn v-if="!taskKey && !narrow" label="任务" min-width="160"
+          ><template #default="{ row }">{{ task(row as Row)?.name }}</template></ElTableColumn
+        >
+        <ElTableColumn label="角色" width="138"
+          ><template #default="{ row }">{{ labels[(row as Row).role] }}</template></ElTableColumn
+        >
+        <ElTableColumn label="基准题" min-width="145"
+          ><template #default="{ row }"
+            ><small v-if="narrow && !taskKey" class="task-caption">{{
+              task(row as Row)?.name
+            }}</small
+            >{{ row.card?.title || '—' }}
+            <p v-if="row.reason && row.status !== 'accepted'" class="hint">
+              {{ row.reason }}
+            </p></template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="状态" width="108"
+          ><template #default="{ row }"
+            ><ElTag
+              :type="needs(row as Row) ? 'warning' : row.status === 'accepted' ? 'success' : 'info'"
+              >{{ inactive(row as Row) ? '原题停用' : states[(row as Row).status] }}</ElTag
+            ></template
+          ></ElTableColumn
+        >
+        <ElTableColumn label="操作" width="72"
+          ><template #default="{ row }"
+            ><ElButton link type="primary" @click="inspect(row as Row)">{{
+              row.status === 'confirmation' ? '审核' : needs(row as Row) ? '处理' : '查看'
+            }}</ElButton></template
+          ></ElTableColumn
+        >
+      </PagedTable>
+    </div>
     <AdminDisclosure v-if="board?.history?.length" title="处理记录">
       <p v-for="(h, i) in board.history" :key="i">{{ h }}</p>
     </AdminDisclosure>
     <ElDialog
       v-model="opened"
+      :before-close="() => leaveReview()"
       append-to-body
       destroy-on-close
       width="min(1160px,95vw)"
       top="5vh"
-      :title="selected ? labels[selected.role] + ' · ' + task(selected)?.name : ''"
+      :title="
+        selected
+          ? 'v' + edition.number + ' · ' + labels[selected.role] + ' · ' + task(selected)?.name
+          : ''
+      "
     >
       <section v-if="selected" class="inspect">
         <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="block" role="alert">{{ block }}</p>
         <AnchorReview
-          v-if="selected.role === 'independent' && selected.card && mode !== 'edit'"
-          :key="selected.task + selected.attempt"
+          v-if="selected.card && mode !== 'edit'"
+          :key="selected.task + selected.role + selected.attempt"
+          :reference="
+            selected.role === 'independent'
+              ? undefined
+              : all.find((a) => a.role === 'independent' && a.task === selected?.task)?.card
+          "
           :row="selected"
-          :requirements="task(selected)?.requirements ?? []"
+          :requirements="task(selected)?.capability_requirements ?? []"
           :description="task(selected)?.description ?? ''"
         />
         <p v-else-if="selected.reason" class="reason">{{ selected.reason }}</p>
-        <div
-          v-if="selected.role !== 'independent' || !selected.card || mode === 'edit'"
-          class="comparison"
-        >
+        <div v-if="!selected.card || mode === 'edit'" class="comparison">
           <article v-if="mode === 'edit' && draft">
             <h4>修订题面</h4>
             <ElInput v-model="draft.title" placeholder="题名" /><ElInput
@@ -341,6 +467,12 @@ async function send(action: Command['action'], a?: Row) {
                   >移除</ElButton
                 >
               </h4>
+              <ResponseEditor
+                v-model:items="p.responses"
+                v-model:answers="p.answer_key"
+                v-model:question="p.prompt"
+              />
+              <ElCheckbox v-model="p.draw">需要画图作答</ElCheckbox>
               <label
                 v-for="(label, k) in {
                   prompt: '设问',
@@ -357,18 +489,7 @@ async function send(action: Command['action'], a?: Row) {
             >
           </article>
           <article v-else>
-            <h4>{{ selected.card?.title || '尚无候选题' }}</h4>
-            <p>{{ selected.card?.stem }}</p>
-            <section v-for="(p, i) in selected.card?.parts" :key="i">
-              <p>{{ i + 1 }}. {{ p.prompt }}</p>
-              <AdminDisclosure title="答案与盲解对照">
-                <p>参考答案 · {{ p.answer }}</p>
-                <p>参考解法 · {{ p.solution }}</p>
-                <p>判定依据 · {{ p.basis }}</p>
-                <p>独立盲解 · {{ selected.blind?.answers[i] || '暂无' }}</p>
-              </AdminDisclosure>
-            </section>
-            <p v-if="selected.blind?.issue">{{ selected.blind.issue }}</p>
+            <h4>尚无候选题</h4>
             <AdminDisclosure v-if="selected.role !== 'independent'" title="对照独立题">
               <template
                 v-for="refRow in all.filter(
@@ -381,8 +502,10 @@ async function send(action: Command['action'], a?: Row) {
             </AdminDisclosure>
           </article>
           <article>
-            <h4>任务完成要求</h4>
-            <p v-for="r in task(selected)?.requirements" :key="r.id">{{ r.id }} · {{ r.text }}</p>
+            <h4>能力要求</h4>
+            <p v-for="r in task(selected)?.capability_requirements" :key="r.id">
+              {{ r.id }} · {{ r.text }}
+            </p>
             <p v-if="selected.initial">适用性 · {{ selected.initial.reason }}</p>
             <template v-if="selected.audit?.change">
               <h4>迁移对照</h4>
@@ -406,16 +529,40 @@ async function send(action: Command['action'], a?: Row) {
             </AdminDisclosure>
           </article>
         </div>
-        <template v-if="mode === 'exclude' || mode === 'reject'"
-          ><ElInput
+        <template v-if="mode === 'exclude' || mode === 'reject'">
+          <p>
+            {{
+              mode === 'exclude'
+                ? '排除本任务的这一类迁移题，请说明与判据的具体冲突。'
+                : '只否决这张题，保留该基准位置。'
+            }}
+          </p>
+          <ElSelect
+            v-if="mode === 'exclude'"
+            v-model="criterion"
+            aria-label="排除判据"
+            placeholder="选择排除判据"
+          >
+            <ElOption v-for="code in criteria" :key="code" :label="code" :value="code" />
+          </ElSelect>
+          <ElInput
             v-model="reason"
             type="textarea"
-            placeholder="写明不满足的标准编号和理由" /><ElInput
-            v-if="mode === 'exclude'"
+            :maxlength="1996"
+            :placeholder="
+              mode === 'exclude'
+                ? '写明具体冲突，开头至少连续 5 个非空白字符'
+                : '写明否决这张题的理由'
+            "
+          />
+          <ElInput
+            v-if="mode === 'exclude' && mustRespond"
             v-model="response"
             type="textarea"
+            maxlength="2000"
             placeholder="已有可行方案为什么不成立？"
-        /></template>
+          />
+        </template>
         <ElInput
           v-if="!mode && selected.status === 'confirmation' && selected.reason"
           v-model="approvalNote"
@@ -440,12 +587,16 @@ async function send(action: Command['action'], a?: Row) {
         <p v-else-if="published && selected.status === 'excluded'" class="reason">
           已发布的迁移类型不可增减，请复制为新草稿后调整。
         </p>
-        <footer v-else-if="!running">
+        <footer v-else-if="!running && !changed">
           <template v-if="mode"
-            ><ElButton @click="mode = undefined">取消</ElButton
-            ><ElButton type="primary" :loading="busy" @click="send(mode, selected)">{{
-              mode === 'edit' ? '保存并重新复核' : '提交裁决'
-            }}</ElButton></template
+            ><ElButton @click="leaveReview(false)">取消</ElButton
+            ><ElButton
+              type="primary"
+              :disabled="invalidDecision"
+              :loading="busy"
+              @click="send(mode, selected)"
+              >{{ mode === 'edit' ? '保存并重新复核' : '提交裁决' }}</ElButton
+            ></template
           >
           <template v-else-if="selected.status === 'confirmation'">
             <span class="meta">剩余 {{ queue.length }} 张待确认</span>
@@ -454,13 +605,13 @@ async function send(action: Command['action'], a?: Row) {
             >
             <ElButton :disabled="busy" @click="send('regenerate', selected)">重新生成</ElButton>
             <ElButton :disabled="busy" @click="edit">修订题目</ElButton>
-            <ElButton v-if="queue.length > 1" :disabled="busy" @click="inspect(nextReview())"
+            <ElButton v-if="queue.length > 1" :disabled="busy" @click="skipReview"
               >暂时跳过</ElButton
             >
             <ElButton
               type="primary"
               :loading="busy"
-              :disabled="!!selected.reason && !approvalNote.trim()"
+              :disabled="!!block || (!!selected.reason && !approvalNote.trim())"
               @click="send('confirm', selected)"
               >{{ queue.length > 1 ? '确认并审核下一题' : '确认通过' }}</ElButton
             >
@@ -522,9 +673,24 @@ p {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.filters {
-  margin: 16px 0;
+.anchors > .catalog-paper + .catalog-paper {
+  margin-top: 16px;
 }
+.filters {
+  margin: 0 0 16px;
+  flex-wrap: wrap;
+}
+.filters .el-input {
+  flex: 2 1 160px;
+}
+.filters .el-select {
+  flex: 1 1 110px;
+}
+.filters > span {
+  margin-left: auto;
+  color: var(--el-text-color-secondary);
+}
+
 .filters > * {
   max-width: 240px;
 }
@@ -571,6 +737,10 @@ footer .meta {
 }
 footer :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+.task-caption {
+  display: block;
+  color: var(--el-text-color-secondary);
 }
 .inspect :deep(.el-textarea) {
   margin: 6px 0 12px;

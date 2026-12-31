@@ -1,6 +1,5 @@
 """按选定版本核对课程材料，并保存供发布复核的检查快照。"""
 
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -29,12 +28,10 @@ from deermind.product.public.courses import (
     CourseCheckResult,
     PurposeCheck,
 )
-from deermind.spaces.interaction.public import ConfigView
 from pydantic import TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-type ConfigReader = Callable[[Ref], Awaitable[ConfigView]]
 REFS = TypeAdapter(list[Ref])
 
 
@@ -57,13 +54,10 @@ def view(check: facts.CheckRow) -> CourseCheckResult:
 class CourseChecks:
     """读取应用基线和教材输入，为确认发布固定所见的课程检查结果。"""
 
-    def __init__(
-        self, targets: TargetDefinitions, configs: ConfigReader, check_methods: MethodCheck
-    ) -> None:
+    def __init__(self, targets: TargetDefinitions, check_methods: MethodCheck) -> None:
         self.targets = targets
         self.materials = targets.materials
         self.engine = targets.engine
-        self.configs = configs
         self.check_methods = check_methods
 
     async def head(self, textbook: UUID, target: UUID) -> ApplicationHead:
@@ -308,7 +302,6 @@ class CourseChecks:
             not target.title.strip()
             or not target.extraction_id
             or not target.assessment_id
-            or len(target.activity_guides) != 4
             or not target.items
             or any(
                 not i.chapter_refs
@@ -317,17 +310,7 @@ class CourseChecks:
                 for i in target.items
             )
         ):
-            raise RequestError(409, "not_ready", "请补全目标名称、课程、活动和达标要求。")
-        configs: dict[str, ConfigView] = {}
-        # 逐份读取活动配置，并按活动类型归集。
-        for reference in command.activity_config_refs:
-            config = await self.configs(reference)
-            key = config.definition.activity_type
-            if key in configs:
-                # 同一活动类型被选择了多份配置。
-                raise RequestError(400, "invalid_reference", "每类活动只能选用一份配置。")
-            configs[key] = config
-
+            raise RequestError(409, "not_ready", "请补全目标名称、课程和达标要求。")
         async with self.engine.begin() as db:
             import_id, domain, title = await self.book(db, textbook, lock=True)
             old = await self.validate_base(db, command)
@@ -346,7 +329,6 @@ class CourseChecks:
                 title,
                 target,
                 sorted(chapters, key=lambda row: row.chapter_id),
-                configs,
                 self.check_methods,
             )
 
@@ -401,7 +383,7 @@ class CourseChecks:
                 # 加锁后复核教材标题或所选章节集合已变。
                 raise RequestError(409, "check_stale", "本次选用的教材内容已变化。")
             verified, latest_blockers = await prepare_course(
-                db, domain, title, target, snapshot.chapters, configs, self.check_methods
+                db, domain, title, target, snapshot.chapters, self.check_methods
             )
             if verified != snapshot or blockers != latest_blockers:
                 # 二次准备得到的快照或阻断项与首次不一致，准备依据已变。

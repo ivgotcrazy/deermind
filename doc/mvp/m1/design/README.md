@@ -1,30 +1,35 @@
 # M1 产品设计目录
 
-> **版本**：v0.60<br>
+> **版本**：v0.77<br>
 > **文档性质**：产品总册、主题分册与历史资产导航<br>
-> **状态**：第一单元领域模型合稿已评审，供题和判读抽样待评审。<br>
+> **状态**：题型工程交接完成，错题本阶段 5 已用生成图验证多题与必要配图，待用户评审。阶段进度见交付计划。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：各阶段评审范围见[实施计划](../engineering/Delivery_Plan.md#m1-roadmap)。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：按领域模型、题库、交互和跨主题检索划分职责，补充归档与交接路径。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：记录错题本阶段 5 两张生成图的真实链路验收及实拍测试边界。<br>
 
 ---
 
 从[产品总体设计](Content_and_Model_Reference.md)看业务全貌。需求范围和验收场景由 [PRD](../PRD.md) 维护。跨产品、工程和验证的查阅路径见 [M1 入口](../README.md)，当前进度见[交付计划](../engineering/Delivery_Plan.md#m1-roadmap)。
 
+提炼、检索、交互活动的业务依据见本目录。离线工具见[Prompt Lab](../engineering/tools/Prompt_Lab.md#lab-batches)。四项分别按[结项清单](../engineering/Delivery_Plan.md#m1-closeout)验收，建题与供题随课程发布和学生使用一并验证。
+
 ## 1. 共同输出及唯一维护位置
 
 | 主题 | 查哪份文档 | 由它决定什么 |
 | --- | --- | --- |
+| 后台 · 模型管理 | [模型管理专项](Model_Management.md) · [交互原型](visual-sample/model-management-v0.1.html) | 供应商和模型接入、按业务场景及处理步骤分配模型、生效和恢复。[实施验证](Model_Management.md#tracking)待评审 |
 | 领域模型 · 教材 | [教材内容与学习地图](model/Material_Content_and_Learning_Map.md) | 原件、内容树、范围、位置和引用依据 |
-| 领域模型 · 提炼 | [领域模型提炼](model/Domain_Model_Extraction.md#overview) | 按节识别教学意图，提炼、归并、生成知识理解任务、关联并整体检查。旧标准分工见[附录 C](model/Domain_Model_Extraction.md#kc)、[附录 D](model/Domain_Model_Extraction.md#task) |
+| 领域模型 · 提炼 | [领域模型提炼](model/Domain_Model_Extraction.md#overview) | 按节识别教学意图，提炼、归并、生成知识理解任务、关联并整体检查。参见[裁决表](model/Domain_Model_Extraction.md#q6)。旧标准分工见[附录 C](model/Domain_Model_Extraction.md#kc)、[附录 D](model/Domain_Model_Extraction.md#task) |
 | 领域模型 · 关系 | [知识与任务](model/KC_Task_Relationships.md) | 两类任务、直接考查、教学运用、前置依赖及学习目标如何选用任务 |
 | 领域模型 · 评价 | [任务、Claim 与评价](model/Task_Claim_Assessment.md) | 能力要求、评估要求、发布派生、证据资格、掌握度与保持 |
 | 题库 · 供题 | [题库与供题设计](items/Item_Bank_and_Supply.md) | 课程收录、建题、当次选用、学生接触与评价的交接 |
+| 题库 · 题型 | [题型专项](items/Question_Types.md) | 整题归类，小问单独表达作答信息。跟踪题型在练习、检测、渲染与提交中的使用，先于错题本实施 |
 | 题库 · 发布 | [基准题](items/Independent_Anchor_Items.md) · [迁移类型库](items/Transfer_Type_Library.md) | 前者管发布和替换，后者管 A、B、C 的适用性和判断。[增补研究](items/Transfer_Type_Extensions.md)只供查证来源与取舍 |
 | 交互 | [交互活动](interaction/Interaction_Activities.md) · [主流程交互](interaction/Interaction_Design.md) | 本轮教学、检测、自由交谈和学生端以活动专项为准。前批管理端流程和原型定位查主流程交互 |
+| 学生端 · 错题本 | [错题本专项](interaction/Mistake_Notebook.md) · [交互原型 v0.2](visual-sample/mistake-notebook-v0.2/index.html) | 逐题核对、收录进度、原题讲解与重做、同构练习。学生端原型已通过。[工程设计与实施规划](../engineering/implementation/Mistake_Notebook_Implementation.md)已通过评审。已完成[题型交接](../engineering/Delivery_Plan.md#question-type-dependency)，[实施记录](../engineering/implementation/Mistake_Notebook_Implementation.md#notebook-live)列出逐阶段结果 |
 | 跨主题检索 | [检索场景](Retrieval_Scenarios.md) | 各场景找什么、限定什么范围、怎样核实候选和处理缺失。索引及一致性归[检索底座](../engineering/foundations/Retrieval_Foundation_Design.md) |
 
 ## 2. 用一个功能说明分工
@@ -87,3 +92,20 @@
 | v0.58 | 2026-12-18 | 增加领域模型提炼流程优化专项入口。 |
 | v0.59 | 2026-12-20 | 按本轮主线更新提炼、关联、评价及发布规则的维护位置，区分历史清单。 |
 | v0.60 | 2026-12-20 | 按领域模型、题库、交互和跨主题检索划分职责，补充归档与交接路径。 |
+| v0.61 | 2026-12-20 | 同步阶段一评审范围及提炼裁决入口。 |
+| v0.62 | 2026-12-22 | 补充四专项验收与业务设计之间的查阅路径。 |
+| v0.63 | 2026-12-22 | 同步整体规划评审与阶段二开发状态。 |
+| v0.64 | 2026-12-23 | 增加模型管理专项、原型和实施跟踪入口。 |
+| v0.65 | 2026-12-23 | 记录模型管理上线及验收状态。 |
+| v0.66 | 2026-12-23 | 增加学生端错题本专项需求评审入口。 |
+| v0.67 | 2026-12-26 | 同步错题本职责调整，明确与正式评价的边界。 |
+| v0.68 | 2026-12-26 | 增加错题本原型入口，更新专项评审状态。 |
+| v0.69 | 2026-12-26 | 登记题型专项和错题本实施前提，阶段进度统一查交付计划。 |
+| v0.70 | 2026-12-26 | 对齐题型交付状态，标明错题本业务规则和原型的覆盖范围。 |
+| v0.71 | 2026-12-26 | 更新学生端错题本原型入口与评审范围。 |
+| v0.72 | 2026-12-26 | 错题本原型 v0.2 评审通过，补充工程设计与交付入口。 |
+| v0.73 | 2026-12-26 | 同步错题本终审修订和签收状态。 |
+| v0.74 | 2026-12-26 | 错题本工程设计与实施规划获批。登记题型验收交接与测试环境逐题确认授权。 |
+| v0.75 | 2026-12-27 | 更新题库切换、正式检测收录和读图验证记录。实拍样本待验。 |
+| v0.76 | 2026-12-27 | 登记错题本上传、讲练、选题及三屏联合验收，实拍待验。 |
+| v0.77 | 2026-12-27 | 记录错题本阶段 5 两张生成图的真实链路验收及实拍测试边界。 |

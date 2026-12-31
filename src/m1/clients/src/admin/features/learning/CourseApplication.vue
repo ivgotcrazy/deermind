@@ -160,7 +160,6 @@ async function inspect() {
           target_ref: target.target_ref,
           expected_application_ref: current.application_ref,
           chapters,
-          activity_config_refs: [],
         },
         { session },
       )
@@ -317,10 +316,10 @@ async function readReceipt() {
       :close-on-click-modal="false"
       :close-on-press-escape="!busy"
     >
-      <p class="confirmation-meta">{{ caption }} · 目标 v{{ target.target_ref.revision }}</p>
+      <p class="confirmation-meta">{{ caption }} · 目标修订 v{{ target.target_ref.revision }}</p>
       <p class="confirmation-note">
-        新版会成为可选课程。<template v-if="head?.application_version"
-          >已有课程 v{{ head.application_version }} 的空间继续使用原版，原学习记录保留。</template
+        发布后，学生可以选择这个目标创建学习空间。<template v-if="head?.application_version"
+          >采用版本 v{{ head.application_version }} 的已有空间保持不变，学习记录保留。</template
         >
       </p>
       <ElAlert v-if="error" :title="error" type="error" :closable="false" show-icon role="alert" />

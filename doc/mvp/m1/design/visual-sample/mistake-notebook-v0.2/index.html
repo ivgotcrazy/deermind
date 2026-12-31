@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的错题本 · DeerMind</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="notebook.css">
+  <link rel="stylesheet" href="upload.css">
+  <script defer src="upload.js"></script>
+  <script defer src="samples.js"></script>
+  <script defer src="notebook.js"></script>
+  <script defer src="study.js"></script>
+</head>
+<body>
+  <!-- 与学生端 assets/study.svg 共用的标识、头像和小鹿，内联以支持离线打开。 -->
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute" xmlns="http://www.w3.org/2000/svg"><symbol id="brand" viewBox="0 0 32 32">
+<rect width="32" height="32" rx="9" fill="#3661ef"/><path d="M6 6l1 6 9 5 9-5 1-6M11 5v9m10-9v9m-5-6v10" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round"/><path d="M6 16l9 4 1 7-7-5zm20 0-9 4-1 7 7-5z" fill="#fff"/></symbol>
+<symbol id="avatar" viewBox="0 0 48 48">
+<circle cx="24" cy="24" r="24" fill="#ffdfae"/><path fill="#526dbc" d="M8 43q3-10 16-9t16 9q-16 10-32 0"/>
+<path d="M19 32v5q6 6 10 0v-6" fill="#edaa75"/><circle cx="11" cy="26" r="4" fill="#ffa975"/><circle cx="37" cy="26" r="4" fill="#ffa975"/>
+<path fill="#ffc591" d="M10 23q0-13 14-12t14 13c2 16-29 18-28-1"/>
+<path d="M9 23Q3 11 14 10Q17 3 28 6Q38 5 39 16q4 3-2 10l-3-7q-4 0-9-6-1 6-8 8l2-4q-4 4-7 4l-1 5" fill="#303554"/>
+<path d="M18 23v2m11-2v2" stroke-width="2.6" stroke-linecap="round" stroke="#3e3643"/><path d="M21 29q3 3 6 0" fill="none" stroke="#9a4c3a" stroke-width="1.4" stroke-linecap="round"/>
+</symbol>
+<linearGradient id="fur" x2=".6" y2="1"><stop stop-color="#ffc978"/><stop offset="1" stop-color="#ec8e48"/></linearGradient>
+<linearGradient id="blue" x2=".9" y2="1"><stop stop-color="#8cbaff"/><stop offset="1" stop-color="#416cf0"/></linearGradient>
+<linearGradient id="sun" x2=".8" y2="1"><stop stop-color="#ffdf8b"/><stop offset="1" stop-color="#ffae47"/></linearGradient>
+<symbol id="deer" viewBox="0 0 174 128">
+<g fill="none" stroke="#805237" stroke-width="7" stroke-linecap="round">
+<path d="M67 47Q55 27 59 12M58 29Q48 26 46 18M109 46Q122 25 118 9M118 25Q127 24 131 15"/></g>
+<path d="M64 99q-17 14-14 39h77q6-32-20-41" fill="#e9904b"/>
+<path d="M64 95q-8 34 12 40l27-3q17-10 4-37" fill="#ffedc8"/>
+<g transform="rotate(-6 88 68)">
+<path d="M59 47Q43 20 16 28Q17 61 49 64M117 49Q137 21 161 31Q157 63 126 65" fill="url(#fur)" stroke="#da8645" stroke-width="1.7"/>
+<path d="M52 53Q42 35 24 35q6 19 24 23M126 52q13-16 26-14-9 19-23 21" fill="#ffeed0"/>
+<path d="M87 26c24-1 42 13 44 37q14 39-42 45T45 63Q47 30 78 27q-4-5-1-9l8 5q2-6 8-7l-1 10" fill="url(#fur)" stroke="#da8645" stroke-width="1.6" stroke-linejoin="round"/>
+<path fill="#fff3d6" d="M47 62c9-23 28-10 32 7q8 9 16 0c6-23 25-28 34-8 15 32-7 44-41 45-37 1-53-15-41-44"/>
+<g fill="#ffefd3"><ellipse cx="86" cy="42" rx="4" ry="5"/><circle cx="75" cy="36" r="2.3"/><circle cx="97" cy="36" r="2.3"/></g>
+<g fill="#3e3032"><ellipse cx="65" cy="69" rx="5.2" ry="6.8"/><ellipse cx="108" cy="69" rx="5.2" ry="6.8"/>
+<path d="M80 79c0-5 13-5 13-1q0 4-6 6-6-1-7-5"/></g>
+<g fill="white"><circle cx="63" cy="66" r="1.9"/><circle cx="106" cy="66" r="1.9"/></g>
+<path d="M86.5 83v3m-7 0q7 8 14-1" stroke="#713e32" stroke-width="2.1" fill="none" stroke-linecap="round"/>
+<g fill="#ffaf88"><ellipse cx="56" cy="80" rx="7" ry="4"/><ellipse cx="117" cy="80" rx="7" ry="4"/></g>
+<path d="M36 63l28-2q15-1 12 10t-18 10q-13 0-12-18m30 4q9-4 19-1m36-4q-1 19-17 19-18 0-19-12-1-10 16-8l27 3" fill="none" stroke="#344975" stroke-width="2.6" stroke-linecap="round"/></g>
+<path fill="#fff" stroke="#9db5e7" stroke-width="1.5" d="M33 100q25-8 53 12 24-15 49-14l-3 27-88 3Z"/>
+<path d="M29 106q27-1 57 10 33-12 55-12l-6 36H38Z" fill="url(#blue)" stroke="#325ab8" stroke-width="2" stroke-linejoin="round"/><path d="M86 116v15" stroke="#335ec9" stroke-width="3"/>
+<path d="M44 112q5-8 12-4t-1 14q-8 5-12-2zM132 110q-6-7-12-2t3 14q9 2 10-5" fill="#784739"/>
+</symbol>
+</svg>
+  <header class="top">
+    <div class="bar">
+      <strong class="brand"><svg aria-hidden="true"><use href="#brand"/></svg>DeerMind</strong>
+      <nav aria-label="学习导航">
+        <button data-do="home">首页</button>
+        <button data-do="learning">我的学习</button>
+        <button data-do="book" aria-current="page">错题本</button>
+      </nav>
+      <button class="space" data-do="space" aria-label="切换学习空间"><i data-icon="book"></i><span id="course"></span><i data-icon="down"></i></button>
+      <button class="history" data-do="history" aria-label="学习记录"><i data-icon="history"></i><span>学习记录</span></button>
+      <button class="avatar" data-do="person" aria-label="小禾的个人信息"><svg aria-hidden="true"><use href="#avatar"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section id="intro" aria-label="错题本">
+      <div><h1>我的错题本</h1><p>找一道想弄懂的题，听听讲解，自己再试一试。</p></div>
+      <img src="../mistake-notebook-v0.1/notebook.svg" alt="">
+    </section>
+    <section id="notebook" class="panel">
+      <div class="toolbar">
+        <div class="tabs" role="group" aria-label="按来源筛选"></div>
+        <label class="type-filter"><select id="kind" aria-label="按题型筛选">
+          <option value="">全部题型</option><option>判断题</option><option>选择题</option><option>填空题</option><option>解答题</option>
+        </select><i data-icon="down"></i></label>
+        <label class="search"><i data-icon="search"></i><input id="query" type="search" aria-label="搜索题目" placeholder="搜索题目" autocomplete="off"></label>
+        <button class="progress-btn" data-do="progress"><i data-icon="clock"></i>收录进度<span id="badge"></span></button>
+        <button class="btn primary" data-do="upload"><i data-icon="camera"></i>添加错题</button>
+      </div>
+      <div id="split">
+        <div id="items" aria-label="错题列表" role="group"></div>
+        <article id="detail" aria-label="错题详情" tabindex="-1"></article>
+      </div>
+    </section>
+    <section id="session" class="panel" aria-label="和小鹿老师一起学习" hidden></section>
+    <section id="elsewhere" class="panel" hidden></section>
+  </main>
+  <dialog id="pop" aria-labelledby="popTitle"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

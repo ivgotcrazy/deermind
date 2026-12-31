@@ -1,0 +1,183 @@
+/* 延续已评审的检测双栏与题卡。题干、作答和工具栏分别保留各自空间。 */
+#bench #help{margin:0}
+#bench button:disabled{opacity:.65}
+.frame .sheet #popTitle{flex:none}
+#bench #scene{max-width:210px}
+@media(max-width:920px){
+ #bench{gap:4px;padding-inline:5px}
+ #bench #device{width:134px}
+ #bench #scene{width:175px}
+}
+.frame button:disabled,.frame button:disabled:hover{cursor:default;background:#e4ebf5;color:var(--sub);opacity:1;border-color:transparent}
+.frame .link:disabled,.frame .link:disabled:hover{background:none}
+.frame .exam{grid-template-rows:66px minmax(0,1fr) 76px}
+.frame .exam-body{position:relative}
+.frame .exam-body section{overflow:auto;overscroll-behavior:contain}
+.frame .exam-body section p{text-wrap:pretty}
+.frame .exam-body section .calculations{grid-column:1/-1}
+.exam-body :is(section,.answers,.item,article,.prompt p){min-width:0;overflow-wrap:anywhere}
+.frame .exam-body section:focus-visible{outline-offset:-3px}
+.frame .answers{padding:3px 0 16px 3px;min-height:0;overscroll-behavior:contain;scroll-padding-block:6px;overflow-anchor:none}
+.frame .item{margin:0 22px 20px 0;border-bottom:1px solid var(--line);padding:0 2px 20px}
+.frame .item:last-child,.frame .item:has(+.blank-math){border:none;margin-bottom:0}
+.frame .item:has(+.blank-math){padding-bottom:6px}
+.frame .figure span{white-space:nowrap}
+.frame .figure span svg{width:17px;height:17px}
+.frame .exam-head .line,.frame .exam-foot .line{flex-wrap:nowrap}
+.frame .exam-foot .action{font-weight:600;padding:0 18px}
+.frame .exam-foot .primary:enabled{background:var(--blue);color:white;border-color:transparent;padding-inline:22px}
+.frame .exam-foot .primary:enabled:hover{background:#234bc0}
+.exam-foot .link{padding:0 8px}
+.frame :is(.exam-head,.exam-foot) .link:disabled{background:none}
+.frame .done,.saved-mistake,.figure span{display:flex;align-items:center;gap:7px;color:var(--teal)}
+.frame .item .field{color:var(--ink);overflow:hidden}
+.frame .item .field:focus-within{box-shadow:0 0 0 3px #315ed82a}
+.frame .item .field button:focus-visible{outline-offset:-3px}
+.frame .item textarea{min-height:70px;max-height:180px;font-size:18px}
+.frame .item .capacity{margin-left:auto;color:var(--ochre)}
+.write-tools,.reason-label,.attachment,.attachment small{display:flex;align-items:center;flex-wrap:wrap}
+.write-tools{gap:0 8px}
+.frame .write-tools .link{padding-inline:6px;color:#385881;font-weight:400}
+.reason-label{margin:20px 0 0;font-weight:600;font-size:18px}
+.exam-head .divider+span{font-size:14px}
+.expr{display:flex;align-items:center;gap:10px;min-height:66px;margin:16px 0;padding:10px 17px;background:white;border-radius:14px;font-size:21px}
+.expr b{color:var(--sub);font-weight:400;margin-right:6px}
+.choice-kind,.tag{font-size:14px;white-space:nowrap;padding:3px 9px;border-radius:8px;line-height:22px}
+.choice-kind{background:var(--soft);color:var(--blue);margin-left:10px}
+.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.exam-choice,.check-one{display:flex;align-items:center;font-size:18px;min-height:54px;gap:10px;cursor:pointer;padding:10px 16px;border-radius:12px;border:1px solid var(--edge);background:white;touch-action:manipulation}
+.frame :is(.exam-choice,.check-one) input{width:21px;height:21px;flex:none;padding:0;margin:0;accent-color:var(--blue)}
+.frame .exam-choice:not(:has(:disabled)):hover{background:#f4f8ff;border-color:var(--blue)}
+.frame .exam-choice.chosen,.check-one:has(:checked){color:var(--blue);font-weight:600;background:var(--soft);border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.exam-choice:has(:disabled){cursor:default}
+.frame .exam-choice:focus-within,.frame .check-one:focus-within{outline:3px solid var(--blue);outline-offset:1px}
+.frame .exam-choice input:focus-visible,.frame .check-one input:focus-visible{outline:none}
+.equation{display:flex;align-items:center;gap:12px;font-size:20px;margin:10px 0 0 42px}
+.fraction-entry{display:inline-grid;justify-items:center;gap:6px}
+.fraction-entry i{width:100%;height:2px;background:var(--ink)}
+.frame .fraction-entry input{width:94px;padding:0 4px;text-align:center;font-variant-numeric:tabular-nums}
+.number-echo{min-width:64px;text-align:center;color:var(--ink);font-size:18px}
+.frame .figure{width:100%;margin:12px auto;display:flex;flex-direction:column;padding:12px 16px;background:white;border:1px solid var(--line);border-radius:14px}
+.frame .figure span{font-size:14px;color:var(--blue)}
+.frame .figure>svg,.drawing svg,.zoom-sheet .body-copy svg{display:block;width:100%;height:auto}
+.frame .echo{border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 16px;color:var(--ink);background:#f4f7fc;font-size:18px;line-height:1.75;margin-top:10px}
+.attachment{gap:12px;margin-top:10px;padding:10px 12px;background:#f5f8ff;border-radius:12px;color:var(--sub)}
+.attachment .line{margin-left:auto;gap:14px}
+.attachment .link{min-width:44px}
+.attachment img,.reuse img{width:72px;height:52px;border-radius:6px;object-fit:cover}
+.frame .banner{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:14px 16px;border-radius:12px;line-height:1.65;margin:0 0 16px}
+.frame .banner b{font-size:18px}
+.item .banner,.exam-body section .banner,.report .banner{margin:14px 0 0}
+.warm{background:var(--amber);color:var(--ochre)}
+.good{background:var(--mint);color:var(--teal)}
+.info{background:var(--soft);color:#364e75}
+#message{margin-right:24px}
+.offline{padding:8px 12px;line-height:24px;text-align:center;background:var(--amber);color:var(--ochre)}
+.frame .offline-mode .exam{grid-template-rows:62px auto minmax(0,1fr) 70px;gap:10px}
+#layer{grid-template-rows:minmax(0,1fr)}
+.frame .sheet{padding:24px;max-height:100%;display:block;overscroll-behavior:contain}
+.sheet h3:focus{outline:none}
+.sheet:not(.scope-sheet) h3{margin-bottom:12px}
+.sheet .body-copy{font-size:16px;line-height:1.75}
+.sheet .body-copy h4{margin-bottom:8px}
+.sheet .actions{margin-top:20px}
+.sheet .danger{padding-inline:14px;background:#fff1ee;color:#973e39}
+.frame .scope-sheet{width:min(660px,100%)}
+.frame .zoom-sheet,.frame .sketch-sheet{width:min(840px,100%)}
+.drawing svg{touch-action:none;cursor:crosshair}
+.drawing{border:1px solid var(--line);margin-bottom:14px}
+.frame .numpad{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:16px}
+.frame .numpad button{font-size:20px;padding:0 8px}
+.frame .sheet :is(#mathValue,#upload){margin:8px 0;width:100%;font-size:18px}
+.frame #upload{padding:8px;height:auto}
+.frame .sheet #mathValue{padding:8px 10px;border:1px solid var(--edge);border-radius:10px}
+.frame .sheet #mathValue:focus{outline:3px solid var(--blue)}
+#fileError{color:#973e39}
+.sheet .photo,.sheet .camera img{display:block;max-height:47cqh;width:100%;object-fit:contain;margin:0 0 14px}
+.zoom-sheet .photo{max-height:calc(100cqh - 197px)}
+.camera{padding:14px;background:#25324a;border-radius:12px}
+.camera img{transform:rotate(2deg)}
+.report-scroll,.arrival{overflow:auto;flex:1;padding:28px 18px}
+.report,.arrival>.panel{width:min(860px,100%);margin:auto;padding:24px 30px}
+.arrival>.panel{width:min(660px,100%);margin:8cqh auto}
+.arrival h2,.arrival p,.report p{margin:12px 0 16px;line-height:1.75}
+.arrival p{font-size:18px}
+.report-top svg,.report .result-row>svg{color:var(--blue)}
+.report h3{margin:22px 0 8px}
+.frame .result-row{display:grid;grid-template-columns:34px 1fr auto 20px;gap:14px;width:100%;border-top:1px solid var(--line);min-height:80px;border-radius:0;padding:12px 4px;font-size:18px}
+.frame .result-row small{display:block;margin-top:4px}
+.frame .result-row b{border-radius:10px;color:var(--blue);background:var(--soft);text-align:center;line-height:34px}
+.frame .result-row .tag{max-width:248px;white-space:normal}
+.frame .omission,.frame .skipped{margin:14px 24px 0 0}
+#keyboardDemo{position:absolute;bottom:0;width:100%;background:repeating-linear-gradient(135deg,#dae3f1 0 2px,#e1e9f4 2px 12px);border-top:1px solid #a1b4d1}
+#keyboardDemo>div{display:flex;align-items:center;justify-content:center;gap:24px;padding:20px}
+.frame .typing .exam{grid-template-rows:52px minmax(0,1fr) 60px;gap:8px}
+.frame .typing.offline-mode .exam{grid-template-rows:50px auto minmax(0,1fr) 56px;gap:6px}
+@container sample (width < 1150px){
+ .frame .item{margin-right:16px}
+ .frame .write-tools{gap:0 4px}
+ .frame .item .field{padding-inline:10px}
+}
+@container sample (width < 960px){
+ .frame .exam{grid-template-rows:62px minmax(0,1fr) 72px;gap:12px}
+ .frame .exam-head .line,.frame .exam-foot .line,.frame .exam-body{width:calc(100% - 32px)}
+ .frame .exam-body section{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;max-height:35cqh;align-items:baseline;border-right:0;border-bottom:1px solid var(--line);padding:16px 20px}
+ .frame .exam-body section h3{margin:0}
+ .frame .exam-body section>:is(.expr,.figure,.banner,p){grid-column:1/-1}
+ .frame .calculations{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+ .frame .exam-body .expr{display:inline-flex;min-height:46px;padding:0 12px;margin:0;background:none}
+ .frame .exam-body section .figure{width:100%;padding:5px 16px;margin:0;flex-direction:row;gap:18px}
+ .frame .exam-body section .figure>svg{max-width:290px}
+ .frame .exam-body .situation{display:flex;align-items:baseline;gap:12px;margin:0}
+ .frame .situation b{flex:none}
+ .frame .item{margin-right:16px}
+ .frame .typing .exam-body:not(.conditions) section{display:none}
+ .frame .typing .exam-body:not(.conditions){grid-template-rows:minmax(0,1fr)}
+ .frame .typing .reveal{display:inline-flex;margin-left:6px}
+ .frame .typing .exam-body.conditions section{max-height:min(190px,27cqh)}
+ .frame .typing .exam-body section>p{display:block}
+ .report{padding:16px 22px}
+ .frame .result-row .tag{max-width:176px}
+}
+@container sample (height < 705px){
+ .frame .exam:not(.offline-mode .exam){grid-template-rows:54px minmax(0,1fr) 62px;gap:8px}
+ .frame .exam-body article>.line{margin-bottom:6px}
+ .frame .exam-body section{max-height:100%}
+}
+@container sample (height < 705px) and (width < 960px){
+ .frame .exam-body section{max-height:min(32cqh,205px)}
+}
+@media(prefers-reduced-motion:reduce){.frame button{transition:none}}
+
+/* 检测范围与回看记录的来源 */
+.frame .entry-home{display:flex;gap:20px;align-items:center}
+.frame .entry-home h2{margin:2px 0}
+.frame .entry-box>.link{margin-top:12px}
+.frame .entry-box .link,.frame .sheet .actions button{min-width:44px}
+.frame .entry-ability{border:1px solid var(--edge);border-radius:16px;padding:16px;margin:12px 0}
+.frame .entry-ability h3{margin:0}
+.frame .entry-ability p,.frame .entry-box>p{margin:8px 0 16px}
+.frame .entry-aspects{display:grid;grid-template-columns:1fr 1fr;padding:3px;background:#f3f7fe;border-radius:12px;margin-bottom:10px}
+.frame .entry-aspects button{background:none;color:var(--ink);border:2px solid transparent;border-radius:10px;padding:6px}
+.frame .entry-aspects button b{display:block;font-size:16px}
+.frame .entry-aspects [aria-pressed=true]{background:white;border-color:var(--blue)}
+.frame .entry-teacher,.frame .entry-aspects [aria-pressed=true],.frame .entry-record .far{color:var(--blue)}
+.frame .entry-box textarea{width:100%;font:inherit;resize:vertical;padding:12px;border:1px solid var(--edge);border-radius:12px;min-height:70px;box-sizing:border-box}
+.frame .draft-name{font-size:14px;color:var(--sub)}
+.frame .entry-record{display:flex;align-items:center;width:100%;background:#f5f8ff;padding:18px;gap:10px;border:1px solid var(--edge);border-radius:14px;color:var(--ink);text-align:left}
+.frame .entry-record small{display:block;color:var(--sub);margin-top:4px}
+.frame .entry-ability .selected{font-weight:600}
+.frame .arrival:has(.entry-ability)>.panel{margin:0 auto}
+.frame .arrival:has(.entry-ability){padding-block:16px}
+.frame .arrival .panel .actions{flex-wrap:wrap}
+.frame .window-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:10px}
+.frame .exam .write-tools{flex-wrap:wrap}
+.frame .exam .link,.frame .sheet .link{min-width:44px}
+.frame .exam .item .write-tools .link{min-height:44px}
+.frame .exam .item{padding-bottom:10px;margin-bottom:12px}
+.frame .exam .item:last-child{padding-bottom:6px;margin-bottom:0}
+.frame .exam .item .field textarea{margin-top:0}
+.frame .exam .item .field{margin-top:10px}
+.frame .exam .item .prompt p{margin-block:0}
+@media(max-width:980px){#bench #scene{width:170px}#bench b small{display:none}}
+

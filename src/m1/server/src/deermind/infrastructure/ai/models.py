@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx2
 from deermind.abstractions.ai.calls import AIRejected, CallService
-from deermind.abstractions.ai.contracts import CallHandle, ModelProfile
+from deermind.abstractions.ai.contracts import FLASH_REQUEST_SECONDS, CallHandle, ModelProfile
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.hashing import digest
@@ -46,6 +46,7 @@ ModelFactory = Callable[[ModelProfile, str], Model[Any]]
 SecretReader = Callable[[str], str]
 LOGGER = logging.getLogger("ai")
 OPENAI_ENDPOINT = "https://api.openai.com/v1"
+ZHIPU_ENDPOINT = "https://open.bigmodel.cn/api/paas/v4"
 
 
 class OpenAIProxyTransport(httpx2.AsyncHTTPTransport):
@@ -69,10 +70,8 @@ def provider_model(profile: ModelProfile, key: str) -> Model[Any]:
         max_retries=0,
         timeout=httpx2.Timeout(90.0, connect=10.0),
         http_client=httpx2.AsyncClient(
-            transport=OpenAIProxyTransport(proxy=proxy), follow_redirects=False
-        )
-        if proxy
-        else None,
+            transport=OpenAIProxyTransport(proxy=proxy) if proxy else None, follow_redirects=False
+        ),
     )
     provider = OpenAIProvider(openai_client=client)
     if profile.adapter == "openai_responses":
@@ -136,7 +135,7 @@ class ControlledModel(Model[None]):
                 "model": self.model_name,
                 "thinking": handle.binding.profile.thinking,
                 "temperature": handle.binding.profile.temperature,
-                "max_tokens": handle.budget.max_output_tokens,
+                "max_tokens": handle.output_limit,
             }
         )
         encoded = canonical_body(body)
@@ -194,17 +193,24 @@ class ControlledModel(Model[None]):
         response: ModelResponse | None = None
         try:
             # 读取当前凭据在预约之后；失败仍留痕，不能回退至旧密钥或另一模型。
-            key = self.credentials(handle.binding.profile.credential_ref)
+            ref = handle.binding.profile.credential_ref
+            if ref == "managed":
+                ref = await self.calls.credential_reference(
+                    handle.binding.profile.connection_ref.id
+                )
+            key = self.credentials(ref)
             if not key:
                 # 凭据缺失，禁止回退旧密钥或换用其他模型。
                 raise AIRejected("configuration_unavailable")
             model = self.factory(handle.binding.profile, key)
             profile = handle.binding.profile
             timeout = min(self.request_timeout, await self.calls.remaining(handle))
-            if profile.thinking != "high":
-                timeout = min(timeout, 160)
+            if profile.timeout_seconds is not None:
+                timeout = min(timeout, profile.timeout_seconds)
+            elif profile.thinking != "high":
+                timeout = min(timeout, FLASH_REQUEST_SECONDS)
             settings: ModelSettings = {
-                "max_tokens": handle.budget.max_output_tokens,
+                "max_tokens": handle.output_limit,
                 "parallel_tool_calls": False,
                 "timeout": timeout,
             }
@@ -212,16 +218,15 @@ class ControlledModel(Model[None]):
                 settings["temperature"] = profile.temperature
             if profile.base_url == OPENAI_ENDPOINT:
                 settings["extra_body"] = {"store": False}
-            elif profile.thinking == "high":
-                # SDK 会把通用上限改名为 max_completion_tokens，DeepSeek 需要 max_tokens。
+            else:
+                # DeepSeek 和智谱均发送 max_tokens，避免 SDK 自动改成 max_completion_tokens。
                 del settings["max_tokens"]
-                settings["extra_body"] = {
-                    "thinking": {"type": "enabled"},
-                    "reasoning_effort": "high",
-                    "max_tokens": handle.budget.max_output_tokens,
-                }
-            elif profile.thinking == "disabled":
-                settings["extra_body"] = {"thinking": {"type": "disabled"}}
+                extra: dict[str, Any] = {"max_tokens": handle.output_limit}
+                if profile.thinking == "high":
+                    extra.update(thinking={"type": "enabled"}, reasoning_effort="high")
+                elif profile.thinking == "disabled":
+                    extra["thinking"] = {"type": "disabled"}
+                settings["extra_body"] = extra
             async with (
                 asyncio.timeout(timeout),
                 AsyncExitStack() as stack,
@@ -350,7 +355,7 @@ def bounded_tokens(
                         isinstance(item, BinaryContent)
                         and item.media_type in {"image/jpeg", "image/png"}
                         and profile.base_url.rstrip("/")
-                        in {OPENAI_ENDPOINT, "https://api.deepseek.com"}
+                        in {OPENAI_ENDPOINT, "https://api.deepseek.com", ZHIPU_ENDPOINT}
                     ):
                         # 受信供应商支持的图片，以占位符计入文本并单独估算图片 tokens。
                         contents.append("[image]")

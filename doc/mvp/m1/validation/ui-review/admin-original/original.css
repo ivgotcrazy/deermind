@@ -1,0 +1,87 @@
+/* 评审版。外框、表格与领域表单沿用第一批。 */
+#base .reading{display:flex;flex-direction:column}
+#readerHost{flex:1;min-height:310px;position:relative;isolation:isolate}
+#base .bookHead{padding:12px var(--cell) 10px;flex:none}
+#base .headTitle{display:flex;align-items:center;gap:12px}
+#base .headTitle h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#base .headTitle .right{flex:none}
+#base .details{display:flex;align-items:center;gap:4px 26px;flex-wrap:wrap;color:var(--sub)}
+#base .details span{display:inline-flex;align-items:center;gap:8px;line-height:var(--hit)}
+#base .details b{font-weight:500;color:var(--ink)}
+#base .details .ref{font-size:14px;color:var(--blue)}
+#base .bookHead .reason{margin-left:auto;font-size:13px;line-height:20px}
+#base .bookHead .reason+.right{margin-left:0}
+#base .subline{margin-top:4px;display:block;color:var(--sub);font-size:13px}
+#base .bookHead button.link{color:var(--blue)}
+#base .bookHead button.danger:enabled{color:#b5242a}
+#base .bookHead button:disabled{color:#687993}
+#base .launch{display:grid;place-items:center;min-height:min(430px,60vh);text-align:center}
+#base .launch>div{max-width:490px;overflow-wrap:anywhere}
+#base .launch h2{margin:16px auto 6px}
+#base .launch p{color:var(--sub);margin:0 auto 20px;max-width:410px}
+#base .launch .bar{justify-content:center}
+#base .launch .glyph{display:grid;place-items:center;width:64px;height:64px;margin:auto;border-radius:16px;background:var(--tint);color:var(--blue)}
+#base .below{margin-top:16px}
+#base .alert{flex:none}
+#base .alert button{flex:none}
+#base .lineup select,#base .filtersRow select,#base #goalName,#overlay input:not([type=checkbox]){height:var(--control);border:1px solid #8492a9;border-radius:6px;color:inherit;background:white;padding:0 10px;min-width:0}
+#base .lineup select{max-width:100%;width:320px}
+#base .filtersRow select{max-width:184px}
+#base #goalName{max-width:100%;width:360px}
+#base .filtersRow .find{width:min(23vw,290px)}
+#base .isQuery{margin-bottom:12px;color:var(--sub);font-size:13px;overflow-wrap:anywhere}
+#base .aux.blue{color:var(--blue);border-color:#9db4ee}
+#base .bookList .tight{display:none}
+#base .status{font-size:13px;padding:2px 7px;border-radius:4px;background:#eef3fa;color:#415675;white-space:nowrap}
+#base .status.good{color:#116344;background:#e7f7ee}
+#base .status.warn{color:#784707;background:#fff1d9}
+#base .status.fail{color:#ac2422;background:#fff1ef}
+#base .bookList :is(td,th):first-child{padding-right:10px}
+#base .bookList td{vertical-align:middle}
+#base .bookList td:first-child .name{display:flex}
+#base .bookList .tagID{font:13px/20px Consolas,monospace;color:var(--sub)}
+#overlay .dialogBox{padding:0;gap:0;width:min(480px,95%);max-height:calc(100% - 40px);overflow:hidden}
+#overlay .confirmBox{width:min(440px,94%)}
+#overlay .dialogBox>.bar{padding:12px 20px;flex:none}
+#overlay .dialogBox>header{border-bottom:1px solid var(--edge)}
+#overlay .dialogBox>footer{border-top:1px solid var(--edge);justify-content:flex-end}
+#overlay .body{display:grid;gap:16px;padding:20px 24px;min-height:0;overflow:auto;overflow-wrap:anywhere}
+#overlay .body .stack{display:grid;gap:6px}
+#overlay .body label{font-weight:600;color:var(--ink)}
+#overlay .body label .soft{font-weight:400;margin-left:8px}
+#overlay input[aria-invalid=true]{border-color:#b5242a}
+#overlay .msgError{color:#ae2320}
+#overlay .body :is(.msgError,.finePrint):empty{display:none}
+#overlay .finePrint{color:var(--sub)}
+#overlay .data{display:grid;grid-template-columns:max-content 1fr;gap:8px 14px;align-items:start;margin:0}
+#overlay dt{color:var(--sub)}
+#overlay dd{margin:0;overflow-wrap:anywhere}
+#overlay .summary{background:#f4f7fc;border-radius:6px;padding:12px 14px}
+#overlay button.exit:enabled{background:#b5242a!important}
+#overlay button:disabled{cursor:not-allowed;opacity:.65}
+#overlay .goJob .soft{display:block}
+#overlay .trayBox{width:min(480px,95%);max-height:100%;height:100%}
+#overlay .trayBody{margin-top:6px}
+#overlay .body ol{margin:0;padding-left:22px}
+#base .shortActions{display:flex;align-items:center;gap:10px;margin-left:auto}
+#base .shortActions .right{margin-left:0}
+#base .listIntro{display:flex;align-items:center;gap:12px}
+#base .stacked{display:grid;gap:12px}
+#base .bookChoice{max-width:760px}
+#base .bookChoice .lineup>label{width:70px}
+@container (max-width:959px){
+ #base .details{gap:0 16px;font-size:13px}
+ #base .details span{gap:6px}
+ #base .filtersRow .find{width:auto;flex:1}
+ #base .shortActions{width:100%}
+ #base .shortActions .right{margin-left:auto}
+ #base .bookList .loose{display:none}
+ #base .bookList .tight{display:block}
+ #base .headTitle{gap:8px}
+ #base .bookHead .reason{max-width:190px}
+ #base .bookHead{padding:10px var(--cell) 8px}
+ #base .bookHead h2{font-size:17px}
+ #base .bookList .rowAct{gap:4px}
+ #base .bookList .rowAct button{padding:0 3px}
+}
+

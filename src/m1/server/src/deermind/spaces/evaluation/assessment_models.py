@@ -195,13 +195,15 @@ def derive_model(extraction: UUID, tasks: Mapping[TaskRef, TaskDefinition]) -> A
             profile is None
             or not isinstance(profile.transfer, TransferRequirements)
             or isinstance(profile.understanding, str)
-            or not task.requirements
+            or not task.capability_requirements
             or not task.responsibility
-            or len({item.id for item in task.requirements}) != len(task.requirements)
-            or len({item.text.strip() for item in task.requirements}) != len(task.requirements)
+            or len({item.id for item in task.capability_requirements})
+            != len(task.capability_requirements)
+            or len({item.text.strip() for item in task.capability_requirements})
+            != len(task.capability_requirements)
             or any(
                 not item.id.startswith("R") or not item.id[1:].isdigit()
-                for item in task.requirements
+                for item in task.capability_requirements
             )
         ):
             raise RequestError(
@@ -226,7 +228,7 @@ def derive_model(extraction: UUID, tasks: Mapping[TaskRef, TaskDefinition]) -> A
                 title=task.name,
                 description=description,
                 performance=PerformanceStandard(
-                    pass_description="；".join(item.text for item in task.requirements),
+                    pass_description="；".join(item.text for item in task.capability_requirements),
                     fail_description="有一项必备要求明确未满足。",
                     unknown_description="没有明确未满足的要求，但证据不足以判定全部满足。",
                     aspects=rules,
@@ -315,7 +317,7 @@ def definitions(
             if model.derivation_version == 1:
                 if tasks is None or not isinstance(methods, TaskAssessmentRequirements):
                     raise RequestError(422, "incomplete", "缺少派生判据所需的任务定义。")
-                groups = {"completion": tasks[task].requirements}
+                groups = {"completion": tasks[task].capability_requirements}
                 if isinstance(methods.understanding, UnderstandingRequirements):
                     groups["understanding"] = methods.understanding.requirements
                 for group, rows in groups.items():

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 提交新领域并恢复尚未确认的创建请求，以收据中的领域引用打开详情。
+import { allowDiscard } from './catalogDisplay';
 import { ElButton, ElDialog, ElInput } from 'element-plus';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../../../shared/api/http';
@@ -36,8 +37,10 @@ function openCreate() {
   dialog.value = true;
 }
 
-function closeCreate() {
-  if (!busy.value) dialog.value = false;
+async function closeCreate() {
+  if (busy.value) return;
+  const dirty = name.value || remark.value || coverage.value || description.value;
+  if (!dirty || (await allowDiscard(!!pending.value))) dialog.value = false;
 }
 
 function clearPending() {
@@ -159,7 +162,8 @@ defineExpose({ open: openCreate, pending });
     v-model="dialog"
     class="admin-form-dialog"
     :title="pending && !busy ? '核对领域保存' : selectOnSave ? '新建所属领域' : '新建领域'"
-    :show-close="false"
+    :show-close="!busy"
+    :before-close="closeCreate"
     :close-on-click-modal="false"
     :close-on-press-escape="!busy"
     width="min(560px, 94vw)"

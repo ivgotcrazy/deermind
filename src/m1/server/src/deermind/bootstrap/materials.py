@@ -1,8 +1,10 @@
 """把教材用途与已有事件、存储和领域公开查询接线。"""
 
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 
+from deermind.abstractions.ai.contracts import FLASH_REQUEST_SECONDS, Budget
 from deermind.bootstrap.domain_operation import analysis_config
 from deermind.bootstrap.events import event_reader, event_store
 from deermind.bootstrap.material_operation import material_config
@@ -66,6 +68,23 @@ def configure_book_services(
     return Catalog(materials), MaterialEditions(materials), render
 
 
+def extraction_limits() -> tuple[Budget, int] | None:
+    raw = os.environ.get("M1_EXTRACTION_BUDGET")
+    if not raw:
+        return None
+    budget = Budget.model_validate_json(raw)
+    seconds = int(os.environ["M1_EXTRACTION_SECONDS"])
+    if (
+        seconds <= budget.finalize_reserve_seconds + FLASH_REQUEST_SECONDS
+        or budget.max_output_tokens < 65536
+        or budget.max_model_requests < 3
+        or budget.max_model_requests <= budget.max_repairs
+        or budget.max_input_bytes < budget.max_input_tokens
+    ):
+        raise ValueError("教材提炼限额不足，无法容纳必需步骤或请求收尾。")
+    return budget, seconds
+
+
 def configure_material_assistant(
     engine: AsyncEngine, settings: Settings, materials: MaterialReceiving
 ) -> MaterialAssistant:
@@ -78,6 +97,7 @@ def configure_material_assistant(
         materials.attachments,
         material_config(),
         settings.task_queue,
+        extraction_limits(),
     )
 
 

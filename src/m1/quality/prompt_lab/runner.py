@@ -77,7 +77,7 @@ def purposes() -> dict[str, Purpose]:
         and p.name in config.purpose_bindings
         and p.schema_ref == config.purpose_bindings[p.name].schema_ref
         and p.prompt_ref == config.purpose_bindings[p.name].prompt_ref
-    } | {p.name: p for p in book_operation.ANCHORS}
+    } | {p.name: p for p in (*book_operation.ANCHORS, *book_operation.EXTRACTION_PURPOSES)}
 
 
 def instructions(
@@ -104,8 +104,7 @@ def instructions(
     else:
         text = configure_prompts().read(
             purpose.prompt_ref,
-            parts
-            or (["instructions", "independent"] if key == "anchor_review" else ["instructions"]),
+            parts or book_operation.anchor_parts(key, "independent", purpose.prompt_ref.version),
         )
     if not text.strip():
         raise ValueError("指令不能为空")
@@ -209,7 +208,7 @@ async def run_one(
             temperature=profile.temperature,
             thinking=profile.thinking,
             adapter=profile.adapter,
-            max_tokens=handle.budget.max_output_tokens,
+            max_tokens=handle.output_limit,
         )
         if not preview and not model_credential(profile.credential_ref):
             raise ValueError("模型凭据缺失")

@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel
 from deermind.product.materials.item_quotes import quote_error, source_quote
-from deermind.product.public.material_editions import ModelTask
+from deermind.product.public.material_editions import CapabilityRequirement, ModelTask
 from deermind.spaces.domain.item_bank.public import BankItemContent, BankItemView
-from deermind.spaces.domain.public import BankTaskAssignment, CompletionRequirement, NonBlank
+from deermind.spaces.domain.public import BankTaskAssignment, NonBlank
 from pydantic import Field
 
 # 标点仅在括号、引号之外分段。小数点和算式中的数字不表示列表编号。
@@ -26,7 +26,7 @@ _ALTERNATIVE_START = re.compile(r"^(?:或|亦可)")
 _ALTERNATIVE_END = re.compile(r"(?:或(?:者|是)?|亦可)$")
 
 
-def completion_requirements(conditions: str) -> list[CompletionRequirement]:
+def completion_requirements(conditions: str) -> list[CapabilityRequirement]:
     """给旧版明列的完成条件编号；一项内的且、或、适用条件及未枚举的自然语言原样保留。"""
     value = conditions.strip()
     if not value:
@@ -62,7 +62,7 @@ def completion_requirements(conditions: str) -> list[CompletionRequirement]:
         else:
             requirements.append(part)
     return [
-        CompletionRequirement(id=f"R{i}", text=part)
+        CapabilityRequirement(id=f"R{i}", text=part)
         for i, part in enumerate(requirements or [value], 1)
     ]
 
@@ -71,9 +71,9 @@ def prepare_tasks(tasks: Sequence[ModelTask]) -> list[ModelTask]:
     """历史草稿只派生缺失的要求；已固定的编号供后续重配题复用。"""
     return [
         task
-        if task.requirements
+        if task.intent_refs or task.capability_requirements
         else task.model_copy(
-            update={"requirements": completion_requirements(task.completion_conditions)}
+            update={"capability_requirements": completion_requirements(task.completion_conditions)}
         )
         for task in tasks
     ]
@@ -83,7 +83,10 @@ def task_batches(tasks: Sequence[ModelTask]) -> list[list[ModelTask]]:
     """覆盖整版任务；一批比较的任务数有界，按课程原序，任何章节均不会被预筛掉。"""
     if len({task.key for task in tasks}) != len(tasks):
         raise ValueError("配题需要同版任务键唯一。")
-    if any(len({r.id for r in t.requirements}) != len(t.requirements) for t in tasks):
+    if any(
+        len({r.id for r in t.capability_requirements}) != len(t.capability_requirements)
+        for t in tasks
+    ):
         raise ValueError("配题需要同一任务的完成要求编号唯一。")
     return [list(tasks[i : i + 8]) for i in range(0, len(tasks), 8)]
 
@@ -130,7 +133,7 @@ def match_prompt(
                     "goal": task.description,
                     "expected_output": task.expected_output,
                     "completion_conditions": task.completion_conditions,
-                    "requirements": [r.model_dump() for r in task.requirements],
+                    "requirements": [r.model_dump() for r in task.published_requirements()],
                     "insufficient_example": task.insufficient_example,
                 }
                 for task in (reversed(tasks) if review else tasks)
@@ -161,7 +164,7 @@ def assignments(
         if task is None or unit is None or pair in seen:
             raise ValueError("候选指向本批不存在的任务、作答单元，或重复了同一对应。")
         seen.add(pair)
-        requirements = {r.id: r.text for r in task.requirements}
+        requirements = {r.id: r.text for r in task.capability_requirements}
         covered: dict[str, RequirementEvidence] = {}
         for evidence in match.covered_requirements:
             if evidence.requirement_id in covered:
@@ -179,7 +182,7 @@ def assignments(
                     item.content.statement,
                 )
             covered[evidence.requirement_id] = evidence.model_copy(update={"quote": student})
-        declared = [r.id for r in task.requirements]
+        declared = [r.id for r in task.capability_requirements]
         ids = [key for key in declared if key in covered]
         rationale = [f"{key}「{covered[key].quote}」{covered[key].reason}" for key in ids]
         rationale.append(match.judgment_reason)
@@ -190,7 +193,7 @@ def assignments(
             rationale.append("本单元缺少答案判定依据。")
         if item.content.missing_materials:
             rationale.append("待补材料：" + "、".join(item.content.missing_materials))
-        elif not item.content.text_presentable(unit.key):
+        elif not item.content.text_presentable():
             rationale.append("当前学生题卡不能呈现本问的教材题图。")
         approved = item.status == "approved" and item.selected_version == item.version
         if unit.answer_basis and not approved:
@@ -208,7 +211,7 @@ def assignments(
                     not missing
                     and match.judgeable
                     and unit.answer_basis
-                    and item.content.text_presentable(unit.key)
+                    and item.content.text_presentable()
                     and approved
                 ),
             )

@@ -489,6 +489,16 @@ def after_node_edit(
     return result
 
 
+def require_source_review(checks: list[SourceCheck] | None) -> None:
+    """发布与版本列表按同一口径统计仍待人工核对的原文意见。"""
+    count = sum(
+        c.resolution is None and c.state not in {"text", "figure", "not_required"}
+        for c in checks or []
+    )
+    if count:
+        raise RequestError(409, "incomplete", f"还有 {count} 处原文待核对，请先完成核对。")
+
+
 def decide_check(
     checks: list[SourceCheck] | None,
     key: str | None,

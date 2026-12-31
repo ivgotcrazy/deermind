@@ -8,13 +8,28 @@ from uuid import UUID, uuid5
 from pydantic import Field, StringConstraints, model_validator
 
 from deermind.abstractions.events import FactModel
+from deermind.abstractions.question import (
+    AnswerValue,
+    ResponseItem,
+    check_answer_key,
+    check_responses,
+    question_type,
+)
 from deermind.spaces.domain.item_bank.public import (
     BankItemContent,
     BankUnit,
     GeneratedOrigin,
     WorkedSolution,
 )
-from deermind.spaces.domain.public import ReferenceSolution, SolutionRef, TaskInstance, TaskRef
+from deermind.spaces.domain.public import (
+    CardQuestion,
+    QuestionCard,
+    ReferenceSolution,
+    SolutionRef,
+    TaskInstance,
+    TaskRef,
+)
+from deermind.spaces.domain.question_matching.public import answers_match
 from deermind.spaces.domain.rich_content import paragraph as paragraph
 
 type Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -24,10 +39,12 @@ type QuestionText = Annotated[
 
 
 class GeneratedUnit(FactModel):
-    """每问有独立判据；依赖序号从 1 开始，只能指向前问。"""
+    """小问包含公开作答配置及仅供服务端核验的答案和解法。"""
 
     prompt: QuestionText
-    depends_on: list[int] = Field(default_factory=list[int])
+    responses: list[ResponseItem] = Field(min_length=1)
+    answer_key: dict[str, AnswerValue]
+    draw: bool = False
     answer: QuestionText
     answer_basis: QuestionText
     solution: QuestionText
@@ -42,11 +59,9 @@ class GeneratedQuestion(FactModel):
     @model_validator(mode="after")
     def check_structure(self) -> Self:
         prompts: set[str] = set()
-        for n, u in enumerate(self.units, 1):
-            if len(set(u.depends_on)) != len(u.depends_on) or any(
-                i < 1 or i >= n for i in u.depends_on
-            ):
-                raise ValueError("依赖只能引用此前的小问且不能重复")
+        for u in self.units:
+            check_responses(u.prompt, u.responses, u.draw)
+            check_answer_key(u.responses, u.answer_key, complete=True)
             if u.prompt in self.stem or u.prompt in prompts:
                 raise ValueError("题干与小问不能重复设问")
             prompts.add(u.prompt)
@@ -66,8 +81,19 @@ class GeneratedQuestion(FactModel):
     def method_body(self) -> str:
         return "\n".join(u.solution for u in self.units)
 
+    def card(self) -> QuestionCard:
+        """盲解只接收最终学生可见的整卡。"""
+        return QuestionCard(
+            stem=self.stem,
+            question_type=question_type({r.kind for u in self.units for r in u.responses}),
+            questions=[
+                CardQuestion(key=str(n), prompt=u.prompt, responses=u.responses, draw=u.draw)
+                for n, u in enumerate(self.units, 1)
+            ],
+        )
+
     def content(self, identity: UUID, check: UUID) -> BankItemContent:
-        """当次投递整题，复用时可以按真实依赖选择部分小问。"""
+        """复用与首次出示都用整题，私有依据和解法留在所属问。"""
         return BankItemContent(
             title=self.title,
             statement=self.stem,
@@ -76,15 +102,14 @@ class GeneratedQuestion(FactModel):
                 BankUnit(
                     key=str(n),
                     prompt=u.prompt,
-                    depends_on=[str(i) for i in u.depends_on],
+                    responses=u.responses,
+                    draw=u.draw,
+                    answer_key=u.answer_key,
+                    solutions=[WorkedSolution(content=u.solution, origin="system")],
                     answer=u.answer,
                     answer_origin="system",
                     answer_basis=u.answer_basis,
                 )
-                for n, u in enumerate(self.units, 1)
-            ],
-            solutions=[
-                WorkedSolution(content=u.solution, origin="system", unit_keys=[str(n)])
                 for n, u in enumerate(self.units, 1)
             ],
             source=GeneratedOrigin(kind="generated", generated_id=identity, check_id=check),
@@ -95,10 +120,20 @@ class GeneratedQuestions(FactModel):
     questions: list[GeneratedQuestion]
 
 
+class SolvedResponse(FactModel):
+    response_key: str
+    value: AnswerValue
+
+
+class SolvedUnit(FactModel):
+    unit_key: str
+    responses: list[SolvedResponse]
+
+
 class IndependentAnswer(FactModel):
     question_number: int
     solvable: bool
-    answers: list[QuestionText]
+    units: list[SolvedUnit]
     reasoning: QuestionText
 
 
@@ -109,11 +144,23 @@ class IndependentSolutions(FactModel):
 
     def accepts(self, n: int, q: GeneratedQuestion) -> bool:
         matches = [v for v in self.results if v.question_number == n]
-        if len(matches) != 1 or not matches[0].solvable or len(matches[0].answers) != len(q.units):
+        if len(matches) != 1 or not matches[0].solvable:
             return False
-        if re.search(r"如图|下图|看图|根据图|图中|下表|右图|左图", q.statement):
+        actual: dict[str, dict[str, AnswerValue]] = {}
+        for result in matches[0].units:
+            values_by_key = {item.response_key: item.value for item in result.responses}
+            if result.unit_key in actual or len(values_by_key) != len(result.responses):
+                return False
+            actual[result.unit_key] = values_by_key
+        expected = {str(i): u.answer_key for i, u in enumerate(q.units, 1)}
+        if not answers_match(q.card(), expected, actual):
             return False
-        for unit, answer in zip(q.units, matches[0].answers, strict=True):
+        for i, unit in enumerate(q.units, 1):
+            if len(unit.responses) != 1 or unit.responses[0].kind not in {"blank", "free"}:
+                continue
+            answer = actual[str(i)][unit.responses[0].key]
+            if not isinstance(answer, str):
+                return False
             # 仅在两边都是明确的数值时比较；文字、单位与多解由独立复核判断。
             values = [a.replace(" ", "") for a in (unit.answer, answer)]
             if all(re.fullmatch(r"-?\d{1,60}(?:[./]\d{1,60})?", v) for v in values):
@@ -150,6 +197,9 @@ def materialize(
         raise ValueError("Generated question referred to a method outside the request")
     return TaskInstance(
         title=candidate.title,
+        card=candidate.card(),
+        answer_key={str(n): u.answer_key for n, u in enumerate(candidate.units, 1)},
+        unit_bases={str(n): u.answer_basis for n, u in enumerate(candidate.units, 1)},
         task_ref=task,
         statement=paragraph(candidate.statement, "statement"),
         answer_basis=paragraph(candidate.answer_basis, "reference"),

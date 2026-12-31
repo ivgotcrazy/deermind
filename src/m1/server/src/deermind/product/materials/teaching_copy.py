@@ -28,8 +28,8 @@ def _same_assessment(old: ModelTask, new: ModelTask) -> bool:
         "assessment_requirements",
     }
     return old.model_dump(include=fields) == new.model_dump(include=fields) and {
-        r.id: r.text for r in old.requirements
-    } == {r.id: r.text for r in new.requirements}
+        r.id: r.text for r in old.capability_requirements
+    } == {r.id: r.text for r in new.capability_requirements}
 
 
 def edited_model(
@@ -42,26 +42,43 @@ def edited_model(
         if isinstance(previous, TeachingModel)
         else {}
     )
+    retired: dict[str, list[str]] = {}
+    if isinstance(previous, TeachingModel):
+        if previous.intents != model.intents:
+            raise RequestError(422, "invalid_teaching", "不能通过编辑任务更改教学意图。")
+        model = model.model_copy(update={"merged_keys": previous.merged_keys})
+        retired = dict(previous.retired_requirements)
+        for key, prior in before.items():
+            kept = {r.id for t in model.tasks if t.key == key for r in t.capability_requirements}
+            removed = {r.id for r in prior.capability_requirements} - kept
+            if previous.intents and removed:
+                retired[key] = sorted(removed.union(retired.get(key, [])))
     tasks: list[ModelTask] = []
     changed: set[str] = set()
     for task, submitted in zip(model.tasks, incoming.tasks, strict=True):
         old = before.get(task.key)
-        if not task.requirements:
+        if any(r.id in retired.get(task.key, []) for r in task.capability_requirements):
+            raise RequestError(
+                422, "invalid_teaching", f"《{task.name}》不能复用已删除的能力要求编号。"
+            )
+        if not model.intents and not task.capability_requirements:
             if (
                 old
-                and "requirements" in submitted.model_fields_set
-                and old.requirements
+                and "capability_requirements" in submitted.model_fields_set
+                and old.capability_requirements
                 and task.completion_conditions == old.completion_conditions
             ):
                 # 新编辑器显式清空全部条目，不能在下次读取时用旧文本重新生成。
                 task = task.model_copy(update={"completion_conditions": ""})
             elif old and task.completion_conditions == old.completion_conditions:
-                task = task.model_copy(update={"requirements": old.requirements})
+                task = task.model_copy(
+                    update={"capability_requirements": old.capability_requirements}
+                )
             else:
                 rows = completion_requirements(task.completion_conditions)
                 if old:
                     # 旧客户端只提交一段文字。移动未改的条目时复用编号，新含义获得新编号。
-                    available = old.requirements.copy()
+                    available = old.capability_requirements.copy()
                     for i, row in enumerate(rows):
                         match = next((r for r in available if r.text == row.text), None)
                         if match:
@@ -69,7 +86,7 @@ def edited_model(
                             available.remove(match)
                         else:
                             rows[i] = row.model_copy(update={"id": str(uuid4())})
-                task = task.model_copy(update={"requirements": rows})
+                task = task.model_copy(update={"capability_requirements": rows})
         if old and not _same_assessment(old, task):
             changed.add(task.key)
         tasks.append(task)
@@ -86,7 +103,9 @@ def edited_model(
         elif link.origin == "automatic":
             raise RequestError(422, "invalid_link_origin", "人工修改的配题须登记为人工核对。")
         links.append(link)
-    return model.model_copy(update={"tasks": tasks, "item_links": links})
+    return model.model_copy(
+        update={"tasks": tasks, "item_links": links, "retired_requirements": retired}
+    )
 
 
 def local_key(kind: str, name: str) -> str:
@@ -137,7 +156,7 @@ def copy_legacy(tasks: list[TeachingTask]) -> TeachingModel:
                 completion_conditions=task.completion_conditions,
                 key=local_key("master", identity),
                 name="掌握" + concept.name,
-                task_type="knowledge",
+                task_type="knowledge_understanding",
                 knowledge_key=key,
                 insufficient_example=concept.insufficient_example,
             )
@@ -146,7 +165,7 @@ def copy_legacy(tasks: list[TeachingTask]) -> TeachingModel:
                 **common,
                 key=local_key("task", task.name),
                 name=task.name,
-                task_type="composite",
+                task_type="knowledge_application",
                 knowledge_key=None,
                 prerequisites=[
                     TeachingDependency(task_key=local_key("task", n), reason="原版任务先导")

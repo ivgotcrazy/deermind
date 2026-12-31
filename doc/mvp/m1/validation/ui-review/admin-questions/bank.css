@@ -1,0 +1,141 @@
+/* A45 用已确认的课程框架、筛选区和题库行样式。下列规则仅处理这一页的交互。 */
+.a45 .appShell>.space{min-width:0}
+.a45 .top .toggleNav{display:flex;justify-content:center}
+.a45 .top .toggleNav:after{display:block}
+.a45 .bank .bankRow:not(.heading){cursor:pointer}
+.a45 .bank .marked{background:#f0f5ff;box-shadow:inset 3px 0 var(--blue)}
+.a45 .bank .marked:hover{background:#eaf1ff}
+.a45 .bank .rowTools{gap:6px}
+.a45 .bank .object>div,.a45 .bank .object{min-width:0;overflow-wrap:anywhere}
+.a45 .bank .link{padding-inline:0}
+.a45 .bank .filters>.link{padding-inline:4px}
+.a45 .bank .heading .sortBtn{color:#40516a}
+.a45 .bank .heading .sortBtn:hover,.a45 .bank .sortBtn:focus-visible{color:var(--blue)}
+.a45 .bank .selectBox select{padding-right:26px}
+.a45 .bank .filters{grid-template-columns:minmax(196px,2fr) minmax(140px,1.28fr) repeat(3,minmax(110px,1fr)) auto auto}
+.a45.tablet:not(.tall) .bank .filters{gap:8px;grid-template-columns:minmax(178px,1.6fr) minmax(140px,1.2fr) repeat(3,minmax(108px,1fr)) auto auto}
+.a45.tall .bank .filters{grid-template-columns:1.3fr repeat(3,1fr) auto auto}
+.a45 .bank .searchBox input:focus{outline:none}
+.a45 .bank .filters>*,.a45 .queueTools>*{min-width:0}
+.a45 .bank .pager select,.a45 .queuePanel .pager select{height:32px}
+.a45.tablet .bank .pager select{height:36px}
+.a45 .bank .bankRow .chapter{overflow-wrap:anywhere}
+.a45 .bank .metaMore .link{min-height:26px}
+.a45 .bank .states button{gap:6px}
+.a45 .bank .sortBtn{min-height:34px}
+.a45 .bank .docIcon{align-self:flex-start}
+.sourceNote,.warnBand{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;background:var(--tint);margin:0 var(--cell);border-radius:6px}
+.sourceNote.fromNote{margin:0 0 12px;background:#fff;border:1px solid var(--edge)}
+.warnBand{margin:0;background:#fdf6ec;color:#854d0e}
+.aMenu{position:absolute;background:#fff;box-shadow:0 6px 20px #17243b20;z-index:6;border:1px solid var(--edge);border-radius:8px;padding:5px;width:166px}
+.a45 .aMenu button{width:100%;height:var(--control);padding:0 12px}
+.a45 .aMenu .danger{border-top:1px solid var(--rule);border-radius:0}
+.a45 .aMenu button:not(.danger){color:var(--text)}
+.a45 .aMenu button:not(.danger):hover{color:var(--blue)}
+.a45 .hop{padding:var(--pad);display:grid;justify-items:start;gap:16px}
+.a45 #toast{z-index:110;white-space:nowrap}
+.aShade{position:absolute;inset:0;display:grid;place-items:center;background:#14294957;z-index:20;text-align:left}
+.aShade+.aShade{background:#13223d47}
+.aShade>section{display:flex;flex-direction:column;position:relative;min-height:0;max-height:calc(100% - 48px);width:min(1000px,100% - 48px);background:#fff;box-shadow:0 14px 44px #14294929;border-radius:10px;overflow:hidden}
+.aShade.detail>section,.aShade.editor>section,.aShade.original>section{height:calc(100% - 48px)}
+.aShade.ask>section{width:440px}
+.aShade.ask .modalBody{flex:auto}
+.aShade.todoPanel{place-items:stretch end}
+.aShade.todoPanel>section{border-radius:0;width:504px;height:100%;max-height:100%}
+.aShade.navSheet{place-items:stretch start}
+.aShade.navSheet>section{display:block;width:270px;overflow:auto;border-radius:0;height:100%;max-height:100%;padding-inline:12px}
+.navSheet .closeX{position:absolute;right:10px;top:14px;z-index:6}
+.navSheet .item{width:100%;padding-left:14px}
+.a45 .todoRow{display:flex;width:100%;min-height:52px;gap:10px;border-bottom:1px solid var(--rule);border-radius:0;color:var(--text);white-space:normal;text-align:left;padding:8px 6px}
+.todoRow b{color:var(--blue);margin-left:auto}
+.todoPanel h3{margin-top:22px}
+.queuePanel>section{width:min(840px,100% - 48px)}
+.queuePanel .modalBody{flex:auto;padding-inline:var(--cell)}
+.queuePanel .modalTitle{padding-inline:var(--cell)}
+.queuePanel .queueTools{display:flex;margin:16px 0;gap:10px}
+.queueTools .selectBox{width:180px}
+.queuePanel .selectBox{position:relative}
+.queuePanel .pager{display:flex;gap:8px;padding:16px 0 0;min-height:0}
+.queuePanel .pager .selectBox{margin-left:auto}
+.queuePanel .pager input{width:48px;text-align:center}
+.queuePanel .pager button,.queuePanel .pager input{min-width:32px;height:32px;justify-content:center}
+.queuePanel .pager [aria-current]{color:var(--blue);background:var(--tint)}
+.queueLine{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 22% 18% 56px;gap:8px;padding:9px var(--table-edge);border-bottom:1px solid var(--rule)}
+.qHeading{color:#40516a;background:#f6f8fc;font-size:13px;font-weight:600}
+.detailTop{border-bottom:1px solid var(--rule);flex:none;padding:14px var(--cell) 0}
+.detailTop>div,.partHead,.stepper,.aSource,.aMeta,.inspectNotice,.pageTools{display:flex;gap:10px;align-items:center}
+.detailTop .closeX{margin-left:auto}
+.detailTop h1{margin:4px 0;overflow-wrap:anywhere}
+.detailTop .detailTabs{gap:28px}
+.a45 .detailTabs button{font-weight:500;border-radius:0;height:44px}
+.a45 .detailTabs button[aria-selected=true]{color:var(--blue);font-weight:600;box-shadow:inset 0 -3px var(--blue)}
+.a45 .detailTabs button:hover{background:none}
+.inspectBody:focus-visible,.aSheetScroll:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.a45 .inspectBody{padding:var(--cell);background:#fff}
+.inspectNotice{border-radius:6px;padding:12px 16px;line-height:22px}
+.inspectNotice.info{background:var(--tint)}
+.inspectNotice p{margin:2px 0 0}
+.inspectNotice .link,.aSource .link,.a45 .original .modalFoot .aux{margin-left:auto}
+.aSource,.aMeta{color:var(--sub);font-size:13px;line-height:21px;white-space:pre-line;padding:16px 0;border-bottom:1px solid var(--rule)}
+.aSource b,.aMeta b{flex:none;color:var(--ink);font-size:14px}
+.aMeta{border:0;padding-bottom:0}
+.readingPart{padding:18px 0;color:var(--text);line-height:26px}
+.readingPart+.readingPart,.readingPart+.aMeta{border-top:1px solid var(--rule)}
+.readingPart h3,.partHead b{color:var(--ink);font-size:16px;font-weight:600}
+.readingPart h3{margin:0 0 8px}
+.readingPart p{margin:8px 0 0;font-size:15px;line-height:28px}
+.optionDisplay{margin:10px 0 0;display:flex;gap:12px 30px;flex-wrap:wrap}
+.aContent.hasSide{display:grid;grid-template-columns:minmax(0,1fr) minmax(256px,36%);gap:24px}
+.aSide{padding:18px 0 0 20px;border-left:1px solid var(--rule);min-width:0}
+.aSide h3{font-size:16px;color:var(--ink);margin:0}
+.aContent .readingPart:empty{display:none}
+.aFigure{margin:14px 0 0}
+.aSide .aFigure figcaption{flex-wrap:wrap;gap:0 8px;margin-top:6px}
+.aSide .aFigure figcaption button{margin-left:auto}
+.aContent+.aMeta{border-top:1px solid var(--rule);margin-top:16px}
+.tall .aContent.hasSide{gap:16px}
+.tall .aSide{padding-left:16px}
+.aFigure figcaption{font-size:13px;color:var(--sub);display:flex;align-items:center;gap:14px}
+.bankClip{display:block;position:relative;overflow:hidden;width:100%;max-height:none;background:white}
+.bankClip img{display:block;position:absolute;max-width:none!important;height:auto!important}
+.pictureProblem{padding:10px 14px;display:flex;align-items:center;gap:20px;background:#fff0ee;color:#a12c27}
+.aAnswers{display:grid;grid-template-columns:100px minmax(0,1fr);gap:12px;margin:14px 0 0;background:#f6f8fc;padding:16px;border-radius:6px}
+.aAnswers dt{color:var(--ink);font-weight:600}
+.aAnswers dd{margin:0}
+.unitFraction{display:inline-flex;flex-direction:column;align-items:stretch;vertical-align:middle;text-align:center;margin:1px 2px;font-size:.83em;line-height:1.15;font-variant-numeric:tabular-nums}
+.unitFraction>span{padding:1px 2px}
+.unitFraction>span.fracSeparator{font-size:0;padding:0;border-top:1px solid currentColor}
+.inspectFoot{padding:12px var(--cell);gap:12px}
+.spacer{flex:1}
+.a45 .stepper .aux,.a45 .pageTools .aux{padding:0;width:var(--control)}
+.stepper{margin-right:12px}
+.stepper span{min-width:52px;text-align:center}
+.original>section{width:min(850px,100% - 48px)}
+.pageTools{flex:none;padding:10px var(--cell)}
+.pageTools .selectBox{position:relative}
+.aSheetScroll{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;background:#e9edf4;padding:12px}
+.aSheetScroll>div{position:relative;margin:auto}
+.aSheetScroll img{display:block;width:100%}
+.aBox{position:absolute;outline:2px solid var(--blue);outline-offset:2px}
+.a45 .original .modalFoot{justify-content:flex-start;padding:10px var(--cell)}
+.a45 .original [aria-current]{background:var(--tint)}
+.a45.tall .aShade.detail>section,.a45.tall .aShade.editor>section,.a45.tall .aShade.original>section{width:calc(100% - 32px);height:calc(100% - 32px);max-height:calc(100% - 32px)}
+.a45.tall .inspectFoot{gap:8px}
+.a45.tablet .stepper{margin-right:2px}
+.a45.tablet .inspectFoot button.aux,.a45.tablet .inspectFoot .primary{padding-inline:10px}
+.a45.tablet .bankRow .kebab{min-width:36px!important;width:36px}
+.a45.tablet .aMenu button{min-height:40px}
+.a45 .aShade .modalTitle{padding-block:12px}
+.a45 .aShade .modalBody .readingPart:last-child{padding-bottom:0}
+
+/* 来源和原判据留在核验视图。 */
+.qTrace{border-bottom:1px solid var(--rule);padding-block:6px;line-height:24px;overflow-wrap:anywhere}
+.qTrace summary{cursor:pointer;color:var(--blue);line-height:var(--control);width:fit-content}
+.qTrace p{margin:4px 0 12px;color:var(--sub)}
+.qTrace dl{margin:6px 0 14px}
+.aBox.sourceRange{outline-style:dashed;outline-offset:1px}
+.qLegend{margin-left:12px;color:var(--sub);font-size:13px}
+.a45 .original .modalTitle h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a45 .aSource,.a45 .aAnswers dd,.a45 .readingPart,.a45 .aMeta,.a45 .inspectNotice p{overflow-wrap:anywhere}
+.a45 .aSource button,.a45 .inspectNotice button{flex-shrink:0}
+

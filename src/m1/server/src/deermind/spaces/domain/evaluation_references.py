@@ -17,7 +17,7 @@ async def read_fixed_reference(
     """构造者已经核准用途和身份；这里复核归域、对象种类及引用版本。"""
     if (
         reference.owner != "domain"
-        or reference.type not in {"task", "solution", "task_instance"}
+        or reference.type not in {"kc", "task", "solution", "task_instance"}
         or reference.version is None
         or reference.path is not None
     ):

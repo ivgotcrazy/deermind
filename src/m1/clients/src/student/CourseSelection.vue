@@ -1,19 +1,14 @@
 <script setup lang="ts">
 // 读取可选课程及已有空间，凭打开请求的结果进入对应学习空间。
-import { BookOpen, ChevronDown, PanelRightOpen, UserRound, X } from '@lucide/vue';
+import SpaceDirectory from './SpaceDirectory.vue';
+import { BookOpen, ChevronDown, ChevronRight, LogOut, X } from '@lucide/vue';
 import { DialogClose } from 'reka-ui';
 import { computed, onUnmounted, ref } from 'vue';
 import type { components } from '../../../contracts/generated/http/schema';
 import { ApiError, get, post } from '../shared/api/http';
 import type { Realtime, RealtimeState } from '../shared/realtime/client';
 import { Button } from './components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from './components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog';
 import LearningWorkspace from './layouts/LearningWorkspace.vue';
 
 type Schema = components['schemas'];
@@ -35,74 +30,97 @@ const spaces = ref<Schema['SpaceRow'][]>([]);
 const opened = ref<Schema['SpaceWorkspace']>();
 const current = computed(() => opened.value?.space);
 const workspace = ref<InstanceType<typeof LearningWorkspace>>();
-const pickerOpen = ref(false);
-const accountOpen = ref(false);
+
+const pages = [
+  { id: 'home', label: '首页' },
+  { id: 'study', label: '学习室' },
+  { id: 'mistakes', label: '错题本' },
+  { id: 'learning', label: '学习档案' },
+] as const;
+const modal = ref<'spaces' | 'account' | 'exit'>();
+const sectionTitle = ref('我的学习空间');
+const initializing = ref(true);
 const created = ref(false);
-const pickerLeft = ref(16);
-let pickerTrigger: HTMLButtonElement | undefined;
+let pickerTrigger: HTMLElement | undefined;
 const pending = ref<SpaceRequest>();
-const error = ref('');
-const loading = ref(false);
+const retryable = ref(false);
 const busy = ref(false);
-const nextCourse = ref<string>();
-const nextSpace = ref<string>();
+const error = ref('');
 const requests = new AbortController();
 const { signal } = requests;
 onUnmounted(() => requests.abort());
-const available = computed(() => {
-  const openedIds = new Set(spaces.value.map((space) => space.application_ref.id));
-  if (current.value) openedIds.add(current.value.application_ref.id);
-  return courses.value?.filter((course) => !openedIds.has(course.application_ref.id));
-});
-const priorSpaces = computed(() =>
-  spaces.value.filter((space) => !created.value || space.space_id !== current.value?.space_id),
-);
 const pickerTitle = computed(() =>
   current.value
-    ? `${current.value.textbook_title} · ${current.value.target_title}`
+    ? `${current.value.target_title} · 采用版本 v${current.value.application_version} · 目标修订 v${current.value.target_revision}`
     : '选择学习空间',
 );
+const directory = computed(() => {
+  const active = current.value;
+  const all = active
+    ? [active, ...spaces.value.filter((s) => s.space_id !== active.space_id)]
+    : spaces.value;
+  const openedIds = new Set(all.map((s) => s.application_ref.id));
+  return {
+    current: active,
+    spaces: all,
+    courses: (courses.value ?? []).filter((c) => !openedIds.has(c.application_ref.id)),
+    busy: busy.value,
+    error: error.value,
+    pending: pending.value,
+    retryable: retryable.value,
+  };
+});
 
-async function readSpaces(cursor?: string) {
-  const result = await get('/api/m1/learning-spaces', {
-    session: props.session,
-    signal,
-    query: { cursor },
-  });
-  spaces.value = cursor ? [...spaces.value, ...result.items] : result.items;
-  nextSpace.value = result.next_cursor ?? undefined;
-  return result.recent_space_id;
+// 服务端按游标提供目录，先拿齐空间的采用标识，避免在后页重复显示已创建的目标。
+async function readSpaces() {
+  const rows: Schema['SpaceRow'][] = [];
+  let cursor: string | undefined;
+  let recent: string | null = null;
+  do {
+    const result: Schema['SpaceList'] = await get('/api/m1/learning-spaces', {
+      session: props.session,
+      signal,
+      query: { cursor, limit: 100 },
+    });
+    if (!cursor) recent = result.recent_space_id;
+    rows.push(...result.items);
+    cursor = result.next_cursor ?? undefined;
+  } while (cursor);
+  spaces.value = rows;
+  return recent;
 }
-
-async function readCourses(cursor?: string) {
-  const result = await get('/api/m1/course-options', {
-    session: props.session,
-    query: { cursor },
-    signal,
-  });
-  courses.value = cursor ? [...(courses.value ?? []), ...result.items] : result.items;
-  nextCourse.value = result.next_cursor ?? undefined;
+async function readCourses() {
+  const rows: Schema['CourseOption'][] = [];
+  let cursor: string | undefined;
+  do {
+    const result: Schema['CourseOptions'] = await get('/api/m1/course-options', {
+      session: props.session,
+      signal,
+      query: { cursor, limit: 100 },
+    });
+    rows.push(...result.items);
+    cursor = result.next_cursor ?? undefined;
+  } while (cursor);
+  courses.value = rows;
 }
-
-async function load(page?: 'courses' | 'spaces') {
-  loading.value = true;
+async function load() {
+  if (busy.value || pending.value) return;
+  busy.value = true;
   error.value = '';
   try {
-    if (page === 'courses') await readCourses(nextCourse.value);
-    else if (page === 'spaces') await readSpaces(nextSpace.value);
-    else await Promise.all([readSpaces(), readCourses()]);
+    await readSpaces();
+    await readCourses();
   } catch (caught) {
     error.value = (caught as Error).message;
   } finally {
-    loading.value = false;
+    busy.value = false;
   }
 }
-
 function showSpace(space: Schema['SpaceWorkspace'] | Schema['SpaceOpenResult']) {
   if (signal.aborted) return;
   created.value = 'created' in space && space.created;
   opened.value = space;
-  pickerOpen.value = false;
+  modal.value = undefined;
   const url = new URL(window.location.href);
   url.searchParams.set('space', space.space.space_id);
   window.history.replaceState(window.history.state, '', url);
@@ -128,11 +146,14 @@ async function initialize() {
         if (!(caught instanceof ApiError) || caught.status !== 404) throw caught;
       }
     }
-    if (recent) await enterSpace(recent);
-    else await readCourses();
+    if (selected) error.value = '原来的空间已无法打开，请选择一个可用的空间。';
+    if (!selected && recent && spaces.value.some((s) => s.space_id === recent))
+      await enterSpace(recent);
+    if (!opened.value && !pending.value) await readCourses();
   } catch (caught) {
     error.value = (caught as Error).message;
   } finally {
+    initializing.value = false;
     busy.value = false;
   }
 }
@@ -140,6 +161,7 @@ async function initialize() {
 /** 保留原请求，以便响应丢失后查询收据或用相同参数重试。 */
 async function send(command: SpaceRequest) {
   pending.value = command;
+  retryable.value = false;
   busy.value = true;
   error.value = '';
   try {
@@ -153,7 +175,15 @@ async function send(command: SpaceRequest) {
     if (caught instanceof ApiError && caught.status < 500 && caught.status !== 408) {
       pending.value = undefined;
       error.value = caught.message;
-      if (caught.code === 'application_changed') await load();
+      if (caught.code === 'application_changed') {
+        try {
+          await readCourses();
+          error.value = '学习目标的采用版本已更新。请核对后重新选择。';
+        } catch {
+          courses.value = [];
+          error.value = '暂时无法刷新学习目标，请重新读取。';
+        }
+      }
     } else {
       error.value = '暂时无法确认是否已进入空间，请查询本次结果。';
     }
@@ -163,7 +193,8 @@ async function send(command: SpaceRequest) {
 }
 
 async function checkRequest() {
-  if (!pending.value) return;
+  if (!pending.value || busy.value) return;
+  retryable.value = false;
   busy.value = true;
   try {
     const receipt = await get('/api/m1/requests/receipt', {
@@ -182,7 +213,10 @@ async function checkRequest() {
       error.value = '';
       showSpace(result);
     } else {
-      error.value = '尚未查到空间结果，可以用原请求重试。';
+      retryable.value = receipt.receipt_state === 'not_found';
+      error.value = retryable.value
+        ? '暂时没查到结果，可能还在处理。可以再次查询，或用原请求重试。'
+        : '请求尚未完成，请稍后查询。';
     }
   } catch {
     error.value = '查询失败，请稍后再次查询。';
@@ -205,94 +239,78 @@ function enterSpace(id: string) {
   return send({ request_id: crypto.randomUUID(), action: 'enter', space_id: id });
 }
 
+function retry() {
+  if (pending.value && retryable.value && !busy.value) void send(pending.value);
+}
+function openAccount(event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) pickerTrigger = event.currentTarget;
+  modal.value = 'account';
+}
 function openPicker(event: MouseEvent) {
-  if (event.currentTarget instanceof HTMLButtonElement) {
+  if (!modal.value && event.currentTarget instanceof HTMLElement)
     pickerTrigger = event.currentTarget;
-    pickerLeft.value = pickerTrigger.getBoundingClientRect().left;
-  }
-  pickerOpen.value = true;
-  if (!pending.value) void load();
+  sectionTitle.value = '我的学习空间';
+  modal.value = 'spaces';
+  void load();
 }
-
 function restorePickerFocus(event: Event) {
+  if (!pickerTrigger?.isConnected) return;
   event.preventDefault();
-  pickerTrigger?.focus();
+  pickerTrigger.focus();
+  pickerTrigger = undefined;
 }
-
 void initialize();
 </script>
-
 <template>
   <section class="student-shell" aria-label="学生学习空间">
     <header class="space-header">
-      <span class="wordmark">DeerMind</span>
-      <Button
-        class="space-trigger"
-        type="button"
-        variant="outline"
-        size="sm"
-        :data-current="!!current"
-        aria-label="切换学习空间"
-        aria-haspopup="dialog"
-        :aria-expanded="pickerOpen"
-        :title="pickerTitle"
-        :disabled="busy && !current"
-        @click="openPicker"
+      <strong class="wordmark"
+        ><img src="./assets/brand.svg" width="34" height="34" alt="" />DeerMind</strong
       >
-        <BookOpen class="space-icon" aria-hidden="true" />
-        <span class="space-name">{{ current?.target_title ?? '选择学习空间' }}</span>
-        <span v-if="current" class="version">v{{ current.application_version }}</span>
-        <ChevronDown aria-hidden="true" />
-      </Button>
-      <div class="account-actions">
+      <nav v-if="current" aria-label="学习导航">
         <Button
-          v-if="workspace?.readerOpen === false"
-          id="study-show-reader"
-          class="header-icon"
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="展开教材"
-          title="展开教材"
-          aria-controls="study-reader-content"
-          aria-expanded="false"
-          @click="workspace.openReader()"
+          v-for="item in pages"
+          :key="item.id"
+          variant="ghost"
+          :disabled="item.id === 'mistakes' && !workspace?.canReadMistakes"
+          :aria-current="workspace?.page === item.id ? 'page' : undefined"
+          @click="item.id === 'home' ? workspace?.showHome() : workspace?.openArea(item.id)"
+          >{{ item.label }}</Button
         >
-          <PanelRightOpen aria-hidden="true" />
-        </Button>
-        <div
-          class="account"
-          @focusout="
-            (event) => {
-              if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node))
-                accountOpen = false;
-            }
-          "
-          @keydown.esc="accountOpen = false"
-        >
+      </nav>
+      <div class="account-actions">
+        <template v-if="current">
           <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="account-trigger"
-            aria-label="学生账号与退出登录"
-            :title="session.account.display_name"
-            :aria-expanded="accountOpen"
-            @click="accountOpen = !accountOpen"
+            variant="ghost"
+            class="space-trigger"
+            aria-label="切换学习空间"
+            aria-haspopup="dialog"
+            :title="pickerTitle"
+            :aria-expanded="modal === 'spaces'"
+            @click="openPicker"
           >
-            <UserRound aria-hidden="true" />
-            <span class="account-name">{{ session.account.display_name }}</span>
-            <ChevronDown class="account-chevron" aria-hidden="true" />
+            <BookOpen /><span>{{ current.target_title }}</span
+            ><b>采用版本 v{{ current.application_version }}</b
+            ><ChevronDown />
           </Button>
-          <div v-if="accountOpen" class="account-menu">
-            <Button variant="outline" size="sm" :disabled="signingOut" @click="signOut"
-              >退出登录</Button
-            >
-          </div>
-        </div>
+          <Button
+            variant="ghost"
+            class="avatar"
+            aria-label="账号"
+            aria-haspopup="dialog"
+            @click="openAccount"
+          >
+            <img src="./assets/avatar.svg" width="36" height="36" alt="" />
+          </Button>
+        </template>
+        <template v-else>
+          <img src="./assets/avatar.svg" width="36" height="36" alt="" /><span>{{
+            session.account.display_name
+          }}</span>
+          <Button variant="ghost" @click="modal = 'exit'"><LogOut />退出登录</Button>
+        </template>
       </div>
     </header>
-
     <div
       v-if="
         authError ||
@@ -306,169 +324,93 @@ void initialize();
       <p v-if="storageUnavailable" role="status">待核对的消息暂存在本页，刷新后可能丢失。</p>
       <p v-if="realtimeState === 'reconnecting'" role="status">实时连接中断，正在重连…</p>
       <p v-else-if="realtimeState === 'unavailable'" role="status">
-        实时连接暂不可用。 <Button variant="outline" size="sm" @click="reconnect">重新连接</Button>
+        实时连接暂不可用。<Button variant="outline" @click="reconnect">重新连接</Button>
       </p>
     </div>
-
-    <div v-if="!current" class="first-entry">
-      <h1>选择学习目标</h1>
-      <p v-if="busy" role="status">正在打开学习空间…</p>
-      <p v-else-if="loading" role="status">正在读取学习目标…</p>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <Button
-        v-if="error && !pending"
-        variant="outline"
-        size="sm"
-        :disabled="loading || busy"
-        @click="load()"
-      >
-        重新读取学习目标
-      </Button>
-      <div v-if="pending" class="recovery">
-        <Button variant="outline" :disabled="busy" @click="checkRequest">查询本次结果</Button>
-        <Button :disabled="busy" @click="send(pending)">用原请求重试</Button>
-      </div>
-      <div v-if="!error && !busy && courses?.length === 0 && !spaces.length" class="empty-goals">
-        <BookOpen aria-hidden="true" :size="26" />
-        <div>
-          <strong>暂时没有可选的学习目标</strong>
-          <p>学习目标发布后，你可以在这里创建自己的学习空间。</p>
-          <Button variant="outline" size="sm" :disabled="loading" @click="load()"
-            >刷新学习目标</Button
-          >
-        </div>
-      </div>
-      <ul v-if="!busy && !pending" class="options">
-        <li v-for="course in available" :key="course.application_ref.id" class="choice">
-          <div>
-            <strong>{{ course.target_title }}</strong>
-            <small>{{ course.textbook_title }} · 课程 v{{ course.application_version }}</small>
-          </div>
-          <Button
-            size="sm"
-            :aria-label="`创建空间 ${course.target_title} 课程 v${course.application_version}`"
-            @click="selectCourse(course)"
-            >创建空间</Button
-          >
-        </li>
-      </ul>
-      <Button
-        v-if="nextCourse && !pending"
-        variant="ghost"
-        size="sm"
-        :disabled="loading || busy"
-        @click="load('courses')"
-      >
-        更多学习目标
-      </Button>
+    <div v-if="!opened" class="first-entry">
+      <SpaceDirectory
+        v-if="!initializing"
+        v-bind="directory"
+        @create="selectCourse"
+        @enter="enterSpace"
+        @reload="load"
+        @retry="retry"
+        @check="checkRequest"
+      />
+      <p v-else role="status">正在读取学习空间…</p>
     </div>
     <LearningWorkspace
-      v-if="opened"
+      v-else
       :key="opened.space.space_id"
       ref="workspace"
       :session="session"
       :account-id="session.account.account_id"
+      :student-name="session.account.display_name"
       :realtime="realtime"
       :opened="opened"
       :created="created"
     />
-
-    <Dialog v-model:open="pickerOpen">
+    <Dialog
+      :open="!!modal"
+      @update:open="
+        (v) => {
+          if (!v) modal = undefined;
+        }
+      "
+    >
       <DialogContent
-        class="space-picker"
-        :style="{ '--picker-left': pickerLeft + 'px' }"
-        overlay-class="space-picker-overlay"
+        :class="['space-panel', { 'is-directory': modal === 'spaces' }]"
         :show-close-button="false"
         @close-auto-focus="restorePickerFocus"
       >
-        <DialogHeader class="picker-header">
-          <DialogTitle>切换学习空间</DialogTitle>
-          <DialogDescription class="sr-only"
-            >每个空间保留选用时的课程和目标版本。</DialogDescription
-          >
-          <DialogClose as-child>
-            <Button type="button" variant="outline" size="icon-sm" aria-label="关闭" title="关闭">
-              <X aria-hidden="true" />
-            </Button>
-          </DialogClose>
-        </DialogHeader>
-        <p v-if="loading || busy" role="status">
-          {{ loading ? '正在读取课程…' : '正在打开空间…' }}
-        </p>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <div v-if="pending" class="recovery">
-          <Button variant="outline" :disabled="busy" @click="checkRequest">查询本次结果</Button>
-          <Button :disabled="busy" @click="send(pending)">用原请求重试</Button>
+        <div class="dialog-title">
+          <DialogTitle>{{
+            modal === 'exit' ? '要退出登录吗？' : modal === 'account' ? '我的账号' : sectionTitle
+          }}</DialogTitle>
+          <DialogClose as-child
+            ><Button variant="ghost" aria-label="关闭"><X /></Button
+          ></DialogClose>
         </div>
-        <section v-if="priorSpaces.length" class="space-group" aria-label="我的学习空间">
-          <h3>我的学习空间</h3>
-          <ul class="options">
-            <li
-              v-for="space in priorSpaces"
-              :key="space.space_id"
-              class="choice"
-              :aria-current="space.space_id === current?.space_id ? 'true' : undefined"
-            >
-              <div>
-                <strong>{{ space.target_title }}</strong>
-                <small>课程 v{{ space.application_version }} · {{ space.textbook_title }}</small>
-              </div>
-              <Button
-                v-if="space.space_id !== current?.space_id"
-                size="sm"
-                variant="outline"
-                :disabled="busy || !!pending"
-                :aria-label="`进入空间 ${space.target_title} 课程 v${space.application_version}`"
-                @click="enterSpace(space.space_id)"
-              >
-                进入空间
-              </Button>
-              <DialogClose v-else as-child>
-                <Button size="sm" variant="outline">继续学习</Button>
-              </DialogClose>
-            </li>
-          </ul>
-          <Button v-if="nextSpace" variant="ghost" :disabled="loading" @click="load('spaces')">
-            更多空间
-          </Button>
-        </section>
-        <section v-if="created && current" class="space-group" aria-label="当前学习空间">
-          <h3>当前学习空间</h3>
-          <div class="choice" aria-current="true">
-            <div>
-              <strong>{{ current.target_title }}</strong>
-              <small>课程 v{{ current.application_version }} · {{ current.textbook_title }}</small>
-            </div>
-            <DialogClose as-child><Button size="sm">继续学习</Button></DialogClose>
+        <DialogDescription class="sr-only">每个空间单独保存学习记录。</DialogDescription>
+        <template v-if="modal === 'exit'">
+          <p>
+            {{
+              pending
+                ? '这次操作还没核对完。退出不会撤销已经提交的请求，下次登录后请重新核对。'
+                : current
+                  ? '本页未发送的内容将不会保留。已经保存的学习记录还在。'
+                  : '退出后需要重新登录。'
+            }}
+          </p>
+          <div class="actions">
+            <DialogClose as-child><Button>暂不退出</Button></DialogClose
+            ><Button variant="ghost" :disabled="signingOut" @click="signOut">退出登录</Button>
           </div>
-        </section>
-        <section
-          v-if="available?.length || nextCourse || (!loading && !spaces.length && !current)"
-          class="space-group"
-          aria-label="可选的学习目标"
-        >
-          <h3>可选的学习目标</h3>
-          <p v-if="!available?.length && !nextCourse">暂时没有可创建空间的学习目标。</p>
-          <ul class="options">
-            <li v-for="course in available" :key="course.application_ref.id" class="choice">
-              <div>
-                <strong>{{ course.target_title }}</strong>
-                <small>课程 v{{ course.application_version }} · {{ course.textbook_title }}</small>
-              </div>
-              <Button
-                size="sm"
-                :disabled="busy || !!pending"
-                :aria-label="`创建空间 ${course.target_title} 课程 v${course.application_version}`"
-                @click="selectCourse(course)"
-              >
-                创建空间
-              </Button>
-            </li>
-          </ul>
-          <Button v-if="nextCourse" variant="ghost" :disabled="loading" @click="load('courses')">
-            更多学习目标
-          </Button>
-        </section>
+        </template>
+        <template v-else-if="modal === 'account'">
+          <div class="profile">
+            <img src="./assets/avatar.svg" width="54" height="54" alt="" />
+            <div>
+              <strong>{{ session.account.display_name }}</strong>
+              <p>{{ pickerTitle }}</p>
+            </div>
+          </div>
+          <Button variant="ghost" @click="openPicker"
+            ><BookOpen />切换学习空间<ChevronRight
+          /></Button>
+          <Button variant="ghost" @click="modal = 'exit'"><LogOut />退出登录</Button>
+        </template>
+        <SpaceDirectory
+          v-else-if="modal === 'spaces'"
+          v-bind="directory"
+          @title="sectionTitle = $event"
+          @close="modal = undefined"
+          @create="selectCourse"
+          @enter="enterSpace"
+          @check="checkRequest"
+          @retry="retry"
+          @reload="load"
+        />
       </DialogContent>
     </Dialog>
   </section>
@@ -480,232 +422,180 @@ void initialize();
   flex-direction: column;
   height: 100dvh;
   min-height: 27rem;
+  --study-nav-height: 64px;
 }
 .space-header,
+.wordmark,
+nav,
 .account-actions,
-.recovery,
-.choice,
-.picker-header {
+.dialog-title,
+.actions,
+.profile {
   display: flex;
   align-items: center;
 }
-.picker-header :deep(h2) {
-  margin: 0;
-  font: var(--study-font-title);
+.space-header,
+.space-panel {
+  font:
+    16px/24px 'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
+  color: #1c2b45;
+  background: white;
 }
 .space-header {
-  box-sizing: border-box;
-  flex: 0 0 var(--study-nav-height);
-  min-width: 0;
-  gap: 1rem;
-  padding-inline: 1.25rem;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--study-shell) 64%, white);
+  flex: none;
+  height: 64px;
+  padding-inline: 24px;
+  border-bottom: 1px solid #dce5f1;
+  gap: 32px;
 }
 .wordmark {
-  flex: none;
-  padding-inline-end: 1rem;
-  border-inline-end: 1px solid var(--border);
-  font: 700 1.35rem/1.15 var(--study-font-family);
-  letter-spacing: -0.025em;
+  gap: 10px;
+  font:
+    700 24px/24px Arial,
+    sans-serif;
+  letter-spacing: -0.65px;
 }
-.space-trigger {
-  flex: 0 1 auto;
-  justify-content: flex-start;
-  min-width: 0;
-  max-width: min(26rem, 54vw);
-  gap: 0.5rem;
-  border-radius: 0.5rem;
+nav {
+  flex: none;
+  gap: 12px;
+  height: 100%;
+}
+.space-header button,
+.space-panel button {
+  font: inherit;
+  min-height: 44px;
+  padding-inline: 12px;
   box-shadow: none;
 }
-.space-trigger[data-current='true'] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--study-selected-ink);
-}
-.space-trigger[data-current='true']:hover {
-  background: var(--study-selected-hover);
-}
-.space-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-.version {
-  flex: none;
-  padding-inline-start: 0.375rem;
-  border-inline-start: 1px solid color-mix(in srgb, currentColor 23%, transparent);
-  font: 600 0.6875rem/1.2 var(--study-font-family);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.account-actions {
-  flex: none;
-  gap: 0.4375rem;
-  margin-inline-start: auto;
-}
-.account {
+nav button {
   position: relative;
-}
-.account-trigger,
-.header-icon {
-  gap: 0.375rem;
-  border-radius: 0.5rem;
-  box-shadow: none;
-}
-.account-name {
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.account-menu {
-  position: absolute;
-  z-index: 2;
-  inset: calc(100% + 6px) 0 auto auto;
-  padding: 0.375rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--study-raised);
-}
-.first-entry {
-  width: min(100%, 44rem);
-  margin: clamp(1rem, 6vw, 5rem) auto;
-  padding-inline: 1rem;
-}
-.first-entry h1 {
-  font: var(--study-font-title);
-  margin-bottom: 1rem;
-}
-.first-entry .choice {
-  border-bottom: 1px solid var(--border);
+  height: 100%;
   border-radius: 0;
 }
-.empty-goals {
+nav button[aria-current] {
+  font-weight: 600;
+  color: #315ed8;
+}
+nav button[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px 0;
+  height: 4px;
+  border-radius: 4px 4px 0 0;
+  background: currentColor;
+}
+.account-actions {
+  margin-left: auto;
+  gap: 12px;
+  min-width: 0;
+}
+.space-trigger {
+  min-width: 0;
+  flex-shrink: 1;
+  color: #354e6d;
+}
+.space-trigger span,
+.account-actions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-trigger b {
+  font-size: 14px;
+  font-weight: 500;
+}
+button.avatar {
+  padding: 4px;
+}
+.first-entry {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
   display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--study-raised);
+  flex-direction: column;
+  padding: 32px 24px;
+  background: #f5f8fe;
 }
-.empty-goals > svg {
-  flex: none;
-  color: var(--primary);
-}
-.empty-goals p {
-  margin: 0.375rem 0 1rem;
-  color: var(--muted-foreground);
+.first-entry > p {
+  margin: auto;
 }
 .connection {
-  padding-inline: 1.75rem;
-  background: var(--muted);
+  padding: 8px 20px;
+  background: #fff4dc;
+  color: #755118;
 }
-.connection p,
-.space-picker p {
-  margin-block: 0.375rem;
-}
-:global([data-slot='dialog-overlay'].space-picker-overlay) {
-  top: var(--study-nav-height);
-}
-:global([data-slot='dialog-content'].space-picker) {
-  top: calc(var(--study-nav-height) + 6px);
-  left: clamp(16px, var(--picker-left), calc(100vw - 488px));
-  width: min(472px, calc(100vw - 32px));
-  max-width: none;
-  max-height: calc(100dvh - var(--study-nav-height) - 22px);
-  translate: none;
-  gap: 1rem;
-  overflow-y: auto;
-  padding: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: none;
-}
-.picker-header {
-  flex-direction: row;
-  justify-content: space-between;
-  gap: 1rem;
-  text-align: start;
-}
-.choice > button {
-  flex: none;
-}
-.space-group + .space-group {
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-}
-.space-group h3 {
-  margin: 0 0 0.875rem;
-  color: var(--muted-foreground);
-  font: var(--study-font-meta);
-  font-weight: 600;
-}
-.options {
-  display: grid;
-  gap: 0.5rem;
+.connection p {
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
-.choice {
+.space-panel {
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 24px;
+  gap: 16px;
+  border-radius: 18px;
+  border: 1px solid #dce5f1;
+}
+.space-panel.is-directory {
+  max-width: min(744px, calc(100% - 40px));
+}
+.space-panel > button {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.space-panel p {
+  margin: 0;
+  color: #526580;
+}
+.dialog-title {
   justify-content: space-between;
-  gap: 0.75rem;
-  min-height: 70px;
-  padding: 0.625rem 0.75rem;
-  border-radius: var(--radius);
+  gap: 12px;
 }
-.choice > div {
-  min-width: 0;
+.dialog-title :deep(h2) {
+  font-size: 22px;
+  line-height: 32px;
+  font-weight: 700;
+}
+.profile {
+  gap: 16px;
   overflow-wrap: anywhere;
 }
-.choice[aria-current='true'] {
-  background: var(--study-selected);
-  color: var(--study-selected-ink);
+.actions {
+  justify-content: flex-end;
+  gap: 16px;
 }
-.choice small {
-  display: block;
-  margin-top: 0.25rem;
-  color: var(--muted-foreground);
-  font: var(--study-font-meta);
+button:focus-visible {
+  outline: 3px solid #315ed8;
+  outline-offset: 1px;
 }
-.choice strong {
-  font-weight: 600;
-}
-.recovery {
-  gap: 0.75rem;
-}
-[role='alert'] {
-  color: var(--destructive);
-}
-@media (max-width: 41rem) {
+@media (max-width: 1100px) {
   .space-header {
-    gap: 0.5rem;
-    padding-inline: 0.75rem;
+    padding-inline: 16px;
+    gap: 16px;
+  }
+  nav {
+    gap: 4px;
+  }
+  .space-header button {
+    padding-inline: 8px;
+  }
+  .account-actions {
+    gap: 4px;
   }
   .wordmark {
-    padding-inline-end: 0.5rem;
-    font-size: 1rem;
+    font-size: 21px;
   }
-  .space-trigger,
-  .account-trigger,
-  .header-icon {
-    height: 2.25rem;
+}
+@media (max-width: 959px) {
+  .wordmark {
+    font-size: 0;
+    gap: 0;
   }
-  .space-trigger {
-    max-width: none;
-    gap: 0.375rem;
-    padding-inline: 0.5rem;
+  .first-entry {
+    padding: 24px 20px;
   }
-  .account-trigger,
-  .header-icon {
-    width: 2.25rem;
-    padding: 0;
-  }
-  .space-trigger .space-icon,
-  .account-trigger .account-name,
-  .account-trigger .account-chevron {
+  .space-trigger :deep(svg:first-child) {
     display: none;
   }
 }

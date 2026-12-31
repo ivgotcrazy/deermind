@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // 管理教材树和提取版本的草稿、生成、发布与舍弃。
+import { useMediaQuery } from '@vueuse/core';
+import { catalogTime } from '../domain/catalogDisplay';
 import AnchorPanel from './AnchorPanel.vue';
 import PagedTable from '../PagedTable.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -51,17 +53,29 @@ const page = ref(''),
   sourceTree = ref('');
 const focused = ref(false);
 const anchorEdition = ref<Edition>();
-const anchorOpen = ref(false);
+const anchorRow = computed(() =>
+  versions.value.find((row) => row.edition_id === anchorEdition.value?.edition_id),
+);
 async function showAnchors(id: string) {
-  try {
-    anchorEdition.value = await get(editionPath, {
-      ...options,
-      params: { book: props.book, edition: id },
-    });
-    anchorOpen.value = true;
-  } catch (e) {
-    error.value = String(e);
+  const view = props.view;
+  const item = await get(editionPath, {
+    ...options,
+    params: { book: props.book, edition: id },
+  });
+  if (view === props.view) anchorEdition.value = item;
+}
+const original = ref<Edition>();
+async function toggleOriginal() {
+  const current = extraction.value;
+  if (!current || original.value) {
+    original.value = undefined;
+    return;
   }
+  original.value = await get(editionPath, {
+    ...options,
+    params: { book: props.book, edition: current.edition_id },
+    query: { original: true },
+  });
 }
 const zoom = ref(100);
 const modelVersions = computed(() =>
@@ -79,6 +93,23 @@ const locatedCheck = computed(() =>
   tree.value?.source_checks?.find((c) => c.key === activeCheckKey.value),
 );
 const pendingChecks = computed(() => (tree.value?.source_checks ?? []).filter(pendingCheck));
+const compact = useMediaQuery('(max-width: 1199px)');
+const narrow = useMediaQuery('(max-width: 959px)');
+const showPaper = ref(false);
+
+// 触屏重画后紧接着轻触，浏览器可能只派发指针事件。滑出按钮时不切换。
+function touchPanel(event: PointerEvent, paper: boolean) {
+  if (event.pointerType !== 'touch' || !event.isPrimary) return;
+  const button = event.currentTarget as HTMLElement;
+  if (button.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+    showPaper.value = paper;
+  }
+}
+const cropHost = ref<HTMLElement>();
+const cropping = computed(() => !!treeEditor.value?.cropping);
+watch(cropping, (adjusting) => {
+  showPaper.value = adjusting && narrow.value;
+});
 function nextCheck() {
   const list = pendingChecks.value;
   const next = list[(list.findIndex((c) => c.key === activeCheckKey.value) + 1) % list.length];
@@ -86,12 +117,17 @@ function nextCheck() {
 }
 const originalPage = ref<InstanceType<typeof OriginalPage>>();
 function locateCheck(check: SourceCheck) {
+  showPaper.value = false;
   const target = checkAnchor(tree.value?.nodes ?? [], check);
   if (target) node.value = target.node_id;
   page.value = check.page_id;
   activeCheckKey.value = check.key;
   void nextTick(() => originalPage.value?.reveal());
   return target;
+}
+function compareOriginal(check: SourceCheck) {
+  locateCheck(check);
+  showPaper.value = true;
 }
 function correctCheck(check: SourceCheck) {
   const target = locateCheck(check);
@@ -124,6 +160,7 @@ watch(
   () => props.view,
   () => {
     focused.value = false;
+    anchorEdition.value = undefined;
     if (props.view === 'model' && !extraction.value && modelVersions.value[0])
       void chooseModel(modelVersions.value[0].edition_id);
     if (props.view === 'work' && !activeCheckKey.value && pendingChecks.value.length) nextCheck();
@@ -131,6 +168,9 @@ watch(
 );
 const controller = new AbortController(),
   options = { session: props.session, signal: controller.signal };
+function createGoal(edition: string) {
+  location.hash = 'targets?' + new URLSearchParams({ book: props.book, edition }).toString();
+}
 const ready = (row: Info) => row.status === 'draft' || row.status === 'published';
 const trees = computed(() => versions.value.filter((v) => v.kind === 'tree' && ready(v)));
 const parsing = computed(() => versions.value.some((v) => v.status === 'processing'));
@@ -153,8 +193,17 @@ type Submission = { kind: VersionKind; source?: Info; request: string; message: 
 const submission = ref<Submission>();
 const actionIssue = ref({ id: '', message: '' });
 const pollIssue = ref('');
+const failureId = ref(new URLSearchParams(location.search).get('failed'));
+watch(
+  () => props.view,
+  () => {
+    failureId.value = null;
+  },
+);
 const listed = computed(() => {
-  const rows = versions.value.filter((v) => v.kind === props.view);
+  const rows = versions.value.filter(
+    (v) => v.kind === props.view && (!failureId.value || failureId.value === v.edition_id),
+  );
   const pending = submission.value;
   return pending?.kind === props.view ? [pending, ...rows] : rows;
 });
@@ -183,6 +232,7 @@ async function pickTree(id?: string, selected?: string) {
   const nextExtraction = target ? await read(target.edition_id) : undefined;
   const previousCheck = tree.value?.edition_id === id ? activeCheckKey.value : undefined;
   tree.value = next;
+  original.value = undefined;
   extraction.value = nextExtraction;
   if (!next?.nodes.some((n) => n.node_id === node.value))
     node.value = next?.nodes.find((n) => !n.parent_id)?.node_id ?? '';
@@ -266,6 +316,10 @@ onMounted(() =>
       const first = modelVersions.value[0];
       await pickTree(first.tree_id!, first.edition_id);
     }
+    if (url.get('pending') === 'anchors' && extraction.value)
+      await showAnchors(extraction.value.edition_id);
+    if (url.get('pending') === 'tree' && !pendingChecks.value.length)
+      feedback.value = '这一版的教材核对事项已处理。';
     const source = url.get('node');
     if (source && tree.value?.nodes.some((n) => n.node_id === source)) selectNode(source);
     else if (
@@ -291,6 +345,11 @@ async function command(
     { request_id: crypto.randomUUID(), action, revision: v.revision, reason: '', ...extra },
     { ...options, params: { book: props.book, edition: v.edition_id } },
   );
+  if (action === 'retry_extraction') {
+    await loadList();
+    feedback.value = '已从原执行继续提炼。';
+    return;
+  }
   await refresh(
     v.kind === 'tree'
       ? action === 'discard'
@@ -305,8 +364,7 @@ async function command(
     action === 'publish' ? '版本已发布。' : action === 'discard' ? '版本已删除。' : '草稿已保存。';
 }
 async function confirmAction(v: Info, action: 'publish' | 'discard' | 'copy') {
-  if (action === 'publish' && v.kind === 'extraction' && v.pending_review_count)
-    return openVersion(v, true);
+  if (action === 'publish' && v.pending_review_count) return openVersion(v, true);
   const label = action === 'publish' ? '发布' : action === 'discard' ? '删除' : '复制';
   try {
     await ElMessageBox.confirm(
@@ -343,6 +401,7 @@ async function openVersion(
       v.kind === 'extraction' ? v.edition_id : undefined,
     );
     if (v.kind === 'tree' && review && pendingChecks.value[0]) locateCheck(pendingChecks.value[0]);
+    anchorEdition.value = undefined;
     emit('work', v.kind === 'tree' ? 'work' : 'model');
     if (v.kind === 'extraction' && review) {
       await nextTick();
@@ -407,13 +466,42 @@ async function saveReview(extra: Partial<BookTypes['EditionCommand']>) {
     busy.value = false;
   }
 }
-defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
+defineExpose({
+  anchorEdition,
+  editing: computed(() => Boolean(taskEditor.value?.editing || treeEditor.value?.editing)),
+});
 </script>
 <template>
   <section class="editions">
     <p v-if="error" role="alert" class="problem">{{ error }}</p>
-    <p v-if="feedback && (view === 'work' || view === 'model')" role="status">{{ feedback }}</p>
-    <section v-if="view === 'model'" class="model-page">
+    <p v-if="feedback && view !== 'tree'" role="status">{{ feedback }}</p>
+    <template v-if="anchorEdition">
+      <header class="anchor-head">
+        <h2>领域模型 v{{ anchorEdition.number }}</h2>
+        <ElTag>{{ anchorEdition.status === 'published' ? '已发布' : '草稿' }}</ElTag>
+        <ElButton link type="primary" :disabled="busy" @click="anchorEdition = undefined"
+          >返回</ElButton
+        >
+        <ElButton
+          v-if="anchorRow"
+          link
+          type="primary"
+          :disabled="busy"
+          @click="openVersion(anchorRow)"
+          >任务定义</ElButton
+        >
+        <ElButton
+          :disabled="busy"
+          @click="
+            anchorEdition = undefined;
+            emit('work', 'extraction');
+          "
+          >返回版本列表</ElButton
+        >
+      </header>
+      <AnchorPanel :key="anchorEdition.edition_id" :edition="anchorEdition" :session="session" />
+    </template>
+    <section v-else-if="view === 'model'" class="model-page">
       <header class="workspace-title">
         <h2>知识与任务</h2>
         <ElSelect
@@ -430,7 +518,17 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
             :label="'领域模型 ' + title(v) + ' · ' + treeName(v.tree_id)"
           />
         </ElSelect>
-        <span v-if="extraction?.status === 'published'" class="readonly">已发布 · 只读</span>
+        <ElButton
+          v-if="extraction?.original_event_id"
+          link
+          type="primary"
+          :disabled="busy || taskEditor?.editing"
+          @click="act(toggleOriginal)"
+        >
+          {{ original ? '返回当前版本' : '查看自动提炼原稿' }}
+        </ElButton>
+        <ElTag v-if="original" type="info">原稿 · 只读</ElTag>
+        <span v-else-if="extraction?.status === 'published'" class="readonly">已发布 · 只读</span>
         <ElButton
           link
           type="primary"
@@ -442,12 +540,12 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
       <TeachingTaskEditor
         v-if="tree && extraction"
         ref="taskEditor"
-        :key="extraction.edition_id"
+        :key="original?.original_event_id ?? extraction.edition_id"
         :session="session"
-        :edition="extraction"
+        :edition="original ?? extraction"
         :tree="tree"
-        :save="saveTasks"
-        :save-review="saveReview"
+        :save="original ? undefined : saveTasks"
+        :save-review="original ? undefined : saveReview"
         :busy-review="busy"
         @source="selectNode"
       />
@@ -458,13 +556,11 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
         "
       />
     </section>
-    <section v-else-if="view !== 'work'" class="version-list">
+    <section v-else-if="view !== 'work'" class="version-list catalog-paper">
       <header>
         <div>
           <h2>{{ view === 'tree' ? '教材内容版本' : '领域模型版本' }}</h2>
-          <p v-if="view === 'extraction'">
-            从已发布教材内容生成教学任务，整本发布后可用于评估和目标。
-          </p>
+          <p>{{ bookTitle }}</p>
         </div>
         <ElButton
           type="primary"
@@ -478,6 +574,9 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
           >{{ view === 'tree' ? '创建教材内容' : '生成模型草稿' }}</ElButton
         >
       </header>
+      <ElButton v-if="failureId" link type="primary" @click="failureId = null"
+        >查看全部版本</ElButton
+      >
       <PagedTable
         :filter-key="view"
         :data="listed"
@@ -489,7 +588,7 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
           error || (view === 'tree' && !pages.length ? '请先导入教材原件。' : '暂无版本')
         "
       >
-        <ElTableColumn label="名称与版本" width="230">
+        <ElTableColumn label="名称与版本" min-width="164">
           <template #default="{ row }">
             <ElButton
               v-if="row.edition_id && ready(row as Info)"
@@ -497,24 +596,33 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
               type="primary"
               :disabled="busy"
               @click="openVersion(row as Info)"
-              >{{ bookTitle }} · v{{ row.number }}</ElButton
+              >{{ view === 'tree' ? '教材内容' : '领域模型' }} v{{ row.number }}</ElButton
             >
             <span v-else
               >{{ bookTitle }}{{ row.number ? ' · v' + row.number : ' · 创建请求' }}</span
             >
+            <small v-if="compact && row.edition_id">
+              <template v-if="narrow"
+                >{{
+                  view === 'tree' ? row.source_count + ' 份原件' : treeName(row.tree_id)
+                }}
+                ·</template
+              >
+              {{ catalogTime(row.created_at) }}
+            </small>
           </template>
         </ElTableColumn>
-        <ElTableColumn v-if="view === 'tree'" label="原件" width="92">
+        <ElTableColumn v-if="!narrow && view === 'tree'" label="原件" width="92">
           <template #default="{ row }">{{
             row.edition_id ? row.source_count + ' 份' : '—'
           }}</template>
         </ElTableColumn>
-        <ElTableColumn v-else label="来源教材内容" width="136">
+        <ElTableColumn v-else-if="!narrow" label="来源教材内容" width="136">
           <template #default="{ row }">{{
             treeName(row.tree_id ?? row.source?.edition_id)
           }}</template>
         </ElTableColumn>
-        <ElTableColumn label="状态" min-width="220">
+        <ElTableColumn :label="narrow ? '状态与核对进度' : '状态'" min-width="116">
           <template #default="{ row }">
             <template v-if="row.edition_id">
               <ElTag :type="stateColors[(row as Info).status]">{{
@@ -525,20 +633,25 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
                     : stateLabels[(row as Info).status]
               }}</ElTag>
               <div v-if="row.failure_reason" class="version-issue">{{ row.failure_reason }}</div>
-              <div v-if="row.status === 'draft' && row.pending_review_count" class="version-issue">
+              <div v-if="narrow && row.status === 'draft'" class="version-issue">
                 <ElButton
+                  v-if="row.pending_review_count"
                   link
                   type="primary"
                   :disabled="busy"
                   @click="openVersion(row as Info, true)"
                   >待核对 {{ row.pending_review_count }} 项</ElButton
                 >
+                <span v-else>已核对</span>
               </div>
               <div v-if="actionIssue.id === row.edition_id" role="alert" class="version-issue">
                 {{ actionIssue.message }}
               </div>
               <div v-if="row.status === 'processing' && pollIssue" class="version-issue">
                 状态更新暂中断，正在重连。{{ pollIssue }}
+                <ElButton link type="primary" :disabled="busy" @click="act(loadList)"
+                  >重新读取进度</ElButton
+                >
               </div>
             </template>
             <template v-else>
@@ -549,23 +662,29 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
             </template>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="创建时间" width="164">
+        <ElTableColumn v-if="!narrow" label="核对进度" width="116">
+          <template #default="{ row }">
+            <ElButton
+              v-if="row.status === 'draft' && row.pending_review_count"
+              link
+              type="primary"
+              :disabled="busy"
+              @click="openVersion(row as Info, true)"
+              >待核对 {{ row.pending_review_count }} 项</ElButton
+            >
+            <span v-else>{{
+              row.status === 'published' || row.status === 'draft' ? '已核对' : '—'
+            }}</span>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn v-if="!compact" label="创建时间" width="164">
           <template #default="{ row }">{{
-            row.created_at
-              ? new Date(row.created_at).toLocaleString('zh-CN', {
-                  hour12: false,
-                  year: 'numeric',
-                  month: '2-digit',
-                  day: '2-digit',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : '—'
+            row.created_at ? catalogTime(row.created_at) : '—'
           }}</template>
         </ElTableColumn>
         <ElTableColumn
           label="操作"
-          :width="view === 'extraction' ? 230 : 128"
+          :width="view === 'extraction' ? 284 : 154"
           class-name="edition-actions"
         >
           <template #default="{ row }">
@@ -580,21 +699,30 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
               "
               >重试请求</ElButton
             >
+            <ElButton
+              v-if="row.retry_execution_id && row.status === 'failed'"
+              link
+              type="primary"
+              :disabled="busy"
+              @click="
+                act(
+                  () =>
+                    command(row as Info, 'retry_extraction', {
+                      execution_id: row.retry_execution_id,
+                    }),
+                  row.edition_id,
+                )
+              "
+              >继续提炼</ElButton
+            >
             <template v-if="row.edition_id && row.status !== 'processing'">
               <ElButton
                 v-if="row.kind === 'extraction' && row.status !== 'failed'"
                 link
                 type="primary"
-                @click="showAnchors(row.edition_id)"
-                >基准题</ElButton
-              >
-              <ElButton
-                v-if="row.kind === 'tree' && row.status === 'draft' && row.pending_review_count"
-                link
-                type="primary"
                 :disabled="busy"
-                @click="openVersion(row as Info, true)"
-                >去核对</ElButton
+                @click="act(() => showAnchors(row.edition_id), row.edition_id)"
+                >基准题</ElButton
               >
               <ElButton
                 v-if="row.status === 'draft'"
@@ -602,9 +730,15 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
                 type="primary"
                 :disabled="busy"
                 @click="confirmAction(row as Info, 'publish')"
-                >{{
-                  row.kind === 'tree' ? '发布' : row.pending_review_count ? '去核对' : '发布'
-                }}</ElButton
+                >{{ row.pending_review_count ? '去核对' : '发布' }}</ElButton
+              >
+              <ElButton
+                v-if="row.kind === 'extraction' && row.status === 'published'"
+                link
+                type="primary"
+                :disabled="busy"
+                @click="createGoal(row.edition_id)"
+                >创建学习目标</ElButton
               >
               <ElButton
                 v-if="row.status === 'published'"
@@ -627,12 +761,11 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
     </section>
     <section v-else class="reading-room" :class="{ focused }" @keydown.esc="focused = false">
       <header class="workspace-title">
-        <h2>教材解析</h2>
         <ElSelect
           v-if="trees.length"
           aria-label="教材内容版本"
           :model-value="tree?.edition_id"
-          :disabled="busy"
+          :disabled="busy || treeEditor?.editing"
           @change="(id: string) => act(() => pickTree(id))"
         >
           <ElOption
@@ -642,46 +775,69 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
             :value="v.edition_id"
           />
         </ElSelect>
-        <ElButton v-if="pendingChecks.length" :disabled="busy" @click="nextCheck"
+        <ElTag v-if="tree" :type="stateColors[tree.status]">{{ stateLabels[tree.status] }}</ElTag>
+        <ElButton
+          v-if="pendingChecks.length"
+          :disabled="busy || treeEditor?.editing"
+          @click="nextCheck"
           >{{ activeCheckKey ? '下一处核对' : '定位待核对' }} · {{ pendingChecks.length }}</ElButton
         >
         <ElButton text @click="focused = !focused">{{
           focused ? '退出专注' : '专注核对'
         }}</ElButton>
       </header>
+      <div v-if="narrow" class="edition-panels" role="group" aria-label="核对区域">
+        <ElButton
+          :aria-pressed="!showPaper"
+          :type="!showPaper ? 'primary' : 'default'"
+          @pointerup="touchPanel($event, false)"
+          @click="showPaper = false"
+          >{{ treeEditor?.editing ? '返回节点编辑' : '内容树' }}</ElButton
+        >
+        <ElButton
+          :aria-pressed="showPaper"
+          :type="showPaper ? 'primary' : 'default'"
+          @pointerup="touchPanel($event, true)"
+          @click="showPaper = true"
+          >教材原页</ElButton
+        >
+      </div>
       <div class="book-columns">
-        <section class="page-pane">
-          <div class="model-heading">
-            <h3>教材原页</h3>
-            <div>
-              <ElButton text aria-label="缩小" :disabled="zoom <= 50" @click="zoom -= 25"
-                >−</ElButton
-              >
-              <ElButton text aria-label="恢复比例" @click="zoom = 100">{{ zoom }}%</ElButton>
-              <ElButton text aria-label="放大" :disabled="zoom >= 250" @click="zoom += 25"
-                >+</ElButton
-              >
+        <section v-show="!narrow || showPaper" class="page-pane">
+          <div v-show="cropping" ref="cropHost" class="crop-host"></div>
+          <div v-show="!cropping" class="reading-original">
+            <div class="model-heading">
+              <h3>教材原页</h3>
+              <div>
+                <ElButton text aria-label="缩小" :disabled="zoom <= 50" @click="zoom -= 25"
+                  >−</ElButton
+                >
+                <ElButton text aria-label="恢复比例" @click="zoom = 100">{{ zoom }}%</ElButton>
+                <ElButton text aria-label="放大" :disabled="zoom >= 250" @click="zoom += 25"
+                  >+</ElButton
+                >
+              </div>
             </div>
+            <OriginalPage
+              ref="originalPage"
+              v-model="page"
+              :style="{ '--page-scale': zoom + '%' }"
+              :highlight="pageHighlight"
+              :pages="tree?.pages ?? pages"
+              :session="session"
+              :url="'/api/m1/textbooks/' + book + '/editions/pages'"
+            >
+              <template #legend
+                ><ClipLegend v-if="referenceBox" :has-clip="!!pageHighlight"
+              /></template>
+              <template #reference
+                ><ClipReference v-if="referenceBox" :box="referenceBox"
+              /></template>
+            </OriginalPage>
           </div>
-          <OriginalPage
-            ref="originalPage"
-            v-model="page"
-            :style="{ '--page-scale': zoom + '%' }"
-            :highlight="pageHighlight"
-            :pages="tree?.pages ?? pages"
-            :session="session"
-            :url="'/api/m1/textbooks/' + book + '/editions/pages'"
-          >
-            <template #legend
-              ><ClipLegend v-if="referenceBox" :has-clip="!!pageHighlight"
-            /></template>
-            <template #reference
-              ><ClipReference v-if="referenceBox" :box="referenceBox"
-            /></template>
-          </OriginalPage>
         </section>
-        <section class="tree-pane">
-          <div class="model-heading">
+        <section v-show="!narrow || !showPaper" class="tree-pane">
+          <div v-if="!treeEditor?.editing" class="model-heading">
             <h3>
               内容树 <small>{{ tree?.nodes.length ?? 0 }} 个节点</small>
             </h3>
@@ -689,6 +845,7 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
           <BookTreeEditor
             v-if="tree"
             ref="treeEditor"
+            :crop-host="cropHost"
             :active-check="activeCheckKey"
             :edition="tree"
             :session="session"
@@ -696,6 +853,7 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
             :save="saveTree"
             :busy="busy"
             @locate="locateCheck"
+            @compare="compareOriginal"
             @correct="correctCheck"
             @decide="decideCheck"
             @select="selectNode"
@@ -704,19 +862,6 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
         </section>
       </div>
     </section>
-    <ElDialog
-      v-model="anchorOpen"
-      destroy-on-close
-      width="min(1120px,94vw)"
-      :title="'基准题 · 领域模型 v' + anchorEdition?.number"
-    >
-      <AnchorPanel
-        v-if="anchorEdition"
-        :key="anchorEdition.edition_id"
-        :edition="anchorEdition"
-        :session="session"
-      />
-    </ElDialog>
     <ElDialog
       v-model="createOpen"
       :title="view === 'tree' ? '创建教材内容' : '生成模型草稿'"
@@ -754,7 +899,7 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
   flex-wrap: wrap;
 }
 .workspace-title {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   min-height: 38px;
 }
 .workspace-title h2 {
@@ -791,6 +936,19 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
   padding: 18px;
   min-width: 0;
 }
+.anchor-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.anchor-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.anchor-head :deep(.el-tag) {
+  margin-right: auto;
+}
 .version-list header {
   display: flex;
   justify-content: space-between;
@@ -802,6 +960,7 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
   padding-inline: 6px;
 }
 .edition-versions :deep(td.edition-actions .cell .el-button.is-link) {
@@ -814,9 +973,15 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
   margin: 0;
   font-size: 16px;
 }
+.version-list header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .version-list header p {
   color: var(--el-text-color-secondary);
-  margin: 5px 0 0;
+  margin: 0;
   font-size: 13px;
 }
 .version-issue {
@@ -859,6 +1024,26 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
 .model-heading .el-button {
   margin: 0;
 }
+.reading-original {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.crop-host {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 16px;
+}
+.crop-host :deep(.clip-tools) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: white;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
 .page-pane :deep(.original-view) {
   position: relative;
   overflow: auto;
@@ -895,7 +1080,24 @@ defineExpose({ editing: computed(() => taskEditor.value?.editing ?? false) });
 .problem {
   color: var(--el-color-danger);
 }
-@media (max-width: 800px) {
+.edition-versions small {
+  display: block;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.edition-panels {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.edition-panels .el-button {
+  height: var(--admin-control);
+}
+.version-list {
+  padding: var(--admin-card-pad);
+}
+@media (max-width: 959px) {
   .book-columns {
     grid-template-columns: minmax(0, 1fr);
   }

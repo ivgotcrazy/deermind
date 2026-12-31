@@ -1,0 +1,35 @@
+/* 检测结束后按题核对。同题的不同结果分别标注，长反馈随原答一起滚动。 */
+.frame .report-scroll{padding-block:20px;overscroll-behavior:contain}
+.frame .report{padding-block:20px 14px}
+.frame .report .tally{margin:6px 0 0}
+.report .report-tip{display:flex;align-items:center;gap:10px;margin-top:10px;line-height:1.65}
+.report .saved-mistake{margin-top:12px}
+.frame .report .banner{margin:12px 0 0;padding:10px 16px}
+.frame .report-nav{margin-top:12px;gap:18px;min-height:44px}
+.frame .report-nav h3{margin:0}
+.frame .report .result-row{padding:10px 4px;min-height:76px}
+.result-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.frame .result-row:focus-visible,.frame .review .answers:focus-visible{outline-offset:-3px}
+.frame .review .item:focus{outline:none}
+.frame .review .item:focus-visible .prompt p{color:#234bc0}
+.frame .review .answers{scroll-padding-top:4px}
+.frame .review-jump{gap:4px}
+.frame .review-jump .link{padding:0 8px}
+.frame .review .answers>.banner{margin-right:20px}
+.frame .review .item .banner{margin:12px 0 0}
+.frame .review .item .banner .frac,.frame .explain-sheet .frac{font-size:1.05em}
+.frame .review .item .banner>div{line-height:1.85}
+.frame .sheet:is(.ability-sheet,.explain-sheet){width:min(598px,100%)}
+.frame .review-step{padding:12px 0;border-top:1px solid var(--line)}
+.frame .review-step b{color:var(--blue)}
+.frame .review-step p{margin:4px 0 0}
+.report-levels{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;margin:10px 0}
+.report-levels>div{display:grid;justify-items:center;background:#f4f7fc;padding:10px 0;border-radius:10px}
+.report-levels strong{font-size:20px}
+.report-levels span,.ability-sheet .retention{color:var(--sub)}
+.ability-sheet .retention{margin-bottom:8px}
+.frame .ability-sheet .ability-title h4{margin:0}
+@container sample (width < 960px){
+ .frame .report .result-row{gap:10px}
+ .result-tags{max-width:350px}
+}

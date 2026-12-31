@@ -19,7 +19,7 @@ from deermind.product.accounts.recovery_facts import RECOVERED
 from deermind.product.accounts.usage_events import (
     USAGE_CONFIRMED,
 )
-from deermind.product.learning.catalog import COURSE_EVENT, GUIDE_EVENT
+from deermind.product.learning.catalog import COURSE_EVENT
 from deermind.product.learning.course_facts import REGISTRATIONS as LEARNING_COURSES
 from deermind.product.learning.target_facts import REGISTRATION as LEARNING_TARGET
 from deermind.product.materials.adoption_facts import REGISTRATIONS as MATERIAL_ADOPTIONS
@@ -50,14 +50,17 @@ from deermind.spaces.interaction.conversation_facts import REGISTRATIONS as CONV
 from deermind.spaces.interaction.detection_plans import REGISTRATION as DETECTION_PLAN
 from deermind.spaces.interaction.help_facts import REGISTRATION as HELP_HANDLED
 from deermind.spaces.interaction.memory_facts import REGISTRATION as INTERACTION_MEMORY
+from deermind.spaces.interaction.mistake_facts import REGISTRATION as MISTAKE_REMOVED
 from deermind.spaces.interaction.provision_facts import REGISTRATIONS as TEACHING_PROVISION
 from deermind.spaces.interaction.round_facts import (
     CANCEL_REGISTRATION,
     CLOSE_REGISTRATION,
     START_REGISTRATION,
+    UNMEASURED_REGISTRATION,
 )
 from deermind.spaces.interaction.supply_facts import REGISTRATION as SUPPLY_REQUEST
 from deermind.spaces.interaction.task_facts import REGISTRATIONS as TASK_FACTS
+from deermind.spaces.interaction.upload_facts import REGISTRATION as MISTAKE_UPLOAD
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 REGISTRATIONS = [
@@ -83,7 +86,6 @@ REGISTRATIONS = [
     MATERIAL_ORIGINALS_REMOVED,
     MATERIAL_EDITION,
     COURSE_EVENT,
-    GUIDE_EVENT,
     *MATERIAL_ASSISTANT,
     *MATERIAL_ADOPTIONS,
     CHAPTERS,
@@ -102,9 +104,12 @@ REGISTRATIONS = [
     *TASK_FACTS,
     DETECTION_PLAN,
     CANCEL_REGISTRATION,
+    UNMEASURED_REGISTRATION,
     START_REGISTRATION,
     CLOSE_REGISTRATION,
     HELP_HANDLED,
+    MISTAKE_REMOVED,
+    MISTAKE_UPLOAD,
     *TEACHING_PROVISION,
     INTERACTION_MEMORY,
     *TASK_SUPPLY,

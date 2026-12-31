@@ -15,6 +15,7 @@ from deermind.spaces.interaction import (
     round_facts,
     task_facts,
 )
+from deermind.spaces.interaction.grading import grade_saved
 from deermind.spaces.interaction.public import (
     AssessmentTarget,
     EvaluationMaterial,
@@ -198,6 +199,12 @@ class EvaluationFacts:
                 or use.purpose != basis.mode
             ):
                 raise ValueError("Submission does not match the original question")
+            # 独立按原题复核客观项，不依赖可能迟到的教师反馈。
+            verified = grade_saved(use.method_conditions, submission.answer)
+            if submission.answer.get("program_results") != [
+                entry.model_dump(mode="json") for entry in verified.results
+            ]:
+                raise ValueError("原题客观项与提交时固定的判断不一致。")
             materials.append(question)
             if use.purpose == "practice" and basis.practice_reply_ref is not None:
                 materials.append(

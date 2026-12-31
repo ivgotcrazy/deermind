@@ -6,6 +6,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from deermind.foundation.system.public.errors import RequestError
+from deermind.product.public.auth_config import local_test_logins
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
@@ -19,7 +20,7 @@ class SignInRequest(AuthModel):
     """长度及限额由已确认的部署配置校验；不截断密码。"""
 
     login_identifier: str = Field(min_length=1, max_length=256)
-    password: SecretStr = Field(min_length=15, max_length=128)
+    password: SecretStr = Field(min_length=6 if local_test_logins() else 15, max_length=128)
     return_to: str | None = None
 
 

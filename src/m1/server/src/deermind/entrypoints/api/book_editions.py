@@ -7,7 +7,7 @@ from deermind.entrypoints.api.errors import ERRORS
 from deermind.entrypoints.api.materials import material_admin
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.public.anchors import AnchorBoard, AnchorCommand
-from deermind.product.public.catalog import CourseRow, GuideRow, SaveCourse, SaveGuide
+from deermind.product.public.catalog import CourseRow, SaveCourse
 from deermind.product.public.material_editions import (
     BookPage,
     Edition,
@@ -37,20 +37,6 @@ async def courses(
 # 以已验证写会话保存课程目录条目。
 @router.post("/course-catalog", operation_id="save_catalog_course")
 async def save_course(request: Request, response: Response, body: SaveCourse) -> None:
-    session = await material_admin(request, response, writing=True)
-    await request.app.state.course_catalog.save(session, body)
-
-
-# 读取管理员可用的活动指导清单。
-@router.get("/activity-guides", operation_id="list_activity_guides")
-async def guides(request: Request, response: Response) -> list[GuideRow]:
-    await material_admin(request, response)
-    return await request.app.state.course_catalog.guides()
-
-
-# 以当前管理员身份保存活动指导。
-@router.post("/activity-guides", operation_id="save_activity_guide")
-async def save_guide(request: Request, response: Response, body: SaveGuide) -> None:
     session = await material_admin(request, response, writing=True)
     await request.app.state.course_catalog.save(session, body)
 
@@ -92,9 +78,16 @@ async def image(request: Request, response: Response, book: UUID, page_id: UUID)
 # 读取教材版本的详情，可限定到所选原页。
 @router.get(BOOK + "/{edition}", operation_id="read_material_edition")
 async def detail(
-    request: Request, response: Response, book: UUID, edition: UUID, page_id: UUID | None = None
+    request: Request,
+    response: Response,
+    book: UUID,
+    edition: UUID,
+    page_id: UUID | None = None,
+    original: bool = False,
 ) -> Edition:
     await material_admin(request, response)
+    if original:
+        return await request.app.state.material_editions.original(book, edition)
     return await request.app.state.material_editions.detail(book, edition, page_id)
 
 
@@ -113,22 +106,48 @@ async def edit(
     request: Request, response: Response, book: UUID, edition: UUID, body: EditionCommand
 ) -> EditionInfo:
     session = await material_admin(request, response, writing=True)
-    return await request.app.state.material_editions.command(session, book, edition, body)
+    return await request.app.state.material_editions.command(
+        session,
+        book,
+        edition,
+        body,
+        retry=request.app.state.material_assistant.retry_extraction
+        if body.action == "retry_extraction"
+        else None,
+    )
 
 
-# 从学生有权进入的工作区解析已采用教材，版本由空间确定。
-@router.get(SPACE, operation_id="student_book_edition")
-async def student_book(request: Request, response: Response, space_id: UUID) -> StudentBook:
+async def reading_material(
+    request: Request, response: Response, space_id: UUID
+) -> tuple[StudentBook, list[BookPage]]:
+    """页面与原图共用空间鉴权及版本核验，完整文件引用只留在服务端。"""
     account = await reader(
         request, response, request.headers.get("x-expected-session"), student_only=True
     )
     work = await request.app.state.course_spaces.workspace(account, space_id)
+    snapshot = work.adoption.snapshot
+    if snapshot.extraction_id is None:
+        raise RequestError(404, "not_found", "该学习空间没有已采用的领域模型。")
     value = await request.app.state.material_editions.for_target(
-        work.space.textbook_id, work.space.target_id, work.space.target_revision
+        work.space.textbook_id,
+        work.space.target_id,
+        work.space.target_revision,
+        snapshot.extraction_id,
+        {
+            (i.task_ref.object_id, i.task_ref.version)
+            for i in snapshot.items
+            if i.task_ref is not None
+        },
     )
     if value is None:
         raise RequestError(404, "not_found", "该学习空间采用的课程版本没有已发布的教材内容。")
     return value
+
+
+@router.get(SPACE, operation_id="student_book_edition")
+async def student_book(request: Request, response: Response, space_id: UUID) -> StudentBook:
+    book, _ = await reading_material(request, response, space_id)
+    return book
 
 
 async def page_image(request: Request, pages: list[BookPage], page_id: UUID) -> Response:
@@ -147,8 +166,8 @@ async def page_image(request: Request, pages: list[BookPage], page_id: UUID) -> 
 async def student_page(
     request: Request, response: Response, space_id: UUID, page_id: UUID
 ) -> Response:
-    fixed = await student_book(request, response, space_id)
-    return await page_image(request, fixed.tree.pages, page_id)
+    _, pages = await reading_material(request, response, space_id)
+    return await page_image(request, pages, page_id)
 
 
 @router.get(BOOK + "/{edition}/anchors", operation_id="anchor_board")

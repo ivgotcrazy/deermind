@@ -1,11 +1,11 @@
 # M1 Domain API
 
-> **版本**：v0.16<br>
+> **版本**：v0.19<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-20<br>
-> **修订说明**：同步 M1 目录调整后的文档引用。<br>
+> **更新日期**：2026-12-27<br>
+> **修订说明**：补充外部题入库、指定原题判据准备和同构供题的授权边界。
 
 <a id="course-bank"></a>
 ## 课程题库
@@ -14,18 +14,31 @@
 
 | 操作 | 请求与结果 | 约束 |
 | --- | --- | --- |
-| 查看列表 | GET 根路径，支持 status、source、cursor、limit。返回 BankItemList | 展示本课教材原题、手工录题和系统生成题。旧 task_id 筛选不能代表本次可用性 |
-| 查看一题 | GET `/{item_id}`，可指定正整数 version，返回 BankItemView | 省略时看最新正文。revision 为目录修订，version 为所读正文版本，selected_version 为已核验的供选版本 |
+| 查看列表 | GET 根路径，支持 `status`、`source`、`question_type`、`cursor`、`limit`。`limit` 取 1–100，默认 40。返回 BankItemList | `source=external` 筛选学生上传新建的题。按最新正文的整题题型筛选后分页。缺项草稿只能在不限定题型时查到。旧 `task_id` 筛选不能代表本次可用性 |
+| 查看一题 | GET `/{item_id}`，可指定正整数 version，返回 BankItemView | 省略时看最新正文。`edit_mode` 为 `full`、`answers` 或 `none`，可选的 `proof_units` 仅供管理员核验参考。revision 为目录修订，version 为所读正文版本，selected_version 为已核验的供选版本 |
 | 新建 | POST `/commands`，action=create，传完整 content | 不带 item_id 和 expected_revision。手工补录用 source.kind=manual |
-| 修订 | 同一命令，action=revise，传 item_id、expected_revision、完整 content | 追加版本。已有核验版继续供选，界面应同时标出待核验的新版本 |
+| 修订 | 同一命令，action=revise，传 item_id、expected_revision、完整 content | 仅最新草稿可修订，追加版本后仍为 `draft`。`answers` 仅允许补改各问答案、答案来源、答案键、判据与解法。已核验仅可停用，已停用不可恢复，越权修改返回 409 `item_locked`。已出示的题卡和作答不变 |
 | 核验或停用 | 同一命令，action=approve 或 retire，传 item_id 和 expected_revision | 核验通过后 selected_version 切至最新正文，停用清空该指针。历史用题引用保持原版本 |
 | 教材收录 | 教材内容发布触发自动收录。POST `/textbook-intake?tree_id=…` 可按已发布树补收 | 教材原题首次登记为 draft。旧 GET `/textbook-candidates`、`/generated-candidates` 保留来源查询 |
 
-**题目内容。** BankItemContent 的 title 用于识别，statement 保存共用题干和必要文字材料。units 至少一项。单问可用默认键 whole 并沿用题干，多个小问须各有非空 prompt 和同版唯一 key。answer_basis 是该单元的判定依据。solutions 的 unit_keys 只能指向本版单元，可留空表示整题解法。教材出处含 tree_id、node_ids、page_ids，可附题干、单元、解法的分区截图。参考解法与内部判据不能替学生作答。
+### 整题与作答项
 
-**状态与资格。** draft 为待核验，approved 表示有可供选版本，retired 为停用。若 version 大于 selected_version，最新修订仍待核验。核验要求无 missing_materials，且至少一问能在当前文字题卡完整呈现。题目依赖图示或 requires_source_image 为真时跳过该问。教材原题允许先核验作讲解材料，其他来源还需至少一个可呈现单元具有判据。凡用于评价，实际选中的单元都须有判据并经本次用途检查。
+教材原题、手工录题、系统生成题和外部题共用 [BankItemContent](../../../../../src/m1/server/src/deermind/spaces/domain/item_bank/public.py)。`title` 用于识别，`statement` 只放公共题干和必要材料。即使只有一问也写入 `units[]`。各问 `key` 在题内唯一，`prompt` 放设问，`responses[]` 按出示顺序定义作答项。小问不设题型、不建前置关系，不能分开供题。
 
-**当次使用与复用。** 课程供题跨章节检索已核验版本。首轮以题干和设问的文字相似度排序，逐问检查是否真正覆盖本次 Task 和方面。理解专问按任务的评估要求生成。核验合格的临时题在供题提交时自动登记，source.kind=generated，目录为 draft，selected_version 为空，学生可完成当次作答。后续复用受管理员核验和每次供题检查双重约束。用题事实见[供题与作答](Event_Messages.md#tasksupplyrequested)。
+| 作答方式 `kind` | 公开配置 | 管理端判定依据 |
+| --- | --- | --- |
+| `single`、`multiple` | `options[]` 至少两个选项，每项含唯一 `key` 和非空 `text` | `answer_key` 按作答项键分别保存一个选项键或非空、不重复的选项键数组 |
+| `boolean` | 无选项 | `answer_key` 按作答项键保存布尔值，`false` 有效 |
+| `blank` | `prompt` 中每个 `{{key}}` 恰好对应一项，不能重用或漏写 | 参考答案写入本问 `answer` |
+| `free` | 可填写文字、公式。要求画图的问须含自由作答项，设 `draw=true` | 参考答案写入本问 `answer` |
+
+作答项键在本问内唯一，选项键在本项内唯一，均符合 `[A-Za-z0-9_-]{1,64}`。除选择外 `options` 为空。服务端按[共用规则](../../../../../src/m1/server/src/deermind/abstractions/question.py)重算 `question_type`。全题只有单选或多选时为 `choice`，全判断为 `judge`，全填空为 `fill`，含自由作答或跨上述类别混合时为 `solution`。有问缺设问或作答项时返回 `null`，不得据此供题。
+
+### 整题核验与使用
+
+- `draft` 待核验，`approved` 可供选，`retired` 停用。核验时要求 `structured=true`、每问有设问及有效作答项、`missing_materials` 为空、整卡可呈现且满足容量限制。教材配图按 `unit_key` 归问，省略则属公共题干。依赖原图的问必须有对应或共用的非可选图，作答底图须绑定画图问。
+- 每问都要有 `answer_basis` 和至少一种 `solutions[]`。解法含 `content`、`origin`，可附 `source_node_id` 和 `kc_refs`。混合问同时补齐客观项的 `answer_key` 与填空或自由作答的 `answer`。题内解法、答案键和判据仅用于授权核验及判题。缺一问的材料或依据即整题退回。
+- 供题按已核验版本和本次用途选择整题，指定题型时按实际题卡复核。临时生成题可在本次使用，登记为 `source.kind=generated`、`draft`，核验后才可复用。学生题卡和提交见 [I05](Interaction_API.md#i05)。
 
 **写入和恢复。** 每次命令须有 request_id、change_note。成功返回 BankReceipt 的 request_ref 和 result。重复请求沿[公共收据 R04](Runtime_Protocols.md#r04)按课程补读。请求号冲突或目录修订过期返回 409。缺少材料或判定依据返回 422。共享 DTO 保留 link、unlink、links、at_risk_tasks 以读取旧记录，提交静态关联命令返回 422 `runtime_task_selection`。
 
@@ -602,6 +615,16 @@ D08需归类时先返回202；浏览器随后按[公共收据R04](Runtime_Protoc
 
 ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象版本。客户端缓存身份须包含完整ObjectRef及view，不能混用题面与答案。未支持内容块明确显示缺口，不降为未经校验的HTML。
 
+## 固定题面和收录
+
+`NotebookBank` 在课程事务内提供 `protect_course`、`lock_presented` 和 `notebook_items`。先取课程写保护再锁空间。收录时核对实际出示版，再在同一事务中调用来源写入函数。仅来源实际新增且当前草稿仍是该题面时写锁定事件。重复、移出拦截和无效题版均不新增锁定。读取时按固定版批量返回公开卡和状态，保留停用历史。严格摘要用于个人归并，忽略选项顺序的摘要仅用于已见排除。
+
+**上传入库。** [确认或归属审核通过](../implementation/Mistake_Notebook_Implementation.md#intake)后，`admit_upload` 接收 `CleanQuestion`，只含标题、公开整题卡和逐图说明。净图按公共题干、各小问的顺序归位。同课严格摘要命中后复查整题及配图，优先复用已核验版，其次锁定草稿。仅命中停用题返回 409 `item_retired`。无命中且个人来源写入成功时，同事务新建锁定题面的 `external` 草稿。管理命令直接新建外部题返回 422 `external_reserved`。
+
+**指定原题重做。** 本人调用 `POST /api/m1/learning-spaces/{scope_id}/mistakes/entries/{entry_id}/prepare`，提交 `request_id` 和条目 `revision`，返回 `status`（`pending`、`ready`、`blocked`）及 `message`。同号轮询不重复求解。准备成功仅表示判据可用，不切换活动、出题或改变课程供选版。用于已见核对的 `bank_item` 引用路径 `/upload` 不能直接发题。
+
+**指定练习。** [原题和同构请求](../implementation/Mistake_Notebook_Implementation.md#use)用 `TaskSupplyRequested.notebook` 固定本人条目、修订、题版和严格摘要。限 `practice` 整题一道，不带评价方面。出示前重新核对本人来源、课程、题版及停用状态。同构候选写入前在锁内复查，来源失效则不交付、不建题。
+
 ## 修订记录
 
 | 版本 | 日期 | 修改 |
@@ -622,3 +645,6 @@ ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象
 | v0.14 | 2026-12-03 | 课程题库合同 |
 | v0.15 | 2026-12-11 | 记录课程题库的核验、待核验修订与运行时选题，标出旧配题命令的限制。 |
 | v0.16 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
+| v0.17 | 2026-12-26 | 按整题题型和逐问作答项更新课程题库查询、核验与修订后的供选规则。 |
+| v0.18 | 2026-12-27 | 同步阶段 1 的固定题面和收录。 |
+| v0.19 | 2026-12-27 | 补充外部题入库、指定原题判据准备和同构供题的授权边界。 |
