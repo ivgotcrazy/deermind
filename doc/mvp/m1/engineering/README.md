@@ -1,15 +1,15 @@
 # M1 工程设计
 
-> **版本** v0.144<br>
-> **状态** 题型工程交接完成。错题本第 412 版已部署，阶段 5 已按调整后的范围完成工程验证，待用户评审。分项结果见[实施记录](implementation/Mistake_Notebook_Implementation.md#notebook-live)。<br>
+> **版本** v0.148<br>
+> **状态**：UI 已部署第 418 版，阶段 8 未签收。产品与技术质量专项尚未进入实施。<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-30<br>
-> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
+> **更新日期**：2026-12-31<br>
+> **修订说明**：更新评价质量工程修订和验收入口。<br>
 
 从[系统总体设计](System_Design.md)了解两端、业务模块与共用底座怎样协作。从[实施与交付计划 §1.13](Delivery_Plan.md#m1-roadmap)查本轮进度、验证证据和下一项验收。业务规则见[产品设计](../design/README.md)。
 
-**当前独立专项**　[两端 UI 工程设计与实施规划](implementation/UI_Interaction_Implementation.md) v0.5 已记录阶段 6 通过，阶段 7 实施中，补齐[写入恢复](implementation/UI_Interaction_Implementation.md#recovery)和[跨批交接](implementation/UI_Interaction_Implementation.md#handoff)。按[设计定稿](../validation/ui-review/Stage5_Joint_Review.md#freeze)查交付边界，按[实施批次](implementation/UI_Interaction_Implementation.md#batches)查顺序，按[验收条件](implementation/UI_Interaction_Implementation.md#acceptance)查发布和回退。
+**工程交接**　[UI 工程规划 v0.9](implementation/UI_Interaction_Implementation.md#checkpoint)登记标签 `m1-ui-checkpoint-1`、原环境 418 及 F58–F63 分项结果。按[批次](implementation/UI_Interaction_Implementation.md#batches)和[验收条件](implementation/UI_Interaction_Implementation.md#acceptance)补验。[质量专项](../validation/M1_Quality_Review.md#delta)单独确认优化范围，尚无实施排期。
 
 ## 1. 文档分工
 
@@ -17,6 +17,7 @@
 
 | 要解决的问题 | 维护位置 |
 | --- | --- |
+| 正式检测如何供题、判题和更新掌握度 | [评价质量专项工程设计](implementation/Assessment_Quality_Implementation.md)落实[五项业务决定](../validation/M1_Assessment_Quality.md#decisions)，含[交付批次](implementation/Assessment_Quality_Implementation.md#delivery)和[验收用例](implementation/Assessment_Quality_Implementation.md#tests)。[v0.2 复审对应表](implementation/Assessment_Quality_Implementation.md#review)已确认，见[实施记录](../validation/Assessment_Quality_Progress.md) |
 | 怎样确认四个专项全部完成 | [八阶段与专项签收](Delivery_Plan.md#m1-closeout)列交付条件，[联合交接](implementation/Joint_Implementation_Design.md#104-专项交接与结项)列失败处置，[验证计划](../validation/Validation_Plan.md#joint-evidence)列留证方式 |
 | 怎样从教材生成可核对的模型草稿 | [提炼实施设计](implementation/Domain_Model_Extraction_Implementation.md)落实[裁决分工](../design/model/Domain_Model_Extraction.md#q6)，覆盖正式执行、人工复验、检索与 Lab 回放 |
 | 教材怎样变成可发布的课程，学生作答怎样进入评价 | [联合实施设计](implementation/Joint_Implementation_Design.md)维护跨模块依赖、发布事务和联合验收。第 9 节将业务阶段对应到工程批次 |
@@ -398,3 +399,7 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.142 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
 | v0.143 | 2026-12-30 | 更新两端 UI 工程评审入口，增加恢复与批次交接定位。 |
 | v0.144 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |
+| v0.145 | 2026-12-31 | 同步 UI 工程交接、原环境版本与质量专项责任边界。 |
+| v0.146 | 2026-12-31 | 同步质量专项入口，按原编号追踪。 |
+| v0.147 | 2026-12-31 | 增加评价质量专项实施设计入口，关联业务依据与分批验收。 |
+| v0.148 | 2026-12-31 | 更新评价质量工程修订和验收入口。 |

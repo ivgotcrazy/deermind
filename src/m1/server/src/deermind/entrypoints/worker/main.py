@@ -172,7 +172,9 @@ async def serve(settings: Settings, engine: AsyncEngine) -> None:
             detection,
         )
         supply_activities = SupplyActivities(generation, calls)
-        evaluation_activities = EvaluationActivities(evaluation, calls, model_credential)
+        evaluation_activities = EvaluationActivities(
+            evaluation, calls, model_credential, conversation
+        )
 
         lifecycle = runtime.lifecycle(engine, entries, execution_limits)
         wait_activities = runtime.wait_activities(

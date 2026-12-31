@@ -126,11 +126,28 @@ def reconcile(model: TeachingModel, nodes: list[ContentNode], old: list[Anchor])
                 task=t.key,
                 role=role,
                 fingerprint=fp,
+                applicability=None if role == "independent" else "pending",
                 requires_confirmation=True,
                 card=prior.card if prior else None,
                 blind=prior.blind if prior else None,
                 attempt=(prior.attempt + 1) if prior and prior.card else 1,
             )
+            if prior and prior.replacement_revision is not None and role != "independent":
+                # 换套只换卡片和参照，不重新裁决已发布的类型。
+                row = row.model_copy(
+                    update={
+                        "applicability": prior.applicability,
+                        "replacement_revision": prior.replacement_revision,
+                        "status": "excluded" if prior.applicability == "excluded" else "waiting",
+                        "initial": prior.initial,
+                        "counter": prior.counter,
+                        "reason": prior.reason,
+                        "reviewer": prior.reviewer,
+                        "type_basis": prior.type_basis,
+                        "card": None,
+                        "blind": None,
+                    }
+                )
             if (
                 not profile
                 or not t.description.strip()
@@ -216,12 +233,16 @@ def next_step(
                 first = [
                     s.role
                     for s in group.values()
-                    if s.role != "independent" and s.status == "waiting" and not s.initial
+                    if s.role != "independent"
+                    and s.status == "waiting"
+                    and not s.initial
+                    and s.applicability != "applicable"
                 ]
                 reverse = [
                     s.role
                     for s in group.values()
                     if s.status == "waiting"
+                    and s.applicability != "applicable"
                     and s.initial
                     and s.initial.decision == "exclude"
                     and not s.counter
@@ -362,7 +383,13 @@ def change_error(a: Anchor, ref: Anchor, audit: AnchorAudit) -> str:
         return "未给出本类型的具体变化和对照试验，需复核。"
 
     def quoted(card: Card) -> bool:
-        return any(proof.quote.strip() in s for s in [card.stem, *(p.prompt for p in card.parts)])
+        values = [card.stem]
+        for part in card.parts:
+            values.append(part.prompt)
+            for response in part.responses:
+                values.append(response.label)
+                values.extend(o.text for o in response.options)
+        return bool(proof.quote.strip()) and any(proof.quote.strip() in phrase for phrase in values)
 
     if not quoted(a.card) or quoted(ref.card):
         return "变化依据没有对应到新题独有的题面内容，请对照独立题检查。"
@@ -388,7 +415,13 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
             row = row.model_copy(update={"counter" if reverse else "initial": c})
             if reverse and c.decision == "exclude":
                 row = row.model_copy(
-                    update={"status": "excluded", "reason": c.reason, "card": None, "blind": None}
+                    update={
+                        "status": "excluded",
+                        "applicability": "excluded",
+                        "reason": c.reason,
+                        "card": None,
+                        "blind": None,
+                    }
                 )
             group[c.role] = row
     elif step.purpose == "anchor_generate":
@@ -442,42 +475,6 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
     return [group[r.role] if r.task == step.task else r for r in rows]
 
 
-def retry_failed(rows: list[Anchor], step: Step) -> list[Anchor]:
-    result: list[Anchor] = []
-    for a in rows:
-        if (
-            a.task == step.task
-            and a.role == step.role
-            and a.attempt == 1
-            and a.status == "review"
-            and a.audit
-            and (
-                not a.requires_confirmation
-                or (
-                    not any(f.verdict == "uncertain" for f in a.audit.findings)
-                    and not a.audit.issue.strip()
-                    and not (a.blind and a.blind.issue.strip())
-                )
-            )
-            and (
-                any(f.verdict == "fail" for f in a.audit.findings)
-                or "完全重复" in a.reason
-                or a.reason == "参考算式不成立"
-            )
-        ):
-            a = a.model_copy(
-                update={
-                    "card": None,
-                    "blind": None,
-                    "audit": None,
-                    "status": "waiting",
-                    "attempt": 2,
-                }
-            )
-        result.append(a)
-    return result
-
-
 def decisions(rows: list[Anchor], keys: list[str]) -> dict[str, bool]:
     result: dict[str, bool] = {}
     if len(rows) != 4 * len(keys) or {(r.task, r.role) for r in rows} != {
@@ -488,11 +485,19 @@ def decisions(rows: list[Anchor], keys: list[str]) -> dict[str, bool]:
         used: set[str] = set()
         for a in (x for x in rows if x.task == k):
             if (
+                a.role != "independent"
+                and a.status == "accepted"
+                and a.applicability != "applicable"
+            ):
+                raise RequestError(409, "anchors_required", "请先确认该迁移类型适用。")
+            if (
                 a.status == "excluded"
+                and a.applicability == "excluded"
                 and a.role != "independent"
-                and a.reason.strip()
+                and (a.replacement_revision is not None or a.reason.strip())
                 and (
-                    a.reviewer
+                    a.replacement_revision is not None
+                    or (a.reviewer and a.type_basis)
                     or (
                         a.initial
                         and a.initial.decision == "exclude"

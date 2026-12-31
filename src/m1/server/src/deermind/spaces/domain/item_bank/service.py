@@ -17,7 +17,7 @@ from deermind.foundation.system.public.errors import RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.public.item_bank_sources import CourseBankSources
 from deermind.spaces.domain.bank_queries import read_item, require_course_member
-from deermind.spaces.domain.course_supply import read_use_payload
+from deermind.spaces.domain.course_supply import read_use_payload, valid_issued
 from deermind.spaces.domain.item_bank.candidates import generated_items, textbook_items
 from deermind.spaces.domain.item_bank.facts import BankChange, change_event, project
 from deermind.spaces.domain.item_bank.notebook import face, notebook_items, presented, uploaded
@@ -113,6 +113,7 @@ def plan_change(
         status=status,
         action=cmd.action,
         change_note=cmd.change_note,
+        retirement_reason=cmd.retirement_reason,
         actor=actor,
         content=cmd.content,
         link=cmd.link,
@@ -141,7 +142,10 @@ class CourseItemBank:
             text("SELECT status FROM domain.bank_entry WHERE course_id=:course AND item_id=:item"),
             {"course": course, "item": UUID(fixed.id)},
         )
-        if status == "retired":
+        payload = await read_use_payload(db, fixed) if fixed.path else None
+        if status == "retired" or (
+            payload and payload.get("assessment_rule") == 2 and not await valid_issued(db, fixed)
+        ):
             raise RequestError(409, "item_retired", "本题已停用，不计入评价。请跳过本题。")
 
     async def lock_presented(
@@ -450,6 +454,23 @@ class CourseItemBank:
                     "anchor_unavailable",
                     f"{binding.task_key} · {binding.role} 命中待核验或停用题，请重新出题。",
                 )
+            if (
+                binding.revision
+                or not isinstance(old.source, GeneratedOrigin)
+                or not await db.scalar(
+                    text("""SELECT 1 FROM domain.anchor_reference WHERE item_id=:item
+                    AND item_version=:iv AND task_id=:task AND task_version=:tv
+                    AND role=:role AND proof->>'approval'<>''"""),
+                    {
+                        "item": row.item_id,
+                        "iv": row.version,
+                        "task": binding.task.object_id,
+                        "tv": binding.task.version,
+                        "role": binding.role,
+                    },
+                )
+            ):
+                raise RequestError(409, "anchor_duplicate", "命中旧题或非本任务基准，需另选新题。")
             item, version = row.item_id, row.version
         if item is None:
             item = uuid4()

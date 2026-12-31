@@ -65,6 +65,7 @@ class TestedScope(FactModel):
 
 
 class Interpretation(FactModel):
+    grade_ref: Ref | None = None
     candidates: list[Candidate]
     unattributed: list[Unattributed]
     declared_external_help: QuotedSource | None
@@ -753,3 +754,86 @@ def _merge(previous: CheckedEvidence, incoming: CheckedEvidence) -> CheckedEvide
             "reason_codes": previous.reason_codes if compatible else ["conflicting_candidate"],
         }
     )
+
+
+def program_evidence(
+    bundle: EvaluationMaterials, grade: dict[str, JsonValue]
+) -> list[CheckedEvidence]:
+    """一份正式判题只观察原题锁定的一个方面。作答项不能反推分判据成绩。"""
+    options = choices(bundle)
+    if len(options) != 1 or grade["state"] != "ready":
+        return []
+    choice = options[0]
+    if choice.method or choice.aspect not in {"independent", "understanding", "transfer"}:
+        return []
+    material = next((m for m in bundle.source.materials if m.role == "answer"), None)
+    if not material or not isinstance(material.content, dict):
+        return []
+    issue = _independence(bundle, grade.get("help_status") == "declared")
+    if grade.get("help_status") == "unknown":
+        issue = "help_history_unknown"
+    if bundle.record.input.missing_reasons:
+        issue = bundle.record.input.missing_reasons[0]
+    result = grade.get("judgement")
+    if not issue and result not in ("met", "not_met"):
+        issue = "insufficient_performance"
+    qualification: Qualification = "eligible"
+    if issue:
+        qualification = (
+            "ineligible"
+            if issue in {"declared_external_help", "substantive_help", "previously_exposed"}
+            else "unknown"
+        )
+    verdict: Verdict | None = None
+    if not issue:
+        verdict = "positive" if result == "met" else "negative"
+    spans: list[EvidenceSpan] = []
+    raw = material.content.get("parts")
+    if isinstance(raw, list):
+        for part in raw:
+            answer = AnswerPart.model_validate_json(canonical_json(part))
+            for response in answer.responses:
+                if response.text or answer.photos_for(response.key):
+                    spans.append(
+                        EvidenceSpan(
+                            ref=material.ref,
+                            quote=response.text or "【照片】",
+                            unit_key=answer.unit_key,
+                            response_key=response.key,
+                        )
+                    )
+    if not spans:
+        qualification, verdict, issue = "unknown", None, "insufficient_performance"
+    return [
+        CheckedEvidence(
+            claim_ref=choice.claim,
+            method_ref=None,
+            aspect_code=choice.aspect,
+            rule_ref=Ref(
+                owner="evaluation",
+                type="aspect_rule",
+                id=f"{choice.claim.claim_id}:{choice.aspect}",
+                revision=choice.claim.revision,
+            ),
+            execution_checks=[],
+            condition_facts=[
+                *_help_conditions(bundle, None),
+                ConditionFact(
+                    condition="final_grade",
+                    status="known",
+                    value=grade["feedback_id"],
+                    source_refs=[material.ref],
+                ),
+            ],
+            source_spans=spans,
+            qualification=qualification,
+            verdict=verdict,
+            reason_codes=[issue or "qualified_observation"],
+            reason="证据不足或不符合独立评价要求，本题不计分。"
+            if issue
+            else "本题全部答对。"
+            if verdict == "positive"
+            else "存在明确错误或问内漏答。",
+            limitations=[],
+        )
+    ]

@@ -384,8 +384,10 @@ function needsFeedback(m: Schema['MessageView']) {
         p.type === 'question' &&
         p.purpose === 'detection' &&
         p.card &&
-        p.submitted_answers?.some(
-          (a) => (a.unit_results?.length ?? 0) < (p.card?.questions.length ?? 0),
+        p.submitted_answers?.some((a) =>
+          a.grading_state
+            ? a.grading_state === 'pending'
+            : (a.unit_results?.length ?? 0) < (p.card?.questions.length ?? 0),
         ),
     )
   );

@@ -150,6 +150,13 @@ class DetectionPreparation:
             Awaitable[list[tuple[PresentedQuestion, SuppliedTask, UUID]]],
         ],
     ) -> None:
+        self.preflight: (
+            Callable[
+                [UUID, UUID, UUID, list[UUID]],
+                Awaitable[tuple[set[tuple[UUID, int, str]], set[tuple[str, int, str]]]],
+            ]
+            | None
+        ) = None
         self.conversation, self.registry, self.activity_config = (
             conversation,
             registry,
@@ -217,9 +224,13 @@ class DetectionPreparation:
                 course, required, detection_plans.DetectionScope.model_validate(first.selection)
             )
         waits = {row.step_key.removeprefix("detection_supply:"): row for row in rows}
-        required.items[:] = [item for item in required.items if item.key in first.fixed_keys]
-        if [item.key for item in required.items] != first.fixed_keys:
+        by_key = {item.key: item for item in required.items}
+        if (
+            len(set(first.fixed_keys)) != len(first.fixed_keys)
+            or not set(first.fixed_keys) <= by_key.keys()
+        ):
             raise ValueError("Changed detection groups")
+        required.items[:] = [by_key[k] for k in first.fixed_keys]
         if set(waits) != {item.key for item in required.items}:
             raise ValueError("Saved detection groups differ from the adopted requirements")
         groups: list[detection_plans.PlanWait] = []
@@ -287,6 +298,26 @@ class DetectionPreparation:
         required = await self._requirements(course, auth.basis_refs)
         if selection is not None:
             required = detection_plans.scoped_requirements(course, required, selection)
+        if required.items and self.preflight and course.course_id:
+            active, met = await self.preflight(
+                work.scope_id,
+                adoption,
+                course.course_id,
+                [r.task_ref.object_id for r in required.items],
+            )
+            async with service.engine.connect() as db:
+                request = await db.scalar(
+                    text("SELECT request_id FROM interaction.inputs WHERE input_id=:id"),
+                    {"id": UUID(work.input_ref.id)},
+                )
+            required = detection_plans.allocate(
+                required,
+                request,
+                selection.question_limit if selection else None,
+                selection.transfer_role if selection else None,
+                active,
+                met,
+            )
         # 拆分后无任何可用要求，带缺口返回失败。
         if not required.items:
             return failed.model_copy(update={"gaps": required.gaps})

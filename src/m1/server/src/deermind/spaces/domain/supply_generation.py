@@ -44,10 +44,12 @@ from deermind.spaces.domain.bank_queries import (
 )
 from deermind.spaces.domain.course_supply import (
     NotebookAuthorization,
+    anchor_chain,
     authorized_original,
     freeze_question,
     question_snapshot,
     use_check_id,
+    valid_chain,
 )
 from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestion,
@@ -209,6 +211,7 @@ def review_snapshot(
             }
         )
     result = check.model_dump(mode="json")
+    result["anchor_chain"] = anchor_chain(basis.anchor_refs)
     lines = question_lines(statement, card)
     if "transfer" in basis.coverage_ids():
         result["transfer_role"] = next((k for k in ("A", "B", "C") if k in basis.anchor_refs), None)
@@ -227,6 +230,16 @@ def coverage_passes(
     required = basis.coverage_ids()
     if basis.requested.course_id and basis.requested.claim_aspects and not required:
         return False
+    if required and card and basis.requested.course_id:
+        keys = {q.key for q in card.questions}
+        if (
+            check.unrelated_required
+            or check.bypass
+            or set(check.rubric_keys) != required
+            or any(not v or len(v) != len(set(v)) for v in check.rubric_keys.values())
+            or {k for group in check.rubric_keys.values() for k in group} != keys
+        ):
+            return False
     if set(check.coverage) != required:
         return False
     lines = question_lines(statement, card)
@@ -363,6 +376,18 @@ def verified_questions(
         ):
             continue
         card = candidate.card()
+        if basis.anchor_refs:
+            ref = next(
+                (
+                    basis.anchor_refs[k]
+                    for k in ("A", "B", "C", "independent")
+                    if k in basis.anchor_refs
+                ),
+                None,
+            )
+            qs = ref.get("questions") if isinstance(ref, dict) else None
+            if not isinstance(qs, list) or len(qs) != len(card.questions):
+                continue
         if not matches_format(basis.requested, card, basis.similar_source):
             continue
         keys = duplicate_keys(card)
@@ -561,6 +586,15 @@ class GenerateSupply:
             if course and (accepted or proposed.questions):
                 # 同一课程的收题、人工核验及停用串行提交；模型复核发生在锁外。
                 await self.sources.domain(db, course, lock=True)
+                if (
+                    basis.task
+                    and basis.anchor_refs
+                    and not await valid_chain(
+                        db, course, basis.task, anchor_chain(basis.anchor_refs)
+                    )
+                ):
+                    accepted = []
+                    proposed = GeneratedQuestions(questions=[])
                 if accepted:
                     selected = await selected_bank_versions(
                         db, course, [u.item_id for u, _ in accepted]
@@ -687,7 +721,10 @@ class GenerateSupply:
                 reviewed_by=bank_review[(checked.question_number - 1) // BANK_WINDOW]
                 if bank_review
                 else None,
-                review=review_snapshot(basis, checked, prompt, unit.card),
+                review={
+                    **review_snapshot(basis, checked, prompt, unit.card),
+                    "original_check": str(unit.original_check) if unit.original_check else None,
+                },
                 solution=unit.solution,
             )
             items.append(item)

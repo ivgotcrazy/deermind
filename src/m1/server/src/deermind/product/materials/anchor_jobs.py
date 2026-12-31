@@ -18,7 +18,6 @@ from deermind.product.materials.anchors import (
     card_blocker,
     next_step,
     reconcile,
-    retry_failed,
     visible,
 )
 from deermind.product.materials.editions import read_edition
@@ -115,11 +114,18 @@ def confirmation_block(row: Anchor) -> str:
 
 
 def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
-    if cmd.action not in {"edit", "exclude", "reject", "regenerate", "confirm"}:
+    if cmd.action not in {"edit", "exclude", "reject", "regenerate", "confirm", "mark_applicable"}:
         return
     a = next((a for a in rows if a.task == cmd.task and a.role == cmd.role), None)
     if not a:
         raise RequestError(422, "missing_role", "请选择一项任务和角色。")
+    if a.status == "excluded" or a.applicability == "excluded":
+        raise RequestError(409, "type_locked", "该类型已排除。")
+    if cmd.action == "mark_applicable":
+        if a.role == "independent" or not a.initial or a.applicability == "applicable":
+            raise RequestError(409, "type_locked", "只能确认已初判的未决迁移类型。")
+        rows[rows.index(a)] = a.model_copy(update={"applicability": "applicable"})
+        return
     if cmd.action == "confirm":
         if cmd.card != a.card or confirmation_block(a):
             raise RequestError(
@@ -130,6 +136,7 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
         rows[rows.index(a)] = a.model_copy(
             update={
                 "status": "accepted",
+                "applicability": None if a.role == "independent" else "applicable",
                 "approval": approval_key(a),
                 "reviewer": str(principal),
                 "approval_note": cmd.reason.strip(),
@@ -144,11 +151,14 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
         if not cmd.reason.strip():
             raise RequestError(422, "reason_required", "请写明裁决依据。")
         if cmd.action == "exclude":
+            if a.applicability == "applicable" or a.status == "accepted":
+                raise RequestError(409, "type_locked", "已确认适用，只能退题或换题。")
             last = {"A": 3, "B": 4, "C": 5}.get(a.role, 0)
             if (
                 a.role == "independent"
                 or not a.initial
-                or not re.search(rf"(?:G[1-6]|{a.role}[1-{last}])\s*[^\s]{{5}}", cmd.reason)
+                or not cmd.type_basis
+                or not re.fullmatch(rf"(?:G[1-5]|{a.role}[1-{last}])", cmd.type_basis.criterion)
             ):
                 raise RequestError(
                     422,
@@ -161,6 +171,8 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
                 raise RequestError(422, "counter_required", "请说明可行方案为何仍不成立。")
         changed = a.model_copy(
             update={
+                "applicability": "excluded" if cmd.action == "exclude" else a.applicability,
+                "type_basis": cmd.type_basis if cmd.action == "exclude" else a.type_basis,
                 "status": "excluded" if cmd.action == "exclude" else "rejected",
                 "approval": "",
                 "approval_note": "",
@@ -177,6 +189,8 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
             task=a.task,
             role=a.role,
             fingerprint=a.fingerprint,
+            applicability=a.applicability,
+            replacement_revision=a.replacement_revision,
             requires_confirmation=a.requires_confirmation,
             initial=a.initial,
             counter=a.counter,
@@ -268,6 +282,7 @@ class AnchorJobs:
                 "stop": "请求停止",
                 "regenerate": "重出",
                 "exclude": "排除",
+                "mark_applicable": "确认适用",
                 "reject": "否决",
                 "anchor_generate": "建题",
                 "anchor_types": "类型初判",
@@ -357,7 +372,9 @@ class AnchorJobs:
             elif batch.state in {"running", "stopping"}:
                 if cmd.action != "prepare":
                     raise RequestError(409, "anchor_work_active", "请等待本批完成或停止。")
-            elif cmd.action == "confirm":
+            elif cmd.action in {"confirm", "mark_applicable"}:
+                if published and cmd.action == "mark_applicable":
+                    raise RequestError(409, "published", "已发布的类型不可修改。")
                 # 单卡确认不发起模型请求，保留上一批用量和时间，连续审核不会被后台建题打断。
                 revise(rows, cmd, principal)
                 await db.execute(
@@ -397,6 +414,33 @@ class AnchorJobs:
                     refs = await svc.materials.domain.bank.current_anchors(db, key)
                     if (cmd.task, cmd.role) not in refs:
                         raise RequestError(409, "published", "不能增加已发布任务的迁移类型。")
+                    current = next(r for r in rows if r.task == cmd.task and r.role == cmd.role)
+                    if current.replacement_revision is None:
+                        if cmd.action != "regenerate":
+                            raise RequestError(409, "replace_set", "请先重新生成整套基准题。")
+                        # 旧卡和裁决仍由正式引用保存，批次表仅承载新候选。
+                        for pos, row in enumerate(rows):
+                            if row.task != cmd.task:
+                                continue
+                            ref = refs.get((row.task, row.role))
+                            rows[pos] = row.model_copy(
+                                update={
+                                    "replacement_revision": ref[2] if ref else 0,
+                                    "applicability": None
+                                    if row.role == "independent"
+                                    else "applicable"
+                                    if ref
+                                    else "excluded",
+                                    "item_id": None,
+                                    "item_version": None,
+                                    "card": None,
+                                    "approval": "",
+                                    "audit": None,
+                                    "blind": None,
+                                    "status": "waiting" if ref else "excluded",
+                                }
+                            )
+                        cmd = cmd.model_copy(update={"role": "independent"})
                 revise(rows, cmd, principal)
                 rows = reconcile(model, nodes, rows)
                 role = cmd.role if cmd.role != "independent" else None
@@ -515,7 +559,7 @@ class AnchorJobs:
                 await record(
                     db, key, UUID(actor.id), step.purpose, a.model_dump_json(), UUID(candidate)
                 )
-                rows = reconcile(model, nodes, retry_failed(rows, step))
+                rows = reconcile(model, nodes, rows)
                 step = next_step(model, nodes, rows, batch.task_key, batch.role)
             done = not step or batch.state == "stopping"
             await db.execute(

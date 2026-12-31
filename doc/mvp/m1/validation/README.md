@@ -1,14 +1,14 @@
 # M1 验证准备与结果
 
-> **版本**：v0.41<br>
+> **版本**：v0.51<br>
 > **文档性质**：验证计划、证据和报告的后续交付位置<br>
-> **状态**：阶段七尚未整体签收。已补充题型和错题本验证入口，质量优化项待确认。整册和实体设备仍待验证。<br>
+> **状态**：质量增量评审待用户确认。UI 阶段 8 与 M1 第一单元联合验收均未签收，整册与真机仍待验证。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：第一单元合稿及离线抽样通过阶段一评审。测试环境基准题已逐张确认，错题本工程验证待用户评审。真实学生学习效果尚待取证。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-30<br>
-> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
+> **更新日期**：2026-12-31<br>
+> **修订说明**：同步评价质量业务、工程复审与总评审版本。<br>
 
 ---
 
@@ -20,8 +20,9 @@
 
 | 计划与记录 | 内容 | 适用范围或状态 |
 | --- | --- | --- |
-| [M1 UI 和交互优化专项](ui-review/README.md) | [本地工作台](ui-review/index.html#global)、[清单](ui-review/Inventory.md)、[规范](ui-review/Review_Standard.md) | [阶段 5 设计定稿](ui-review/Stage5_Joint_Review.md#freeze)，[阶段 6 工程方案](../engineering/implementation/UI_Interaction_Implementation.md) v0.5 已记录评审通过，阶段 7 实施中，见[跨批验收](../engineering/implementation/UI_Interaction_Implementation.md#handoff)。正式验收未开始 |
-| [M1 产品与技术质量优化专项](M1_Quality_Review.md) | [待确认的优化项](M1_Quality_Review.md#decision)、反例、复验建议和[旧问题对照](M1_Quality_Review.md#ledger) | 当前工作树、第 412 版测试库只读核查和分版本证据，未进入实施 |
+| [M1 UI 和交互优化专项](ui-review/README.md) | [本地工作台](ui-review/index.html#global)、[定稿](ui-review/Stage5_Joint_Review.md#freeze)、[交接](../engineering/implementation/UI_Interaction_Implementation.md#checkpoint) | 原环境 418，阶段 7 分项证据已交接。362 行为历史原环境记录，阶段 8 同版复验待完成 |
+| [M1 产品与技术质量优化专项](M1_Quality_Review.md) | [逐项变化](M1_Quality_Review.md#delta)、[现场与离线对照](M1_Quality_Review.md#new-evidence)、[原问题](Implementation_Issues.md#inventory) | v0.16 对照 445261d、418 测试库和 412 首轮记录。正式检测题源与评价流程已确认，未进入实施 |
+| [M1 评价质量优化专项](M1_Assessment_Quality.md) | [正式检测题源](M1_Assessment_Quality.md#formal-sources) · [小问划分](M1_Assessment_Quality.md#question-boundary) · [混合作答判题](M1_Assessment_Quality.md#mixed-grading) · [整题评价与大米题](M1_Assessment_Quality.md#whole-verdict) · [组卷](M1_Assessment_Quality.md#allocation) · [基准题审核](M1_Assessment_Quality.md#transfer-review) · [六项追溯](M1_Assessment_Quality.md#transfer-audit) · [工程设计与批次](../engineering/implementation/Assessment_Quality_Implementation.md) | v0.9，[四项补充决定](M1_Assessment_Quality.md#final-decisions)已确认，工程 v0.2 已通过评审，见[分批进度及验收边界](Assessment_Quality_Progress.md) |
 | [题型联验](../engineering/implementation/Question_Types_Implementation.md#L267) · [错题本联验](../engineering/implementation/Mistake_Notebook_Implementation.md#L552) | 整题供选、分问作答、反馈、错题收录与使用、生成图片补验 | 各自保留测试环境、设备和样本限制 |
 | [M1 实施问题与优化跟踪清单](Implementation_Issues.md) | 按问题编号追溯样本、影响、处置、复验条件和证据 | 四专项及第一单元联验，含[暂缓项](Implementation_Issues.md#deferred)和[待验证项](Implementation_Issues.md#verification) |
 | [阶段二实施与验证记录](Stage2_Implementation.md) | 正式开发批次、复验依据与遗留项 | 隔离环境已通过 |
@@ -99,3 +100,13 @@
 | v0.39 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
 | v0.40 | 2026-12-30 | 更新 UI 阶段 6 评审入口与跨批验证依据。 |
 | v0.41 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |
+| v0.42 | 2026-12-31 | 同步第 418 版核查、质量增量评审与 UI 同版待验范围。 |
+| v0.43 | 2026-12-31 | 新增评价质量专项与讨论用例入口。 |
+| v0.44 | 2026-12-31 | 更新评价质量专项题源决定与判题讨论入口。 |
+| v0.45 | 2026-12-31 | 更新评价质量专项判题规则、对照用例和待讨论事项入口。 |
+| v0.46 | 2026-12-31 | 更新混合作答判题决定与小问划分讨论入口。 |
+| v0.47 | 2026-12-31 | 更新检测题小问划分与组卷讨论入口。 |
+| v0.48 | 2026-12-31 | 更新组卷规则与迁移类型复查讨论入口。 |
+| v0.49 | 2026-12-31 | 更新评价质量专项与总评审，增加迁移审核规则和第一单元六项追溯入口。 |
+| v0.50 | 2026-12-31 | 衔接评价质量实施设计及用例，区分现有证据和待实施验收。 |
+| v0.51 | 2026-12-31 | 同步评价质量业务、工程复审与总评审版本。 |

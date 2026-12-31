@@ -52,9 +52,9 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
             }
         ]
         db.execute.return_value = [
-            (uuid4(), use, "另一张题卡", parts, now, None, False),
-            (message_id, uuid4(), "同一消息里的其他题", parts, now, None, False),
-            (message_id, use, "12米", parts, now, None, True),
+            (uuid4(), use, "另一张题卡", parts, now, None, None, False),
+            (message_id, uuid4(), "同一消息里的其他题", parts, now, None, None, False),
+            (message_id, use, "12米", parts, now, None, None, True),
         ]
         await attach_submitted_answers(db, scope, [message])
         self.assertEqual(db.execute.await_args.args[1], {"scope": scope, "messages": [message_id]})
@@ -62,13 +62,29 @@ class StudentSubmissionHistoryTests(IsolatedAsyncioTestCase):
         assert isinstance(answer_card, StudentQuestionPart)
         self.assertEqual(
             [entry.model_dump() for entry in answer_card.submitted_answers],
-            [{"text": "12米", "parts": parts, "submitted_at": now, "unit_results": []}],
+            [
+                {
+                    "text": "12米",
+                    "parts": parts,
+                    "submitted_at": now,
+                    "grading_state": None,
+                    "unit_results": [],
+                }
+            ],
         )
         answer_card.submitted_answers.clear()
-        db.execute.return_value = [(message_id, use, "12米", parts, now, [], True)]
+        db.execute.return_value = [(message_id, use, "12米", parts, now, None, [], True)]
         await attach_submitted_answers(db, scope, [message])
         result = answer_card.submitted_answers[0].unit_results[0]
         self.assertEqual((result.unit_key, result.status), ("whole", "unknown"))
+        for state in ("invalid", "failed", "pending"):
+            answer_card.submitted_answers.clear()
+            db.execute.return_value = [
+                (message_id, use, "12米", parts, now, state, [result.model_dump()], True)
+            ]
+            await attach_submitted_answers(db, scope, [message])
+            entry = answer_card.submitted_answers[0]
+            self.assertEqual((entry.grading_state, entry.unit_results), (state, []))
         self.assertNotIn("submitted_answers", question.model_dump())
         with self.assertRaises(ValidationError):
             QuestionPart.model_validate(answer_card.model_dump())

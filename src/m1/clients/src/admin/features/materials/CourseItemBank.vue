@@ -501,10 +501,26 @@ async function change(action: 'approve' | 'retire', item = selected.value) {
     (action === 'approve' && !item.can_approve)
   )
     return;
+  let reason: 'ordinary' | 'item_error' | undefined;
+  if (action === 'retire') {
+    const choice = await ElMessageBox.confirm(
+      '题目错误会使依赖该题且尚未完成评价的作答不计分、不收错。普通停用保留已交作答的评价。',
+      '请选择停用原因',
+      {
+        confirmButtonText: '题目错误',
+        cancelButtonText: '普通停用',
+        distinguishCancelAndClose: true,
+      },
+    ).catch((v: unknown) => (v === 'cancel' ? 'ordinary' : undefined));
+    if (!choice) return;
+    reason = choice === 'ordinary' ? 'ordinary' : 'item_error';
+  }
   const note = action === 'retire' ? '停用课程题目' : '确认通过核验？';
   await ElMessageBox.confirm(
     action === 'retire'
-      ? '停用后不再出这道题。正在检测的学生若还未提交，需跳过本题。已提交的作答和评价记录保留。'
+      ? reason === 'item_error'
+        ? '本题及依赖它的题不再供测。未提交的题需跳过，尚未完成评价的作答不计分、不收错。已完成的评价保留。'
+        : '后续不再选用本题。已经出示的题目仍可作答，已提交的作答和评价记录保留。'
       : '请确认题面、答案与解法和学生预览均已核对。通过后，后续学习活动可选用此题。',
     note,
     { confirmButtonText: '确认', cancelButtonText: '取消' },
@@ -513,6 +529,7 @@ async function change(action: 'approve' | 'retire', item = selected.value) {
     action,
     item_id: item.item_id,
     expected_revision: item.revision,
+    retirement_reason: reason,
     change_note: action === 'approve' ? '核验通过' : note,
   });
 }

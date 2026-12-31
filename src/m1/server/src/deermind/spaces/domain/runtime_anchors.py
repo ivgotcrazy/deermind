@@ -11,7 +11,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.task_supply import SuppliedTask, TaskSupplyRequested
 from deermind.spaces.domain.analysis_facts import AnalysisArtifact
-from deermind.spaces.domain.course_supply import freeze_question, question_snapshot
+from deermind.spaces.domain.course_supply import anchor_chain, freeze_question, question_snapshot
 from deermind.spaces.domain.item_bank.public import BankItemContent
 from deermind.spaces.domain.public import TaskRef
 from deermind.spaces.domain.question_matching.public import compact, duplicate_keys
@@ -92,6 +92,8 @@ async def approved_anchors(
         and t.text_presentable()
         and all(u.prompt and u.answer_basis for u in t.units)
     ]
+    if not any(row.role == "independent" for row, _ in valid):
+        return [], {}
     if selected == roles("transfer"):
         role = transfer_role(
             {r.role for r, _ in valid},
@@ -102,7 +104,7 @@ async def approved_anchors(
         if role is None:
             return [], {}
         selected = (role,)
-    for row, item in valid:
+    for row, item in sorted(valid, key=lambda pair: pair[0].role != "independent"):
         if row.role not in selected and row.role != "independent":
             continue
         prompt = "\n".join(filter(None, [item.statement, *(u.prompt for u in item.units)]))
@@ -144,6 +146,7 @@ async def approved_anchors(
                 signed_anchor=True,
                 review={
                     "reason": "管理员已确认本任务完整基准题。",
+                    "anchor_chain": anchor_chain(references),
                     "anchor_role": row.role,
                     "transfer_role": row.role if row.role in roles("transfer") else None,
                     "reference_revision": row.revision,
@@ -155,3 +158,26 @@ async def approved_anchors(
     if "independent" not in references or not set(selected).intersection(references):
         return [], {}
     return result, references
+
+
+async def active_roles(
+    db: AsyncConnection, course: UUID, tasks: list[UUID]
+) -> set[tuple[UUID, int, str]]:
+    rows = await db.execute(
+        text("""
+        WITH latest AS (
+            SELECT DISTINCT ON (r.task_id,r.task_version,r.role) r.*
+            FROM domain.anchor_reference r JOIN domain.object_identity i
+              ON i.object_id=r.task_id AND i.source_edition_id=r.edition_id
+            WHERE r.task_id=ANY(CAST(:tasks AS uuid[]))
+            ORDER BY r.task_id,r.task_version,r.role,r.revision DESC
+        )
+        SELECT r.task_id,r.task_version,r.role FROM latest r
+        JOIN domain.bank_entry e ON e.item_id=r.item_id AND e.selected_version=r.item_version
+        JOIN domain.object_version v ON v.object_id=r.item_id AND v.version=r.item_version
+        WHERE e.course_id=:course AND e.status='approved' AND NOT v.is_deleted
+          AND r.proof->>'status'='accepted' AND r.proof->>'approval'<>''
+    """),
+        {"course": course, "tasks": tasks},
+    )
+    return {(r.task_id, r.task_version, r.role) for r in rows}

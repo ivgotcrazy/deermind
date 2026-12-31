@@ -303,6 +303,7 @@ class BankLink(FactModel):
 
 
 class BankCommand(FactModel):
+    retirement_reason: Literal["ordinary", "item_error"] | None = None
     request_id: RequestId
     action: BankAction
     model_id: JsonUuid | None = None
@@ -314,6 +315,8 @@ class BankCommand(FactModel):
 
     @model_validator(mode="after")
     def command_fields(self) -> Self:
+        if (self.action == "retire") != (self.retirement_reason is not None):
+            raise ValueError("停用时须明确普通停用或题目错误。")
         create = self.action == "create"
         if (self.item_id is None) != create or (self.expected_revision is None) != create:
             raise ValueError("新题不带旧版本。已有题目必须指明题目和目录修订。")

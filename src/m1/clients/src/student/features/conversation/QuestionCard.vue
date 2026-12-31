@@ -214,11 +214,19 @@ const emit = defineEmits<{ submit: [] }>();
           </template>
         </DeliveredQuestion>
         <p v-else>{{ entry.text }}</p>
+        <p v-if="entry.grading_state === 'failed'" role="status" class="pending">
+          作答已保存，系统未能完成判题。本题不计入评价。
+        </p>
+        <p v-else-if="entry.grading_state === 'invalid'" role="status" class="pending">
+          题目有误，原作答已保存。本题不计入评价。
+        </p>
         <p
-          v-if="
+          v-else-if="
             question.purpose === 'detection' &&
             question.card &&
-            (entry.unit_results?.length ?? 0) < question.card.questions.length
+            (entry.grading_state
+              ? entry.grading_state === 'pending'
+              : (entry.unit_results?.length ?? 0) < question.card.questions.length)
           "
           role="status"
           class="pending"

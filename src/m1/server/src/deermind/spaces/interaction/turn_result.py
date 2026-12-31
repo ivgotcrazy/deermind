@@ -272,6 +272,24 @@ async def finalize_turn(
     if state == "completed":
         # 已正常收尾，无需二次终态处理。
         return
+    if work.entry_ref == "interaction.submit_answer":
+        from deermind.spaces.interaction.answer_feedback import (
+            read_answer_context,
+            save_answer_feedback,
+        )
+
+        original = await read_answer_context(db, UUID(work.input_ref.id))
+        if (
+            original
+            and original.answer.get("grading_version") == 2
+            and not await db.scalar(
+                text("SELECT 1 FROM interaction.answer_feedback WHERE submission_id=:id"),
+                {"id": original.submission_id},
+            )
+        ):
+            await save_answer_feedback(
+                conversation, db, work, None, None, original, None, failed=state
+            )
     active = await history.current(db, work.scope_id)
     if active.active_input_id != UUID(work.input_ref.id):
         # 当前活动输入已不是本次执行，避免覆盖他人状态。

@@ -1,18 +1,18 @@
 # M1 UI 和交互优化专项
 
-> **版本**：v0.93<br>
+> **版本**：v0.94<br>
 > **文档性质**：优先开展的两端体验专项，独立规划、实施和验收，与质量专项共享问题线索<br>
-> **状态**：阶段 0–5 已定稿，阶段 6 评审通过。阶段 7 实施中<br>
-> **上游依据与基线**：[M1 产品与技术质量优化专项](../M1_Quality_Review.md) · [M1 设计目录](../../design/README.md) · 两端当前工作树<br>
+> **状态**：阶段 0–5 已定稿，阶段 6 已通过，阶段 7 已部署并阶段性交接，阶段 8 未签收。<br>
+> **上游依据与基线**：[M1 产品与技术质量优化专项](../M1_Quality_Review.md) · [M1 设计目录](../../design/README.md) · 交接标签 `m1-ui-checkpoint-1`（445261d）<br>
 > **维护责任**：Codex 维护清单和证据，用户确认关键取舍与设计定稿<br>
 > **评审记录**：2026-12-30 用户通过 J01–J04，阶段 0–5 设计定稿。阶段 6 已确认学习室统一引用机制和普通检测完成复测的条件<br>
 > **写作规范**：[设计文档规范 v1.1](../../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-30<br>
-> **修订说明**：启动阶段 7，按定稿样板逐页对照正式实现。
+> **更新日期**：2026-12-31<br>
+> **修订说明**：交接阶段 7 原环境成果和未验项，登记下一轮同版验收入口。<br>
 
 ---
 
-**阶段 7 · 正式实施中**　[实施边界与影响](../../engineering/implementation/UI_Interaction_Implementation.md) · [统一引用](#room-reference) · [普通检测与复测](#retest-evidence) · [实施批次](../../engineering/implementation/UI_Interaction_Implementation.md#batches) · [验收条件](../../engineering/implementation/UI_Interaction_Implementation.md#acceptance)
+**[阶段 7 交接与阶段 8 待验项](../../engineering/implementation/UI_Interaction_Implementation.md#checkpoint)** · [质量增量评审](../M1_Quality_Review.md#delta)　[实施边界与影响](../../engineering/implementation/UI_Interaction_Implementation.md) · [统一引用](#room-reference) · [普通检测与复测](#retest-evidence) · [实施批次](../../engineering/implementation/UI_Interaction_Implementation.md#batches) · [验收条件](../../engineering/implementation/UI_Interaction_Implementation.md#acceptance)
 
 **阶段 5 · [设计定稿](Stage5_Joint_Review.md#freeze)，四项整改已通过**　[整改结论](Stage5_Joint_Review.md#joint-fixes) · [三屏对照与样板入口](../../../../../output/playwright/m1-joint-review-v02/index.html)
 
@@ -104,13 +104,13 @@ M1 暂时取消首页教师建议，保留教学活动中的建议。[学习引�
 
 126 项包括整页、页签、弹窗、抽屉、共用操作和需要独立核对的状态。加上 63 条流程，工作台共有 189 个可记录意见的条目。页面与流程分别统计。流程步骤按[当前清单](Inventory.md#flows)统计，重复进入同一对象保留每次的操作目的。
 
-先由[学生端入口](../../../../../src/m1/clients/src/student/main.ts)和[管理端入口](../../../../../src/m1/clients/src/admin/main.ts)查实际挂载路径，再从主体组件追到条件视图和操作。85 个直接可追溯的业务组件均有映射，12 个界面基础组件并入所属界面。余下 17 个未沿当前入口挂载的业务组件不虚列为菜单，例如旧评估管理、交互活动目录和旧教材接入。旧数据触发但仍挂载的视图保留，例如 S17、A40。此范围未包含开发样板、独立实验工具和未接入产品的历史原型。
+阶段 0 先由[学生端入口](../../../../../src/m1/clients/src/student/main.ts)和[管理端入口](../../../../../src/m1/clients/src/admin/main.ts)查实际挂载路径，再从主体组件追到条件视图和操作。当时 85 个直接可追溯的业务组件均有映射，12 个界面基础组件并入所属界面。余下 17 个未沿当前入口挂载的业务组件不虚列为菜单，例如旧评估管理、交互活动目录和旧教材接入。旧数据触发但仍挂载的视图保留，例如 S17、A40。当前实现的组件差异见[入口对照](#entry-delta)。此范围未包含开发样板、独立实验工具和未接入产品的历史原型。
 
 ### 先后关系
 
 先确定用户看见什么、如何操作和异常时怎么继续。影响数学事实、评价、提交幂等或权限的问题，沿用[质量专项 U 编号](../M1_Quality_Review.md#decision)，本专项交付已定稿行为必需的界面、服务端读写与恢复，按[范围界线](../../engineering/implementation/UI_Interaction_Implementation.md#scope)处理阻断项。质量改进及试用结论另验。
 
-| 上级问题 | 复用的走查入口 | 核对结果 |
+| 质量议题 | 复用的走查入口 | 应核对的行为 |
 | --- | --- | --- |
 | U01 掌握证据 | F04、F53、F60 | 未评价与未通过可区分，学生结果能追溯至管理员看到的证据 |
 | U02 判题与错题 | F12、F49、F60、F61 | 各问作答、讲评与错题归属一致，未答不会被当作答错 |
@@ -128,8 +128,8 @@ M1 暂时取消首页教师建议，保留教学活动中的建议。[学习引�
 | 3　学生端 | 七批逐页评审和[跨页整改](Stage3_Student_Consistency.md)已通过 | 学生端每项有明确结论，关键流程在目标尺寸可用 |
 | 4　管理端 | 按业务模块核对高频操作、批量工作与低频高风险操作。[第一批](Stage4_Admin_Entry.md)已通过，[第二批](Stage4_Admin_Original.md)已通过，[第三批 A16–A26](Stage4_Admin_Editions.md)已通过，[第四批 A27–A40](Stage4_Admin_Models.md)已通过，[第五批 A41–A44](Stage4_Admin_Anchors.md)已通过，[第六批 A45–A55](Stage4_Admin_Questions.md)已通过，[第七批 A56–A62](Stage4_Admin_Targets.md)已通过，[第八批 A63–A68](Stage4_Admin_Spaces.md)已通过，[第九批 A69–A78](Stage4_Admin_AI.md)已通过。[整体整改](Stage4_Admin_Regression.md)已通过 | 每个现有入口及操作有去向，确认权限、撤销和回执 |
 | 5　联合定稿 | [F58–F63 联合评审](Stage5_Joint_Review.md)及 J01–J04 已通过，[定稿及交接](Stage5_Joint_Review.md#freeze)已登记 | 关键冲突解决，定稿及暂缓项得到用户确认 |
-| 6　工程规划 | [独立工程设计与实施规划](../../engineering/implementation/UI_Interaction_Implementation.md) v0.4 待用户评审 | 实施范围与批次获批 |
-| 7　分批实施 | 共用组件和业务界面，逐批验证 | 每批能用确认版本对照，保留功能有回归证据 |
+| 6　工程规划 | [独立工程设计与实施规划](../../engineering/implementation/UI_Interaction_Implementation.md) v0.9，阶段 6 已通过 | 实施范围与批次获批 |
+| 7　分批实施 | 原环境已部署 418，跨版本证据分项交接 | 每批能用确认版本对照，保留功能有回归证据 |
 | 8　验收 | 同版两端回归、设备记录、遗留问题与试用建议 | 用户验收并决定是否试用，未验项显式列出 |
 
 阶段 2 的 [S01 首页](Stage2_Student_Home.md)、[S18 学习室双面板](Stage2_Student_Room.md)、[S35 正式检测作答](Stage2_Student_Detection.md)样板已通过。管理端 [A19 教材解析](Stage2_Admin_Parsing.md)、[A45 课程题库](Stage2_Admin_Bank.md)、[A55 错题归属审核与裁决](Stage2_Admin_Scope.md)也已通过，含 A54 申请队列和表格留白调整。
@@ -154,11 +154,11 @@ M1 暂时取消首页教师建议，保留教学活动中的建议。[学习引�
 
 例如「用乘倒数法计算分数除法」的独立和迁移都已到期。一次单元检测只为独立提供了有效证据，则独立本轮复测完成，迁移仍待复测。跳过、证据不足或只做了随堂练习、每日挑战，均不能完成复测。见[工程处理与验收](../../engineering/implementation/UI_Interaction_Implementation.md#retest-evidence)。
 
-### 3.3 阶段 6 送审范围
+### 3.3 已确认的实施范围与交接
 
-本次只确认[工程设计与实施规划 v0.4](../../engineering/implementation/UI_Interaction_Implementation.md)，包括必要的服务与数据变更、[跨批交接](../../engineering/implementation/UI_Interaction_Implementation.md#handoff)和[验收及回退](../../engineering/implementation/UI_Interaction_Implementation.md#acceptance)。已确认的两项决定见上文。其他工程选择以本版通过后的结论为准，质量专项 U01–U13 的优化不在此次签收范围。
+[工程设计与实施规划 v0.9](../../engineering/implementation/UI_Interaction_Implementation.md)记录了服务与数据变更、[跨批交接](../../engineering/implementation/UI_Interaction_Implementation.md#handoff)和[验收及回退](../../engineering/implementation/UI_Interaction_Implementation.md#acceptance)。质量专项 U01–U13 单独决策。
 
-阶段 5 的[指纹清单](Stage5_Baseline.sha256)和样板原样保留。历史文档中的阶段状态以当时交接时点为准。新增验证按已有编号补充，不改变 48 个学生端对象、78 个管理端对象和 63 条流程的范围。阶段 7 自 B00 起按批记录，B11 联验六条跨端流程，阶段 8 用同一候选版本完整复验。当前仅完成文档自查，尚未修改正式代码或部署。
+阶段 5 的[指纹清单](Stage5_Baseline.sha256)和样板原样保留。历史文档中的阶段状态以当时交接时点为准。新增验证按已有编号补充，不改变 48 个学生端对象、78 个管理端对象和 63 条流程的范围。阶段 7 自 B00 起按批记录，B11 联验六条跨端流程，阶段 8 用同一候选版本完整复验。第 418 版已部署。过往版本有原环境核对记录的 362 行不能换算为通过率。详见[阶段性交接](../../engineering/implementation/UI_Interaction_Implementation.md#checkpoint)。
 
 <a id="check"></a>
 
@@ -208,7 +208,7 @@ M1 暂时取消首页教师建议，保留教学活动中的建议。[学习引�
 
 [第一批](Stage3_Student_Entry.md) F01、F02 设计已通过。[第二批](Stage3_Student_Archive.md) 走查 F03–F05、我的成就及相关返回路径，附[目标与掌握](Stage3_Mastery_Evidence.md)、[记录与回顾](Stage3_Records_Evidence.md)的逐页证据。第二批与[长列表](Student_Long_Lists.md)均已通过。[第三批](Stage3_Student_Reading.md)核对教材定位、提问、返回来源和已采用章节。第三批已通过。[第四批](Stage3_Student_Study.md)核对教学推进、消息恢复和到期复测。第四批已通过。[第五批](Stage3_Student_Practice.md)核对随堂练习、每日挑战、分问作答、提交与讲评，附[题型输入](Stage3_Practice_Items.md)和[手写与照片](Stage3_Practice_Media.md)的验证记录。第五批已通过。[第六批](Stage3_Student_Exam.md)核对选范围、开测、逐题作答、中断、恢复和逐问讲评，联查到期复测。第六批已通过。[第七批](Stage3_Student_Notebook.md)通过，核对错题查找、收录、审核、原检测回看、讲练和移出。七批均以当前组件和受控数据比较。后续业务页及 F58–F63 保留各自的联验范围。
 
-[学生端整体整改](Stage3_Student_Consistency.md)已通过。正式实施及 F58–F63 的跨端验收仍需单独进行。
+[学生端整体整改](Stage3_Student_Consistency.md)已通过。正式实现的 F58–F63 证据与缺口见[阶段性交接](../../engineering/implementation/UI_Interaction_Implementation.md#checkpoint)。
 
 ### 4.4 阶段 4
 
@@ -216,9 +216,24 @@ M1 暂时取消首页教师建议，保留教学活动中的建议。[学习引�
 
 [第二批](Stage4_Admin_Original.md)核对 A11–A15、F32–F33，含绑定、条件入口、导入与排序、原件预览和删除。第二批设计已通过。
 
-[第三批](Stage4_Admin_Editions.md)核对 A16–A26、F34–F37，含教材内容生成、原文核对、节点与选区编辑、版本发布及复制。已通过。[第四批](Stage4_Admin_Models.md)核对 A27–A40、F38–F43，已通过。[第五批](Stage4_Admin_Anchors.md)核对基准题 A41–A44、F44–F46，已通过。[第六批](Stage4_Admin_Questions.md)核对课程题库与错题归属 A45–A55、F47–F50，联查 F61，已通过。[第七批](Stage4_Admin_Targets.md)核对学习目标 A56–A62、F51–F52，已通过。[第八批](Stage4_Admin_Spaces.md)核对学习空间 A63–A68、F53–F54，已通过。[第九批](Stage4_Admin_AI.md)核对 AI 模型管理 A69–A78、F55–F57，已通过。管理端[整体一致性复查](Stage4_Admin_Consistency.md)待用户评审。
+[第三批](Stage4_Admin_Editions.md)核对 A16–A26、F34–F37，含教材内容生成、原文核对、节点与选区编辑、版本发布及复制。已通过。[第四批](Stage4_Admin_Models.md)核对 A27–A40、F38–F43，已通过。[第五批](Stage4_Admin_Anchors.md)核对基准题 A41–A44、F44–F46，已通过。[第六批](Stage4_Admin_Questions.md)核对课程题库与错题归属 A45–A55、F47–F50，联查 F61，已通过。[第七批](Stage4_Admin_Targets.md)核对学习目标 A56–A62、F51–F52，已通过。[第八批](Stage4_Admin_Spaces.md)核对学习空间 A63–A68、F53–F54，已通过。[第九批](Stage4_Admin_AI.md)核对 AI 模型管理 A69–A78、F55–F57，已通过。管理端[整体一致性复查](Stage4_Admin_Consistency.md)及整改已通过用户评审。
 
 <a id="maintain"></a>
+
+<a id="entry-delta"></a>
+### 4.5 阶段 7 源码入口对照（445261d）
+
+**定稿文件指纹全部一致，当前入口校验未通过。** 2026-12-31 执行下节的 `sync.py --check`，页面和流程编号检查通过后，遇到清单与当前入口集合不一致，未执行后续目录内容比较。按同一脚本的 sources 和清单 source 列取差集，旧表 85 个、当前 89 个、交集 84 个。下面是六个组件名的差异，不代表漏了六个页面。
+
+| 现行入口及挂载位置 | 应核对的原编号 | 核对重点 |
+| --- | --- | --- |
+| [SpaceDirectory](../../../../../src/m1/clients/src/student/SpaceDirectory.vue)，CourseSelection 挂载 | S04、S05、S06 | 选择、创建、切换空间及返回 |
+| [LearningCalendar](../../../../../src/m1/clients/src/student/components/LearningCalendar.vue)，StudentHome 与 StudentRecords 复用 | S01、S10 | 同一空间的日期、打卡和按日查记录 |
+| [GrowthBadges](../../../../../src/m1/clients/src/student/components/GrowthBadges.vue)，StudentLearning 挂载 | S01、F02 | 从首页或档案查成就，切空间后更新 |
+| [RoomCards](../../../../../src/m1/clients/src/student/features/book/RoomCards.vue)，BookReader 挂载 | S15、S16、S18、S39–S40 | 能力分项及错题辅助卡。清单 S16 仍指向 BookTaskDetail，该文件仍在仓库，两个 main.ts 均未追到其挂载 |
+| [PendingWork](../../../../../src/m1/clients/src/admin/features/PendingWork.vue)，管理端 App 挂载 | A02、F28 | 待处理分类、数量、直达与返回 |
+
+[设计定稿](Stage5_Joint_Review.md#freeze)中的工作台保留为历史参照。此次只登记差异。下一次更新工作台时，应保留旧快照，按本表校正新版本的组件来源、重建目录、执行只读校验并复查入口。在此之前按上表追踪实现，不以旧工作台声明当前源码映射完整。
 
 ## 5. 维护方式
 
@@ -329,3 +344,5 @@ python -B doc/mvp/m1/validation/ui-review/sync.py --check
 | v0.90 | 2026-12-30 | 阶段 6 确认学习室统一引用与快捷提问规则。 |
 | v0.91 | 2026-12-30 | 确认普通检测可凭符合要求的有效证据完成对应方面的复测。 |
 | v0.92 | 2026-12-30 | 阶段 6 工程设计 v0.4 送审，补充跨批验收与阶段 5 冻结范围的关系。 |
+| v0.93 | 2026-12-30 | 补记原版本记录。阶段 6 通过，进入阶段 7 正式实施。 |
+| v0.94 | 2026-12-31 | 交接阶段 7 原环境成果和未验项，登记下一轮同版验收入口。 |

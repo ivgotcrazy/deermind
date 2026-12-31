@@ -232,6 +232,7 @@ class BankRules(TestCase):
         retiring = BankCommand(
             request_id="retire",
             action="retire",
+            retirement_reason="ordinary",
             expected_revision=2,
             item_id=ITEM,
             change_note="停用",

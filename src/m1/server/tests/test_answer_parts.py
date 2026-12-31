@@ -119,9 +119,14 @@ class AnswerPartsTests(TestCase):
 
     def test_confirmed_snapshot_and_image_scopes(self) -> None:
         image = str(uuid4())
-        first = part("q1", None, [], image_ids=[image])
+        with self.assertRaisesRegex(ValueError, "照片"):
+            self.read([part("q1", None, [], image_ids=[image]), self.second])
+        first = part("q1", "B", [])
         second = part("q2", False, "   ", None, image_ids=[image], image_targets={image: ["r3"]})
-        blanks = [{"unit_key": "q2", "response_key": "r2"}]
+        blanks = [
+            {"unit_key": "q1", "response_key": "r2"},
+            {"unit_key": "q2", "response_key": "r2"},
+        ]
         raw = {"parts": [first, second], "confirmed_blanks": blanks}
         answer = AnswerInput.model_validate(raw)
         normalized = answer.model_dump(mode="json", exclude={"confirmed_digest"})

@@ -103,6 +103,7 @@ class Permissions(TestCase):
                 action=action,
                 content=CONTENT if action == "revise" else None,
                 change_note="重试",
+                retirement_reason="ordinary" if action == "retire" else None,
             )
             with self.assertRaisesRegex(RequestError, "已停用"):
                 plan_change(COURSE, DOMAIN, ITEM, ACTOR, cmd, retired)
@@ -182,10 +183,16 @@ class FixedVersion(IsolatedAsyncioTestCase):
         """同一课程与题目在停用后拒收，待核验的系统生成题仍按原轮次提交。"""
         for status in ("approved", "draft"):
             self.db.scalar.return_value = status
-            await self.bank.require_answerable(self.db, COURSE, FIXED)
+            with patch(
+                "deermind.spaces.domain.item_bank.service.read_use_payload", return_value=None
+            ):
+                await self.bank.require_answerable(self.db, COURSE, FIXED)
         self.db.scalar.return_value = "retired"
         with self.assertRaisesRegex(RequestError, "本题已停用"):
-            await self.bank.require_answerable(self.db, COURSE, FIXED)
+            with patch(
+                "deermind.spaces.domain.item_bank.service.read_use_payload", return_value=None
+            ):
+                await self.bank.require_answerable(self.db, COURSE, FIXED)
         self.assertEqual(self.db.scalar.await_args.args[1], {"course": COURSE, "item": ITEM})
 
     async def test_skipped_admission_does_not_lock_a_restored_draft(self) -> None:

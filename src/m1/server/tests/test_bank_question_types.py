@@ -47,7 +47,7 @@ def unit(key: str, *methods: str) -> dict[str, object]:
 
 class BankCardTests(unittest.TestCase):
     def test_response_label_is_optional_and_has_no_effect_on_answer_keys(self) -> None:
-        raw = {"key": "r1", "kind": "boolean", "options": []}
+        raw: dict[str, object] = {"key": "r1", "kind": "boolean", "options": []}
         self.assertEqual(ResponseItem.model_validate(raw).model_dump(), raw)
         row = ResponseItem.model_validate({**raw, "label": " 判断对错 "})
         self.assertEqual(row.label, "判断对错")
@@ -193,10 +193,14 @@ class WholeRetrievalTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "deermind.spaces.domain.bank_queries.search", return_value=Result("complete", hits)
         ):
+            formal, _ = await select_bank_units(
+                db, course, can_assess=True, query="分数", excluded_ids=set(), encoder=None
+            )
+            self.assertEqual(formal, [])
             candidates, _ = await select_bank_units(
                 db,
                 course,
-                can_assess=True,
+                can_assess=False,
                 query="分数",
                 excluded_ids=set(),
                 encoder=None,
@@ -210,7 +214,7 @@ class WholeRetrievalTests(unittest.IsolatedAsyncioTestCase):
             excluded, _ = await select_bank_units(
                 db,
                 course,
-                can_assess=True,
+                can_assess=False,
                 query="分数",
                 excluded_ids=set(),
                 encoder=None,

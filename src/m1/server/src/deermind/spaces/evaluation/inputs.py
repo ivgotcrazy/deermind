@@ -231,6 +231,11 @@ class EvaluationInputs:
         self.sources, self.adoptions, self.claims, self.domain = sources, adoptions, claims, domain
         self.prior_questions = prior_questions
         self.use_payload = use_payload
+        self.read_grade: (
+            Callable[[AsyncConnection, UUID, UUID], Awaitable[dict[str, JsonValue] | None]] | None
+        ) = None
+        self.valid_issued: Callable[[AsyncConnection, Ref], Awaitable[bool]] | None = None
+        self.collect_mistake: Callable[[AsyncConnection, UUID, UUID], Awaitable[None]] | None = None
 
     async def prepare(self, scope: UUID, trigger: UUID) -> EvaluationMaterials:
         """从作答或教学源事实固定当时的采用、Claim 和材料范围，相同触发复用同一输入。"""
@@ -278,7 +283,9 @@ class EvaluationInputs:
                     item.ref for item in source.materials if item.role == "prior_question"
                 ],
                 missing_reasons=[*source.missing_reasons, *domain_gaps],
-                interpretation_contract_ref=INTERPRETATION_REF,
+                interpretation_contract_ref="submission_grade_v2"
+                if source.source_kind == "answer"
+                else INTERPRETATION_REF,
                 parameter_ref=belief.PARAMETER_REF,
                 algorithm_ref=belief.ALGORITHM_REF,
             ),

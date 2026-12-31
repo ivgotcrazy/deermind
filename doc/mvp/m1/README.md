@@ -1,20 +1,20 @@
 # M1 教材与教学核心闭环
 
-> **版本**：v0.92<br>
+> **版本**：v0.96<br>
 > **文档性质**：M1 业务导航、文档分工与工作包记录<br>
-> **状态**：阶段七第一单元联合验收尚未整体签收。产品与技术质量优化项待确认。<br>
+> **状态**：原 K3s 已部署第 418 版。UI 阶段 8 和 M1 第一单元联合验收均未签收。质量优化范围待确认。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：当前进度见[整体实施规划](engineering/Delivery_Plan.md#m1-roadmap)，历史记录按批次保留。<br>
 > **写作规范**：[设计文档规范 v1.1](../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-30<br>
-> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
+> **更新日期**：2026-12-31<br>
+> **修订说明**：更新评价质量最终评审入口与版本。<br>
 
 ---
 
 **先看 [M1 产品总体设计](design/Content_and_Model_Reference.md)，再看 [系统总体设计](engineering/System_Design.md)。** 前者串起教材、任务、出题和评价，后者说明各模块怎样协作。要看当前做到了哪一步，直接查[实施与交付计划 §1.13](engineering/Delivery_Plan.md#m1-roadmap)。
 
-**当前评审入口**　[M1 UI 和交互优化专项](validation/ui-review/README.md)已完成[阶段 5 设计定稿](validation/ui-review/Stage5_Joint_Review.md#freeze)。[阶段 6 工程设计与实施规划](engineering/implementation/UI_Interaction_Implementation.md) v0.5 已记录评审通过，阶段 7 实施中，可在[本地工作台](validation/ui-review/index.html)核对样板。[M1 产品与技术质量优化专项](validation/M1_Quality_Review.md)保留第一单元质量问题与待决项。按原始问题编号查证据，见[实施问题与优化跟踪清单](validation/Implementation_Issues.md)。
+**当前评审入口**　先看[评价质量优化专项](validation/M1_Assessment_Quality.md)及其[实施设计](engineering/implementation/Assessment_Quality_Implementation.md)。业务 v0.9 已确认，工程 v0.2 已评审通过，[分批实施与联验](validation/Assessment_Quality_Progress.md)已登记，见[九项修订与验收](engineering/implementation/Assessment_Quality_Implementation.md#review)。完整范围见[产品与技术质量优化](validation/M1_Quality_Review.md#delta)的 13 项变化与[本次证据](validation/M1_Quality_Review.md#new-evidence)。[UI 和交互优化](validation/ui-review/README.md)已先行交付，标签 `m1-ui-checkpoint-1`（445261d）。[阶段性交接](engineering/implementation/UI_Interaction_Implementation.md#checkpoint)列出正式界面已有证据和未验项。[本地工作台](validation/ui-review/index.html)保留定稿样板。[问题清单](validation/Implementation_Issues.md#inventory)保留原编号。
 
 第一单元《分数除法》已完成[阶段一合稿与抽样](validation/Design_Baseline_Review.md)，[阶段七](validation/Stage7_Implementation.md)已记录自动稿、发布和学生端同日联验。后续验收见[题型专项](engineering/implementation/Question_Types_Implementation.md#L258)与[错题本专项](engineering/implementation/Mistake_Notebook_Implementation.md#L552)。错题本已完成测试库重建和第 412 版工程验证，待用户评审。整册与真实学习效果另行验证。
 
@@ -233,3 +233,7 @@ LC-01本轮已按新Domain模型适配并做mock检查。LC-02–04的产品语�
 | v0.90 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
 | v0.91 | 2026-12-30 | 同步 UI 阶段 6 送审稿及实施状态。 |
 | v0.92 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |
+| v0.93 | 2026-12-31 | 登记 UI 阶段性交接和质量专项增量评审入口。 |
+| v0.94 | 2026-12-31 | 新增评价质量专项评审入口。 |
+| v0.95 | 2026-12-31 | 新增评价质量专项工程方案与验收入口，尚未批准实施。 |
+| v0.96 | 2026-12-31 | 更新评价质量最终评审入口与版本。 |

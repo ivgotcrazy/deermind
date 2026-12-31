@@ -1,5 +1,6 @@
 """将通过核验的证据和信念修订作为一次掌握结果共同保存。"""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal, cast
@@ -225,6 +226,12 @@ class Mastery:
         )
         prepared = await self.inputs.attachments.prepare(self.inputs.events, access, (draft,))
         async with self.inputs.engine.begin() as db:
+            valid = True
+            if source.source_kind == "answer" and source.input.round_ref:
+                fixed = source.input.task_instance_ref
+                valid = bool(
+                    fixed and self.inputs.valid_issued and await self.inputs.valid_issued(db, fixed)
+                )
             current = await store.lock_owned(db, self.registry, run.execution_id)
             # 加锁后再次确认已完成且为本次尝试，避免并发重复落库。
             if current.state == "completed" and current.active_attempt_id == run.attempt_id:
@@ -235,6 +242,13 @@ class Mastery:
             # 执行输入引用须与本次触发一致，防止结果挂错执行。
             if current.input_ref.id != str(trigger):
                 raise ValueError("Evaluation result does not belong to this execution")
+            if not valid:
+                body = await self._result(db, run, source, None, prior)
+                body = body.model_copy(update={"reason_codes": ["item_error"]})
+                draft = replace(draft, payload=body.model_dump(mode="json"))
+                prepared = await self.inputs.attachments.prepare(
+                    self.inputs.events, access, (draft,)
+                )
             await ordering.protect(db, source.scope_id, trigger)
             sequence = await lock_scope_sequence(db, *scope)
             latest = await _latest(db, source.scope_id)
@@ -261,6 +275,8 @@ class Mastery:
                 payload={"status": "updated" if body.belief_revision_refs else "unchanged"},
                 publication_refs=[body.snapshot_ref],
             )
+            if valid and checked and checked.candidate.grade_ref and self.inputs.collect_mistake:
+                await self.inputs.collect_mistake(db, source.scope_id, source.source_id)
             await ordering.finish(db, source.scope_id)
             await commands.complete(db, self.registry, run, body.result_ref)
         return body.result_ref
@@ -300,6 +316,14 @@ class Mastery:
             {"id": identity, "scope": scope},
         )
         source = InputRecord.model_validate_json(canonical_json(raw))
+        if interpretation_row:
+            if interpretation_row.contract_ref.id != source.input.interpretation_contract_ref:
+                raise ValueError("评价解释与原输入合同不符。")
+            summary = interpretation_row.candidate
+            if isinstance(summary, interpretation_facts.ProgramGrade) and (
+                source.source_kind != "answer" or summary.submission_id != source.source_id
+            ):
+                raise ValueError("评价解释指向了其他提交。")
         # 输入钉住的参数与算法引用须为当前认可的 BKT 公式版本。
         if (source.input.parameter_ref, source.input.algorithm_ref) not in {
             (belief.PARAMETER_REF, belief.ALGORITHM_REF),

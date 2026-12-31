@@ -169,9 +169,9 @@ def anchor_parts(purpose: str, role: str, version: int | None = None) -> list[st
 
 
 ANCHORS = (
-    purpose("anchor_generate", anchors.Card, prompt_version=5, schema_version=3),
+    purpose("anchor_generate", anchors.Card, prompt_version=6, schema_version=3),
     purpose("anchor_solve", anchors.Solve, prompt_version=3, schema_version=2),
-    purpose("anchor_review", anchors.AnchorAudit, prompt_version=6, schema_version=2),
+    purpose("anchor_review", anchors.AnchorAudit, prompt_version=7, schema_version=2),
     purpose("anchor_types", anchors.Assessment, prompt_version=3),
     purpose("anchor_counter", anchors.Assessment, prompt_version=2),
 )

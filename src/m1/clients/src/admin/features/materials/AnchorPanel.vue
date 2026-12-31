@@ -122,10 +122,10 @@ const criteria = computed(() => {
     'G3',
     'G4',
     'G5',
-    'G6',
     ...Array.from({ length: { A: 3, B: 4, C: 5 }[role] }, (_, i) => role + (i + 1)),
   ];
 });
+const constraint = ref('');
 const criterion = ref('');
 const mustRespond = computed(
   () =>
@@ -134,7 +134,8 @@ const mustRespond = computed(
 );
 const invalidDecision = computed(() =>
   mode.value === 'exclude'
-    ? !criteria.value.includes(criterion.value) ||
+    ? !constraint.value.trim() ||
+      !criteria.value.includes(criterion.value) ||
       !/^\S{5}/u.test(reason.value.trim()) ||
       (mustRespond.value && !response.value.trim())
     : mode.value === 'reject' && !reason.value.trim(),
@@ -150,6 +151,7 @@ async function leaveReview(close = true) {
     (mode.value === 'edit' && initialCard !== JSON.stringify(draft.value));
   if (dirty && !(await allowDiscard())) return;
   mode.value = undefined;
+  constraint.value = '';
   reason.value = '';
   response.value = '';
   criterion.value = '';
@@ -186,6 +188,7 @@ function inspect(row: Row | undefined) {
   mode.value = undefined;
   criterion.value = '';
   approvalNote.value = '';
+  constraint.value = '';
   reason.value = '';
   response.value = '';
   draft.value = undefined;
@@ -236,8 +239,10 @@ async function send(action: Command['action'], a?: Row) {
     try {
       await ElMessageBox.confirm(
         action === 'replace'
-          ? '用本任务已复核的基准替换当前引用？原题版和作答记录仍保留。'
-          : '重新生成这张题并复核？独立题变动后会重新核对各迁移类型。',
+          ? '整套启用新基准？旧套及其同构题不再用于新检测，历史记录保留。'
+          : published
+            ? '重新生成本任务的整套基准，逐张确认后切换。'
+            : '重新生成这张题并复核？独立题变动后会重新核对各迁移类型。',
         '确认操作',
       );
     } catch {
@@ -264,6 +269,14 @@ async function send(action: Command['action'], a?: Row) {
               : action === 'reject'
                 ? reason.value.trim()
                 : '',
+        type_basis:
+          action === 'exclude'
+            ? {
+                criterion: criterion.value,
+                constraint: constraint.value.trim(),
+                necessity: reason.value.trim(),
+              }
+            : undefined,
         response: action === 'exclude' && mustRespond.value ? response.value.trim() : '',
         card: action === 'edit' ? draft.value : action === 'confirm' ? a?.card : undefined,
       },
@@ -546,6 +559,11 @@ async function send(action: Command['action'], a?: Row) {
             <ElOption v-for="code in criteria" :key="code" :label="code" :value="code" />
           </ElSelect>
           <ElInput
+            v-if="mode === 'exclude'"
+            v-model="constraint"
+            placeholder="任务范围或能力限制"
+          />
+          <ElInput
             v-model="reason"
             type="textarea"
             :maxlength="1996"
@@ -619,17 +637,35 @@ async function send(action: Command['action'], a?: Row) {
           <template v-else-if="!busy">
             <ElButton v-if="!published" link type="danger" @click="mode = 'reject'">否决</ElButton>
             <ElButton
-              v-if="!published && selected.role !== 'independent' && selected.initial"
+              v-if="
+                !published &&
+                selected.role !== 'independent' &&
+                selected.initial &&
+                selected.applicability !== 'applicable' &&
+                selected.status !== 'excluded'
+              "
               link
               @click="mode = 'exclude'"
               >排除此类</ElButton
             >
             <ElButton @click="send('regenerate', selected)">重新生成</ElButton>
-            <ElButton type="primary" @click="edit">修订题目</ElButton>
+            <ElButton
+              v-if="
+                !published &&
+                selected.role !== 'independent' &&
+                selected.initial &&
+                selected.applicability === 'pending'
+              "
+              @click="send('mark_applicable', selected)"
+              >确认适用</ElButton
+            >
+            <ElButton v-if="!published || !selected.item_id" type="primary" @click="edit"
+              >修订题目</ElButton
+            >
             <ElButton
               v-if="published && !selected.item_id && selected.status === 'accepted'"
               @click="send('replace', selected)"
-              >确认替换</ElButton
+              >确认整套替换</ElButton
             >
           </template>
         </footer>

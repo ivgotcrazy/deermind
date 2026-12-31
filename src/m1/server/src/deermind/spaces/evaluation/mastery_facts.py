@@ -201,6 +201,23 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
         # 事件已投影过，重复应用直接返回。
         if not needed:
             return
+        await db.execute(
+            text("""
+            INSERT INTO evaluation.answer_completion(submission_id,scope_id,input_id,
+                event_id,outcome)
+            SELECT i.source_id,i.scope_id,i.input_id,:event,
+                CASE WHEN :invalid THEN 'invalid' WHEN :changed THEN 'updated' ELSE 'unchanged' END
+            FROM evaluation.evaluation_input i WHERE i.trigger_event_id=:trigger
+                AND i.source_kind='answer'
+        """),
+            {
+                "event": event.draft.event_id,
+                "trigger": event.draft.causation_event_id,
+                "invalid": isinstance(reasons := event.draft.payload.get("reason_codes"), list)
+                and "item_error" in reasons,
+                "changed": bool(event.draft.payload.get("belief_revision_refs")),
+            },
+        )
         for table in MODELS:
             for item in event.payload.records:
                 # 只处理当前表对应的记录。

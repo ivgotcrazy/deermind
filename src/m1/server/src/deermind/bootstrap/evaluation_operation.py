@@ -30,6 +30,7 @@ from deermind.spaces.evaluation import interpretation
 from deermind.spaces.evaluation.inputs import INTERPRETATION_REF, EvaluationInputs
 from deermind.spaces.evaluation.mastery import Mastery
 from deermind.spaces.evaluation.operations import TEACHING_WORKFLOW, WORKFLOW, EvaluationOperations
+from deermind.spaces.interaction.conversation import Conversation
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
@@ -59,7 +60,7 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
     requests = 8 * count
     profile = model_profile("evaluation")
     config = ExecutionConfig(
-        revision="evaluation-5",
+        revision="evaluation-6",
         purpose_bindings={
             purpose.name: PurposeBinding(
                 contract_ref=purpose.contract_ref,
@@ -68,7 +69,7 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
                 tool_refs=[],
                 profile=profile,
             )
-            for purpose in (PURPOSE, TEACHING)
+            for purpose in (TEACHING,)
         },
         budget=Budget(
             max_model_requests=requests,
@@ -281,9 +282,23 @@ class EvaluationActivities:
     """在 Activity 中取材、校验解释候选和提交正式掌握度。"""
 
     def __init__(
-        self, service: EvaluationOperations, calls: Calls, credential: SecretReader
+        self,
+        service: EvaluationOperations,
+        calls: Calls,
+        credential: SecretReader,
+        conversation: Conversation | None = None,
     ) -> None:
         self.service, self.calls = service, calls
+        if conversation:
+            from functools import partial
+
+            from deermind.spaces.domain.course_supply import valid_issued
+            from deermind.spaces.interaction.answer_feedback import complete_mistake
+
+            service.inputs.collect_mistake = partial(complete_mistake, conversation)
+            service.inputs.valid_issued = partial(
+                valid_issued, protect=conversation.bank.protect_course
+            )
         self.mastery = Mastery(service.inputs, service.registry)
         tools = Tools(calls, [])
         # 保留模型原始响应，按同一完整 JSON 对象校验。额外闭括号不应堵住空间评价队列。
@@ -304,7 +319,17 @@ class EvaluationActivities:
         bundle = await self.service.materials(run)
         input_ref = Ref(owner="evaluation", type="evaluation_input", id=str(bundle.record.input_id))
         prompt = None
-        if checkpoint is None and interpretation.choices(bundle):
+        if checkpoint is None and bundle.record.source_kind == "answer":
+            if bundle.record.input.round_ref:
+                checkpoint = await self.service.save(
+                    run,
+                    None,
+                    interpretation.Interpretation(
+                        candidates=[], unattributed=[], declared_external_help=None
+                    ),
+                    True,
+                )
+        elif checkpoint is None and interpretation.choices(bundle):
             # 先按当前输入判断是否有解释选项，确需解释时再查询可比较的历史。
             historical = await self.service.history(bundle)
             prompt = interpretation.prompt(bundle, historical.checks, list(historical.comparison))

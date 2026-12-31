@@ -33,6 +33,7 @@ RECORD = "domain.bank_change"
 
 
 class BankChange(FactModel):
+    retirement_reason: Literal["ordinary", "item_error"] | None = None
     course_id: UUID
     domain_id: UUID
     item_id: UUID
@@ -163,6 +164,7 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                 text("""
                 UPDATE domain.bank_entry SET revision=:revision,status=:status,
                     selected_version=:selected_version,source_event_id=:event,
+                    retirement_reason=:retirement_reason,
                     strict_key=coalesce(:strict_key,strict_key),
                     face_locked=face_locked OR :lock_face
                 WHERE item_id=:item_id AND course_id=:course_id AND revision=:previous

@@ -70,7 +70,6 @@ STEPS = (
     Step("student", "follow", "评价后跟进", ("student_conversation@answer_mastery",)),
     Step("student", "greeting", "成长寄语", ("growth_greeting",)),
     Step("student", "summary", "活动摘要", ("student_conversation@activity_summary",)),
-    Step("evaluation", "answer", "作答证据判读", ("interpret_submission",), True),
     Step("evaluation", "teaching", "教学证据判读", ("interpret_teaching",), True),
     Step("materials", "extract", "资料内容提取", ("material_extraction",), True),
     Step("materials", "intake", "领域资料分析", ("domain_intake_analysis",)),

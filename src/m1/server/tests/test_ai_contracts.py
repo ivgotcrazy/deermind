@@ -142,7 +142,8 @@ class AIContractTests(unittest.TestCase):
     @patch.dict("os.environ", M1_MODEL_PROVIDER="openai")
     def test_openai_material_page_counts_as_an_image(self) -> None:
         """带图片的学生材料须能进入预约，同时按图像尺寸估算。"""
-        profile = evaluation_config(1)[0].purpose_bindings["interpret_submission"].profile
+        self.assertNotIn("interpret_submission", evaluation_config(1)[0].purpose_bindings)
+        profile = evaluation_config(1)[0].purpose_bindings["interpret_teaching"].profile
 
         def count(size: int) -> int:
             with BytesIO() as stream, Image.new("RGB", (size, size)) as page:

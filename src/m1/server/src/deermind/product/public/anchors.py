@@ -76,7 +76,16 @@ class Assessment(FactModel):
     choices: list[Choice]
 
 
+class TypeBasis(FactModel):
+    constraint: Detail
+    criterion: Detail
+    necessity: Detail
+
+
 class Anchor(FactModel):
+    applicability: Literal["pending", "applicable", "excluded"] | None = None
+    type_basis: TypeBasis | None = None
+    replacement_revision: int | None = None
     task: str
     role: Role
     fingerprint: str
@@ -114,11 +123,20 @@ class AnchorBoard(FactModel):
 
 
 class AnchorCommand(FactModel):
+    type_basis: TypeBasis | None = None
     request_id: JsonUUID
     revision: int = Field(ge=1)
     generation: int = Field(ge=0)
     action: Literal[
-        "prepare", "stop", "regenerate", "edit", "reject", "exclude", "replace", "confirm"
+        "prepare",
+        "stop",
+        "regenerate",
+        "edit",
+        "reject",
+        "exclude",
+        "replace",
+        "confirm",
+        "mark_applicable",
     ]
     task: str | None = None
     role: Role | None = None

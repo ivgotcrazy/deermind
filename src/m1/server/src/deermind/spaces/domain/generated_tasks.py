@@ -177,6 +177,9 @@ class QuestionCheck(FactModel):
     question_number: Annotated[int, Field(gt=0)]
     judgment: Literal["pass", "fail", "unknown"]
     reason: QuestionText
+    rubric_keys: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
+    unrelated_required: list[str] = Field(default_factory=list[str])
+    bypass: str | None = None
     coverage: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
 
 

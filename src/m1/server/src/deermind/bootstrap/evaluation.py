@@ -61,7 +61,10 @@ def configure_targets(materials: MaterialReceiving, claims: ClaimDefinitions) ->
 def configure_evaluation_inputs(claims: ClaimDefinitions, spaces: CourseSpaces) -> EvaluationInputs:
     """为评价输入接入空间固定采用版本及领域、Claim 依据读取。"""
     facts = EvaluationFacts(claims.reader)
-    return EvaluationInputs(
+    from deermind.spaces.domain.course_supply import valid_issued
+    from deermind.spaces.interaction.answer_feedback import read_final_grade
+
+    inputs = EvaluationInputs(
         claims.engine,
         claims.events,
         claims.attachments,
@@ -72,3 +75,6 @@ def configure_evaluation_inputs(claims: ClaimDefinitions, spaces: CourseSpaces) 
         facts.prior_questions,
         read_use_payload,
     )
+    inputs.valid_issued = valid_issued
+    inputs.read_grade = read_final_grade
+    return inputs

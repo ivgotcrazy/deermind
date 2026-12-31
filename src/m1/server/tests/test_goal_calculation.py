@@ -15,6 +15,7 @@ from deermind.product.public.learning_targets import (
     TaskConditions,
 )
 from deermind.spaces.domain.public import SolutionRef
+from deermind.spaces.evaluation import belief
 from deermind.spaces.evaluation.goal_calculation import (
     BeliefKey,
     CoveredAnswer,
@@ -63,6 +64,27 @@ class GoalCalculationTests(unittest.TestCase):
         self.assertEqual(live.items[0].aspects[0].evidence_refs, [answer.evidence_ref])
         self.assertEqual(current_mastery(live, later), live)
         self.assertEqual(stored.items[0].attainment, "met")
+        # 普通检测到期后的正证和负证都消除本方面提醒，其他方面仍到期。
+        for verdict in ("positive", "negative"):
+            prior = live.items[0].aspects[0].current_probability
+            assert prior is not None
+            update = belief.update_observation(float(prior), verdict, belief.M1_PARAMETERS)
+            after = derive_target(
+                [item],
+                {},
+                {
+                    **observations,
+                    (claim, None, "independent"): Observation(
+                        Decimal(str(update.p_obs)), [answer], later
+                    ),
+                },
+                as_of=later,
+            )
+            received = after.items[0].aspects
+            self.assertFalse(received[0].retest_due)
+            self.assertEqual(received[0].attainment == "met", verdict == "positive")
+            self.assertTrue(received[1].retest_due)
+            self.assertEqual(received[2], live.items[0].aspects[2])
         untested = derive_target([item], {}, {}, as_of=later).items[0]
         self.assertEqual(untested.current_probability, Decimal("0.5"))
         self.assertEqual(untested.attainment, "unknown")

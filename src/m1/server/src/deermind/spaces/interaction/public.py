@@ -338,6 +338,9 @@ class AnswerPart(FactModel):
             self.image_ids
         ):
             raise ValueError("照片未关联本问或重复关联。")
+        written = {r.key for r in question.responses if r.kind in {"blank", "free"}}
+        if any(not set(self.image_targets.get(image, keys)) <= written for image in self.image_ids):
+            raise ValueError("照片范围无效。只能用于填空或自由作答，选择和判断请直接点选。")
         for targets in self.image_targets.values():
             if not targets or len(set(targets)) != len(targets) or not set(targets) <= set(keys):
                 raise ValueError("照片的作答范围无效。")
@@ -441,6 +444,7 @@ class SubmittedAnswerView(FactModel):
     text: str
     parts: list[AnswerPart]
     submitted_at: datetime
+    grading_state: Literal["pending", "ready", "failed", "invalid"] | None = None
     unit_results: list[UnitResult] = Field(default_factory=list[UnitResult])
 
 
@@ -499,7 +503,16 @@ class DetectionResult(FactModel):
     instance_ref: Ref | None
     submission_id: UUID | None
     status: Literal[
-        "correct", "incorrect", "partial", "uncertain", "pending", "skipped", "unmeasured"
+        "correct",
+        "incorrect",
+        "partial",
+        "uncertain",
+        "pending",
+        "skipped",
+        "unmeasured",
+        "failed",
+        "invalid",
+        "insufficient",
     ]
     feedback: str
     unit_results: list[UnitResult]

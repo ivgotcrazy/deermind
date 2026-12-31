@@ -27,8 +27,11 @@ const cards = computed(() => {
 const labels = {
   correct: '正确',
   incorrect: '有误',
-  partial: '部分正确',
+  partial: '部分正确，整题未通过',
   uncertain: '待确认',
+  failed: '判题未完成',
+  invalid: '题目有误',
+  insufficient: '证据不足，未评价',
   pending: '等待反馈',
   skipped: '已跳过',
   unmeasured: '系统未测',
@@ -72,6 +75,7 @@ const rows = computed(() =>
     return {
       n,
       text,
+      status: result.status,
       label: wrongAndBlank ? '有误，含未答' : labels[result.status],
       entry: result.entry_id,
       collection: result.collection,
@@ -90,17 +94,28 @@ function explain(row: { n: number; text: string }) {
 }
 const focus = computed(
   () =>
-    rows.value.find((r) => ['部分正确', '有误', '有误，含未答'].includes(r.label)) ??
-    rows.value.find((r) => !['已跳过', '系统未测'].includes(r.label)),
+    rows.value.find((r) => ['partial', 'incorrect'].includes(r.status)) ??
+    rows.value.find((r) => ['correct', 'insufficient', 'uncertain', 'unknown'].includes(r.status)),
 );
+const submitted = computed(
+  () => rows.value.filter((r) => !['skipped', 'unmeasured'].includes(r.status)).length,
+);
+const notice = computed(() => {
+  if (!submitted.value) return '本次没有提交作答，未进行能力评价。';
+  if (rows.value.some((r) => r.status === 'pending')) return '作答已保存，老师正在查看。';
+  if (rows.value.some((r) => r.status === 'failed'))
+    return '未完成判题的题目保留原答，不计入能力评价。';
+  if (
+    rows.value.every((r) => ['skipped', 'unmeasured', 'invalid', 'insufficient'].includes(r.status))
+  )
+    return '本次没有足够的有效证据，掌握情况未更新。';
+  return '本次作答的反馈已保存，能力评价请查看掌握情况。';
+});
 </script>
 <template>
   <section class="report">
     <header>
-      <ClipboardCheck />检测讲评<small
-        >共 {{ rows.length }} 题 · 已提交
-        {{ rows.filter((row) => !['系统未测', '已跳过'].includes(row.label)).length }} 题</small
-      >
+      <ClipboardCheck />检测讲评<small>共 {{ rows.length }} 题 · 已提交 {{ submitted }} 题</small>
     </header>
     <h3>本次作答情况</h3>
     <CollapsibleRoot
@@ -115,7 +130,7 @@ const focus = computed(
           <span v-if="cards.has(row.n)" class="topic">{{
             studyTitle(cards.get(row.n)?.title || row.label)
           }}</span>
-          <b :data-result="row.label">{{ row.label }}</b> <ChevronDown /></Button
+          <b :data-result="row.status">{{ row.label }}</b> <ChevronDown /></Button
       ></CollapsibleTrigger>
       <CollapsibleContent>
         <QuestionText :text="row.text" />
@@ -130,13 +145,7 @@ const focus = computed(
         <p v-else-if="row.collection === 'unconfirmed'">暂时无法确认这道题是否还在错题本中。</p>
       </CollapsibleContent>
     </CollapsibleRoot>
-    <p>
-      {{
-        rows.some((r) => r.label === '等待反馈')
-          ? '作答已保存，老师正在查看。'
-          : '本次作答的反馈已保存，能力评价请查看掌握情况。'
-      }}
-    </p>
+    <p>{{ notice }}</p>
     <Button
       v-if="!readonly && focus"
       variant="ghost"
@@ -196,10 +205,10 @@ b {
   font-weight: 500;
   color: #51678d;
 }
-b[data-result='正确'] {
+b[data-result='correct'] {
   color: #087663;
 }
-b:is([data-result^='有误'], [data-result='部分正确']) {
+b:is([data-result='incorrect'], [data-result='partial']) {
   color: #b65709;
 }
 .collection-link {

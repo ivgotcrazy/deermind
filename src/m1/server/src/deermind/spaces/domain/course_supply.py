@@ -64,6 +64,53 @@ def use_check_id(trigger: UUID, item_id: UUID, version: int, unit_key: str) -> U
     return uuid5(trigger, f"question:{item_id}:{version}:{unit_key}")
 
 
+def anchor_chain(refs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    return {
+        role: {k: ref[k] for k in ("item_id", "version", "revision")}
+        for role, ref in refs.items()
+        if isinstance(ref, dict)
+    }
+
+
+async def valid_chain(
+    db: AsyncConnection,
+    course: UUID,
+    task: TaskRef,
+    refs: dict[str, JsonValue],
+    *,
+    issued: bool = False,
+) -> bool:
+    """已出示的题只追溯题错停用。未出示的题必须仍属于当前套。"""
+    for role, ref in sorted(refs.items()):
+        if not isinstance(ref, dict) or not await db.scalar(
+            text("""
+            SELECT 1 FROM domain.anchor_reference r JOIN domain.bank_entry e USING(item_id)
+            WHERE r.task_id=:task AND r.task_version=:version AND e.course_id=:course
+              AND r.role=:role AND r.revision=:revision AND r.item_id=:item
+              AND r.item_version=:v AND r.proof->>'status'='accepted' AND r.proof->>'approval'<>''
+              AND e.retirement_reason IS DISTINCT FROM 'item_error'
+              AND (:issued OR (e.status='approved' AND e.selected_version=r.item_version
+                  AND NOT EXISTS (
+                  SELECT FROM domain.anchor_reference n WHERE n.task_id=r.task_id
+                      AND n.task_version=r.task_version
+                    AND n.role=r.role AND n.revision>r.revision)))
+              FOR SHARE OF e
+        """),
+            {
+                "course": course,
+                "task": task.object_id,
+                "version": task.version,
+                "role": role,
+                "revision": ref["revision"],
+                "item": UUID(str(ref["item_id"])),
+                "v": ref["version"],
+                "issued": issued,
+            },
+        ):
+            return False
+    return True
+
+
 def freeze_question(
     requested: TaskSupplyRequested,
     trigger: UUID,
@@ -116,6 +163,9 @@ def freeze_question(
         "review": review,
         "review_candidate_ref": str(reviewed_by) if reviewed_by else None,
     }
+    if can_assess and requested.claim_aspects and review is not None:
+        payload["assessment_rule"] = 2
+        payload["trigger"] = str(trigger)
     artifact = AnalysisArtifact(
         artifact_id=identity,
         domain_id=requested.domain_id,
@@ -252,6 +302,37 @@ async def read_use_payload(db: AsyncConnection, fixed: Ref) -> dict[str, JsonVal
     return payload
 
 
+async def valid_issued(
+    db: AsyncConnection,
+    fixed: Ref,
+    *,
+    protect: Callable[[AsyncConnection, UUID], Awaitable[None]] | None = None,
+) -> bool:
+    payload = await read_use_payload(db, fixed)
+    if not payload or payload.get("assessment_rule") != 2:
+        return False
+    review = payload.get("review")
+    question = payload.get("question")
+    if not isinstance(review, dict) or not isinstance(question, dict):
+        return False
+    refs = review.get("anchor_chain")
+    task = TaskRef.model_validate_json(canonical_json(question.get("task_ref")))
+    course = UUID(str(payload["course_id"]))
+    if protect:
+        await protect(db, course)
+    if not isinstance(refs, dict) or not await valid_chain(db, course, task, refs, issued=True):
+        return False
+    return bool(
+        await db.scalar(
+            text("""
+        SELECT 1 FROM domain.bank_entry WHERE item_id=:item AND course_id=:course
+        AND retirement_reason IS DISTINCT FROM 'item_error' FOR SHARE
+    """),
+            {"item": UUID(fixed.id), "course": course},
+        )
+    )
+
+
 async def available_snapshot(db: AsyncConnection, fixed: Ref) -> PresentedQuestion | None:
     """仅在出示前重查供选资格，历史回看仍读原快照。"""
     payload = await read_use_payload(db, fixed)
@@ -265,6 +346,18 @@ async def available_snapshot(db: AsyncConnection, fixed: Ref) -> PresentedQuesti
     if isinstance(review, dict) and review.get("notebook_redo"):
         # 个人点名仅按原空间、原触发交付，不可借普通历史重做再次调用。
         return None
+    if payload.get("can_assess"):
+        if (
+            not question.task_ref
+            or not isinstance(review, dict)
+            or payload.get("assessment_rule") != 2
+        ):
+            return None
+        refs = review.get("anchor_chain")
+        if not isinstance(refs, dict) or not await valid_chain(
+            db, UUID(str(payload["course_id"])), question.task_ref, refs
+        ):
+            return None
     anchor = review.get("anchor_role") if isinstance(review, dict) else None
     if anchor and not payload.get("signed_anchor"):
         return None

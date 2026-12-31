@@ -24,9 +24,10 @@ from deermind.spaces.interaction import (
 )
 from deermind.spaces.interaction.answer_images import bind
 from deermind.spaces.interaction.conversation import Conversation, draft, ref
-from deermind.spaces.interaction.grading import grade, grade_saved
+from deermind.spaces.interaction.grading import grade_items, grade_saved
 from deermind.spaces.interaction.public import (
     AnswerCommand,
+    AnswerPart,
     CurrentConversation,
     LearningInputAcceptance,
     UnitResult,
@@ -122,13 +123,79 @@ async def save_answer_feedback(
     candidate_id: UUID | None,
     practice: AnswerContext,
     protected: detection_mistakes.ProtectedUse | None,
+    *,
+    failed: str | None = None,
 ) -> tuple[Ref, str]:
     """按提交当时的判据合并已验结果。模型的措辞与整题结论不能覆盖程序判定。"""
-    checked = grade_saved(
-        practice.conditions,
-        practice.answer,
-        candidate.unit_results if candidate and candidate.intent == "feedback" else [],
-    )
+    grading: dict[str, JsonValue] = {}
+    if failed:
+        from deermind.spaces.interaction.grading import Grading
+
+        checked = Grading([], [])
+        grading = {
+            "version": 2,
+            "state": "failed",
+            "reason": failed,
+            "execution": str(work.execution_id),
+            "attempt": str(work.active_attempt_id),
+            "attempt_no": await db.scalar(
+                text("SELECT attempt_no FROM runtime.execution_attempts WHERE attempt_id=:id"),
+                {"id": work.active_attempt_id},
+            ),
+        }
+    elif practice.answer.get("grading_version") == 2:
+        original = practice.answer["parts"]
+        assert isinstance(original, list)
+        parts = [AnswerPart.model_validate_json(canonical_json(v)) for v in original]
+        expected = practice.answer["review_targets"]
+        if expected and (
+            not candidate
+            or candidate.intent != "feedback"
+            or "external_help" not in candidate.model_fields_set
+        ):
+            raise ValueError("缺少有效的逐项判题回执。")
+        card = QuestionCard.model_validate_json(
+            canonical_json(practice.conditions["question_card"])
+        )
+        initial = grade_items(card, practice.conditions, parts)
+        if [r.model_dump(mode="json") for r in initial.results] != practice.answer.get(
+            "program_results"
+        ):
+            raise ValueError("客观初判与原始作答不一致。")
+        checked = grade_items(
+            card,
+            practice.conditions,
+            parts,
+            candidate.response_results if candidate else [],
+        )
+        if checked.targets != expected:
+            raise ValueError("待判项与已保存的题面不符。")
+        help_ref = candidate.external_help if candidate else None
+        declared = bool(
+            help_ref
+            and any(
+                p.unit_key == help_ref.unit_key
+                and any(
+                    r.key == help_ref.response_key and help_ref.quote in r.text for r in p.responses
+                )
+                for p in parts
+            )
+        )
+        grading = {
+            "version": 2,
+            "state": "ready",
+            "judgement": checked.judgement,
+            "items": [dict(v) for v in checked.items],
+            "external_help": help_ref.model_dump(mode="json") if help_ref else None,
+            "help_status": "declared" if declared else "unknown" if help_ref else "none",
+            "basis": practice.instance_ref.model_dump(mode="json"),
+        }
+    else:
+        checked = grade_saved(
+            practice.conditions,
+            practice.answer,
+            candidate.unit_results if candidate and candidate.intent == "feedback" else [],
+        )
     identity = uuid5(work.execution_id, "answer-feedback")
     owner, submission = (
         ref("answer_feedback", identity),
@@ -138,9 +205,10 @@ async def save_answer_feedback(
     record = task_facts.AnswerFeedbackFact(
         feedback_id=identity,
         submission_id=practice.submission_id,
-        verdict=checked.verdict,
+        verdict="uncertain" if failed else checked.verdict,
         basis_refs=facts_used,
         feedback={
+            **({"grading": grading} if grading else {}),
             "schema_version": "1",
             "unit_results": [result.model_dump(mode="json") for result in checked.results],
             "role": "reference",
@@ -151,7 +219,16 @@ async def save_answer_feedback(
                     "block_id": "feedback",
                     "type": "paragraph",
                     "provenance": {"source_refs": [], "transformation": "generated"},
-                    "payload": {"spans": [{"type": "text", "text": checked.feedback}]},
+                    "payload": {
+                        "spans": [
+                            {
+                                "type": "text",
+                                "text": "作答已保存，系统未能完成判题。本题不计入评价。"
+                                if failed
+                                else checked.feedback,
+                            }
+                        ]
+                    },
                 }
             ],
         },
@@ -184,7 +261,7 @@ async def save_answer_feedback(
             else event
         ],
     )
-    if practice.round_id:
+    if practice.round_id and not grading:
         await record_mistake(
             conversation, db, work.scope_id, practice.submission_id, checked.results, protected
         )
@@ -278,7 +355,7 @@ async def save_submission(
     event_id = uuid5(acceptance.input_id, "answer-submitted")
     now = datetime.now(UTC)
     assert card is not None
-    initial = grade(card, use.method_conditions, practice.answer.parts)
+    initial = grade_items(card, use.method_conditions, practice.answer.parts)
     attachments = await bind(conversation, db, principal, scope, practice, photos)
     item = task_facts.SubmissionFact(
         submission_id=practice.submission_id,
@@ -291,6 +368,8 @@ async def save_submission(
             **practice.answer.model_dump(mode="json"),
             "text": practice.answer.text,
             "program_results": [r.model_dump(mode="json") for r in initial.results],
+            "grading_version": 2,
+            "review_targets": [dict(v) for v in initial.targets],
             "review_keys": [*initial.review_keys],
             "attachments": attachments,
         },
@@ -342,7 +421,65 @@ async def save_submission(
             draft(scope, round_facts.CLOSED, closed.revision_ref, closed, practice.request_id)
         )
     await conversation.append(db, scope, principal, acceptance.request_ref, events)
-    if opened:
-        await record_mistake(
-            conversation, db, scope, practice.submission_id, initial.results, protected
+
+
+async def read_final_grade(
+    db: AsyncConnection, scope: UUID, submission: UUID
+) -> dict[str, JsonValue] | None:
+    row = (
+        await db.execute(
+            text("""
+        SELECT f.feedback_id,f.source_event_id,f.feedback->'grading' AS grade,
+               COALESCE(f.feedback->'unit_results','[]'::jsonb) AS units
+        FROM interaction.submissions s
+        JOIN interaction.task_uses u ON u.task_use_id=s.task_use_ref AND u.scope_id=s.scope_id
+        JOIN interaction.answer_feedback f USING (submission_id)
+        JOIN runtime.executions x ON x.execution_id=f.run_ref AND x.scope_id=s.scope_id
+          AND x.input_ref->>'id'=s.source_input_ref::text
+              AND x.entry_ref='interaction.submit_answer'
+        JOIN runtime.events ev ON ev.event_id=f.source_event_id AND ev.scope_id=s.scope_id
+          AND ev.owner_ref->>'id'=f.feedback_id::text
+        WHERE s.scope_id=:scope AND s.submission_id=:submission
+            AND f.feedback#>>'{grading,version}'='2'
+
+              AND (f.feedback#>>'{grading,state}'='failed'
+              OR f.feedback#>'{grading,basis}'=u.instance_ref)
+        """),
+            {"scope": scope, "submission": submission},
         )
+    ).one_or_none()
+    return (
+        {
+            **row.grade,
+            "feedback_id": str(row.feedback_id),
+            "event_id": str(row.source_event_id),
+            "units": [
+                {"unit_key": unit["unit_key"], "status": unit["status"]} for unit in row.units
+            ],
+        }
+        if row
+        else None
+    )
+
+
+async def complete_mistake(
+    conversation: Conversation, db: AsyncConnection, scope: UUID, submission: UUID
+) -> None:
+    row = (
+        await db.execute(
+            text("""
+        SELECT s.task_use_ref,f.feedback->'unit_results' AS units FROM interaction.submissions s
+        JOIN interaction.answer_feedback f USING(submission_id)
+        WHERE s.scope_id=:scope AND s.submission_id=:submission AND s.round_id IS NOT NULL
+          AND f.feedback#>>'{grading,state}'='ready'
+        """),
+            {"scope": scope, "submission": submission},
+        )
+    ).one_or_none()
+    if row:
+        results = [UnitResult.model_validate(v) for v in row.units]
+        if any(r.incorrect_keys for r in results):
+            protected = await detection_mistakes.protect_use(
+                conversation, db, scope, row.task_use_ref
+            )
+            await record_mistake(conversation, db, scope, submission, results, protected)

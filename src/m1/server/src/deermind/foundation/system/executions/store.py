@@ -204,6 +204,7 @@ async def accept(
     seconds: int,
     basis_refs: list[Ref],
     ai_config_ref: UUID | None = None,
+    handler_id: UUID | None = None,
     commit_id: UUID | None = None,
 ) -> Execution:
     """同键返回原工作，异输入拒绝；调用方负责和业务收据共同提交或回滚。"""
@@ -238,7 +239,7 @@ async def accept(
         return saved
 
     # AI配置表以execution_id为主键；受理方预分配此身份并在同一事务固定配置。
-    identity = ai_config_ref if ai_config_ref is not None else uuid4()
+    identity = ai_config_ref or handler_id or uuid4()
     now = await connection.scalar(text("SELECT clock_timestamp()"))
     saved = Execution(
         execution_id=identity,

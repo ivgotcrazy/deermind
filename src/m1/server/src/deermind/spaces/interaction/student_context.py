@@ -111,6 +111,7 @@ class StudentContext:
                                 "unit_bases": requirements.get("unit_bases"),
                                 "answer_key": requirements.get("answer_key"),
                             },
+                            "review_targets": submission.answer.get("review_targets", []),
                             "review_keys": submission.answer["review_keys"],
                             "activity_guides": detection_guide if submission.round_id else {},
                         }

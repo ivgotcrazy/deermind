@@ -33,7 +33,7 @@ async def protect_submission(
         use = UUID(command.task_use_ref.id)
     except ValueError:
         return None
-    protected = await _protect(conversation, db, scope, use)
+    protected = await protect_use(conversation, db, scope, use)
     if protected:
         await conversation.bank.require_answerable(db, protected.course, protected.fixed)
     return protected
@@ -58,10 +58,10 @@ async def protect_feedback(
     ).one_or_none()
     if not row:
         return None
-    return await _protect(conversation, db, row.scope_id, row.task_use_ref)
+    return await protect_use(conversation, db, row.scope_id, row.task_use_ref)
 
 
-async def _protect(
+async def protect_use(
     conversation: Conversation, db: AsyncConnection, scope: UUID, use: UUID
 ) -> ProtectedUse | None:
     row = (

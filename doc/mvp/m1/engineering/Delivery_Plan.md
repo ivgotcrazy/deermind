@@ -1,16 +1,18 @@
 # M1 实施与交付计划
 
-> **版本**：v0.219<br>
+> **版本**：v0.222<br>
 > **状态** 阶段七已重建，第一单元已走通同日练习、检测、讲解和复测。隔离演练及未验项见[联合验收记录](../validation/Stage7_Implementation.md)，尚未签收。<br>
 > **维护与评审**：Codex编写、实施及自检，用户确认关键取舍并验收<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-30<br>
-> **修订说明**：同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。<br>
+> **更新日期**：2026-12-31<br>
+> **修订说明**：保持评价质量批次 0–5，补齐复审项的交付和验收。<br>
 > **查阅路径**：[系统总册](System_Design.md) · [工程目录](README.md)。本轮阶段和验收统一查 §1.13，早期 E 编号保留原批次进度。 [实施与验收](Delivery_Plan.md#m1-roadmap) · [联合实施](implementation/Joint_Implementation_Design.md) · [验证记录](../validation/README.md)。
 
 本文维护开发顺序、依赖、验收入口和交付物。业务规则、字段与参数引用责任文档，不在计划中另定义。本轮拆分见[决定登记§101](../../DECISIONS.md#101-可验证的小增量与逐项评审)。
 
-**独立交付线**　[UI 和交互优化](implementation/UI_Interaction_Implementation.md#batches)已完成阶段 5 设计定稿，工程方案 v0.5 已记录阶段 6 通过，阶段 7 实施中。B00 先记录真实差距，B01–B10 按[交接条件](implementation/UI_Interaction_Implementation.md#handoff)接续，B11 关闭跨批未验项。B00–B11 属于 UI 阶段 7，阶段 8 用同一候选版本独立验收。这里的编号不覆盖原计划 §1.13 的阶段和未验项。质量专项 U01–U13 保留自己的决策与排期，影响 UI 的阻断项按[范围规则](implementation/UI_Interaction_Implementation.md#scope)交接。
+**评价质量专项（工程 v0.2 已通过评审）**　[批次 0–5](implementation/Assessment_Quality_Implementation.md#delivery)依次固定反例和合同、核对基准、收紧供题与组卷、统一判题反馈、切换程序评价、同版联验。退出条件见[验收表](implementation/Assessment_Quality_Implementation.md#tests)。编号仅限本专项。仅本专项已获实施授权，见[进度及验收证据](../validation/Assessment_Quality_Progress.md)。 [九项复审对应表](implementation/Assessment_Quality_Implementation.md#review)随原批次验收。整套换题、预过滤、控件作答、自动终止和错题联动不另设批次。
+
+**独立交付线**　[UI 和交互工程 v0.9](implementation/UI_Interaction_Implementation.md#checkpoint)已随 445261d 交接，原开发测试环境为 418。B00–B11 证据按实际版本保留。后续 UI 阶段 8 在同一候选构建补齐三视口、实体设备与跨端流程，独立提交用户验收。该编号不覆盖 §1.13 的 M1 第一单元联合验收。[质量增量评审](../validation/M1_Quality_Review.md#delta)待用户确认范围，再讨论方案、优先级和排期。涉及同一流程时复用原答、题版和证据，分别判断界面行为与业务正确性。
 
 ## 1. 范围与顺序
 
@@ -761,3 +763,6 @@ Helm 修订 322 验收时，题库共有 42 道题。管理员逐一打开 68 �
 | v0.217 | 2026-12-30 | UI 专项阶段 5 定稿，阶段 6 工程方案独立评审。 |
 | v0.218 | 2026-12-30 | 明确 UI 独立交付线各批职责，原 M1 验收状态不变。 |
 | v0.219 | 2026-12-30 | 同步 UI 阶段 6 评审通过和阶段 7 实施进度，正式验收仍待完成。 |
+| v0.220 | 2026-12-31 | 登记 UI 阶段 7 交接和独立的阶段 8 复验，质量优化未排期。 |
+| v0.221 | 2026-12-31 | 登记评价质量专项内部依赖顺序及交付条件，整体优先级另定。 |
+| v0.222 | 2026-12-31 | 保持评价质量批次 0–5，补齐复审项的交付和验收。 |

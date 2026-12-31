@@ -59,8 +59,8 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "student_conversation",
     Ref(owner="interaction", type="ai_purpose", id="student_conversation", version=1),
-    Ref(owner="interaction", type="prompt", id="student_conversation", version=42),
-    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=22),
+    Ref(owner="interaction", type="prompt", id="student_conversation", version=43),
+    Ref(owner="interaction", type="ai_schema", id="ReplyCandidate", version=23),
     ReplyCandidate,
 )
 
@@ -107,7 +107,7 @@ def student_config() -> ExecutionConfig | None:
         # 未显式启用对话模型，返回空配置关闭该路径。
         return None
     return ExecutionConfig(
-        revision="student-conversation-41",
+        revision="student-conversation-43",
         purpose_bindings={
             PURPOSE.name: PurposeBinding(
                 contract_ref=PURPOSE.contract_ref,
@@ -146,7 +146,46 @@ def configure_detection(
     async def read_task(claim: ClaimRef) -> TaskRef:
         return (await read_claim(claim.claim_id, claim.revision)).claim.definition.task_ref
 
-    return DetectionPreparation(
+    async def preflight(
+        scope: UUID, adoption: UUID, course: UUID, tasks: list[UUID]
+    ) -> tuple[set[tuple[UUID, int, str]], set[tuple[str, int, str]]]:
+        from datetime import UTC, datetime
+        from decimal import Decimal
+
+        from deermind.spaces.domain.runtime_anchors import active_roles
+        from deermind.spaces.evaluation.belief import decayed_probability
+        from deermind.spaces.evaluation.goal_calculation import THRESHOLD
+
+        read = student.context_builder.read_mastery
+        met: set[tuple[str, int, str]] = set()
+        if read:
+            items = (await read(scope, adoption, None))["items"]
+            assert isinstance(items, list)
+            for row in items:
+                if (
+                    isinstance(row, dict)
+                    and row.get("p_obs") is not None
+                    and row.get("last_observed_at")
+                ):
+                    if (
+                        decayed_probability(
+                            Decimal(str(row["p_obs"])),
+                            datetime.fromisoformat(str(row["last_observed_at"])),
+                            datetime.now(UTC),
+                        )
+                        >= THRESHOLD
+                    ):
+                        met.add(
+                            (
+                                str(row["claim_id"]),
+                                int(str(row["claim_revision"])),
+                                str(row["aspect_code"]),
+                            )
+                        )
+        async with student.conversation.engine.connect() as db:
+            return await active_roles(db, course, tasks), met
+
+    prepared = DetectionPreparation(
         student.conversation,
         student.registry,
         student.activity_config,
@@ -155,6 +194,8 @@ def configure_detection(
         read_task,
         supplied,
     )
+    prepared.preflight = preflight
+    return prepared
 
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)

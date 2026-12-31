@@ -727,6 +727,22 @@
       "Anchor": {
         "additionalProperties": false,
         "properties": {
+          "applicability": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "applicable",
+                  "excluded"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicability"
+          },
           "approval": {
             "default": "",
             "title": "Approval",
@@ -829,6 +845,17 @@
             "title": "Ref Revision",
             "type": "integer"
           },
+          "replacement_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Revision"
+          },
           "requires_confirmation": {
             "default": false,
             "title": "Requires Confirmation",
@@ -865,6 +892,16 @@
           "task": {
             "title": "Task",
             "type": "string"
+          },
+          "type_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1001,7 +1038,8 @@
               "reject",
               "exclude",
               "replace",
-              "confirm"
+              "confirm",
+              "mark_applicable"
             ],
             "title": "Action",
             "type": "string"
@@ -1061,6 +1099,16 @@
               }
             ],
             "title": "Task"
+          },
+          "type_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeBasis"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1864,6 +1912,21 @@
           },
           "request_id": {
             "$ref": "#/components/schemas/RequestId"
+          },
+          "retirement_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ordinary",
+                  "item_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retirement Reason"
           }
         },
         "required": [
@@ -5970,7 +6033,10 @@
               "uncertain",
               "pending",
               "skipped",
-              "unmeasured"
+              "unmeasured",
+              "failed",
+              "invalid",
+              "insufficient"
             ],
             "title": "Status",
             "type": "string"
@@ -17333,6 +17399,23 @@
         "additionalProperties": false,
         "description": "按小问返回本次提交原件及其时间。",
         "properties": {
+          "grading_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "ready",
+                  "failed",
+                  "invalid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grading State"
+          },
           "parts": {
             "items": {
               "$ref": "#/components/schemas/AnswerPart"
@@ -19349,6 +19432,27 @@
           "cancelled"
         ],
         "type": "string"
+      },
+      "TypeBasis": {
+        "additionalProperties": false,
+        "properties": {
+          "constraint": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "criterion": {
+            "$ref": "#/components/schemas/Detail"
+          },
+          "necessity": {
+            "$ref": "#/components/schemas/Detail"
+          }
+        },
+        "required": [
+          "constraint",
+          "criterion",
+          "necessity"
+        ],
+        "title": "TypeBasis",
+        "type": "object"
       },
       "UnderstandingRequirements": {
         "additionalProperties": false,

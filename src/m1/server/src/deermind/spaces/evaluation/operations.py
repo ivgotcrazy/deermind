@@ -60,8 +60,13 @@ class EvaluationOperations:
                 Entry(
                     "evaluation",
                     operation,
-                    "ai_operation",
-                    Ref(owner="evaluation", type="operation", id=operation, version=1),
+                    "handler" if operation == OPERATION else "ai_operation",
+                    Ref(
+                        owner="evaluation",
+                        type="operation",
+                        id=operation,
+                        version=2 if operation == OPERATION else 1,
+                    ),
                     workflow,
                     queue,
                     self._lock,
@@ -131,17 +136,45 @@ class EvaluationOperations:
         # 准备记录的源序号须与源事件序号一致，防止错配历史版本。
         if prepared.source_seq != event.scope_event_seq:
             raise ValueError("Prepared evaluation sequence does not match the source")
+        if prepared.source_kind == "answer" and prepared.input.round_ref:
+            if not self.inputs.read_grade:
+                raise RuntimeError("缺少正式判题读取接口。")
+            grade = await self.inputs.read_grade(db, scope, prepared.source_id)
+            if not grade:
+                return
+            if grade["state"] == "failed":
+                # 失败终态依据原反馈推进队首，不生成解释、证据或掌握快照。
+                await sequence.begin(db, scope, event)
+                await db.execute(
+                    text("""
+                    INSERT INTO evaluation.answer_completion
+                        (submission_id,scope_id,input_id,event_id,outcome)
+                    VALUES (:submission,:scope,:input,:event,'failed')
+                """),
+                    {
+                        "submission": prepared.source_id,
+                        "scope": scope,
+                        "input": prepared.input_id,
+                        "event": UUID(str(grade["event_id"])),
+                    },
+                )
+                await sequence.finish(db, scope)
+                return
         selections = {
             (task.task_ref.object_id, method.method_ref.object_id, method.method_ref.version)
             for task in prepared.input.candidate_scope
             for method in task.methods
         }
-        config, seconds = self.configure(
-            max(
-                1,
-                len(selections) + sum(len(t.aspect_codes) for t in prepared.input.candidate_scope),
+        config = None
+        seconds = 600
+        if prepared.source_kind == "teaching":
+            config, seconds = self.configure(
+                max(
+                    1,
+                    len(selections)
+                    + sum(len(t.aspect_codes) for t in prepared.input.candidate_scope),
+                )
             )
-        )
         operation, _workflow, source_type = SOURCES[event.event_type]
         # 事件映射出的来源类型须与准备记录的作答/教学类型一致。
         if source_type != f"{prepared.source_kind}_event":
@@ -159,30 +192,75 @@ class EvaluationOperations:
             input_ref=source,
             seconds=seconds,
             basis_refs=[source],
-            ai_config_ref=execution_id,
+            ai_config_ref=execution_id if config else None,
+            handler_id=None if config else execution_id,
         )
-        await ai_store.pin(db, execution, config)
+        if config:
+            await ai_store.pin(db, execution, config)
         await sequence.begin(db, scope, event)
 
     async def reconcile(self, stopped: asyncio.Event, interval: float) -> None:
         """周期性查找可处理的空间并逐个推进，停止信号结束扫描。"""
-        # 只扫描已有输入且游标空闲的空间，逐空间提交以释放行锁。
+        # 仅无模型调用的作答落账可延迟再恢复一次。耗尽后保留检查点，不跳过队首。
         while not stopped.is_set():
             try:
                 async with self.inputs.engine.connect() as db:
                     scopes = (
-                        await db.scalars(
+                        await db.execute(
                             text("""
-                        SELECT DISTINCT i.scope_id FROM evaluation.evaluation_input i
-                        JOIN evaluation.evaluation_progress p USING(scope_id)
-                        WHERE p.active_trigger_event_id IS NULL
-                        AND i.source_seq>p.scanned_through_seq
+                        SELECT DISTINCT e.scope_id, NULL::uuid, NULL::uuid FROM runtime.events e
+                        LEFT JOIN evaluation.evaluation_progress p ON p.scope_id=e.scope_id
+                        WHERE e.scope_kind='learning_space' AND e.producer='interaction'
+                          AND e.event_type IN ('AnswerSubmitted','TeachingOpportunityClosed')
+                          AND p.active_trigger_event_id IS NULL
+                          AND e.scope_event_seq>COALESCE(p.scanned_through_seq,0)
+                        UNION
+                        SELECT p.scope_id,x.execution_id,a.attempt_id
+                        FROM evaluation.evaluation_progress p
+                        JOIN runtime.executions x ON x.scope_id=p.scope_id
+                          AND x.input_ref->>'id'=p.active_trigger_event_id::text
+                        JOIN runtime.execution_attempts a ON a.attempt_id=x.active_attempt_id
+                        WHERE x.owner='evaluation' AND x.state='failed'
+                          AND (a.attempt_no=1 OR (a.attempt_no=2
+                            AND x.entry_ref='evaluation.evaluate_submission'
+                            AND x.updated_at < now()-interval '1 minute'))
                     """)
                         )
                     ).all()
-                for scope in scopes:
-                    async with self.inputs.engine.begin() as db:
-                        await self.advance(db, scope)
+                for scope, execution, attempt in scopes:
+                    try:
+                        async with self.inputs.engine.begin() as db:
+                            if execution:
+                                await commands.retry(
+                                    db,
+                                    self.registry,
+                                    Caller(
+                                        ACTOR,
+                                        "evaluation",
+                                        frozenset({(SCOPE, scope)}),
+                                        frozenset({"retry"}),
+                                    ),
+                                    execution,
+                                    request_id=str(uuid5(attempt, "evaluation-recovery")),
+                                    seconds=600,
+                                )
+                                LOGGER.warning(
+                                    "按原触发恢复评价执行",
+                                    extra={"scope_id": str(scope), "execution_id": str(execution)},
+                                )
+                                continue
+                            head = await sequence.next_source(
+                                db, self.reader, scope, tuple(SOURCES)
+                            )
+                            if head is None:
+                                continue
+                            missing = not await find_prepared(db, scope, head.event_id)
+                        if missing:
+                            await self.inputs.prepare(scope, head.event_id)
+                        async with self.inputs.engine.begin() as db:
+                            await self.advance(db, scope)
+                    except Exception:
+                        LOGGER.exception("空间评价恢复失败", extra={"scope_id": str(scope)})
             except Exception:
                 # 单轮扫描异常只记录日志，不中断后台循环。
                 LOGGER.exception(
@@ -212,7 +290,7 @@ class EvaluationOperations:
     async def save(
         self,
         run: RunInput,
-        candidate_id: UUID,
+        candidate_id: UUID | None,
         candidate: interpretation.Interpretation,
         publish_mastery: bool = False,
     ) -> Ref:
@@ -227,19 +305,34 @@ class EvaluationOperations:
                     raise ValueError("Evaluation has a different saved result")
                 return result
         bundle = await self.materials(run)
-        history = await self.history(bundle)
-        validated = interpretation.check(bundle, candidate, history.checks)
+        if bundle.record.source_kind == "answer":
+            if candidate_id or not self.inputs.read_grade:
+                raise ValueError("作答只使用已保存的最终判题。")
+            async with self.inputs.engine.connect() as db:
+                grade = await self.inputs.read_grade(db, work.scope_id, bundle.record.source_id)
+            if not grade:
+                raise ValueError("本次作答尚未完成判题。")
+            summary = interpretation_facts.ProgramGrade.from_grade(bundle.record.source_id, grade)
+            version = 2
+            validated = interpretation.program_evidence(bundle, grade)
+        else:
+            history = await self.history(bundle)
+            summary = candidate
+            version = 1
+            validated = interpretation.check(bundle, candidate, history.checks)
         record = interpretation_facts.InterpretationRecord(
             interpretation_id=identity,
             input_ref=bundle.record.input_id,
-            ai_call_ref=Ref(owner="ai", type="candidate", id=str(candidate_id)),
+            ai_call_ref=Ref(owner="ai", type="candidate", id=str(candidate_id))
+            if candidate_id
+            else None,
             contract_ref=Ref(
                 owner="evaluation",
-                type="ai_schema",
+                type="ai_schema" if candidate_id else "rule",
                 id=bundle.record.input.interpretation_contract_ref,
                 version=2,
             ),
-            candidate=candidate,
+            candidate=summary,
             validation=validated,
             created_at=datetime.now(UTC),
         )
@@ -252,7 +345,7 @@ class EvaluationOperations:
                 FactRecord(
                     record_id=result.id,
                     record_type=interpretation_facts.TABLE,
-                    schema_version=1,
+                    schema_version=version,
                     content=InlineContent(storage="inline", value=record.model_dump(mode="json")),
                 )
             ],
@@ -262,7 +355,7 @@ class EvaluationOperations:
         draft = EventDraft(
             uuid4(),
             interpretation_facts.PREPARED,
-            1,
+            version,
             *scope,
             result,
             event.model_dump(mode="json"),

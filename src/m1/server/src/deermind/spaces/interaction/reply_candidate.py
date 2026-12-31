@@ -24,6 +24,19 @@ class ActivitySignal(FactModel):
         return self
 
 
+class ResponseFeedback(FactModel):
+    unit_key: str
+    response_key: str
+    result: Literal["correct", "wrong", "omitted", "abstain", "unclear"]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+
+
+class HelpDeclaration(FactModel):
+    unit_key: str
+    response_key: str
+    quote: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+
+
 class UnitFeedback(FactModel):
     """语义判题只能引用原小问中的已答项，不回填答案或覆盖程序的判题结果。"""
 
@@ -55,6 +68,8 @@ class ReplyCandidate(FactModel):
     cancel_practice: bool = False
     detection_scope: DetectionScope | None = None
     verdict: Literal["correct", "incorrect", "partial", "uncertain"] | None = None
+    response_results: list[ResponseFeedback] = Field(default_factory=list[ResponseFeedback])
+    external_help: HelpDeclaration | None = None
     unit_results: list[UnitFeedback] = Field(default_factory=list[UnitFeedback], max_length=100)
     help_quote: str | None = None
     use_latest_evaluation: bool = False

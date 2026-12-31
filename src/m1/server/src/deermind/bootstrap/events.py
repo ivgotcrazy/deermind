@@ -42,6 +42,9 @@ from deermind.spaces.evaluation.definition_facts import REGISTRATION as CLAIM_DE
 from deermind.spaces.evaluation.goal_facts import REGISTRATION as GOAL_RESULT
 from deermind.spaces.evaluation.input_facts import REGISTRATION as EVALUATION_INPUT
 from deermind.spaces.evaluation.interpretation_facts import (
+    PROGRAM_REGISTRATION as PROGRAM_INTERPRETATION,
+)
+from deermind.spaces.evaluation.interpretation_facts import (
     REGISTRATION as EVALUATION_INTERPRETATION,
 )
 from deermind.spaces.evaluation.mastery_facts import REGISTRATION as EVALUATION_MASTERY
@@ -68,6 +71,7 @@ REGISTRATIONS = [
     GOAL_RESULT,
     EVALUATION_INPUT,
     EVALUATION_INTERPRETATION,
+    PROGRAM_INTERPRETATION,
     EVALUATION_MASTERY,
     *LEARNING_COURSES,
     ACCOUNT_REGISTRATION,

@@ -141,7 +141,8 @@ async def retryable_work(
                     AND e.entry_ref IN ('interaction.handle_input','interaction.prepare_detection',
                                         'interaction.submit_answer')
                     AND NOT EXISTS (SELECT 1 FROM interaction.submissions s
-                        WHERE s.source_input_ref=i.input_id AND s.round_id IS NOT NULL)
+                        WHERE s.source_input_ref=i.input_id AND (s.round_id IS NOT NULL
+                            OR s.answer->>'grading_version'='2'))
                     AND a.initiator_ref->>'id'=:principal AND a.basis_refs->0->>'id'=:adoption
                     AND a.allowed_actions @> '["retry"]'::jsonb
             """),
@@ -696,13 +697,20 @@ async def attach_submitted_answers(
         text("""
             SELECT u.provided_message_ref, u.task_use_id, s.answer->>'text',
                    s.answer->'parts', s.accepted_at,
+                   CASE WHEN s.answer->>'grading_version'='2' THEN
+                     CASE WHEN c.outcome='invalid' THEN 'invalid'
+                          WHEN f.grade_state='failed' THEN 'failed'
+                          WHEN f.grade_state IS NULL
+                            OR (s.round_id IS NOT NULL AND c.outcome IS NULL)
+                          THEN 'pending' ELSE 'ready' END END,
                    CASE WHEN u.purpose='practice' OR (
                        r.run_state IN ('completed','cancelled') AND NOT EXISTS (
                            SELECT 1 FROM interaction.space_runtime p
                            JOIN interaction.activities a ON a.activity_id=p.current_leaf_ref
                            WHERE p.scope_id=u.scope_id AND a.type='detection'
                        )
-                   ) THEN COALESCE(f.results, s.answer->'program_results') END,
+                   ) THEN CASE WHEN s.answer->>'grading_version'='2' THEN f.results
+                     ELSE COALESCE(f.results, s.answer->'program_results') END END,
                    f.results IS NULL AND EXISTS (
                        SELECT 1 FROM runtime.executions e
                        WHERE e.scope_id=u.scope_id AND e.entry_ref='interaction.submit_answer'
@@ -717,20 +725,26 @@ async def attach_submitted_answers(
             JOIN interaction.activity_revisions r
                 ON (r.activity_id,r.revision)=(h.activity_id,h.revision)
             LEFT JOIN LATERAL (
-                SELECT feedback->'unit_results' AS results FROM interaction.answer_feedback
+                SELECT feedback->'unit_results' AS results,
+                       feedback#>>'{grading,state}' AS grade_state FROM interaction.answer_feedback
                 WHERE submission_id=s.submission_id
                 ORDER BY created_at DESC,feedback_id DESC LIMIT 1
             ) f ON true
+            LEFT JOIN evaluation.answer_completion c
+              ON c.submission_id=s.submission_id AND c.scope_id=s.scope_id
             WHERE u.scope_id=:scope AND u.provided_message_ref=ANY(CAST(:messages AS uuid[]))
             ORDER BY s.accepted_at, s.submission_id
         """),
         {"scope": scope, "messages": list({message for message, _ in cards})},
     )
-    for message_id, use_id, answer, parts, submitted_at, results, failed in answers:
+    for message_id, use_id, answer, parts, submitted_at, grading_state, results, failed in answers:
         card = cards.get((message_id, str(use_id)))
         if card is None or not isinstance(answer, str):
             continue
         if hidden and card.purpose == "detection":
+            grading_state = None
+            results = None
+        if grading_state and grading_state != "ready":
             results = None
         saved = [AnswerPart.model_validate_json(canonical_json(p)) for p in parts]
         units = [UnitResult.model_validate(r) for r in results] if results else []
@@ -750,7 +764,11 @@ async def attach_submitted_answers(
             ]
         card.submitted_answers.append(
             SubmittedAnswerView(
-                text=answer, parts=saved, submitted_at=submitted_at, unit_results=units
+                text=answer,
+                parts=saved,
+                submitted_at=submitted_at,
+                unit_results=units,
+                grading_state=grading_state,
             )
         )
 

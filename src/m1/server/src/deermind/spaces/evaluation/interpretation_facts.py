@@ -1,6 +1,8 @@
 """评价解释和程序校验的持久记录。"""
 
+from dataclasses import replace
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
@@ -15,6 +17,7 @@ from deermind.abstractions.events import (
 )
 from deermind.foundation.system.projections.receipts import application
 from deermind.spaces.evaluation.interpretation import CheckedEvidence, Interpretation
+from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -22,13 +25,56 @@ PREPARED = "EvaluationInterpretationPrepared"
 TABLE = "evaluation.interpretation"
 
 
+class QuestionState(FactModel):
+    unit_key: str = Field(min_length=1)
+    status: Literal["correct", "incorrect", "unanswered", "unknown"]
+
+
+class ProgramGrade(FactModel):
+    grade_ref: Ref
+    feedback_event_ref: Ref
+    submission_id: UUID
+    units: list[QuestionState] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def verify(self) -> "ProgramGrade":
+        if len({unit.unit_key for unit in self.units}) != len(self.units):
+            raise ValueError("判题摘要的小问重复。")
+        for ref, kind in ((self.grade_ref, "answer_feedback"), (self.feedback_event_ref, "event")):
+            if (ref.owner, ref.type) != ("interaction", kind):
+                raise ValueError("判题摘要的反馈引用错误。")
+            UUID(ref.id)
+        return self
+
+    @classmethod
+    def from_grade(cls, submission: UUID, grade: dict[str, JsonValue]) -> "ProgramGrade":
+        return cls.model_validate_json(
+            canonical_json(
+                {
+                    "grade_ref": {
+                        "owner": "interaction",
+                        "type": "answer_feedback",
+                        "id": grade.get("feedback_id"),
+                    },
+                    "feedback_event_ref": {
+                        "owner": "interaction",
+                        "type": "event",
+                        "id": grade.get("event_id"),
+                    },
+                    "submission_id": str(submission),
+                    "units": grade.get("units"),
+                }
+            )
+        )
+
+
 # 程序核验后的解释与所用评价输入固定绑定，供掌握批次恢复读取。
 class InterpretationRecord(FactModel):
     interpretation_id: UUID
     input_ref: UUID
-    ai_call_ref: Ref
+    ai_call_ref: Ref | None
     contract_ref: Ref
-    candidate: Interpretation
+    candidate: Interpretation | ProgramGrade
     validation: list[CheckedEvidence]
     created_at: datetime
 
@@ -48,6 +94,15 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
     if item.record_type != TABLE or not isinstance(item.content, InlineContent):
         raise ValueError("The interpretation record must be decoded")
     record = InterpretationRecord.model_validate_json(canonical_json(item.content.value))
+    program = isinstance(record.candidate, ProgramGrade)
+    if (
+        draft.schema_version != item.schema_version
+        or program != (item.schema_version == 2)
+        or program != (record.contract_ref.id == "submission_grade_v2")
+        or (program and (record.ai_call_ref is not None or record.contract_ref.type != "rule"))
+        or (not program and record.ai_call_ref is None and record.contract_ref.id != "M1-GRADE-02")
+    ):
+        raise ValueError("评价解释的合同与判题摘要不符。")
     # 主体、记录编号、解释标识与输入引用必须与事件身份逐项一致。
     if (
         payload.interpretation_ref != draft.owner_ref
@@ -66,6 +121,11 @@ REGISTRATION = EventRegistration(
     InterpretationPrepared,
     validate,
     {(TABLE, 1): InterpretationRecord},
+)
+
+
+PROGRAM_REGISTRATION = replace(
+    REGISTRATION, schema_version=2, record_models={(TABLE, 2): InterpretationRecord}
 )
 
 

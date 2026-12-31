@@ -94,11 +94,55 @@ def scoped_requirements(
                 item = item.model_copy(update={"question_type": scope.question_type})
             selected.append(item)
             seen.add(key)
-            if len(selected) == scope.question_limit:
-                break
     return PlanRequirements(
         selected, required.gaps if selected else ["请在学习目标里选一个要检测的章节或内容。"]
     )
+
+
+def allocate(
+    required: "PlanRequirements",
+    request: str,
+    limit: int | None,
+    transfer: str | None,
+    active: set[tuple[UUID, int, str]],
+    met: set[tuple[str, int, str]],
+) -> "PlanRequirements":
+    """固定请求打散平级项，每轮同任务最多占一个名额。"""
+    groups: dict[tuple[UUID, int], dict[str, PlanRequirement]] = {}
+    gaps = list(required.gaps)
+    for item in sorted(required.items, key=lambda it: it.key):
+        task = (item.task_ref.object_id, item.task_ref.version)
+        aspect = item.aspects[0]
+        if aspect != "understanding" and (
+            (*task, "independent") not in active
+            or (
+                aspect == "transfer"
+                and not any(
+                    (*task, r) in active for r in ([transfer] if transfer else ["A", "B", "C"])
+                )
+            )
+        ):
+            if not limit or len(required.items) <= limit:
+                gaps.append(item.gap("缺少可用基准题。", show_task=True))
+            continue
+        groups.setdefault(task, {}).setdefault(aspect, item)
+
+    def priority(item: PlanRequirement) -> bool:
+        return any(
+            (ref.id, ref.revision or 0, item.aspects[0]) in met for ref in item.claim_aspects
+        )
+
+    rounds: list[tuple[int, bool, UUID, PlanRequirement]] = []
+    for (identity, version), items in groups.items():
+        salt = uuid5(identity, f"{request}/{version}")
+        for index, item in enumerate(
+            sorted(items.values(), key=lambda v: (priority(v), uuid5(salt, v.aspects[0])))
+        ):
+            rounds.append((index, priority(item), salt, item))
+    chosen = [row[-1] for row in sorted(rounds, key=lambda row: row[:3])][:limit]
+    if limit and len(chosen) < limit:
+        gaps.append(f"本次可安排 {len(chosen)} 题，少于要求的 {limit} 题。")
+    return PlanRequirements(chosen, gaps)
 
 
 class PlanRef(FactModel):

@@ -17,7 +17,6 @@ from deermind.product.materials.anchors import (
     decisions,
     next_step,
     reconcile,
-    retry_failed,
     wrong_arithmetic,
 )
 from deermind.product.public.anchors import (
@@ -30,6 +29,7 @@ from deermind.product.public.anchors import (
     Finding,
     Part,
     Solve,
+    TypeBasis,
 )
 from deermind.product.public.material_editions import (
     CapabilityRequirement,
@@ -205,7 +205,7 @@ class AnchorTests(TestCase):
         ]
         audit = self.audit.model_copy(update={"findings": findings})
         rows = apply_step(self.model, self.rows, step, audit.model_dump_json())
-        self.assertEqual(retry_failed(rows, step)[0].status, "confirmation")
+        self.assertEqual(rows[0].status, "confirmation")
         cmd = AnchorCommand(
             request_id=uuid4(),
             revision=1,
@@ -319,7 +319,7 @@ class AnchorTests(TestCase):
         )
 
     def test_duplicate_card_and_stale_proof_block_publish(self) -> None:
-        self.rows[1] = self.rows[0].model_copy(update={"role": "A"})
+        self.rows[1] = self.rows[0].model_copy(update={"role": "A", "applicability": "applicable"})
         self.rows[1] = self.rows[1].model_copy(update={"approval": approval_key(self.rows[1])})
         with self.assertRaises(RequestError) as exc:
             decisions(self.rows, ["t"])
@@ -360,6 +360,13 @@ class AnchorTests(TestCase):
             role="A",
             action="exclude",
             reason="A1 所有条件均为文字直述",
+            type_basis=TypeBasis.model_validate(
+                {
+                    "criterion": "A1",
+                    "constraint": "只允许文字直述",
+                    "necessity": "不允许图表",
+                }
+            ),
         )
         with self.assertRaises(RequestError):
             revise(self.rows, cmd, uuid4())
@@ -379,9 +386,39 @@ class AnchorTests(TestCase):
         assert step
         result = apply_step(self.model, self.rows, step, self.audit.model_dump_json())
         self.assertEqual(result[0].status, "review")
-        self.assertEqual(retry_failed(result, step)[0].attempt, 2)
-        result[0] = result[0].model_copy(update={"attempt": 2})
-        self.assertEqual(retry_failed(result, step), result)
+        self.assertEqual(result[0].attempt, self.rows[0].attempt)
+        self.assertIsNone(next_step(self.model, [], result))
+
+    def test_confirmed_type_cannot_be_excluded_after_reject(self) -> None:
+        self.advance(self.exclude())
+        choices = self.exclude()
+        choices[0] = Choice(role="A", decision="try", reason="改用线段图")
+        self.advance(choices)
+        cmd = AnchorCommand(
+            request_id=uuid4(),
+            revision=1,
+            generation=1,
+            task="t",
+            role="A",
+            action="mark_applicable",
+        )
+        revise(self.rows, cmd, uuid4())
+        revise(self.rows, cmd.model_copy(update={"action": "reject", "reason": "缺图"}), uuid4())
+        self.assertEqual(self.rows[1].applicability, "applicable")
+        with self.assertRaises(RequestError):
+            revise(
+                self.rows,
+                cmd.model_copy(
+                    update={
+                        "action": "exclude",
+                        "reason": "G6 图片未能完整显示",
+                        "response": "缺图",
+                    }
+                ),
+                uuid4(),
+            )
+        with self.assertRaises(RequestError):
+            verify(self.model, self.rows)
 
     def test_explicit_positive_operands_override_unanimous_pass(self) -> None:
         kc = ModelKnowledge(

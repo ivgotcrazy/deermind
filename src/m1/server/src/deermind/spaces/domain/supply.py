@@ -38,6 +38,7 @@ from deermind.spaces.domain import analysis_facts, supply_facts
 from deermind.spaces.domain.bank_queries import require_course_member, select_bank_units
 from deermind.spaces.domain.course_supply import (
     NotebookAuthorization,
+    anchor_chain,
     authorized_original,
     available_snapshot,
     notebook_question,
@@ -386,7 +387,18 @@ class TaskSupply:
         source_diagrams: list[str] = []
         claim_rule: dict[str, JsonValue] = {}
         course_id = requested.course_id
-        if course_id:
+        if requested.purpose == "assessment" and (
+            not course_id or len(requested.claim_aspects) != 1
+        ):
+            unfilled = UnfilledSupply(
+                count=requested.count,
+                reason="no_eligible_instance",
+                condition=requested.assessment_constraints,
+                retryable=False,
+            )
+            supplied, records, seen = [], [], []
+            anchor_missing = True
+        elif course_id:
             if self.sources is None:
                 raise RuntimeError("课程供题未接入课程版本查询。")
             if task:
@@ -517,6 +529,21 @@ class TaskSupply:
                     ),
                     question_type=requested.question_type
                     if requested.purpose != "assessment"
+                    else None,
+                    formal_origin={
+                        "course_id": str(course_id),
+                        "assessment_rule": 2,
+                        "generated": True,
+                        "can_assess": True,
+                        "purpose": "assessment",
+                        "result": "passed",
+                        "claim_aspects": [
+                            r.model_dump(mode="json") for r in requested.claim_aspects
+                        ],
+                        "question": {"task_ref": task.model_dump(mode="json")},
+                        "review": {"anchor_chain": anchor_chain(anchor_refs), "judgment": "pass"},
+                    }
+                    if task and anchor_refs
                     else None,
                     limit=2 * BANK_WINDOW,
                 )

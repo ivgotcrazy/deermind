@@ -1,11 +1,11 @@
 # M1 学生交互实施设计 · 客户端 API 与消息变更
 
-> **版本** v0.9<br>
+> **版本** v0.10<br>
 > **状态** 客户端合同待联调。原页机制已在 Chrome 和模拟触控环境试验，真实平板和相机待验。[各阶段进度](../../Delivery_Plan.md#m1-roadmap)<br>
 > **维护与评审** Codex 编写及自检，用户审阅<br>
 > **写作规范** [系统设计文档规范 v1.0](../../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-27<br>
-> **修订说明**：同步错题本讲练入口。<br>
+> **更新日期** 2026-12-31<br>
+> **修订说明**：对齐照片归属、空缺确认和判题终态。<br>
 > **查阅路径**：[系统总册](../../System_Design.md) · [工程目录](../../README.md)。本册列出拟议的接口与消息变更。对照对应工程基线核实落地情况。 [学生交互实施](Student_Interaction_Implementation.md) · [接口总册](../../API_and_Message_Design.md) · [实施与验收](../../Delivery_Plan.md#m1-roadmap)。
 
 本分册配合[统一实施设计](Student_Interaction_Implementation.md)评审。业务依据为[交互专项 v0.120 §8.11–8.16](../../../design/interaction/Interaction_Activities.md#811-原型通过后哪些设计还不能直接实施)、[学生体验 §9](../../../design/interaction/Interaction_Activities.md#9-学生端功能与交互原型评审通过)、[实施与验收 §10–11](../../../design/interaction/Interaction_Activities.md#10-从原型到正式系统的实施设计)及[检索专项 v0.44 §14](../../../design/Retrieval_Scenarios.md#141-哪些地方需要接入)。
@@ -186,7 +186,7 @@
 | `answer.confirmed_blanks` | 位置数组，缺省空 | 按出示顺序列出可确认的空缺，每项含 `unit_key` 和 `response_key`。整题为空一律拒绝 |
 | `answer.confirmed_digest` | 有确认位置时必填，否则为 `null` | 仅取规范化的 `{task_use_ref,parts,confirmed_blanks}`，按[规范编码](../../../../../../src/m1/server/src/deermind/abstractions/encoding.py#L7)计算 UTF-8 字节的 SHA-256 小写十六进制。摘要不包含自身 |
 
-**确认与冻结。** 两端校验类型后补齐未传的 `image_ids=[]`、`image_targets={}`、`confirmed_blanks=[]`，未输入的值用 `null`，保留 `false`、文本「0」与原数组顺序。计算摘要后以同一编码统计完整 `answer`（含摘要）的字节数。客户端先列出未答的小问或作答项，取消时定位首处空缺。按照片范围并集排除已被图片覆盖的位置，仍提示其他空项。`false` 和文本「0」均算已答。照片范围属于 `parts`，关联变化也须重新确认。学生确认只针对所见整份快照，改动任意内容后清除确认。服务端重新计算空缺位置和确认摘要，确认缺失或不符返回 `422 blank_confirmation_required`。上传中、失败或无权读取均不得降为留空。若需移除，学生明确操作后重新检查再提交。
+**确认与冻结。** 两端校验类型后补齐未传的 `image_ids=[]`、`image_targets={}`、`confirmed_blanks=[]`，未输入的值用 `null`，保留 `false`、文本「0」与原数组顺序。计算摘要后以同一编码统计完整 `answer`（含摘要）的字节数。客户端先列出未答的小问或作答项，取消时定位首处空缺。按[新版作答规则](../Assessment_Quality_Implementation.md#grade)（待实施），照片范围只含本问语义项，未指定也不覆盖选择和判断。两端均按该范围计算空缺，非法目标返回 422。`false` 和文本「0」均算已答。照片范围属于 `parts`，关联变化也须重新确认。学生确认只针对所见整份快照，改动任意内容后清除确认。服务端重新计算空缺位置和确认摘要，确认缺失或不符返回 `422 blank_confirmation_required`。上传中、失败或无权读取均不得降为留空。若需移除，学生明确操作后重新检查再提交。
 
 整题受理时绑定附件、冻结原答和截至当时的相关帮助，写提交、收据并关检测轮，推进原检测进度。每个使用最多一份原答。另一请求号抢交同一使用不得新增提交。200 返回 [AnswerReceipt](../../../../../../src/m1/server/src/deermind/spaces/interaction/public.py#L549)，`feedback_runtime_ref` 键必返，未安排时为 `null`。非末题收到受理回执即可等学生点下一题，反馈不占用下一轮。迟到结果按原提交回填。原答回显按 `submission_ref` 返回同一 `answer` 和 `submitted_at`，评价引用定位到小问、作答项及相关附件。
 
@@ -196,7 +196,7 @@
 
 沿用 [R04](../../contracts/Runtime_Protocols.md#r04) `GET /api/m1/requests/receipt`。必填 `resource_kind=learning_space`、`resource_id`、`request_id` 和所属动作 `action`。控制为 `interaction.control_activity`，发言为 `interaction.handle_input`，准备为 `interaction.prepare_detection`，答题为 `interaction.submit_answer`。实时动作名不作收据键。
 
-**收据变化。** [现有路由](../../../../../../src/m1/server/src/deermind/entrypoints/api/receipts.py#L58)和[动作登记](../../../../../../src/m1/server/src/deermind/entrypoints/api/app.py#L236)保留统一入口。对已提交答案在同事务登记 `result_refs` 中的 `submission_ref`，反馈未完成也可查。检测控制保存成功动作、检测 ID、当次进度修订和代次。公开补读只给安全摘要，无题干、答案、页面凭据或历史 `current` 快照。即使该场已结束也能查到原操作结果，实际查看内容另走当前授权。
+**收据变化。** [现有路由](../../../../../../src/m1/server/src/deermind/entrypoints/api/receipts.py#L58)和[动作登记](../../../../../../src/m1/server/src/deermind/entrypoints/api/app.py#L236)保留统一入口。对已提交答案在同事务登记 `result_refs` 中的 `submission_ref`，反馈未完成也可查。检测控制保存成功动作、检测 ID、当次进度修订和代次。公开补读只给安全摘要，无题干、答案、页面凭据或历史 `current` 快照。即使该场已结束也能查到原操作结果，实际查看内容另走当前授权。 新版展示区分处理中、判题成功、系统终止和题目失效。原答保存成功不表示已经判题或评价。
 
 | 受理未知的操作 | 如何判断和继续 |
 | --- | --- |
@@ -312,3 +312,4 @@ HTTP 202 回执示例。该请求响应丢失后，改用同号实时输入只�
 | v0.7 | 2026-12-26 | 同步整题题卡与按项提交，修订共用照片示例及部分留空确认。 |
 | v0.8 | 2026-12-26 | 补充照片关联范围、确认摘要、容量检查和检测提交回执。 |
 | v0.9 | 2026-12-27 | 同步错题本讲练入口。 |
+| v0.10 | 2026-12-31 | 对齐照片归属、空缺确认和判题终态。 |

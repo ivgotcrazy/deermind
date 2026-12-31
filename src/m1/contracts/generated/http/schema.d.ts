@@ -2255,6 +2255,8 @@ export interface components {
         };
         /** Anchor */
         Anchor: {
+            /** Applicability */
+            applicability?: ("pending" | "applicable" | "excluded") | null;
             /**
              * Approval
              * @default
@@ -2291,6 +2293,8 @@ export interface components {
              * @default 0
              */
             ref_revision: number;
+            /** Replacement Revision */
+            replacement_revision?: number | null;
             /**
              * Requires Confirmation
              * @default false
@@ -2307,6 +2311,7 @@ export interface components {
             status: "waiting" | "accepted" | "excluded" | "review" | "rejected" | "stale" | "confirmation";
             /** Task */
             task: string;
+            type_basis?: components["schemas"]["TypeBasis"] | null;
         };
         /** AnchorAudit */
         AnchorAudit: {
@@ -2364,7 +2369,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "prepare" | "stop" | "regenerate" | "edit" | "reject" | "exclude" | "replace" | "confirm";
+            action: "prepare" | "stop" | "regenerate" | "edit" | "reject" | "exclude" | "replace" | "confirm" | "mark_applicable";
             card?: components["schemas"]["Card"] | null;
             /** Generation */
             generation: number;
@@ -2384,6 +2389,7 @@ export interface components {
             role?: components["schemas"]["Role"] | null;
             /** Task */
             task?: string | null;
+            type_basis?: components["schemas"]["TypeBasis"] | null;
         };
         /** AnswerCommand */
         AnswerCommand: {
@@ -2614,6 +2620,8 @@ export interface components {
             link?: components["schemas"]["BankLink"] | null;
             model_id?: components["schemas"]["JsonUuid"] | null;
             request_id: components["schemas"]["RequestId"];
+            /** Retirement Reason */
+            retirement_reason?: ("ordinary" | "item_error") | null;
         };
         /** BankItemContent */
         BankItemContent: {
@@ -3965,7 +3973,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "correct" | "incorrect" | "partial" | "uncertain" | "pending" | "skipped" | "unmeasured";
+            status: "correct" | "incorrect" | "partial" | "uncertain" | "pending" | "skipped" | "unmeasured" | "failed" | "invalid" | "insufficient";
             /** Submission Id */
             submission_id: string | null;
             /** Task Use Id */
@@ -7690,6 +7698,8 @@ export interface components {
          * @description 按小问返回本次提交原件及其时间。
          */
         SubmittedAnswerView: {
+            /** Grading State */
+            grading_state?: ("pending" | "ready" | "failed" | "invalid") | null;
             /** Parts */
             parts: components["schemas"]["AnswerPart"][];
             /**
@@ -8337,6 +8347,12 @@ export interface components {
         };
         /** @enum {string} */
         TurnOutcome: "completed" | "needs_input" | "failed" | "cancelled";
+        /** TypeBasis */
+        TypeBasis: {
+            constraint: components["schemas"]["Detail"];
+            criterion: components["schemas"]["Detail"];
+            necessity: components["schemas"]["Detail"];
+        };
         /** UnderstandingRequirements */
         UnderstandingRequirements: {
             goal: components["schemas"]["deermind__spaces__domain__public__NonBlank__2"];

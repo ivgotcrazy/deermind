@@ -84,12 +84,17 @@ const compactTools = computed(
     !multiple.value &&
     ['choice', 'judge'].includes(props.card.question_type),
 );
+function written(index: number) {
+  return props.card.questions[index]!.responses.filter(
+    (r) => r.kind === 'free' || r.kind === 'blank',
+  );
+}
 function photoProps(index: number) {
   const q = props.card.questions[index]!;
   return {
     index,
     unit: q.key,
-    items: q.responses,
+    items: written(index),
     targets: parts.value[index]?.image_targets ?? {},
     range: (id: string, keys: string[]) => setRange(index, id, keys),
     selected: parts.value[index]?.image_ids ?? [],
@@ -100,6 +105,11 @@ function photoProps(index: number) {
 function choosePhotos(index: number, ids: string[]) {
   const part = parts.value[index]!;
   part.image_ids = ids;
+  const allowed = written(index).map((r) => r.key);
+  if (allowed.length < part.responses.length) {
+    part.image_targets ??= {};
+    for (const id of ids) part.image_targets[id] ??= allowed;
+  }
   part.image_targets = Object.fromEntries(
     Object.entries(part.image_targets ?? {}).filter(([id]) => ids.includes(id)),
   );
@@ -109,6 +119,8 @@ function setRange(index: number, id: string, keys: string[]) {
   const part = parts.value[index]!;
   const targets = part.image_targets ?? {};
   if (keys.length && keys.length < part.responses.length) targets[id] = keys;
+  else if (written(index).length < part.responses.length)
+    targets[id] = written(index).map((r) => r.key);
   else delete targets[id];
   part.image_targets = targets;
   update();
@@ -408,7 +420,7 @@ const editable = computed(() => !props.readonly && !failed.value);
               />
             </div>
           </template>
-          <slot v-if="!compactTools" name="photos" v-bind="photoProps(n)" />
+          <slot v-if="!compactTools && written(n).length" name="photos" v-bind="photoProps(n)" />
           <p
             v-if="
               submitted &&
@@ -445,7 +457,7 @@ const editable = computed(() => !props.readonly && !failed.value);
         </section>
       </div>
       <div v-if="editable" class="controls submit-dock">
-        <slot v-if="compactTools" name="photos" v-bind="photoProps(0)" />
+        <slot v-if="compactTools && written(0).length" name="photos" v-bind="photoProps(0)" />
         <span role="status" :class="{ failure: overLimit }">
           <template v-if="overLimit">已超出作答容量，请精简文字或笔迹。草稿已保留。</template>
           <template v-else-if="notice">{{ notice }}</template>

@@ -54,6 +54,7 @@ def verify(model: TeachingModel, rows: list[Anchor]) -> dict[str, bool]:
                 or len(row.blind.answers) != len(row.card.parts)
                 or (
                     row.role != "independent"
+                    and row.replacement_revision is None
                     and (not row.initial or (row.initial.decision == "exclude" and not row.counter))
                 )
             ):
@@ -83,10 +84,8 @@ async def bind(
         if (only and a.task != only) or not a.card or a.status != "accepted":
             continue
         ref = current.get((a.task, a.role))
-        if only and ref and a.item_id == ref[0] and a.ref_revision == ref[2]:
-            if not ref[3]:
-                raise RequestError(409, "anchor_retired", "请先补齐该任务已停用的基准。")
-            continue
+        if only and (not ref or a.replacement_revision != ref[2] or a.item_id):
+            raise RequestError(409, "anchor_changed", "只能切换已重新生成并确认的完整基准套题。")
         root = uuid5(request, canonical_json([a.task, a.role]))
         content = BankItemContent(
             title=a.card.title,
@@ -129,6 +128,7 @@ async def bind(
         )
         rows[i] = a.model_copy(
             update={
+                "replacement_revision": None,
                 "item_id": item,
                 "item_version": version,
                 "ref_revision": (ref[2] if ref else 0) + 1,

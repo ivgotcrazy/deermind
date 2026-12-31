@@ -10,6 +10,7 @@ from deermind.spaces.interaction.detection_plans import (
     DetectionScope,
     PlanRequirement,
     PlanRequirements,
+    allocate,
     scoped_requirements,
 )
 from pydantic import ValidationError
@@ -48,6 +49,7 @@ class ScopeTests(TestCase):
                 SimpleNamespace(
                     key=f"{goal}:independent",
                     task_ref=SimpleNamespace(object_id=goal, version=1),
+                    claim_aspects=[],
                     aspects=["independent"],
                 ),
             )
@@ -55,7 +57,17 @@ class ScopeTests(TestCase):
         items = [requirement(goal) for goal in (a, b, b, c, d)]
         required = PlanRequirements(items, [])
         scope = DetectionScope(tasks=[2, 3, 4], question_limit=2)
-        self.assertEqual(scoped_requirements(course, required, scope).items, [items[1], items[3]])
+        self.assertEqual(
+            scoped_requirements(course, required, scope).items, [items[1], items[3], items[4]]
+        )
+        active = {(goal, 1, "independent") for goal in (b, c, d)}
+        chosen = allocate(required, str(a), 2, None, active, set()).items
+        self.assertEqual(len(chosen), 2)
+        self.assertNotIn(items[0], chosen)
+        self.assertEqual(
+            chosen,
+            allocate(PlanRequirements(items[::-1], []), str(a), 2, None, active, set()).items,
+        )
         with self.assertRaises(ValidationError):
             DetectionScope(whole=True, question_limit=0)
 

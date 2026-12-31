@@ -3,6 +3,7 @@
 import asyncio
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -164,6 +165,7 @@ class BankSupplyUnit(FactModel):
     item_id: UUID
     item_version: int
     unit_key: str
+    original_check: UUID | None = None
     matched_keys: list[str] = []
     answer_key: dict[str, dict[str, AnswerValue]] = {}
     unit_bases: dict[str, str] = {}
@@ -230,15 +232,28 @@ async def select_bank_units(
     encoder: Encoder | None,
     question_type: QuestionType | None = None,
     limit: int = 8,
+    formal_origin: dict[str, JsonValue] | None = None,
 ) -> tuple[list[BankSupplyUnit], Result]:
     """按问命中、整题供选。正式检测的基准题只走已核准的任务与方面，练习仍可查。"""
+    if can_assess and not formal_origin:
+        return [], Result("complete", [])
     rows = await db.execute(
         text("""
-        SELECT e.item_id,e.selected_version AS item_version,e.generated_from,e.revision,v.content
+        SELECT e.item_id,e.selected_version
+            AS item_version,e.generated_from,e.revision,v.content,a.artifact_id AS original_check
         FROM domain.bank_entry e
         JOIN domain.object_identity i ON i.object_id=e.item_id AND i.head_version=e.selected_version
         JOIN domain.object_version v ON (v.object_id,v.version)=(e.item_id,e.selected_version)
+        LEFT JOIN domain.artifact a ON a.artifact_id=(v.content#>>'{source,check_id}')::uuid
+            AND a.kind='use_check' AND a.domain_id=i.domain_id
         WHERE e.course_id=:course AND e.status='approved' AND NOT v.is_deleted
+          AND (NOT :can_assess OR (e.generated_from=e.item_id
+              AND a.payload @> CAST(:origin AS jsonb)
+            AND a.payload->>'item_id'=e.item_id::text
+                AND a.payload->>'item_version'=e.selected_version::text
+            AND a.payload->'bank_content'=v.content
+            AND a.payload->>'ai_candidate_ref' IS NOT NULL
+                AND a.payload->>'review_candidate_ref' IS NOT NULL))
           AND (CAST(:question_type AS text) IS NULL OR v.content->>'question_type'=:question_type)
           AND NOT EXISTS(SELECT 1 FROM domain.anchor_reference r
                          WHERE :can_assess AND r.item_id=e.item_id)
@@ -250,6 +265,7 @@ async def select_bank_units(
             "course": course_id,
             "excluded": list(excluded_ids),
             "can_assess": can_assess,
+            "origin": canonical_json(formal_origin) if formal_origin else None,
             "question_type": question_type,
         },
     )
@@ -271,6 +287,7 @@ async def select_bank_units(
         allowed[source] = [f for f in fragments(content) if f.usage == "question"]
         bases = {u.key: u.basis() for u in content.units}
         items[source] = BankSupplyUnit(
+            original_check=row.original_check if can_assess else None,
             item_id=row.item_id,
             item_version=row.item_version,
             unit_key=content.units[0].key,
