@@ -13,6 +13,7 @@ from deermind.abstractions.ai.contracts import (
     Budget,
     CallHandle,
     ExecutionConfig,
+    ModelProfile,
     PromptCallInput,
     PurposeBinding,
 )
@@ -68,7 +69,11 @@ from deermind.infrastructure.files.originals import (
     render_original_page,
     with_page_rulers,
 )
-from deermind.infrastructure.files.page_ink import figure_contact_sheet, page_ink_boxes
+from deermind.infrastructure.files.page_ink import (
+    figure_contact_sheet,
+    numbered_sheets,
+    page_ink_boxes,
+)
 from deermind.product.materials.assistant import WORKFLOW, MaterialAssistant
 from deermind.product.materials.edition_proposals import PageOutline
 from deermind.product.materials.page_reading import PageProof, PageReading, reconcile_page_readings
@@ -86,7 +91,7 @@ from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
 from pydantic_ai.messages import BinaryContent, UserContent
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError, is_cancelled_exception
 
 PURPOSE = Purpose(
     "material_extraction",
@@ -98,7 +103,7 @@ PURPOSE = Purpose(
 _PAGE_BATCH = 4
 _CONTEXT_PAGES = 2
 # 这些用途只读已发布的教材内容。原页图像和学生交互沿用支持图像的模型。
-_UNIT_PURPOSES = (
+_RECOVERY_UNIT_PURPOSES = (
     *EXTRACTION_PURPOSES,
     TEACHING,
     UNIT_EVIDENCE,
@@ -113,71 +118,71 @@ _UNIT_PURPOSES = (
 )
 
 
-def material_config() -> ExecutionConfig | None:
-    """显式启用时固定教材与整本提炼各用途及预算，否则返回 None。"""
-    if os.environ.get("M1_MATERIAL_MODEL_ENABLED") != "true":
-        # 未显式启用教材抽取模型，返回空配置关闭该路径。
-        return None
-    config = ExecutionConfig(
-        revision="material-section-extraction-1-flash",
-        purpose_bindings={
-            PURPOSE.name: PurposeBinding(
-                contract_ref=PURPOSE.contract_ref,
-                prompt_ref=PURPOSE.prompt_ref,
-                schema_ref=PURPOSE.schema_ref,
-                tool_refs=[],
-                profile=model_profile("material"),
-            )
-        },
-        budget=Budget(
-            max_model_requests=8,
-            max_tool_attempts=0,
-            max_repairs=1,
-            max_input_tokens=64_000,
-            max_output_tokens=8192,
-            max_total_tokens=320_000,
-            max_input_bytes=8 * 1024**2,
-            max_result_bytes=1024**2,
-            finalize_reserve_seconds=15,
-        ),
+def anchor_input(run: RunInput, purpose: str, role: str, prompt: str, seq: str) -> PromptCallInput:
+    """按建题步骤的真实角色选片，盲解不向模型提供角色。"""
+    return PromptCallInput(
+        run=run,
+        step_key="anchor",
+        call_key=f"anchor-{seq}",
+        purpose=purpose,
+        prompt_parts=anchor_parts(purpose, role),
+        prompt=prompt,
+        material_refs=[],
+        tool_grants=[],
     )
 
-    original = config.purpose_bindings[PURPOSE.name]
+
+def material_defaults() -> tuple[ModelProfile, Budget] | None:
+    """教材和供题共用的模型与预算，不依赖任何业务用途。"""
+    if os.environ.get("M1_MATERIAL_MODEL_ENABLED") != "true":
+        return None
+    return model_profile("material"), Budget(
+        max_model_requests=8,
+        max_tool_attempts=0,
+        max_repairs=1,
+        max_input_tokens=64_000,
+        max_output_tokens=8192,
+        max_total_tokens=320_000,
+        max_input_bytes=8 * 1024**2,
+        max_result_bytes=1024**2,
+        finalize_reserve_seconds=15,
+    )
+
+
+def material_config() -> ExecutionConfig | None:
+    """固定本次教材处理各用途的合同、模型与预算。"""
+    defaults = material_defaults()
+    if defaults is None:
+        return None
+    profile, budget = defaults
     teaching = model_profile("unit_teaching")
-    return config.model_copy(
-        update={
-            "purpose_bindings": {
-                **config.purpose_bindings,
-                **{
-                    p.name: original.model_copy(
-                        update={
-                            "contract_ref": p.contract_ref,
-                            "prompt_ref": p.prompt_ref,
-                            "schema_ref": p.schema_ref,
-                            "profile": teaching if p in _UNIT_PURPOSES else original.profile,
-                            "max_output_tokens": EXTRACTION_LIMITS.get(p.name, 65_536)
-                            if p in _UNIT_PURPOSES
-                            else None,
-                        }
-                    )
-                    for p in (
-                        OUTLINE,
-                        PAGE_REVIEW,
-                        PAGE_PROOF,
-                        SOURCE_INVENTORY,
-                        SOURCE_COMPARE,
-                        SOURCE_CROPS,
-                        *_UNIT_PURPOSES,
-                        *ANCHORS,
-                        ITEM_MATCH,
-                        ITEM_MATCH_CHECK,
-                        READ_QUESTION,
-                        CHECK_QUESTION,
-                        ASSESS_V8,
-                    )
-                },
-            }
-        }
+    return ExecutionConfig(
+        revision="material-section-extraction-3-flash",
+        purpose_bindings={
+            p.name: PurposeBinding(
+                contract_ref=p.contract_ref,
+                prompt_ref=p.prompt_ref,
+                schema_ref=p.schema_ref,
+                tool_refs=[],
+                profile=teaching if p in EXTRACTION_PURPOSES else profile,
+                max_output_tokens=EXTRACTION_LIMITS.get(p.name, 65_536)
+                if p in EXTRACTION_PURPOSES
+                else None,
+            )
+            for p in (
+                OUTLINE,
+                PAGE_REVIEW,
+                PAGE_PROOF,
+                SOURCE_INVENTORY,
+                SOURCE_COMPARE,
+                SOURCE_CROPS,
+                *EXTRACTION_PURPOSES,
+                *ANCHORS,
+                READ_QUESTION,
+                CHECK_QUESTION,
+            )
+        },
+        budget=budget,
     )
 
 
@@ -223,6 +228,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
     async def parse_question(self, run: RunInput, body: str) -> None:
         key = ""
         for purpose in (READ_QUESTION, CHECK_QUESTION):
+            initial = key
             parts = await workflow.execute_activity(
                 "material.question_input", args=[body, key], result_type=list[str], **STEP_OPTIONS
             )
@@ -250,7 +256,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                 )
             )
         await workflow.execute_activity(
-            "material.question_finish", args=[body, key], **STEP_OPTIONS
+            "material.question_finish", args=[body, key, initial], **STEP_OPTIONS
         )
 
     async def match_course_item(self, run: RunInput, body: str) -> None:
@@ -337,6 +343,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
         shown: list[SourceRef] = []
         gaps: list[str] = []
         offset = 0
+        corrected: str | None = None
         outline_path: dict[str, str] | None = None
         try:
             await workflow.execute_activity("runtime.execution_started", body, **STEP_OPTIONS)
@@ -352,16 +359,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                     if not todo:
                         return run.input_ref.id
                     purpose, role, prompt, seq = todo
-                    request = PromptCallInput(
-                        run=run,
-                        step_key="anchor",
-                        call_key=f"anchor-{seq}",
-                        purpose=purpose,
-                        prompt_parts=anchor_parts(purpose, role),
-                        prompt=prompt,
-                        material_refs=[],
-                        tool_grants=[],
-                    )
+                    request = anchor_input(run, purpose, role, prompt, seq)
                     key = str(await execute_ai_task(self.book_agents[purpose], request))
             if run.implementation_ref.id == "product.parse_textbook_item":
                 await self.parse_question(run, body)
@@ -465,7 +463,9 @@ class MaterialWorkflow(PydanticAIWorkflow):
                         prior = ",".join(map(str, candidates))
                     variant = await workflow.execute_activity(
                         "material.edition_input",
-                        args=[body, offset, prior, outline_path]
+                        args=[body, offset, prior, outline_path, corrected]
+                        if workflow.patched("material-final-outline-context")
+                        else [body, offset, prior, outline_path]
                         if workflow.patched("material-outline-path")
                         else [body, offset, prior],
                         result_type=str,
@@ -501,9 +501,19 @@ class MaterialWorkflow(PydanticAIWorkflow):
                         tool_grants=[],
                     )
                     agent = self.book_agents[mode.purpose]
-                    candidate = await execute_ai_task(
-                        agent, request, prior_schemas=self.prior_book_agents
-                    )
+                    try:
+                        candidate = await execute_ai_task(
+                            agent, request, prior_schemas=self.prior_book_agents
+                        )
+                    except ActivityError as error:
+                        if mode.purpose != "book_understanding_overlap" or is_cancelled_exception(
+                            error
+                        ):
+                            raise
+                        workflow.logger.warning(
+                            "理解去重未完成，保留本项理解要求：%s", type(error.cause).__name__
+                        )
+                        candidate = UUID(int=0)
                     # 新请求附带当前任务的判据合同。旧历史无此内容，沿用原调用序列。
                     if mode.claim_check:
                         first = await workflow.execute_activity(
@@ -635,7 +645,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                             user_content=review_content,
                         )
                         if mode.proof_page:
-                            resolved, crops = await workflow.execute_activity(
+                            resolved, *crops = await workflow.execute_activity(
                                 "material.proof_sheet",
                                 args=[
                                     body,
@@ -662,12 +672,16 @@ class MaterialWorkflow(PydanticAIWorkflow):
                                     "complete_box。\n" + checklist
                                 )
                             proof_content: list[UserContent] = [proof_prompt, *contents[1:]]
-                            if crops:
+                            if any(crops):
                                 proof_content.extend(
                                     [
                                         "实际将显示给读者的各节点裁图；编号对应节点键。",
-                                        BinaryContent(
-                                            data=base64.b64decode(crops), media_type="image/jpeg"
+                                        *(
+                                            BinaryContent(
+                                                data=base64.b64decode(img), media_type="image/jpeg"
+                                            )
+                                            for img in crops
+                                            if img
                                         ),
                                     ]
                                 )
@@ -698,6 +712,7 @@ class MaterialWorkflow(PydanticAIWorkflow):
                                     result_type=list[str],
                                     **STEP_OPTIONS,
                                 )
+                                corrected = final
                                 compare_prompt = (
                                     "原页清单（items 顺序从 1 编号）：\n"
                                     + checklist
@@ -859,17 +874,8 @@ class MaterialActivities:
         output = [outline.model_dump_json(exclude_none=True)]
         if selected:
             source = await read_source_page(self.service, page)
-            # 最终核对不截断密集页的图片清单，每张小样都附上对应的节点身份。
-            batch_size = 18 if proof_ref else len(selected)
-            for start in range(0, len(selected), batch_size):
-                batch = selected[start : start + batch_size]
-                sheet = await asyncio.to_thread(
-                    figure_contact_sheet,
-                    source,
-                    [box for _, box in batch],
-                    [key for key, _ in batch],
-                )
-                output.append(base64.b64encode(sheet).decode() if sheet else "")
+            sheets = await asyncio.to_thread(numbered_sheets, source, selected)
+            output.extend(base64.b64encode(sheet).decode() for sheet in sheets)
         if len(output) == 1:
             output.append("")
         return output
@@ -1108,7 +1114,7 @@ def merge_proposals(
 def material_activities(
     service: MaterialAssistant, calls: Calls, schemas: Mapping[str, type[BaseModel]]
 ) -> list[Callable[..., Any]]:
-    """为教材及整本用途登记 Agent 和业务 Activity，供共享 Worker 加载。"""
+    """旧 Agent 只服务已经冻结的执行。新受理的允许清单由 material_config 提供。"""
     tools = Tools(calls, [])
     MaterialWorkflow.agent = build_agent(
         PURPOSE,
@@ -1128,7 +1134,7 @@ def material_activities(
             request_timeout=FLASH_REQUEST_SECONDS
             if p
             in (
-                *_UNIT_PURPOSES,
+                *_RECOVERY_UNIT_PURPOSES,
                 *ANCHORS,
                 ITEM_MATCH,
                 ITEM_MATCH_CHECK,
@@ -1154,7 +1160,7 @@ def material_activities(
             SOURCE_INVENTORY,
             SOURCE_COMPARE,
             SOURCE_CROPS,
-            *_UNIT_PURPOSES,
+            *_RECOVERY_UNIT_PURPOSES,
             *ANCHORS,
             ITEM_MATCH,
             ITEM_MATCH_CHECK,
@@ -1192,7 +1198,7 @@ def material_activities(
                 SOURCE_INVENTORY,
                 SOURCE_COMPARE,
                 SOURCE_CROPS,
-                *_UNIT_PURPOSES,
+                *_RECOVERY_UNIT_PURPOSES,
                 *ANCHORS,
                 ITEM_MATCH,
                 ITEM_MATCH_CHECK,

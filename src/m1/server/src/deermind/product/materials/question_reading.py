@@ -1,7 +1,7 @@
 """将模型看到的原题与学生实际收到的材料分离，复核结果仍须人工核验。"""
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from deermind.abstractions.events import FactModel
 from deermind.abstractions.question import AnswerValue, ResponseItem
@@ -13,7 +13,7 @@ from deermind.spaces.domain.item_bank.public import (
     WorkedSolution,
 )
 from deermind.spaces.domain.public import NonBlank
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 
 class ReadingUnit(FactModel):
@@ -60,6 +60,19 @@ def _duplicates_answer(unit: ReadingUnit) -> bool:
 def _normalize_blank(unit: ReadingUnit) -> ReadingUnit:
     if unit.answer_key:
         return unit.model_copy(update={"answer_key": {}}) if _duplicates_answer(unit) else unit
+    # 教材按书写顺序留空。只有纯填空、空括号与作答项一一对应时才补绑定。
+    if (
+        unit.responses
+        and all(r.kind == "blank" for r in unit.responses)
+        and not unit.draw
+        and not unit.needs_picture
+        and not re.search(r"[{}□○＿_]", unit.prompt)
+    ):
+        slots = re.compile(r"\(\s*\)|（\s*）")
+        if len(slots.findall(unit.prompt)) == len(unit.responses):
+            keys = iter(unit.responses)
+            prompt = slots.sub(lambda _: "{{" + next(keys).key + "}}", unit.prompt)
+            return unit.model_copy(update={"prompt": prompt})
     if (
         len(unit.responses) == 1
         and unit.responses[0].kind == "blank"
@@ -94,12 +107,11 @@ class QuestionReading(FactModel):
 
 
 def normalized(reading: QuestionReading) -> QuestionReading:
-    """公共指令不应重复设问。两项纯作答动作共同服务于同一个求解目标。"""
+    """公共指令不应重复设问。只删除单问与题干的整段重复，仅合并同一问题的两项纯动作。"""
     stem = reading.stem.strip()
     units = reading.units
-    for u in units:
-        if u.prompt.strip() in stem:
-            stem = stem.replace(u.prompt.strip(), "").strip()
+    if len(units) == 1 and units[0].prompt.strip() == stem:
+        stem = ""
     if (
         len(units) == 2
         and units[0].draw
@@ -142,7 +154,6 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
     assert isinstance(source, TextbookOrigin)
     pictures: list[ItemPicture] = []
     gaps = list(reading.issues)
-    auxiliary: set[int] = set()
     for pic, jpeg in zip(reading.pictures, images, strict=True):
         if (
             not jpeg
@@ -151,23 +162,6 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
         ):
             gaps.append(f"请检查第 {pic.unit} 问配图位置。" if pic.unit else "请检查公共配图位置。")
             continue
-        # 单纯重复文字尺寸的标注示意图可降为辅助，涉及几何或读图的题不作推断。
-        if pic.usage == "required" and "示意图" in pic.description and "标" in pic.description:
-            numbers = set(
-                re.findall(r"[0-9.]+(?=\s*(?:cm|厘米|毫米|米|kg|千克|克))", pic.description)
-            )
-            text = reading.stem + "".join(u.prompt for u in reading.units)
-            if (
-                numbers
-                and not any(u.draw for u in reading.units)
-                and not re.search("图|观察|读出|量一量|形|角|面积|周长", text)
-                and all(
-                    value in reading.stem and value in old.statement.split("图中标注")[0]
-                    for value in numbers
-                )
-            ):
-                pic = pic.model_copy(update={"usage": "optional"})
-                auxiliary.add(pic.unit)
         pictures.append(
             ItemPicture(
                 page_id=source.page_ids[pic.page - 1],
@@ -181,7 +175,7 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
     units: list[BankUnit] = []
     for n, unit in enumerate(reading.units, 1):
         key = str(n)
-        needed = (unit.needs_picture and not auxiliary.intersection({0, n})) or any(
+        needed = unit.needs_picture or any(
             pic.usage != "optional" and pic.unit_key in (None, key) for pic in pictures
         )
         if needed and not any(
@@ -211,4 +205,91 @@ def assemble(old: BankItemContent, reading: QuestionReading, images: list[str]) 
         source=source,
         structured=True,
         missing_materials=gaps,
+    )
+
+
+class QuestionOutcome(FactModel):
+    question: QuestionReading | None
+    discussion_node: str | None
+    discussion_quote: NonBlank | None
+
+    @model_validator(mode="after")
+    def exclusive(self) -> Self:
+        if self.question is None:
+            if not self.discussion_node or not self.discussion_quote:
+                raise ValueError("仅供讲解须给出原题根与原文。")
+        elif self.discussion_node is not None or self.discussion_quote is not None:
+            raise ValueError("题卡与仅供讲解不能同时提交。")
+        return self
+
+
+def lecture_only(item: BankItemContent, initial: QuestionOutcome, final: QuestionOutcome) -> bool:
+    source = item.source
+    if (
+        not isinstance(source, TextbookOrigin)
+        or not source.question_node_id
+        or initial != final
+        or final.question
+    ):
+        return False
+    quote = (final.discussion_quote or "").strip()
+    original = "".join([item.statement, *(u.prompt for u in item.units)]).strip()
+    # 仅接受整段可定位的纯交流指令。带有计算、解释等另一项交付时留给管理员。
+    return (
+        final.discussion_node == str(source.question_node_id)
+        and quote == original
+        and bool(
+            re.fullmatch(
+                r"(?:请|再|先|仔细|大家|一起|互相|并|和同伴|与同伴|同桌|小组|交流一下|交流|说一说|说说|讨论一下|讨论|观察|看一看|上图|下图|图中|你发现了什么|你的发现|你的想法|，|。|、|？|！|\s)+",
+                quote,
+            )
+        )
+        and bool(re.search("交流|说一说|说说|讨论|观察|看一看", quote))
+    )
+
+
+def review_changes(first: QuestionReading, last: QuestionReading) -> str:
+    def facts(r: QuestionReading) -> dict[str, list[str]]:
+        structure: list[str] = []
+        answers: list[str] = []
+        for i, u in enumerate(r.units, 1):
+            kinds = "、".join(
+                {
+                    "single": "单选",
+                    "multiple": "多选",
+                    "boolean": "判断",
+                    "blank": "填空",
+                    "free": "自由作答",
+                }[x.kind]
+                for x in u.responses
+            )
+            structure.append(
+                f"第{i}问 {kinds}"
+                + (" 画图" if u.draw else "")
+                + (" 需图" if u.needs_picture else "")
+            )
+            for key, value in sorted(u.answer_key.items()):
+                answers.append(
+                    f"第{i}问 {key}="
+                    + (
+                        "、".join(sorted(value))
+                        if isinstance(value, list)
+                        else ("正确" if value else "错误")
+                        if isinstance(value, bool)
+                        else value
+                    )
+                )
+        pictures = sorted(
+            f"页{pic.page} {'第' + str(pic.unit) + '问' if pic.unit else '公共'} "
+            + {"canvas": "作图底图", "required": "必要图", "optional": "辅助图"}[pic.usage]
+            + f" {pic.box}"
+            for pic in r.pictures
+        )
+        return {"小问和作答结构": structure, "配图": pictures, "客观答案": answers}
+
+    before, after = facts(first), facts(last)
+    return "；".join(
+        f"{k}｜初读 {'、'.join(v) or '无'} → 复核 {'、'.join(after[k]) or '无'}"
+        for k, v in before.items()
+        if v != after[k]
     )

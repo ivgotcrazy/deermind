@@ -121,6 +121,22 @@ class ExploreTests(unittest.TestCase):
         )
         self.assertEqual(records("result")[0]["state"], "invalid")
 
+    def test_high_thinking_is_frozen_with_flash_request(self) -> None:
+        self.config["model"]["thinking"] = "high"
+        self.configure()
+        self.assertEqual(self.preview("--case", "a"), 0)
+        self.send.assert_not_called()
+        wire = records("plan")[0]["attempts"][0]["request"]
+        self.assertEqual(wire["thinking"], {"type": "enabled"})
+        self.assertEqual(wire["reasoning_effort"], "high")
+        self.assertEqual(wire["max_tokens"], 4096)
+        with self.assertRaises(ValueError):
+            self.invoke("run", "--plan", "plan", "--name", "change", "--thinking", "disabled")
+        self.assertEqual(self.run_plan(reply(self.valid)), 0)
+        self.send.assert_called_once()
+        self.assertEqual(json.loads(self.send.call_args.args[0].content), wire)
+        self.assertEqual(records("result")[0]["settings"]["thinking"], "high")
+
     def test_x2_reject_entire_batch_before_contact(self) -> None:
         with self.assertRaisesRegex(ValueError, "重复"):
             self.preview("--case", "a", "--case", "a")
@@ -130,6 +146,10 @@ class ExploreTests(unittest.TestCase):
             ("references", [dict(input="nodes[].id", output="wrong")]),
             ("model", dict(provider="deepseek", name="other", thinking="high")),
             ("model", dict(provider="deepseek", name="deepseek-v4-pro", thinking="high")),
+            (
+                "model",
+                dict(provider="deepseek", name="deepseek-flash", thinking="provider_default"),
+            ),
         ]:
             write(self.folder / "experiment.json", {**self.config, field: value})
             with self.assertRaises(ValueError):

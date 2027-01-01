@@ -68,8 +68,9 @@ def decide(
         return _fallback(node, "action_not_allowed")
     rules = effective_binding(config, node.node_id).rule_ids
     reported = {item.rule_id: item for item in proposal.rules}
-    # 规则检查须覆盖本节点全部生效规则，且编号不重复。
-    if len(reported) != len(proposal.rules) or reported.keys() != {str(value) for value in rules}:
+    # 不要求模型自报规则。已提供的编号仍须属于当前节点，且不重复。
+    allowed = {str(value) for value in rules}
+    if len(reported) != len(proposal.rules) or not reported.keys() <= allowed:
         return _fallback(node, "rule_checks_incomplete")
     for item in reported.values():
         # 规则须满足或不适用；带引文时引文必须出自原文。

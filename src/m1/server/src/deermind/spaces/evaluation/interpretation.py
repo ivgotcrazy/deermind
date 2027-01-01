@@ -1,7 +1,7 @@
 """结构化表现解释及确定性资格检查。"""
 
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from deermind.abstractions.encoding import canonical_json
@@ -64,11 +64,18 @@ class TestedScope(FactModel):
     source: QuotedSource
 
 
+class TeachingInterpretation(FactModel):
+    """教学取证只返回原文支持的讲解，不判断学生是否得到外援。"""
+
+    candidates: list[Candidate]
+    unattributed: list[Unattributed]
+
+
 class Interpretation(FactModel):
     grade_ref: Ref | None = None
     candidates: list[Candidate]
     unattributed: list[Unattributed]
-    declared_external_help: QuotedSource | None
+    declared_external_help: QuotedSource | None = None
     covered_scopes: list[TestedScope] = Field(default_factory=list[TestedScope])
 
 
@@ -390,7 +397,32 @@ def _span(
     return EvidenceSpan(ref=material.ref, quote=quoted.quote)
 
 
-def _independence(bundle: EvaluationMaterials, external_help: bool) -> str | None:
+def validate_teaching(data: dict[str, Any], result: TeachingInterpretation) -> None:
+    """只接受本次列出的候选与教学材料原编号，复用保存时的正文核验。"""
+    options = {choice["choice"] for choice in data["choices"]}
+    materials = data["materials"]
+    seen: set[int] = set()
+    for item in [*result.candidates, *result.unattributed]:
+        quotes = list(item.source_spans)
+        if isinstance(item, Candidate):
+            if item.choice not in options or item.choice in seen or item.execution_checks:
+                raise InvalidChoice("教学候选编号无效或重复")
+            seen.add(item.choice)
+            if item.method_source:
+                quotes.append(item.method_source)
+        if not quotes:
+            raise InvalidCitation("教学候选缺少原文")
+        for source in quotes:
+            if not 1 <= source.material <= len(materials):
+                raise InvalidCitation("教学材料编号越界")
+            raw = dict(materials[source.material - 1])
+            if raw.pop("material_number", None) != source.material or raw.get("role") != "teaching":
+                raise InvalidCitation("引用不属于教学材料")
+            material = EvaluationMaterial.model_validate_json(canonical_json(raw))
+            _span([material], source.model_copy(update={"material": 1}), "teaching")
+
+
+def _independence(bundle: EvaluationMaterials) -> str | None:
     material = _help_material(bundle)
     basis = material.content if material else None
     # 缺少帮助历史记录，无法判断独立性。
@@ -405,9 +437,6 @@ def _independence(bundle: EvaluationMaterials, external_help: bool) -> str | Non
     # 轮次事实本身缺失，独立性无法核验。
     if "round_facts_missing" in bundle.source.missing_reasons:
         return "round_facts_missing"
-    # 模型声明了外部帮助，或记录显示已使用外部帮助。
-    if external_help or basis.get("external_help") == "used":
-        return "declared_external_help"
     # 材料中存在被提供的实质性帮助，判为受助作答。
     if any(
         item.role == "help"
@@ -451,11 +480,6 @@ def check(
     kind = bundle.source.source_kind
     # 仅作答类需要核对题干范围覆盖。
     question_scopes = _question_scopes(bundle, interpretation) if kind == "answer" else {}
-    external_help = (
-        _span(materials, interpretation.declared_external_help, "answer")
-        if interpretation.declared_external_help
-        else None
-    )
     # 先校验未归属片段的引文均可在固定材料中定位。
     for item in interpretation.unattributed:
         for quote in item.source_spans:
@@ -542,7 +566,7 @@ def check(
             ),
             execution_checks=checks,
             condition_facts=[
-                *_help_conditions(bundle, external_help),
+                *_help_conditions(bundle),
                 *question_scopes.get(choice.claim.claim_id, []),
                 *([verified] if verified else []),
             ],
@@ -599,29 +623,13 @@ def _help_material(bundle: EvaluationMaterials) -> EvaluationMaterial | None:
     return next((item for item in bundle.source.materials if item.role == "help_basis"), None)
 
 
-def _help_conditions(
-    bundle: EvaluationMaterials, declaration: EvidenceSpan | None
-) -> list[ConditionFact]:
+def _help_conditions(bundle: EvaluationMaterials) -> list[ConditionFact]:
     basis = _help_material(bundle)
     # 无帮助依据材料时不产出帮助条件。
     if basis is None:
         return []
-    if declaration is None:
-        # 模型未单独声明：以记录中的外部帮助标记为准，非明确取值则置空。
-        reported = basis.content.get("external_help") if isinstance(basis.content, dict) else None
-        external = reported if reported in ("used", "declared_none") else None
-        external_refs = [basis.ref]
-    else:
-        # 模型已声明外部帮助，直接记为已使用并指向该声明片段。
-        external, external_refs = "used", [declaration.ref]
     known = isinstance(basis.content, dict) and basis.content.get("help_event_ids") is not None
     return [
-        ConditionFact(
-            condition="external_help",
-            status="unknown" if external is None else "known",
-            value=external,
-            source_refs=external_refs,
-        ),
         ConditionFact(
             condition="system_help_history_complete",
             status="known",
@@ -705,7 +713,7 @@ def _qualification(
     if choice.aspect in {"independent", "transfer", "retention"} or (
         choice.method is None and choice.aspect == "understanding"
     ):
-        issue = _independence(bundle, interpretation.declared_external_help is not None)
+        issue = _independence(bundle)
         # 信息缺失类问题记未知，待补证。
         if issue in {
             "help_history_unknown",
@@ -769,9 +777,7 @@ def program_evidence(
     material = next((m for m in bundle.source.materials if m.role == "answer"), None)
     if not material or not isinstance(material.content, dict):
         return []
-    issue = _independence(bundle, grade.get("help_status") == "declared")
-    if grade.get("help_status") == "unknown":
-        issue = "help_history_unknown"
+    issue = _independence(bundle)
     if bundle.record.input.missing_reasons:
         issue = bundle.record.input.missing_reasons[0]
     result = grade.get("judgement")
@@ -780,9 +786,7 @@ def program_evidence(
     qualification: Qualification = "eligible"
     if issue:
         qualification = (
-            "ineligible"
-            if issue in {"declared_external_help", "substantive_help", "previously_exposed"}
-            else "unknown"
+            "ineligible" if issue in {"substantive_help", "previously_exposed"} else "unknown"
         )
     verdict: Verdict | None = None
     if not issue:
@@ -817,7 +821,7 @@ def program_evidence(
             ),
             execution_checks=[],
             condition_facts=[
-                *_help_conditions(bundle, None),
+                *_help_conditions(bundle),
                 ConditionFact(
                     condition="final_grade",
                     status="known",

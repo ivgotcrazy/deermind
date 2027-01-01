@@ -185,6 +185,7 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
             raise RequestError(422, "missing_card", "请提供完整题卡。")
         new = cmd.card if cmd.action == "edit" else None
         same = bool(new and a.card and visible(new) == visible(a.card))
+        blocker = card_blocker(new) if new else ""
         changed = Anchor(
             task=a.task,
             role=a.role,
@@ -196,8 +197,9 @@ def revise(rows: list[Anchor], cmd: AnchorCommand, principal: UUID) -> None:
             counter=a.counter,
             attempt=a.attempt + 1,
             card=new,
-            blind=a.blind if same else None,
-            reason=cmd.reason,
+            blind=a.blind if same and a.blind and not a.blind.blocked and not blocker else None,
+            status="review" if blocker else "waiting",
+            reason=blocker or cmd.reason,
         )
     rows[rows.index(a)] = changed
 
@@ -525,7 +527,6 @@ class AnchorJobs:
             rows = await anchor_release.load_cards(db, key, model, nodes)
             step = next_step(model, nodes, rows, batch.task_key, batch.role)
             seq = int(batch.seq)
-            repair = str(batch.repair)
             if (
                 candidate
                 and step
@@ -536,25 +537,8 @@ class AnchorJobs:
             ):
                 actor = (await store.authorization(db, work.execution_id)).initiator_ref
                 seq += 1
-                try:
-                    rows = apply_step(model, rows, step, raw)
-                    repair = ""
-                except ValueError as error:
-                    if repair:
-                        rows = [
-                            a.model_copy(
-                                update={
-                                    "status": "review",
-                                    "reason": "复核响应格式不完整，请重试。",
-                                }
-                            )
-                            if (a.task, a.role) == (step.task, step.role)
-                            else a
-                            for a in rows
-                        ]
-                        repair = ""
-                    else:
-                        repair = "请修正格式后重新作答。" + str(error).split(" [type=")[0][:320]
+                # 首次解析已消耗唯一的格式修正机会。不得更换调用键重新命题。
+                rows = apply_step(model, rows, step, raw)
                 a = next(a for a in rows if a.task == step.task and a.role == step.role)
                 await record(
                     db, key, UUID(actor.id), step.purpose, a.model_dump_json(), UUID(candidate)
@@ -565,14 +549,13 @@ class AnchorJobs:
             await db.execute(
                 text("""
                 UPDATE product.anchor_batch SET results=CAST(:data AS jsonb),seq=:seq,
-                repair=:repair,
+                repair='',
                 state=:state,ended=CASE WHEN :done THEN now() ELSE NULL END WHERE edition_id=:id
             """),
                 {
                     "data": encode(rows),
                     "id": key,
                     "seq": seq,
-                    "repair": repair,
                     "done": done,
                     "state": "stopped"
                     if batch.state == "stopping"
@@ -587,6 +570,6 @@ class AnchorJobs:
             return [
                 step.purpose,
                 step.role,
-                step.prompt + ("\n" + repair if repair else ""),
+                step.prompt,
                 str(seq),
             ]

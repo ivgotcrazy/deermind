@@ -42,6 +42,10 @@ class Card(FactModel):
 
 
 class Solve(FactModel):
+    # 仅在受阻时保存，空值不进入既有题卡的确认签名。
+    blocked: dict[str, list[str]] = Field(
+        default_factory=dict[str, list[str]], exclude_if=lambda v: not v
+    )
     answers: list[Detail]
     responses: dict[str, dict[str, AnswerValue]]
     issue: str
@@ -67,6 +71,8 @@ class AnchorAudit(FactModel):
 
 
 class Choice(FactModel):
+    constraint: Detail | None = Field(default=None, exclude_if=lambda v: v is None)
+    criterion: Detail | None = Field(default=None, exclude_if=lambda v: v is None)
     role: Category
     decision: Literal["try", "exclude", "uncertain"]
     reason: Detail

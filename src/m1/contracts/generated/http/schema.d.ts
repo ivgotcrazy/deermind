@@ -2625,6 +2625,8 @@ export interface components {
         };
         /** BankItemContent */
         BankItemContent: {
+            /** Initial Clips */
+            initial_clips?: components["schemas"]["TextbookClip"][] | null;
             /** Missing Materials */
             missing_materials?: components["schemas"]["deermind__spaces__domain__public__NonBlank__1"][];
             /** Pictures */
@@ -3236,6 +3238,8 @@ export interface components {
         CheckState: "text" | "figure" | "not_required" | "image_only" | "missing" | "conflict" | "unclear" | "unchecked";
         /** Choice */
         Choice: {
+            constraint?: components["schemas"]["Detail"] | null;
+            criterion?: components["schemas"]["Detail"] | null;
             /**
              * Decision
              * @enum {string}
@@ -7397,6 +7401,10 @@ export interface components {
         Solve: {
             /** Answers */
             answers: components["schemas"]["Detail"][];
+            /** Blocked */
+            blocked?: {
+                [key: string]: string[];
+            };
             /** Issue */
             issue: string;
             /** Responses */

@@ -272,7 +272,7 @@ class RecognitionTests(IsolatedAsyncioTestCase):
         self.assertEqual(updated.view.picture_descriptions, ["方格图"])
         prompt, picture = proof_input(updated.view.clean().card, None)
         self.assertEqual(picture, old.view.clean().card.questions[0].pictures[0].jpeg)
-        self.assertIn("第1问材料", prompt)
+        self.assertIn("第1问图1", prompt)
         self.assertNotIn(picture, prompt)
         self.assertNotIn("proposed", prompt)
         with self.assertRaises(ValidationError):

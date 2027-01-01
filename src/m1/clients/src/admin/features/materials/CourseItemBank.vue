@@ -907,6 +907,24 @@ defineExpose({
                     >查看原页</ElButton
                   >
                 </div>
+                <ElAlert
+                  v-if="selected.trace?.review"
+                  type="warning"
+                  :closable="false"
+                  :title="selected.trace.review"
+                />
+                <template v-if="selected.content.initial_clips">
+                  <h3>初读选区</h3>
+                  <p v-if="!selected.content.initial_clips.length">无可展示的初读选区。</p>
+                  <BankSourceClips
+                    initial
+                    :source="{ ...selected.content.source, clips: selected.content.initial_clips }"
+                    :units="[]"
+                    :book="bookId"
+                    :session="session"
+                    @page="(id) => run(() => original(selected!.content, id))"
+                  />
+                </template>
                 <BankSourceClips
                   v-if="selected.content.source.clips?.length"
                   :source="selected.content.source"
@@ -916,7 +934,7 @@ defineExpose({
                   @page="(id) => run(() => original(selected!.content, id))"
                 />
                 <div class="rline separator">
-                  <h3>学生可见的配图</h3>
+                  <h3>{{ selected.content.initial_clips ? '复核后配图' : '学生可见的配图' }}</h3>
                   <ElButton link type="primary" @click="detailTab = 'preview'">查看题卡 ›</ElButton>
                 </div>
                 <p v-if="!selected.content.pictures?.length">本题未配学生用图。</p>

@@ -24,6 +24,7 @@ from deermind.spaces.interaction import (
     daily,
     detection_mistakes,
     detection_page,
+    detection_reports,
     greetings,
     history,
 )
@@ -385,6 +386,15 @@ class TurnRequests:
                 raise RequestError(409, "invalid_reference", "暂时无法读取教材原页。")
             await self.check_page(scope, UUID(adoption.adoption_ref.id), selected_ref)
         references = content.materials
+        if len(references) == 1 and detection_reports.is_report(references[0]):
+            # 仅允许回顾同空间同采用版本的整场完成记录，不把结果消息当成教材节点。
+            if before.current_activity and before.current_activity.type == "detection":
+                raise RequestError(409, "detection_active", "检测结束后才能查看评价。")
+            async with self.engine.connect() as db:
+                await detection_reports.check_reference(
+                    db, scope, UUID(adoption.adoption_ref.id), references[0]
+                )
+            references = []
         if references:
             # 显式引用必须落在当前采用快照的章节/内容范围内。
             available = [

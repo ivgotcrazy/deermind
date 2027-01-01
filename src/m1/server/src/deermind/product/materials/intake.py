@@ -1,6 +1,5 @@
-"""教材提交已采用的候选，领域的受理结果通过事件回写。"""
+"""旧教材入库提交只读查询及在途回执处理。"""
 
-from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from deermind.abstractions.delivery import Acceptance, EventNotice
@@ -8,11 +7,7 @@ from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.event_reading import EventPartRef
 from deermind.abstractions.events import EventDraft, EventPayload, ProducerAccess, Ref
 from deermind.abstractions.material_intake import (
-    REQUESTED,
-    CandidateKey,
     IntakeDecided,
-    IntakeRequested,
-    IntakeSource,
 )
 from deermind.foundation.system.delivery.outbox import delivery_state
 from deermind.foundation.system.events.store import lock_scope_sequence
@@ -21,7 +16,7 @@ from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.product.materials import intake_facts as facts
 from deermind.product.materials.facts import record
 from deermind.product.materials.receiving import MaterialReceiving, import_ref
-from deermind.product.persistence.receipts import claim_request, complete_request
+from deermind.product.persistence.receipts import claim_request
 from deermind.product.public.authentication import SessionView
 from deermind.product.public.material_intake import (
     SUBMIT_INTAKE,
@@ -30,41 +25,15 @@ from deermind.product.public.material_intake import (
     SubmitDomainIntake,
 )
 from sqlalchemy import text
-from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 class MaterialIntake:
-    """把管理员选择的已采用候选送往 Domain，按原触发事件更新提交状态。"""
+    """按原触发事件更新存量提交的状态。"""
 
     def __init__(self, materials: MaterialReceiving) -> None:
         self.materials = materials
         self.engine = materials.engine
-
-    async def require_current_source(
-        self, connection: AsyncConnection, import_id: UUID, source: IntakeSource
-    ) -> None:
-        """短事务内锁定教材，再验证领域将要使用的那条采用记录。"""
-        await self.materials.read_import(connection, import_id, lock=True)
-        available = await connection.scalar(
-            text(
-                "SELECT 1 FROM product.material_content_current v "
-                "JOIN product.material_candidate c USING(candidate_id,candidate_revision) "
-                "WHERE v.import_id=:scope AND v.candidate_id=:id "
-                "AND v.candidate_revision=:revision "
-                "AND v.adoption_ref=:adoption AND c.source_event_id=:event AND v.validity='current'"
-            ),
-            {
-                "scope": import_id,
-                "id": source.candidate_ref.candidate_id,
-                "revision": source.candidate_ref.candidate_revision,
-                "adoption": UUID(source.adoption_ref.id),
-                "event": source.candidate_fact.event_id,
-            },
-        )
-        if available is None:
-            # 候选已退役、版本不符或采用记录不一致，引用已失效。
-            raise RequestError(409, "source_changed", "所引用的教材内容已变化，请重新提交。")
 
     async def _read(
         self, connection: AsyncConnection, import_id: UUID, submission_id: UUID
@@ -115,76 +84,6 @@ class MaterialIntake:
                 connection, await self._read(connection, import_id, submission_id)
             )
 
-    async def _sources(
-        self, connection: AsyncConnection, import_id: UUID, command: SubmitDomainIntake
-    ) -> list[IntakeSource]:
-        selected: dict[CandidateKey, RowMapping] = {}
-        sources: list[IntakeSource] = []
-        # 逐条核对所采用候选是否为当前有效版本。
-        for reference in command.adopted_content_refs:
-            item = (
-                (
-                    await connection.execute(
-                        text(
-                            "SELECT c.kind,c.parent_ref,c.source_event_id,v.adoption_ref "
-                            "FROM product.material_content_current v "
-                            "JOIN product.material_candidate c "
-                            "USING(candidate_id,candidate_revision) "
-                            "WHERE v.import_id=:scope AND c.candidate_id=:id "
-                            "AND c.candidate_revision=:rev "
-                            "AND c.basis_revision=:basis AND v.validity='current'"
-                        ),
-                        {
-                            "scope": import_id,
-                            "id": reference.candidate_id,
-                            "rev": reference.candidate_revision,
-                            "basis": reference.basis_revision,
-                        },
-                    )
-                )
-                .mappings()
-                .one_or_none()
-            )
-            if item is None or reference.key() in selected:
-                # 引用失效或同一候选重复提交。
-                raise RequestError(409, "invalid_reference", "只可提交不同且当前已采用的内容。")
-            selected[reference.key()] = item
-            sources.append(
-                IntakeSource(
-                    candidate_ref=reference,
-                    candidate_fact=EventPartRef(
-                        event_id=item.source_event_id,
-                        record_id=str(reference.candidate_id),
-                        path="",
-                    ),
-                    adoption_ref=Ref(
-                        owner="product", type="material_adoption", id=str(item["adoption_ref"])
-                    ),
-                )
-            )
-
-        required = {
-            reference for reference, item in selected.items() if item["kind"] == "reference"
-        }
-        bound = {binding.candidate_ref.key() for binding in command.parent_bindings}
-        if bound != required or len(bound) != len(command.parent_bindings):
-            # 参考类候选与父题绑定必须一一对应，不得遗漏或重复。
-            raise RequestError(400, "missing_parent", "每条题内参考都需要指定对应题目。")
-        for binding in command.parent_bindings:
-            if binding.parent_candidate_ref is not None:
-                parent = binding.parent_candidate_ref
-                expected = selected[binding.candidate_ref.key()]["parent_ref"]
-                if (
-                    parent.key() not in selected
-                    or selected[parent.key()]["kind"] != "task_instance"
-                    or expected is None
-                    or expected["id"] != str(parent.candidate_id)
-                    or expected["revision"] != parent.candidate_revision
-                ):
-                    # 父题须在本批内、类型为题目，且与候选登记的父引用一致。
-                    raise RequestError(400, "missing_parent", "请同时提交题内参考所对应的题目。")
-        return sources
-
     async def _write(
         self,
         connection: AsyncConnection,
@@ -233,7 +132,7 @@ class MaterialIntake:
     async def submit(
         self, session: SessionView, import_id: UUID, command: SubmitDomainIntake
     ) -> IntakeAccepted:
-        """将采用候选和父题引用固定为教材提交，供领域异步消费。"""
+        """仅读取已提交的结果。拒绝新请求时回滚收据占位。"""
         principal = self.materials.administrator(session)
         async with self.engine.begin() as connection:
             receipt = await claim_request(
@@ -245,44 +144,8 @@ class MaterialIntake:
                 normalized_input=command.model_dump(mode="json"),
             )
             if receipt.result_ref is None:
-                # 本事务抢到收据身份，持锁校验并落提交事件。
-                imported = await self.materials.read_import(connection, import_id, lock=True)
-                sources = await self._sources(connection, import_id, command)
-                row = facts.SubmissionFact(
-                    submission_id=uuid4(),
-                    import_id=import_id,
-                    candidate_refs=command.adopted_content_refs,
-                    parent_bindings=command.parent_bindings,
-                    trigger_event_id=uuid4(),
-                    status="submitted",
-                    domain_receipt_ref=None,
-                    wait_state="waiting",
-                    items=[],
-                    issues=[],
-                    created_at=datetime.now(UTC),
-                )
-                payload = IntakeRequested(
-                    domain_id=imported["domain_id"],
-                    intake_request_id=row.submission_id,
-                    candidate_refs=row.candidate_refs,
-                    sources=sources,
-                    parent_bindings=row.parent_bindings,
-                    records=[record(facts.SUBMISSION, row.submission_id, row)],
-                )
-                reference = await self._write(
-                    connection,
-                    row,
-                    REQUESTED,
-                    payload,
-                    Ref(owner="product", type="account", id=str(principal)),
-                    row.trigger_event_id,
-                    receipt.request_ref,
-                    request_id=command.request_id,
-                )
-                await complete_request(connection, receipt, reference)
-            else:
-                # 幂等重放：读回原提交事实组装结果。
-                row = await self._read(connection, import_id, UUID(receipt.result_ref.id))
+                raise RequestError(409, "retired_operation", "旧资料入库已停用，请使用教材解析。")
+            row = await self._read(connection, import_id, UUID(receipt.result_ref.id))
             return IntakeAccepted(
                 request_ref=receipt.request_ref, result=await self._view(connection, row)
             )

@@ -163,6 +163,16 @@ def question_crop(data: bytes, box: list[int]) -> bytes:
     return b""
 
 
+def touches_crop_edge(data: bytes) -> bool:
+    """只提示管理员检查贴边墨迹，不据此推断图形残缺。"""
+    with Image.open(BytesIO(data)) as image:
+        w, h = image.size
+        for box in [(0, 0, 1, h), (w - 1, 0, w, h), (0, 0, w, 1), (0, h - 1, w, h)]:
+            if sum(image.crop(box).convert("L").histogram()[:200]) >= 2:
+                return True
+    return False
+
+
 def marked_question(base: bytes, strokes: str) -> bytes:
     """按题卡归一坐标还原笔迹，模型直接核对作答后的底图。"""
     if base:

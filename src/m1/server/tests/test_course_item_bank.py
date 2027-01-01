@@ -481,6 +481,21 @@ class PublicationTests(IsolatedAsyncioTestCase):
         self.assertTrue(old.isdisjoint(first.item_ids))
         self.assertTrue(set(first.item_ids).isdisjoint(fresh.item_ids))
 
+    async def test_lecture_only_not_counted_or_recreated(self) -> None:
+        nodes = [node(10, None, "exercise", "与同伴交流。")]
+        content = textbook_items(TREE, nodes)[0]
+        db, sources = AsyncMock(), AsyncMock()
+        sources.tree_nodes.return_value = nodes
+        sources.domain.return_value = DOMAIN
+        db.execute.return_value = [
+            Mock(item_id=ITEM, lecture_only=True, source=content.source.model_dump(mode="json"))
+        ]
+        bank = CourseItemBank(Mock(), Mock(), Mock(), sources)
+        with patch.object(bank, "append", new_callable=AsyncMock) as append:
+            result = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=31), TREE)
+            self.assertEqual((result.created, result.existing, result.item_ids), (0, 0, []))
+            append.assert_not_awaited()
+
     async def test_collection_reuses_legacy_and_new_entries_without_revising_them(self) -> None:
         """既有人工题按唯一题根识别；重复收录新题不覆盖题版、判据或审核状态。"""
         nodes = [node(10, None, "example", "一题"), node(11, None, "exercise", "二题")]
@@ -489,7 +504,7 @@ class PublicationTests(IsolatedAsyncioTestCase):
         db, sources = AsyncMock(), AsyncMock()
         sources.tree_nodes.return_value = nodes
         sources.domain.return_value = DOMAIN
-        db.execute.return_value = [Mock(item_id=ITEM, source=legacy)]
+        db.execute.return_value = [Mock(item_id=ITEM, lecture_only=False, source=legacy)]
         bank = CourseItemBank(Mock(), Mock(), Mock(), sources)
         with patch.object(bank, "append", new_callable=AsyncMock) as append:
             first_run = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=30), TREE)
@@ -502,7 +517,11 @@ class PublicationTests(IsolatedAsyncioTestCase):
                 (change.status, change.selected_version, change.content), ("draft", None, second)
             )
             db.execute.return_value.append(
-                Mock(item_id=first_run.item_ids[1], source=second.source.model_dump(mode="json"))
+                Mock(
+                    item_id=first_run.item_ids[1],
+                    lecture_only=False,
+                    source=second.source.model_dump(mode="json"),
+                )
             )
             again = await bank.collect_textbook_items(db, COURSE, ACTOR, UUID(int=31), TREE)
             self.assertEqual((again.created, again.existing), (0, 2))
@@ -524,7 +543,7 @@ class PublicationTests(IsolatedAsyncioTestCase):
         sources.tree_nodes.return_value = nodes
         sources.domain.return_value = DOMAIN
         db.execute.return_value = [
-            Mock(item_id=key, source=item.source.model_dump(mode="json"))
+            Mock(item_id=key, lecture_only=False, source=item.source.model_dump(mode="json"))
             for key, item in zip(ids, items, strict=True)
         ]
         bank = CourseItemBank(Mock(), Mock(), Mock(), sources)

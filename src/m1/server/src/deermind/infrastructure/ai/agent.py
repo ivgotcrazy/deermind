@@ -1,5 +1,6 @@
 """官方Temporal集成装配；模型和工具分别恢复，业务Workflow仍由Operation拥有。"""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -15,7 +16,7 @@ from deermind.infrastructure.ai.models import (
     provider_model,
 )
 from pydantic import BaseModel, JsonValue, TypeAdapter
-from pydantic_ai import Agent, RunContext, Tool, ToolOutput
+from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolOutput
 from pydantic_ai.capabilities import ResolveModelId
 from pydantic_ai.durable_exec.temporal import TemporalDurability, TemporalRunContext
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -36,6 +37,7 @@ class Purpose:
     prompt_ref: Ref
     schema_ref: Ref
     output: type[BaseModel]
+    check_output: Callable[[CallHandle, BaseModel], None] | None = None
 
 
 class ToolContext(TemporalRunContext[CallHandle]):
@@ -71,7 +73,7 @@ class ToolContext(TemporalRunContext[CallHandle]):
 
 
 def authorized_tools(
-    tools: ToolService, first_batch_limit: int | None = None
+    tools: ToolService, first_batch_limit: int | None = None, *, local_context: bool = False
 ) -> FunctionToolset[CallHandle]:
     """使用官方可持久执行的FunctionToolset，每个工具独立落到Activity。"""
 
@@ -96,9 +98,13 @@ def authorized_tools(
             if workflow.in_workflow():
                 # 工具 I/O 必须落在独立 Activity，Workflow 内不得直连工具服务。
                 raise AIRejected("tool_io_requires_activity")
-            metadata = TypeAdapter(dict[str, int]).validate_python(
-                ctx.tool_call_metadata or {}, strict=True
+            # 本地直跑没有 Activity 序列化步骤，按同一个序列化函数定位工具。
+            position_data = (
+                ToolContext.serialize_run_context(ctx).get("tool_call_metadata")
+                if local_context
+                else ctx.tool_call_metadata
             )
+            metadata = TypeAdapter(dict[str, int]).validate_python(position_data or {}, strict=True)
             turn, ordinal = metadata.get("model_response"), metadata.get("tool_ordinal")
             if not isinstance(turn, int) or not isinstance(ordinal, int) or ctx.tool_name is None:
                 # 缺少模型响应序号或工具序号，无法定位工具调用来源。
@@ -147,6 +153,7 @@ def build_agent(
     *,
     factory: ModelFactory = provider_model,
     agent_name: str | None = None,
+    local_context: bool = False,
     first_batch_limit: int | None = None,
     allow_repeated_closers: bool = False,
     request_timeout: int = 90,
@@ -177,7 +184,7 @@ def build_agent(
     def instructions(ctx: RunContext[CallHandle]) -> str:
         return ctx.deps.input.instructions
 
-    return Agent(
+    agent: Agent[CallHandle, BaseModel] = Agent(
         "deermind:controlled",
         deps_type=CallHandle,
         output_type=ToolOutput(purpose.output, name="submit_candidate"),
@@ -185,7 +192,7 @@ def build_agent(
         instructions=instructions,
         defer_model_check=True,
         retries=1,
-        toolsets=[authorized_tools(tools, first_batch_limit)],
+        toolsets=[authorized_tools(tools, first_batch_limit, local_context=local_context)],
         capabilities=[
             ResolveModelId(resolve),
             TemporalDurability(
@@ -203,3 +210,17 @@ def build_agent(
             ),
         ],
     )
+
+    if purpose.check_output is not None:
+
+        @agent.output_validator
+        def validate(ctx: RunContext[CallHandle], value: BaseModel) -> BaseModel:
+            """在候选序列化前按受理输入检查，沿用一次格式修正预算。"""
+            assert purpose.check_output is not None
+            try:
+                purpose.check_output(ctx.deps, value)
+            except ValueError:
+                raise ModelRetry("请按本轮提供的编号、材料与输出约束修正，勿补造内容。") from None
+            return value
+
+    return agent

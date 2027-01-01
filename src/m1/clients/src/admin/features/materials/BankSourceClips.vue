@@ -5,6 +5,7 @@ import { ElButton } from 'element-plus';
 import type { BookSession, BookTypes } from '../../../shared/book/editions';
 import { useBookPageImages } from './bookPageImages';
 const props = defineProps<{
+  initial?: boolean;
   source: BookTypes['TextbookOrigin'];
   units: BookTypes['BankUnit'][];
   book: string;
@@ -62,7 +63,9 @@ function loaded(event: Event, id: string) {
       <strong
         >{{ role[clip.role] }}{{ clip.role === 'solution' ? clip.solution : ''
         }}<template v-if="clip.unit_key">
-          · 第 {{ units.findIndex((u) => u.key === clip.unit_key) + 1 }} 问</template
+          · 第
+          {{ initial ? clip.unit_key : units.findIndex((u) => u.key === clip.unit_key) + 1 }}
+          问</template
         ></strong
       >
       <ElButton link type="primary" @click="emit('page', clip.page_id)">查看所在原页</ElButton>

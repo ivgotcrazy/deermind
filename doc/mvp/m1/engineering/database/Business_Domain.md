@@ -1,14 +1,14 @@
 # deermind 数据库：领域空间数据字典
 
-> **版本**：v0.16<br>
+> **版本**：v0.19<br>
 > **状态**：设计合同；迁移覆盖范围见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
-> **更新日期**：2026-12-27<br>
-> **修订说明**：补充课程题面摘要、固定题版判据表及同构题追溯字段。
+> **更新日期**：2027-01-01<br>
+> **修订说明**：记录 0080 的仅供讲解列更新权限。
 
 **课程内供题。** 课程题目与领域对象共用身份和版本表。题库目录指向可复用的核验版本。真正采用的 Task、Claim 方面和整题快照由本次供题与出示事实关联。见[课程题库合同](../contracts/Domain_API.md#course-bank)。
 
-本分册是[数据库设计](../Database_Design.md)的字段附录，共 **12 张表、125 个列定义**。处理流程、接口和业务载荷由[Domain_Space_Design.md](../modules/Domain_Space_Design.md) §1、§4.3、§6.2维护；本文是物理表、字段、约束和索引的唯一维护位置。
+本分册是[数据库设计](../Database_Design.md)的字段附录，共 **12 张表、126 个列定义**。处理流程、接口和业务载荷由[Domain_Space_Design.md](../modules/Domain_Space_Design.md) §1、§4.3、§6.2维护；本文是物理表、字段、约束和索引的唯一维护位置。
 
 迁移 `0012_domain_roots` 建立 §1、§2 和 §9 三张表。E02-03 复用这些表保存 `kc` 身份及版本。迁移 `0013_kc_versions` 授予应用角色更新 `object_identity.head_version`、`catalog_revision` 两列的权限。应用角色对版本表仅可查询和插入。§9 的 `input_artifact_id` 保持为空，外键随 §6 建表补齐。
 
@@ -348,6 +348,7 @@ Domain接收教材来源的固定结论。
 | `course_id` | uuid | 否 | 外键指向 product.course。与 item_id 组成唯一键 |
 | `revision` | bigint | 否 | 正整数，每次决定递增，供并发写入校验 |
 | `status` | text | 否 | draft、approved、retired |
+| `lecture_only` | boolean | 否 | [0079](../../../../../src/m1/server/migrations/versions/0079_lecture_only.py) 默认 false。仅允许 retired、未供选、目录 revision 为 2。保留原题身份，题库查询及待办排除。[0080](../../../../../src/m1/server/migrations/versions/0080_lecture_grant.py) 仅向 deermind_app 补授该列的 UPDATE 权限 |
 | `selected_version` | bigint | 是 | 与 item_id 共同引用 object_version。当且仅当 status 为 approved 时有值 |
 | `generated_from` | uuid | 是 | 临时题生成身份。同一课程内的非空生成身份唯一 |
 | `source_event_id` | uuid | 否 | 最近一次目录决定的 runtime.events 事件 |
@@ -393,7 +394,8 @@ Domain接收教材来源的固定结论。
 | `requests` | uuid[] | 否 | 加入本次准备的请求号，同号轮询不重启 |
 | `state` | text | 否 | running、verified、rejected |
 | `solve_candidate` | uuid | 是 | 独立求解候选，verified 时必有 |
-| `review_candidate` | uuid | 是 | 复核候选，verified 时必有 |
+| `review_candidate` | uuid | 是 | 复核候选，verified 时必有，独立求解明确受阻时留空 |
+| `blocked_reason` | text | 是 | [0078](../../../../../src/m1/server/migrations/versions/0078_proof_reason.py) 新增。仅 rejected 可写非空白提示，同号轮询复用，不含答案和判据 |
 | `answers` | jsonb | 是 | 仅 verified 时有值，含 solved、reviewed |
 | `verified_at` | timestamptz | 是 | 仅 verified 时有值，取数据库核实时间 |
 
@@ -419,3 +421,6 @@ Domain接收教材来源的固定结论。
 | v0.14 | 2026-12-26 | 更新整题题型的版本存储、筛选和修订撤回供选规则。 |
 | v0.15 | 2026-12-27 | 同步阶段 1 的固定题面的写保护。 |
 | v0.16 | 2026-12-27 | 补充课程题面摘要、固定题版判据表及同构题追溯字段。 |
+| v0.17 | 2027-01-01 | 补充固定题版受阻提示和跳过核验的条件。 |
+| v0.18 | 2027-01-01 | 记录 0079 的仅供讲解标记与目录约束。 |
+| v0.19 | 2027-01-01 | 记录 0080 的仅供讲解列更新权限。 |

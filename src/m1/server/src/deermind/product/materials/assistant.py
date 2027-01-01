@@ -51,7 +51,6 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 SCOPE = "material_import"
-WHOLE_BOOK = ("整本", "全册", "全部", "全书")
 WORKFLOW = "product.material_assistant"
 _LIST_OF_OBJECTS = TypeAdapter(list[dict[str, JsonValue]])
 
@@ -205,8 +204,6 @@ class MaterialAssistant:
         self,
         connection: AsyncConnection,
         import_id: UUID,
-        command: MaterialMessageInput,
-        earlier_pages: set[str] | None,
     ) -> tuple[list[dict[str, JsonValue]], list[str]]:
         rows = (
             (
@@ -221,44 +218,9 @@ class MaterialAssistant:
             .mappings()
             .all()
         )
-        selection = command.selection
-        if (
-            selection is None
-            and earlier_pages is None
-            and command.edition_job is None
-            and not any(term in command.message for term in WHOLE_BOOK)
-        ):
-            # 既未选原件、又未指整本，消息也未暗示全册，缺少取材范围。
-            return [], ["请明确要解析整本教材，或选择需要核对的原件及页码。"]
-        selected = {item.source_id: item for item in selection.source_refs} if selection else {}
-        if selection and (
-            selection.import_id != import_id or len(selected) != len(selection.source_refs)
-        ):
-            raise RequestError(400, "invalid_reference", "原件范围与当前教材不符。")
-        if selected and not selected.keys() <= {row["source_id"] for row in rows}:
-            raise RequestError(400, "invalid_reference", "原件范围包含其他教材或不存在的文件。")
         pages: list[dict[str, JsonValue]] = []
-        missing: list[str] = []
         for row in rows:
-            if selected and row["source_id"] not in selected:
-                # 未被选中的原件跳过。
-                continue
-            items = row["pages"]
-            supplied = selected.get(row["source_id"])
-            first = supplied.first_page if supplied else 1
-            last = supplied.last_page if supplied else len(items)
-            if first > last or last > len(items):
-                # 页码区间越界或起止颠倒，记缺口并跳过该原件。
-                missing.append(f"{row['original_name']} 缺少文件内第 {first}–{last} 页。")
-                continue
-            for item in items[first - 1 : last]:
-                if (
-                    selection is None
-                    and earlier_pages is not None
-                    and item["page_id"] not in earlier_pages
-                ):
-                    # 沿用上一轮已读页集合，跳过本次未在其中的页。
-                    continue
+            for item in row["pages"]:
                 pages.append(
                     {
                         "page_id": str(item["page_id"]),
@@ -270,7 +232,7 @@ class MaterialAssistant:
                     }
                 )
         # 有缺口报缺口；无缺口但一页未取到时提示空范围。
-        return pages, missing or ([] if pages else ["此范围没有可供核对的原件。"])
+        return pages, ([] if pages else ["此范围没有可供核对的原件。"])
 
     async def _previous_batch(
         self,
@@ -312,10 +274,6 @@ class MaterialAssistant:
         actor = Ref(owner="product", type="account", id=str(principal))
         action_id = _turn_identity(principal, identity, command.request_id)
         signature = digest(command.model_dump(mode="json"))
-        config = self.config
-        if config is None:
-            # 模型执行配置缺失，无法发起助手轮次。
-            raise RequestError(503, "configuration_unavailable", "教材助手的模型服务尚未配置。")
         async with self.engine.begin() as connection:
             imported = await self.materials.read_import(connection, identity, lock=True)
             try:
@@ -330,133 +288,60 @@ class MaterialAssistant:
                 return MaterialTurnAcceptance(
                     request_ref=action_id, execution_ref=previous.runtime_ref
                 )
-            if imported["active_request_ref"] is not None:
-                # 导入正被另一轮次占用，避免并发并发处理。
-                raise RequestError(409, "assistant_busy", "正在处理上一条消息，请稍后再发送。")
-            if (
-                command.selection is not None
-                and command.selection.basis_revision != imported["content_revision"]
-            ):
-                raise RequestError(409, "revision_conflict", "教材内容已更新，请重新选择引用。")
-            prior_batch = command.previous_batch_ref
-            earlier_pages = None
-            prior_state = None
-            if command.focus_candidate and (not prior_batch or command.selection):
-                raise RequestError(400, "invalid_reference", "定点修正须引用候选批次及其原页。")
-            if prior_batch is not None:
-                # 固定纠错时的批次状态和原页范围，决定哪些候选需要随本轮交付。
-                earlier = await self._previous_batch(connection, identity, prior_batch)
-                prior_state = earlier["decision_state"]
-                earlier_pages = {str(ref["source_id"]) for ref in earlier["read_set"]}
-                if command.focus_candidate:
-                    pages_used = (
-                        await connection.scalars(
-                            text(
-                                "SELECT jsonb_array_elements(c.source_refs)->>'id' "
-                                "FROM product.material_candidate c JOIN "
-                                "product.material_candidate f "
-                                "ON c.import_id=f.import_id AND ((c.batch_id=f.batch_id AND ("
-                                "c.candidate_id=f.candidate_id OR "
-                                "c.parent_ref->>'id'=f.candidate_id::text)) OR "
-                                "(c.candidate_id::text=f.parent_ref->>'id' AND "
-                                "c.candidate_revision=(f.parent_ref->>'revision')::int)) "
-                                "WHERE f.candidate_id=:candidate AND "
-                                "f.batch_id=:batch AND f.import_id=:scope"
-                            ),
-                            {
-                                "candidate": command.focus_candidate,
-                                "batch": prior_batch.batch_id,
-                                "scope": identity,
-                            },
-                        )
-                    ).all()
-                    if not pages_used:
-                        raise RequestError(400, "invalid_reference", "所选内容不属于这批候选。")
-                    earlier_pages = set(pages_used)
-            source: Edition | None = None
             job = command.edition_job
-            edition_context: dict[str, JsonValue] = {}
-            if job and job.action == "assess":
+            if not job:
+                raise RequestError(
+                    409, "retired_operation", "资料对话与候选修订已停用，请使用教材解析。"
+                )
+            if job.action == "assess":
                 raise RequestError(
                     409, "derived_assessment", "评估已随领域模型自动发布，请刷新页面。"
                 )
-            if job:
-                if command.selection or prior_batch or command.focus_candidate:
-                    raise RequestError(422, "invalid_reference", "整本版本任务使用固定的原页范围。")
-                book = imported["textbook_id"]
-                if job.action != "tree":
-                    if job.edition_id is None:
-                        raise RequestError(422, "invalid_reference", "请选择教材内容版本。")
-                    source = await read_edition(connection, book, job.edition_id)
-                    status = "published"
-                    kind = "extraction" if job.action == "assess" else "tree"
-                    if (
-                        source.kind != kind
-                        or source.status != status
-                        or source.revision != job.revision
-                    ):
-                        raise RequestError(409, "revision_conflict", "教材内容版本或状态已变化。")
-                    if job.node_id and job.node_id not in {n.node_id for n in source.nodes}:
-                        raise RequestError(422, "invalid_reference", "引用节点不属于本版。")
-                    if job.action == "assess" and (
-                        not job.model_name or len(job.model_name) > 160 or not source.entries
-                    ):
-                        raise RequestError(
-                            422,
-                            "invalid_reference",
-                            "请选有任务的已发布领域模型并填写评估标准名称（最多160字）。",
-                        )
-                    if job.action == "assess" and any(
-                        e.assessment_basis != "task_requirements"
-                        or e.assessment_requirements is None
-                        for e in source.entries
-                    ):
-                        raise RequestError(
-                            409,
-                            "incomplete",
-                            "请先复制领域模型，为各任务明确理解和迁移的评估要求，再发布新模型。",
-                        )
-                    edition_context["source"] = source.model_dump(mode="json")
-            pages, gaps = await self._manifest(connection, identity, command, earlier_pages)
-            if job and job.action == "tree" and not pages:
-                raise RequestError(409, "source_unavailable", "请先导入教材原件。")
-            seconds = 1200
-            # 整本建树逐页取材，避免密集书页共享同一个输出上限。轮次固定批宽供恢复。
-            page_batch_size = 1 if job and job.action == "tree" else 4
-            if job:
-                units = len(pages)
-                if job.action == "assess" and source is not None:
-                    units = len(source.entries) * 4
-                batches = max(1, (units + page_batch_size - 1) // page_batch_size)
-                input_limit = config.budget.max_input_tokens
-                output_limit = config.budget.max_output_tokens
-                batch_seconds = 250
-                if job.action == "extract":
-                    if self.extraction_limits is None:
-                        raise RequestError(503, "configuration_unavailable", "未配置领域提炼预算。")
-                    budget, seconds = self.extraction_limits
-                    config = config.model_copy(update={"budget": budget})
-                if job.action == "tree":
-                    batches *= 5  # 原页清单、初识、整理、校样修正及最终逐项核对。
-                # 每批预留一次修复机会，整轮预算在受理时固定。
-                if batches > 1 and job.action != "extract":
-                    budget = config.budget.model_copy(
-                        update={
-                            "max_input_tokens": input_limit,
-                            "max_output_tokens": output_limit,
-                            "max_model_requests": max(
-                                config.budget.max_model_requests, batches * 2
-                            ),
-                            "max_total_tokens": max(
-                                config.budget.max_total_tokens,
-                                batches * (input_limit + output_limit) * 2,
-                            ),
-                        }
-                    )
-                    config = config.model_copy(update={"budget": budget})
-                    seconds = max(
-                        seconds, batches * batch_seconds + config.budget.finalize_reserve_seconds
-                    )
+            if command.selection or command.previous_batch_ref or command.focus_candidate:
+                raise RequestError(422, "invalid_reference", "整本版本任务使用固定的原页范围。")
+            if imported["active_request_ref"] is not None:
+                raise RequestError(409, "assistant_busy", "正在处理上一条消息，请稍后再发送。")
+            config = self.config
+            if config is None:
+                raise RequestError(503, "configuration_unavailable", "教材助手的模型服务尚未配置。")
+
+            source: Edition | None = None
+            edition_context: dict[str, JsonValue] = {}
+            if job.action == "extract":
+                if job.edition_id is None:
+                    raise RequestError(422, "invalid_reference", "请选择教材内容版本。")
+                source = await read_edition(connection, imported["textbook_id"], job.edition_id)
+                if (
+                    source.kind != "tree"
+                    or source.status != "published"
+                    or source.revision != job.revision
+                ):
+                    raise RequestError(409, "revision_conflict", "教材内容版本或状态已变化。")
+                if job.node_id and job.node_id not in {n.node_id for n in source.nodes}:
+                    raise RequestError(422, "invalid_reference", "引用节点不属于本版。")
+                edition_context["source"] = source.model_dump(mode="json")
+            pages, gaps = await self._manifest(connection, identity)
+            if job.action == "tree":
+                if not pages:
+                    raise RequestError(409, "source_unavailable", "请先导入教材原件。")
+                # 建树逐页取材，预留原页处理及修复预算。
+                batches = len(pages) * 5
+                base = config.budget
+                budget = base.model_copy(
+                    update={
+                        "max_model_requests": max(base.max_model_requests, batches * 2),
+                        "max_total_tokens": max(
+                            base.max_total_tokens,
+                            batches * (base.max_input_tokens + base.max_output_tokens) * 2,
+                        ),
+                    }
+                )
+                seconds = max(1200, batches * 250 + budget.finalize_reserve_seconds)
+            else:
+                if self.extraction_limits is None:
+                    raise RequestError(503, "configuration_unavailable", "未配置领域提炼预算。")
+                budget, seconds = self.extraction_limits
+            config = config.model_copy(update={"budget": budget})
             timestamp = datetime.now(UTC)
             message_id = uuid4()
             work_id = uuid4()
@@ -476,21 +361,16 @@ class MaterialAssistant:
                     "source_revision": imported["source_revision"],
                     "basis_revision": imported["content_revision"],
                     "request_id": command.request_id,
-                    "previous_batch": prior_batch.model_dump(mode="json") if prior_batch else None,
-                    "previous_batch_state": prior_state,
-                    "focus_candidate": str(command.focus_candidate)
-                    if command.focus_candidate
-                    else None,
-                    "neighbor_pages": job is None,
-                    "page_batch_size": page_batch_size,
-                    "review_outline": bool(job and job.action == "tree"),
-                    "proof_outline": bool(job and job.action == "tree"),
-                    "source_inventory": bool(job and job.action == "tree"),
-                    "section_extraction": bool(job and job.action == "extract"),
-                    "bind_completion": bool(job and job.action == "assess"),
-                    "check_single_claim": bool(job and job.action == "assess"),
-                    "keyed_unit_knowledge": bool(job and job.action == "assess"),
-                    "edition_job": job.model_dump(mode="json") if job else None,
+                    "previous_batch": None,
+                    "previous_batch_state": None,
+                    "focus_candidate": None,
+                    "neighbor_pages": False,
+                    "page_batch_size": 1 if job.action == "tree" else 4,
+                    "review_outline": job.action == "tree",
+                    "proof_outline": job.action == "tree",
+                    "source_inventory": job.action == "tree",
+                    "section_extraction": job.action == "extract",
+                    "edition_job": job.model_dump(mode="json"),
                     "edition_context": edition_context,
                     "textbook_id": str(imported["textbook_id"]),
                 },
@@ -502,30 +382,29 @@ class MaterialAssistant:
                 created_at=timestamp,
                 updated_at=timestamp,
             )
-            if job and job.action in {"tree", "extract"}:
-                # 受理与版号登记一同提交，锁住导入行期间复制和解析共用同一版号序列。
-                template = Edition(
-                    edition_id=action_id,
-                    textbook_id=imported["textbook_id"],
-                    kind="tree" if source is None else "extraction",
-                    number=1,
-                    tree_id=source.edition_id if source else None,
-                    status="processing",
-                    revision=1,
-                    created_at=timestamp,
-                    pages=source.pages
-                    if source
-                    else await pages_of(connection, imported["textbook_id"]),
-                    nodes=[],
-                    entries=[],
-                )
-                reserved = await new_draft(connection, template, action_id)
-                await self.editions.persist(
-                    connection,
-                    actor,
-                    reserved.model_copy(update={"status": "processing"}),
-                    action_id,
-                )
+            # 受理与版号登记一同提交，锁住导入行期间复制和解析共用同一版号序列。
+            template = Edition(
+                edition_id=action_id,
+                textbook_id=imported["textbook_id"],
+                kind="tree" if source is None else "extraction",
+                number=1,
+                tree_id=source.edition_id if source else None,
+                status="processing",
+                revision=1,
+                created_at=timestamp,
+                pages=source.pages
+                if source
+                else await pages_of(connection, imported["textbook_id"]),
+                nodes=[],
+                entries=[],
+            )
+            reserved = await new_draft(connection, template, action_id)
+            await self.editions.persist(
+                connection,
+                actor,
+                reserved.model_copy(update={"status": "processing"}),
+                action_id,
+            )
             user = self._message(
                 turn, message_id, imported["next_message_seq"], "user", command.message, sources
             )

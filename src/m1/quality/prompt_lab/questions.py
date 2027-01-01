@@ -9,9 +9,9 @@ from uuid import UUID
 from deermind.abstractions.events import FactModel, Ref
 from deermind.bootstrap.book_operation import CHECK_QUESTION, READ_QUESTION
 from deermind.bootstrap.prompts import configure_prompts
-from deermind.bootstrap.question_operation import parsed_question, question_payload
+from deermind.bootstrap.question_operation import question_payload, resolve_question
 from deermind.infrastructure.files.originals import render_original_page
-from deermind.product.materials.question_reading import QuestionReading
+from deermind.product.materials.question_reading import QuestionOutcome
 from deermind.product.public.material_editions import BookPage
 from deermind.spaces.domain.item_bank.public import BankItemView, TextbookOrigin
 
@@ -85,9 +85,12 @@ async def replay(snapshot: Questions, original: Path) -> int:
                 raise ValueError(f"{where} {purpose.name} 原图或裁图次序不一致")
             if payload[0] != step.prompt:
                 raise ValueError(f"{where} {purpose.name} 提示与输入不一致")
-            draft = QuestionReading.model_validate(step.response)
-        assert draft is not None
-        actual = await parsed_question(item, images, draft)
+            initial = draft
+            draft = QuestionOutcome.model_validate(step.response)
+        assert initial is not None and draft is not None
+        actual, _ = await resolve_question(item, images, initial, draft)
+        if actual is None:
+            raise ValueError("仅供讲解不能作为正式题版")
         for key in type(actual).model_fields:
             if getattr(actual, key) != getattr(expected.content, key):
                 raise ValueError(f"{where} {key} 与正式题版不一致")

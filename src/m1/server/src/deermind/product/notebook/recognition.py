@@ -6,7 +6,14 @@ from typing import Annotated, Literal, Self
 from deermind.abstractions.events import FactModel
 from deermind.abstractions.question import ResponseItem, question_type
 from deermind.spaces.domain.public import CardPicture, CardQuestion, NonBlank, QuestionCard
-from pydantic import Field, model_validator
+from pydantic import (
+    Field,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_validator,
+)
+from pydantic.json_schema import SkipJsonSchema
 
 type Box = Annotated[list[Annotated[int, Field(ge=0, le=1000)]], Field(min_length=4, max_length=4)]
 
@@ -87,14 +94,31 @@ class OriginalCandidate(FactModel):
         )
 
 
+def _one_candidate(
+    value: object, validate: ValidatorFunctionWrapHandler
+) -> OriginalCandidate | None:
+    """先保留坏题的位置，避免相邻候选的原序号及修订目标发生偏移。"""
+    try:
+        return validate(value)
+    except ValidationError:
+        return None
+
+
 class OriginalRecognition(FactModel):
     """单次识别的全部原题候选或无法识别的具体原因。"""
 
-    candidates: list[OriginalCandidate]
+    candidates: list[
+        Annotated[OriginalCandidate | SkipJsonSchema[None], WrapValidator(_one_candidate)]
+    ]
     issues: list[NonBlank]
 
     @model_validator(mode="after")
     def check_empty(self) -> Self:
+        for number, candidate in enumerate(self.candidates, 1):
+            if candidate is None:
+                message = f"第{number}题的题面或配图位置不完整，请重新框选。"
+                if message not in self.issues:
+                    self.issues.append(message)
         if not self.candidates and not self.issues:
             raise ValueError("没有候选时应说明如何补拍。")
         return self

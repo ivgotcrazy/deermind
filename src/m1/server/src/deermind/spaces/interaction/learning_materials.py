@@ -18,7 +18,7 @@ type ReadKind = Literal["activity", "course", "published"]
 TOOL_REFS: dict[ReadKind, Ref] = {
     "activity": Ref(owner="interaction", type="tool", id="read_activity_material", revision=1),
     "course": Ref(owner="interaction", type="tool", id="read_course_material", revision=1),
-    "published": Ref(owner="interaction", type="tool", id="read_published_state", revision=1),
+    "published": Ref(owner="interaction", type="tool", id="read_published_state", revision=2),
 }
 MATERIAL_BYTES = 8 * 1024
 PAGE_SIZE = 5
@@ -36,7 +36,13 @@ _LOCATIONS: dict[ReadKind, frozenset[tuple[str, str]]] = {
             ("domain", "task_instance"),
         }
     ),
-    "published": frozenset({("evaluation", "mastery_snapshot"), ("evaluation", "goal_evaluation")}),
+    "published": frozenset(
+        {
+            ("evaluation", "mastery_snapshot"),
+            ("evaluation", "goal_evaluation"),
+            ("interaction", "detection_report"),
+        }
+    ),
 }
 _INPUT_SECTION = "\n本轮输入（JSON）\n"
 _CONTEXT = TypeAdapter(dict[str, JsonValue])
@@ -334,13 +340,20 @@ async def read_activity(
     )  # 消息不存在或角色不可呈现
 
 
-async def read_scope(db: AsyncConnection, handle: CallHandle) -> tuple[UUID, UUID] | None:
+async def read_scope(
+    db: AsyncConnection, handle: CallHandle, kind: ReadKind
+) -> tuple[UUID, UUID] | None:
     """补读时按执行记录定位空间，并重新核对当前检测轮状态。"""
     if handle.input.step_key not in {"reply", "post_detection_help"}:
         # 仅作答回复与检测后求助两步允许读取活动材料。
         return None
     work = await store.load(db, handle.input.run.execution_id)
     current = await history.current(db, work.scope_id)
+    if kind == "published" and (
+        handle.input.step_key != "reply"
+        or (current.current_activity and current.current_activity.type == "detection")
+    ):
+        return None
     if current.current_round is not None and current.current_round.state == "open":
         # 检测轮进行中，不开放活动材料读取。
         return None

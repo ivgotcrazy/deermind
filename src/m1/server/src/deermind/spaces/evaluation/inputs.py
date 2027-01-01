@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, FactRecord, InlineContent, ProducerAccess, Ref
 from deermind.abstractions.hashing import digest
+from deermind.abstractions.task_supply import review_digest
 from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import EventStore, lock_scope_sequence
 from deermind.product.public.courses import AdoptionView, CourseSnapshot
@@ -187,15 +188,40 @@ def matches_review(
         (aspect == "independent" and review.get("anchor_role") == "independent")
         or (aspect == "transfer" and review.get("anchor_role") in ("A", "B", "C"))
     )
+    findings = review.get("requirements")
     reviewed = (
         bool(payload.get("review_candidate_ref"))
-        and review.get("judgment") == "pass"
+        and payload.get("review_digest") == review_digest(check, payload)
+        and (
+            bool(payload.get("ai_candidate_ref"))
+            if fixed.type == "generated_item"
+            else bool(review.get("original_check"))
+        )
+        and review.get("extra_required") is False
+        and isinstance(findings, list)
+        and len(findings) == len(required)
         and isinstance(lines, dict)
+        and all(
+            isinstance(r, dict)
+            and isinstance(r.get("id"), str)
+            and r.get("mandatory") is True
+            and r.get("bypassable") is False
+            and lines.get(str(r["id"])) == r.get("lines")
+            for r in findings
+        )
+        and {str(r["id"]) for r in findings if isinstance(r, dict)} == required
+        and review.get("judgment") == "pass"
         and set(lines) == required
         and all(isinstance(v, list) and v for v in lines.values())
     )
     return (
-        payload.get("result") == "passed"
+        fixed.owner == "domain"
+        and fixed.type in ("bank_item", "generated_item")
+        and fixed.path.startswith("/supply/")
+        and payload.get("item_id") == fixed.id
+        and payload.get("item_version") == fixed.version
+        and payload.get("generated") == (fixed.type == "generated_item")
+        and payload.get("result") == "passed"
         and payload.get("can_assess") is True
         and bool(required)
         and (signed or reviewed)

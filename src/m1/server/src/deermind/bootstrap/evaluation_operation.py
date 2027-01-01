@@ -45,12 +45,21 @@ PURPOSE = Purpose(
     Ref(owner="evaluation", type="ai_schema", id=INTERPRETATION_REF, version=2),
     interpretation.Interpretation,
 )
+
+
+def check_teaching(handle: CallHandle, output: BaseModel) -> None:
+    if not isinstance(output, interpretation.TeachingInterpretation):
+        raise ValueError("教学取证合同无效")
+    interpretation.validate_teaching(json.loads(handle.input.prompt), output)
+
+
 TEACHING = Purpose(
     "interpret_teaching",
-    Ref(owner="evaluation", type="ai_purpose", id="interpret_teaching", version=1),
-    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=5),
-    PURPOSE.schema_ref,
-    interpretation.Interpretation,
+    Ref(owner="evaluation", type="ai_purpose", id="interpret_teaching", version=2),
+    Ref(owner="evaluation", type="prompt", id="interpret_teaching", version=6),
+    Ref(owner="evaluation", type="ai_schema", id="TeachingInterpretation", version=1),
+    interpretation.TeachingInterpretation,
+    check_teaching,
 )
 
 
@@ -60,7 +69,7 @@ def evaluation_config(combinations: int) -> tuple[ExecutionConfig, int]:
     requests = 8 * count
     profile = model_profile("evaluation")
     config = ExecutionConfig(
-        revision="evaluation-6",
+        revision="evaluation-7",
         purpose_bindings={
             purpose.name: PurposeBinding(
                 contract_ref=purpose.contract_ref,
@@ -128,20 +137,6 @@ def question_images(prompt: str) -> tuple[str, list[tuple[str, str]]]:
     return re.sub(r'"jpeg":"[^"]+"', '"jpeg":"附图"', prompt), pictures
 
 
-def teaching_recheck(prompt: str) -> str:
-    """重新取证时只开放实际讲解文字，保留判据与原始材料序号。"""
-    data = json.loads(prompt)
-    for i, item in enumerate(data["materials"]):
-        if item["role"] != "teaching":
-            data["materials"][i] = {"role": item["role"]}
-    return (
-        "引用时 material 必须照抄 teaching 正文的 material_number，不能重新编号。"
-        "没有实际讲解的候选不输出。只布置题目让学生回答"
-        "而未讲解时，candidates 和 unattributed 都返回空列表，declared_external_help 返回 null。\n"
-        + canonical_json(data)
-    )
-
-
 async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purpose) -> str:
     run = RunInput.model_validate_json(raw)
     try:
@@ -174,62 +169,33 @@ async def _evaluate(raw: str, agent: Agent[CallHandle, BaseModel], purpose: Purp
             # 作答材料新增显式 choice 编号。恢复执行不能复用旧材料的候选。
             key = "interpret-numbered-submission"
         prompt = material.prompt
-        repairable = workflow.patched("evaluation-recite-once")
-        while True:
-            inputs: list[UserContent] = [prompt]
-            for label, image in material.pictures:
-                inputs.extend(
-                    [label, BinaryContent(data=b64decode(image), media_type="image/jpeg")]
-                )
-            candidate = await execute_ai_task(
-                agent,
-                PromptCallInput(
-                    run=run,
-                    step_key=purpose.name,
-                    call_key=key,
-                    purpose=purpose.name,
-                    prompt_parts=["instructions"],
-                    prompt=prompt,
-                    material_refs=material.material_refs,
-                    tool_grants=[],
-                ),
-                user_content=inputs if material.pictures else None,
-            )
-            # 旧历史中的 Activity 只有两个参数，重放时须保留原调用形状。
-            arguments = (
-                [raw, str(candidate), publish_mastery] if publish_mastery else [raw, str(candidate)]
-            )
-            try:
-                interpretation_id = await workflow.execute_activity(
-                    "evaluation.save_interpretation",
-                    args=arguments,
-                    result_type=str,
-                    **STEP_OPTIONS,
-                )
-                break
-            except ActivityError as exc:
-                # 作答范围越界和引文错误共用一次重新取证机会，所有校验照常执行。
-                if not repairable or not isinstance(exc.cause, ApplicationError):
-                    raise
-                bad_choice = exc.cause.type == "InvalidChoice" and purpose.name == PURPOSE.name
-                if not bad_choice and exc.cause.type != "InvalidCitation":
-                    raise
-                repairable = False
-                key += "-recite"
-                if bad_choice:
-                    prompt = (
-                        "上次 choice 编号越界。请只照抄 choices[].choice，按一个编号一条候选汇总"
-                        "整题所有小问。小问、材料和判据的序号都不能充当 choice。\n" + prompt
-                    )
-                    continue
-                if purpose.name == TEACHING.name and workflow.patched("recite-teaching-materials"):
-                    # 保持材料编号，避免模型把活动名或结束原因误引作讲解内容。
-                    key += "-" + str(run.attempt_id)
-                    prompt = teaching_recheck(prompt)
-                prompt = (
-                    "上次引文未命中原文。请重新核对材料编号，逐字引用简短连续的原句，保留标点，不拼接或转述。没有原文支持就标为未知。\n"
-                    + prompt
-                )
+        inputs: list[UserContent] = [prompt]
+        for label, image in material.pictures:
+            inputs.extend([label, BinaryContent(data=b64decode(image), media_type="image/jpeg")])
+        candidate = await execute_ai_task(
+            agent,
+            PromptCallInput(
+                run=run,
+                step_key=purpose.name,
+                call_key=key,
+                purpose=purpose.name,
+                prompt_parts=["instructions"],
+                prompt=prompt,
+                material_refs=material.material_refs,
+                tool_grants=[],
+            ),
+            user_content=inputs if material.pictures else None,
+        )
+        # 旧历史中的 Activity 只有两个参数，重放时须保留原调用形状。
+        arguments = (
+            [raw, str(candidate), publish_mastery] if publish_mastery else [raw, str(candidate)]
+        )
+        interpretation_id = await workflow.execute_activity(
+            "evaluation.save_interpretation",
+            args=arguments,
+            result_type=str,
+            **STEP_OPTIONS,
+        )
         if not publish_mastery:
             return interpretation_id
         return await _publish(

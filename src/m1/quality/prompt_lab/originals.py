@@ -14,7 +14,11 @@ from deermind.infrastructure.files.originals import (
     render_original_page,
     with_page_rulers,
 )
-from deermind.infrastructure.files.page_ink import figure_contact_sheet, page_ink_boxes
+from deermind.infrastructure.files.page_ink import (
+    figure_contact_sheet,
+    numbered_sheets,
+    page_ink_boxes,
+)
 from deermind.product.materials.edition_proposals import PageOutline, assemble, join_outline_pages
 from deermind.product.materials.page_reading import PageProof, PageReading, reconcile_page_readings
 from deermind.product.materials.source_checks import (
@@ -38,20 +42,35 @@ class OriginalSnapshot(FactModel):
     source: Edition
     checksum: str
     steps: list[OriginalStep]
+    previous_checks: bool = False
 
 
-def sheets(outline: PageOutline, image: bytes, final: bool) -> list[bytes]:
-    selected = [(n.key, n.source_box) for n in outline.nodes if n.source_box]
-    if not selected:
-        return []
-    size = 18 if final else len(selected)
-    result: list[bytes] = []
-    for start in range(0, len(selected), size):
-        batch = selected[start : start + size]
-        sheet = figure_contact_sheet(image, [b for _, b in batch], [k for k, _ in batch])
-        if sheet:
-            result.append(sheet)
-    return result
+def sheets(outline: PageOutline, image: bytes) -> list[bytes]:
+    return numbered_sheets(image, [(n.key, n.source_box) for n in outline.nodes if n.source_box])
+
+
+def original_files(original: Path, expected: Edition) -> list[Path]:
+    if original.is_file():
+        return [original]
+    paths = [original / page.name for page in expected.pages]
+    if not paths or any(
+        not path.is_file()
+        or path.resolve().parent != original.resolve()
+        or path.suffix.lower() not in {".jpg", ".jpeg"}
+        for path in paths
+    ):
+        raise ValueError("缺少教材原件或图片路径无效")
+    return paths
+
+
+def checksum(paths: list[Path]) -> str:
+    if len(paths) == 1:
+        return sha256(paths[0].read_bytes()).hexdigest()
+    return sha256(
+        canonical_json(
+            [(path.name, sha256(path.read_bytes()).hexdigest()) for path in paths]
+        ).encode()
+    ).hexdigest()
 
 
 def verify(source: Path, original: Path) -> int:
@@ -60,9 +79,8 @@ def verify(source: Path, original: Path) -> int:
     identity = snapshot.identity
     if identity != expected.edition_id or expected.kind != "tree" or not expected.pages:
         raise ValueError("快照必须来自同一次原件解析的自动原稿")
-    if not original.is_file():
-        raise ValueError("缺少教材原件")
-    if sha256(original.read_bytes()).hexdigest() != snapshot.checksum:
+    paths = original_files(original, expected)
+    if checksum(paths) != snapshot.checksum:
         raise ValueError("原件内容与快照不一致")
     prompts = configure_prompts()
     rows = iter(snapshot.steps)
@@ -71,10 +89,16 @@ def verify(source: Path, original: Path) -> int:
     unit = None
     for i, page in enumerate(expected.pages, 1):
         where = f"原页 {i}"
-        if page.file_id != expected.pages[0].file_id or page.index != i:
-            raise ValueError(f"{where} 非单份顺序 PDF")
-        with original.open("rb") as f:
-            image = render_original_page(f, "application/pdf", i)
+        if original.is_dir():
+            if page.index != 1:
+                raise ValueError(f"{where} 图片页号错误")
+            with paths[i - 1].open("rb") as f:
+                image = render_original_page(f, "image/jpeg", 1)
+        else:
+            if page.file_id != expected.pages[0].file_id or page.index != i:
+                raise ValueError(f"{where} 非单份顺序 PDF")
+            with original.open("rb") as f:
+                image = render_original_page(f, "application/pdf", i)
         ink = page_ink_boxes(image)
         base = [with_page_rulers(image), *page_detail_views(image)]
         figures = figure_contact_sheet(image, ink)
@@ -92,7 +116,10 @@ def verify(source: Path, original: Path) -> int:
                 or row.refs[0].id != str(page_id)
             ):
                 raise ValueError(f"{label} 来源引用变化")
-            if prompts.read(purpose.prompt_ref, ["instructions"]) != row.instructions:
+            ref = purpose.prompt_ref
+            if snapshot.previous_checks and purpose in (book.SOURCE_COMPARE, book.SOURCE_CROPS):
+                ref = ref.model_copy(update={"version": 6 if purpose == book.SOURCE_COMPARE else 3})
+            if prompts.read(ref, ["instructions"]) != row.instructions:
                 raise ValueError(f"{label} 指令变化")
             if row.images != [sha256(data).hexdigest() for data in images]:
                 raise ValueError(f"{label} 缺图、图序或裁图不一致")
@@ -107,7 +134,7 @@ def verify(source: Path, original: Path) -> int:
             PageReading.model_validate(review.response).outline(i, ink, unit),
             PageOutline.model_validate(draft.response),
         )
-        proof = take(book.PAGE_PROOF, base + sheets(outline, image, False))
+        proof = take(book.PAGE_PROOF, base + sheets(outline, image))
         if outline.model_dump_json(exclude_none=True) not in proof.prompt:
             raise ValueError(f"{where} 校样未使用实际节点")
         unresolved: dict[str, str] = {}
@@ -115,7 +142,7 @@ def verify(source: Path, original: Path) -> int:
             PageProof.model_validate(proof.response).apply(outline, ink, unresolved), image
         )
         checks.extend(book.unresolved_checks(identity, i, page.page_id, outline, unresolved))
-        crops = sheets(outline, image, True)
+        crops = sheets(outline, image)
         readings = take(book.SOURCE_CROPS, crops) if crops else None
         comparison = take(book.SOURCE_COMPARE, base + crops)
         if (

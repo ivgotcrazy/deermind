@@ -173,14 +173,23 @@ class IndependentSolutions(FactModel):
 
 
 # 复核编号对应同批题目，必须完整覆盖且唯一，只有 pass 可进入物化。
+class RequirementCheck(FactModel):
+    id: QuestionText
+    mandatory: bool
+    bypassable: bool
+    lines: list[QuestionText]
+
+
 class QuestionCheck(FactModel):
     question_number: Annotated[int, Field(gt=0)]
     judgment: Literal["pass", "fail", "unknown"]
     reason: QuestionText
-    rubric_keys: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
-    unrelated_required: list[str] = Field(default_factory=list[str])
-    bypass: str | None = None
-    coverage: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
+    requirements: list[RequirementCheck]
+    extra_required: bool
+
+    @property
+    def coverage(self) -> dict[str, list[str]]:
+        return {r.id: r.lines for r in self.requirements}
 
 
 class QualityChecks(FactModel):

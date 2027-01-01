@@ -117,7 +117,7 @@ class Sample(FactModel):
         except ValueError as exc:
             return "invalid", str(exc).splitlines()[0][:180]
         if value.reason:
-            return "review", value.reason
+            return ("blocked" if self.card and not self.blind else "review"), value.reason
         if value.blind and value.blind.issue:
             return "review", value.blind.issue
         return "checked", ""

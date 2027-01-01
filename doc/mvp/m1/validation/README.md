@@ -1,14 +1,14 @@
 # M1 验证准备与结果
 
-> **版本**：v0.51<br>
+> **版本**：v0.103<br>
 > **文档性质**：验证计划、证据和报告的后续交付位置<br>
-> **状态**：质量增量评审待用户确认。UI 阶段 8 与 M1 第一单元联合验收均未签收，整册与真机仍待验证。<br>
+> **状态** Prompt 架构阶段 0–6 已评审通过，专项已收尾，验收限第一单元第一节。评价质量阶段收尾，教学反馈接续 D02。UI 阶段 8 与整单元联合验收仍未签收。<br>
 > **上游依据与基线**：MVP 决定登记 §140、M1 产品需求及本轮课程试点记录<br>
 > **维护责任**：Codex主导整理；用户决定关键产品取舍<br>
 > **评审记录**：第一单元合稿及离线抽样通过阶段一评审。测试环境基准题已逐张确认，错题本工程验证待用户评审。真实学生学习效果尚待取证。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-31<br>
-> **修订说明**：同步评价质量业务、工程复审与总评审版本。<br>
+> **更新日期**：2027-01-01<br>
+> **修订说明**：Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。<br>
 
 ---
 
@@ -21,8 +21,10 @@
 | 计划与记录 | 内容 | 适用范围或状态 |
 | --- | --- | --- |
 | [M1 UI 和交互优化专项](ui-review/README.md) | [本地工作台](ui-review/index.html#global)、[定稿](ui-review/Stage5_Joint_Review.md#freeze)、[交接](../engineering/implementation/UI_Interaction_Implementation.md#checkpoint) | 原环境 418，阶段 7 分项证据已交接。362 行为历史原环境记录，阶段 8 同版复验待完成 |
-| [M1 产品与技术质量优化专项](M1_Quality_Review.md) | [逐项变化](M1_Quality_Review.md#delta)、[现场与离线对照](M1_Quality_Review.md#new-evidence)、[原问题](Implementation_Issues.md#inventory) | v0.16 对照 445261d、418 测试库和 412 首轮记录。正式检测题源与评价流程已确认，未进入实施 |
-| [M1 评价质量优化专项](M1_Assessment_Quality.md) | [正式检测题源](M1_Assessment_Quality.md#formal-sources) · [小问划分](M1_Assessment_Quality.md#question-boundary) · [混合作答判题](M1_Assessment_Quality.md#mixed-grading) · [整题评价与大米题](M1_Assessment_Quality.md#whole-verdict) · [组卷](M1_Assessment_Quality.md#allocation) · [基准题审核](M1_Assessment_Quality.md#transfer-review) · [六项追溯](M1_Assessment_Quality.md#transfer-audit) · [工程设计与批次](../engineering/implementation/Assessment_Quality_Implementation.md) | v0.9，[四项补充决定](M1_Assessment_Quality.md#final-decisions)已确认，工程 v0.2 已通过评审，见[分批进度及验收边界](Assessment_Quality_Progress.md) |
+| [M1 产品与技术质量优化专项](M1_Quality_Review.md) | [逐项变化](M1_Quality_Review.md#delta)、[现场与离线对照](M1_Quality_Review.md#new-evidence)、[原问题](Implementation_Issues.md#inventory) | v0.39 接续 U04，原有历史评审结论保留 |
+| [M1 Prompt 架构与组装机制优化专项](M1_Prompt_Architecture.md) | [阶段 0 九项](M1_Prompt_Architecture.md#review) · [阶段 3A 十二项](M1_Prompt_Architecture.md#review-trace) · [现行 31 项](M1_Prompt_Inventory.md#adopted) · [原 47 用途与用例](M1_Prompt_Inventory.md#test-map) · [第一节范围](M1_Prompt_Architecture.md#section-run) | 正文 v0.48，清单 v0.37。[阶段 6 工程交接 v0.16](../engineering/implementation/Prompt_Architecture_Implementation.md#phase6)已通过，仅第一节 |
+| [M1 教学反馈质量优化专项](M1_Teaching_Feedback_Quality.md) | [数学通则](M1_Teaching_Feedback_Quality.md#d02) · [D03 复现实验](M1_Teaching_Feedback_Quality.md#d03-lab) · [错误归因与原答](M1_Teaching_Feedback_Quality.md#d04) | v0.9 [先讨论 D02，再核对 D04](M1_Teaching_Feedback_Quality.md#resume)。D03 暂缓 |
+| [M1 评价质量优化专项](M1_Assessment_Quality.md) | [正式检测题源](M1_Assessment_Quality.md#formal-sources) · [小问划分](M1_Assessment_Quality.md#question-boundary) · [混合作答判题](M1_Assessment_Quality.md#mixed-grading) · [整题评价与大米题](M1_Assessment_Quality.md#whole-verdict) · [组卷](M1_Assessment_Quality.md#allocation) · [基准题审核](M1_Assessment_Quality.md#transfer-review) · [六项追溯](M1_Assessment_Quality.md#transfer-audit) · [工程设计与批次](../engineering/implementation/Assessment_Quality_Implementation.md) | v0.11、工程 v0.4 同步[帮助依据决定](M1_Prompt_Architecture.md#grading-help)，已随架构 4.1 实施。原工程 v0.2 见[分批进度及验收边界](Assessment_Quality_Progress.md) |
 | [题型联验](../engineering/implementation/Question_Types_Implementation.md#L267) · [错题本联验](../engineering/implementation/Mistake_Notebook_Implementation.md#L552) | 整题供选、分问作答、反馈、错题收录与使用、生成图片补验 | 各自保留测试环境、设备和样本限制 |
 | [M1 实施问题与优化跟踪清单](Implementation_Issues.md) | 按问题编号追溯样本、影响、处置、复验条件和证据 | 四专项及第一单元联验，含[暂缓项](Implementation_Issues.md#deferred)和[待验证项](Implementation_Issues.md#verification) |
 | [阶段二实施与验证记录](Stage2_Implementation.md) | 正式开发批次、复验依据与遗留项 | 隔离环境已通过 |
@@ -110,3 +112,55 @@
 | v0.49 | 2026-12-31 | 更新评价质量专项与总评审，增加迁移审核规则和第一单元六项追溯入口。 |
 | v0.50 | 2026-12-31 | 衔接评价质量实施设计及用例，区分现有证据和待实施验收。 |
 | v0.51 | 2026-12-31 | 同步评价质量业务、工程复审与总评审版本。 |
+| v0.52 | 2026-12-31 | 新增教学反馈质量专项，区分原 K3s 第 423 版实测与受控复查。 |
+| v0.53 | 2027-01-01 | 同步教学反馈质量专项的作答记录引用决定。 |
+| v0.54 | 2027-01-01 | 同步 D04 错误定位规则，转入 D03 判题与讲评一致性讨论。 |
+| v0.55 | 2027-01-01 | 同步 D03 复现实验与暂缓决定，转入 D02 讨论。 |
+| v0.56 | 2027-01-01 | 建立 Prompt 架构与组装机制专项，登记阶段 0 盘点及教学反馈接续顺序。 |
+| v0.57 | 2027-01-01 | 同步 Prompt 架构专项 v0.2 的九项评审处理、实验前提、采用标准和交接范围。 |
+| v0.58 | 2027-01-01 | 同步 Prompt 架构专项阶段 0 通过及阶段 1 调用边界。 |
+| v0.59 | 2027-01-01 | 同步 Prompt 架构专项阶段 1 组成与复用结论。 |
+| v0.60 | 2027-01-01 | 同步 Prompt 架构专项阶段 1 动态材料组装结论。 |
+| v0.61 | 2027-01-01 | 同步 Prompt 架构专项阶段 1 调用前后的校验范围。 |
+| v0.62 | 2027-01-01 | 同步 Prompt 架构专项阶段 1 失败处理与停止条件。 |
+| v0.63 | 2027-01-01 | 同步 Prompt 架构专项统一调用定义和阶段 1 整体复查。 |
+| v0.64 | 2027-01-01 | 登记 Prompt 架构阶段 1 评审通过与阶段 2 第一批建议。 |
+| v0.65 | 2027-01-01 | 同步 Prompt 架构阶段 2 第一批教学规则复核决定和判题讨论入口。 |
+| v0.66 | 2027-01-01 | 同步判题外部帮助决定及评价跟进讨论入口。 |
+| v0.67 | 2027-01-01 | 登记教师对话按需查询评价的决定，更新第一批进度与下一批入口。 |
+| v0.68 | 2027-01-01 | 登记 Prompt 架构阶段 2 第二批基准题建设评审建议及验证入口。 |
+| v0.69 | 2027-01-01 | 登记基准题迁移类型排除的确认结论及下一项讨论。 |
+| v0.70 | 2027-01-01 | 同步基准题盲解分流决定和阶段 2 第二批进度。 |
+| v0.71 | 2027-01-01 | 登记 Prompt 架构阶段 2 第三批选题与补题的审视结果及反例入口。 |
+| v0.72 | 2027-01-01 | 登记正式检测整题逐项复核的决定及临时题失败处理议题。 |
+| v0.73 | 2027-01-01 | 登记选题与补题两项优先议题的确认结论和下一批入口。 |
+| v0.74 | 2027-01-01 | 登记错题本三个用途的逐项评审与离线反例，更新阶段 2 进度。 |
+| v0.75 | 2027-01-01 | 登记错题本两项优先议题的确认结论和后续评审入口。 |
+| v0.76 | 2027-01-01 | 登记第五批教材原题入库逐项评审和验证入口。 |
+| v0.77 | 2027-01-01 | 登记教材原题与讲解材料的边界，保留复核变更提醒议题。 |
+| v0.78 | 2027-01-01 | 登记教材原题入库两项优先议题的结论和教材解析评审入口。 |
+| v0.79 | 2027-01-01 | 同步 Prompt 架构专项第六批教材解析的评审入口及进度。 |
+| v0.80 | 2027-01-01 | 同步教材解析初读对照方案的确认结论及待讨论事项。 |
+| v0.81 | 2027-01-01 | 同步教材解析两项优先议题的确认结论和领域模型提炼评审入口。 |
+| v0.82 | 2027-01-01 | 同步 Prompt 架构专项第七批领域模型提炼的评审入口和进度。 |
+| v0.83 | 2027-01-01 | 同步第七批同目标 Task 的合并结论和下一项讨论。 |
+| v0.84 | 2027-01-01 | 同步领域模型提炼中特例与通用 Task 的取舍结论。 |
+| v0.85 | 2027-01-01 | 同步领域模型提炼三项结论和资料与辅助分析评审入口。 |
+| v0.86 | 2027-01-01 | 同步 Prompt 架构阶段 2 全部 47 个用途审视进度与第八批评审入口。 |
+| v0.87 | 2027-01-01 | 同步资料与辅助分析 15 个用途全部退出的决定与 Prompt 架构阶段 2 整体复查入口。 |
+| v0.88 | 2027-01-01 | Prompt 架构阶段 2 评审通过，阶段 3 工程设计与验证准备待评审。 |
+| v0.89 | 2027-01-01 | 同步 Prompt 架构阶段 3 第 1 项决定与工程设计修订入口。 |
+| v0.90 | 2027-01-01 | 同步 Prompt 架构阶段 3 首次解析校验决定和工程设计版本。 |
+| v0.91 | 2027-01-01 | 同步 Prompt 架构阶段 3 第 3 项业务收尾决定与工程设计版本。 |
+| v0.92 | 2027-01-01 | 同步 Prompt 架构阶段 3 第 4 项检测定位决定与工程设计版本。 |
+| v0.93 | 2027-01-01 | 同步 Prompt 架构阶段 3 第 5 项整题复核与评价决定及工程设计版本。 |
+| v0.94 | 2027-01-01 | Prompt 架构 3A 原 12 项意见已修订，备份后仅按第一节重建，待复审。 |
+| v0.95 | 2027-01-01 | Prompt 架构 3A 已通过，3B 完成第一节离线对照，待评审。未重置环境、未付费。 |
+| v0.96 | 2027-01-01 | 3B 已通过。登记 4.1 公共路径、第一节重建、学生实测、预算与验收边界。 |
+| v0.97 | 2027-01-01 | 4.1 评审通过。登记 4.2 基准题与供题改造、第一节对照、预算及剩余验收。 |
+| v0.98 | 2027-01-01 | 4.2 评审通过。登记 4.3 错题本改造、第一节对照、成本及原 K3s 验证。 |
+| v0.99 | 2027-01-01 | 4.3 评审通过。登记 4.4 教材与领域模型改造、第一节对照、保留项及原 K3s 结果。 |
+| v0.100 | 2027-01-01 | 4.4 评审通过。登记 4.5 历史用途退出、配置切换和第一节零外发验证。 |
+| v0.101 | 2027-01-01 | 4.5 评审通过。登记阶段 5 第一节联合验收、两项修复、成本和未验证范围。 |
+| v0.102 | 2027-01-01 | 阶段 5 评审通过。阶段 6 核对第一节采用版本、验证边界和教学反馈交接，待评审。 |
+| v0.103 | 2027-01-01 | Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。 |

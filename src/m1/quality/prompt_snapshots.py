@@ -55,7 +55,7 @@ def main() -> None:
         (folder,) = SOURCE.glob(f"**/prompts/{name}")
         version = max(int(p.name[1:]) for p in folder.glob("v[0-9]*") if p.is_dir())
         current = folder / f"v{version}"
-        if {p.name for p in current.iterdir()} != {"instructions.md"}:
+        if selected and {p.name for p in current.iterdir()} != {"instructions.md"}:
             raise ValueError(f"{name}: 多片段用途须逐个核对片段")
         before = (current / "instructions.md").read_text(encoding="utf-8")
         after = render(name, before)

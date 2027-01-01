@@ -86,9 +86,32 @@ def uses(state: Extraction, task: ModelTask, encode: candidates.Encode) -> Model
     ]
     if not group:
         return task
+    demonstrations = {k.key: background(state, k, solutions=True)[0] for k in group}
+    extra = list(
+        dict.fromkeys(
+            n
+            for nodes in demonstrations.values()
+            for n in nodes
+            if n not in ids and is_teaching_text(state.nodes[n])
+        )
+    )
     result = state.call(
         "book_teaching_use",
-        dict(context, task=evidence(state, task), candidates=[evidence(state, k) for k in group]),
+        dict(
+            context,
+            task=evidence(state, task),
+            demonstrations=state.materials(extra),
+            candidates=[
+                dict(
+                    id=k.key,
+                    name=k.name,
+                    meaning=k.meaning,
+                    conditions=k.applicability,
+                    allowed_demo=[state.names[n] for n in demonstrations[k.key] if n in extra],
+                )
+                for k in group
+            ],
+        ),
         out.TeachingUses,
     )
     if not complete([r.kc_id for r in result.decisions], [k.key for k in group]):
@@ -108,11 +131,12 @@ def uses(state: Extraction, task: ModelTask, encode: candidates.Encode) -> Model
         if r.decision == "不关联":
             continue
         subset = [actions[key] for key in r.action_ids if key in actions]
+        allowed = ids + [n for n in demonstrations[r.kc_id] if n in extra]
         valid = all(
             a.requirement_ids
             and set(a.requirement_ids) <= {row.id for row in task.capability_requirements}
-            and body.intersection(a.source_nodes)
-            and set(a.source_nodes) <= {state.names[x] for x in ids}
+            and state.valid_citations(a.source_nodes, ids if a.basis == "任务指定" else allowed)
+            and any(state.names[n] in body for n in state.cite(a.source_nodes, allowed))
             for a in subset
         )
         if (
@@ -133,7 +157,12 @@ def uses(state: Extraction, task: ModelTask, encode: candidates.Encode) -> Model
             )
             continue
         sources = list(
-            dict.fromkeys(state.original[x] for a in subset for x in a.source_nodes if x in body)
+            dict.fromkeys(
+                x
+                for a in subset
+                for x in state.cite(a.source_nodes, allowed)
+                if is_teaching_text(state.nodes[x])
+            )
         )
         links.append(
             TeachingKnowledge(knowledge_key=r.kc_id, reason=r.reason, source_nodes=sources)
@@ -146,19 +175,14 @@ def dependencies(state: Extraction, task: ModelTask, encode: candidates.Encode) 
     if not group:
         return task
     ids, context = background(state, task, solutions=True)
-    rest = [
-        n.node_id
-        for n in state.source.nodes
-        if n.node_id not in ids and n.parent_id == task.chapter_id
-    ]
     payload = dict(
         context,
         task=evidence(state, task),
-        context=state.materials(rest),
         candidates=[
             {
                 "id": t.key,
                 "name": t.name,
+                "description": t.description,
                 "requirements": [r.text for r in t.capability_requirements],
             }
             for t in group
@@ -193,7 +217,8 @@ def dependencies(state: Extraction, task: ModelTask, encode: candidates.Encode) 
             continue
         if (
             not all(
-                body.intersection(s.node_ids) and set(s.node_ids) <= {state.names[x] for x in ids}
+                state.valid_citations(s.node_ids, ids)
+                and any(state.names[n] in body for n in state.cite(s.node_ids, ids))
                 for s in used
             )
             or not 0 < len(check.why.strip()) <= 512
@@ -203,7 +228,9 @@ def dependencies(state: Extraction, task: ModelTask, encode: candidates.Encode) 
             )
             continue
         sources = list(
-            dict.fromkeys(state.original[x] for s in used for x in s.node_ids if x in body)
+            dict.fromkeys(
+                n for s in used for n in state.cite(s.node_ids, ids) if state.names[n] in body
+            )
         )
         links.append(
             TeachingDependency(task_key=check.candidate_id, reason=check.why, source_nodes=sources)
@@ -247,13 +274,32 @@ def overlap(state: Extraction, task: ModelTask) -> ModelTask:
         return task
     result = state.call(
         "book_understanding_overlap",
-        dict(task=evidence(state, task), candidates=[evidence(state, t) for t in group]),
+        dict(
+            task=assessment.understanding.model_dump(),
+            candidates=[
+                dict(
+                    id=t.key,
+                    requirements=[dict(id=r.id, text=r.text) for r in t.capability_requirements],
+                )
+                for t in group
+            ],
+        ),
         out.OverlapChecks,
     )
-    keys = [t.key for t in group]
+    keys = {t.key: {r.id for r in t.capability_requirements} for t in group}
     required = {r.id for r in assessment.understanding.requirements}
     if sorted(r.candidate_id for r in result.checks) == sorted(keys) and any(
-        not row.uncovered and sorted(row.covered) == sorted(required) and row.reason.strip()
+        required
+        and not row.uncovered
+        and sorted(row.covered) == sorted(required)
+        and sorted(p.requirement_id for p in row.proofs) == sorted(required)
+        and all(
+            not p.contradicted
+            and p.basis.strip()
+            and p.candidate_requirement_id in keys[row.candidate_id]
+            for p in row.proofs
+        )
+        and row.reason.strip()
         for row in result.checks
     ):
         return task.model_copy(

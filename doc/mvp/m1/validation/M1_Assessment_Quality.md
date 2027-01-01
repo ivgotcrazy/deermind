@@ -1,12 +1,12 @@
 # M1 评价质量优化专项
 
-> **版本**：v0.9<br>
-> **状态**：已确认[正式检测题源](#formal-sources)、[小问划分](#question-boundary)、[按作答项分工](#mixed-grading)、[逐问判题](#grading)、[整题评价](#whole-verdict)、[题量分配](#allocation)和[迁移类型与基准题审核](#transfer-review)。已确认[四项补充决定](#final-decisions)。[六项追溯](#transfer-audit)已完成。[工程方案](../engineering/implementation/Assessment_Quality_Implementation.md)已通过评审，已完成[首轮实环境联验](Assessment_Quality_Progress.md)。<br>
+> **版本**：v0.11<br>
+> **状态**：已确认[正式检测题源](#formal-sources)、[小问划分](#question-boundary)、[按作答项分工](#mixed-grading)、[逐问判题](#grading)、[整题评价](#whole-verdict)、[题量分配](#allocation)和[迁移类型与基准题审核](#transfer-review)。已确认[四项补充决定](#final-decisions)。[六项追溯](#transfer-audit)已完成。[工程方案](../engineering/implementation/Assessment_Quality_Implementation.md)已通过评审，已完成[首轮实环境联验](Assessment_Quality_Progress.md)。[帮助依据调整](M1_Prompt_Architecture.md#grading-help)已在[架构 4.1](../engineering/implementation/Prompt_Architecture_Implementation.md#phase41)实施。<br>
 > **上游依据与基线**：[产品与技术质量总评审](M1_Quality_Review.md#delta) · [UI 阶段性交接](../engineering/implementation/UI_Interaction_Implementation.md#checkpoint) · 第一单元《分数除法》 · `m1-ui-checkpoint-1`（445261d）<br>
 > **维护与评审**：Codex 核对案例和证据，用户确认产品取舍及实施范围。<br>
 > **写作规范**：[设计文档规范 v1.1](../../../top/DeerMind_Design_Document_Standard_v1.1.md)<br>
-> **更新日期**：2026-12-31<br>
-> **修订说明**：确认整套换题、判题耗尽自动终止、停用原因与错题联动、客观控件作答。
+> **更新日期**：2027-01-01<br>
+> **修订说明** 核实判题帮助依据已在 Prompt 架构 4.1 实施，保留系统帮助事实与历史评价。
 
 **实施设计**　[影响与边界](../engineering/implementation/Assessment_Quality_Implementation.md#impact) · [判题与评价交接](../engineering/implementation/Assessment_Quality_Implementation.md#assessment) · [验收](../engineering/implementation/Assessment_Quality_Implementation.md#tests) · [批次规划](../engineering/implementation/Assessment_Quality_Implementation.md#delivery) · [反向复审](../engineering/implementation/Assessment_Quality_Implementation.md#review)。业务决定在本册维护，工程提案和实施结果分开审阅。
 
@@ -166,7 +166,7 @@
 **同一次提交只形成一份权威判题结果。** 学生反馈、错题收录、能力评价共用这份结果，各自按业务规则处理。判题完成后，不再让 LLM 重读原答、重新引用作答片段或另判每条能力要求是否满足。这样可避免 [U01](#u01) 中已判错的求值被正确列式覆盖。
 
 - **命题与核验。** 按第 3.1 节确保题面、必答内容和判题依据覆盖同一组评价要求。判题必须检查全部必备表现，M1 无须逐条输出能力要求的满足情况。
-- **逐问判题。** 客观内容按可靠答案键判断，解释、推导、作图等需要语义判断的内容由 LLM 处理。每问保留判题结论、说明和已答内容中明确错误的作答项。判题时一并记录学生是否明确声明接受了外部帮助，供程序核对评价资格。
+- **逐问判题。** 客观内容按可靠答案键判断，解释、推导、作图等需要语义判断的内容由 LLM 处理。每问保留判题结论、说明和已答内容中明确错误的作答项。不要求 LLM 识别、摘录或判定外部帮助。
 - **整题评价。** 程序检查评价资格，再按第 3.3 节汇总各问。只更新本次 Task 的被测方面。保持复测沿用原方面。同一次提交最多更新一次。
 
 | 本小问的作答事实 | 小问结论 | 反馈与记录 |
@@ -204,7 +204,7 @@
 <a id="whole-verdict"></a>
 ### 3.3 整题评价与错题收录（已确认，待实施）
 
-**先核对资格。** 只反馈的练习不更新掌握概率。正式检测仍须核对题目和轮次有效性、作答机会、独立性、实质帮助、重复曝光及对应方面的条件。资格不成立或无法核实时不更新掌握概率。举例来说，学生明确说“妈妈告诉我怎么列式”，答案可以判对，但不能据此认定独立完成。
+**先核对资格。** 只反馈的练习不更新掌握概率。正式检测仍须核对题目和轮次有效性、作答机会、独立性、实质帮助、重复曝光及对应方面的条件。资格不成立或无法核实时不更新掌握概率。按[已确认调整](M1_Prompt_Architecture.md#grading-help)，帮助依据只取系统可以核实的行为。仅提出求助不等于已获得实质帮助。学生写“妈妈告诉我怎么列式”保留为原答，不单独改变评价资格。系统在提交前确已提供实质帮助时，仍不得将该次作答作为独立表现。
 
 具备评价资格后，按下表从上到下判断，命中即停止。结论仅针对本次表现。
 
@@ -318,3 +318,5 @@
 | v0.7 | 2026-12-31 | 确认基准题审核失败直接转人工，保留迁移类型判断并拦截发布。逐项核实第一单元六条 A 类排除记录。 |
 | v0.8 | 2026-12-31 | 关联评价质量实施设计、十四组验收及反向复审，工程方案待评审。 |
 | v0.9 | 2026-12-31 | 确认整套换题、判题耗尽自动终止、停用原因与错题联动、客观控件作答。 |
+| v0.10 | 2027-01-01 | 同步外部帮助判读取消决定，系统帮助事实仍用于资格判断。此调整尚未实施。 |
+| v0.11 | 2027-01-01 | 核实判题帮助依据已在 Prompt 架构 4.1 实施，保留系统帮助事实与历史评价。 |

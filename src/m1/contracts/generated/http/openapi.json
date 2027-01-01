@@ -1940,6 +1940,20 @@
       "BankItemContent": {
         "additionalProperties": false,
         "properties": {
+          "initial_clips": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TextbookClip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Clips"
+          },
           "missing_materials": {
             "items": {
               "$ref": "#/components/schemas/deermind__spaces__domain__public__NonBlank__1"
@@ -3776,6 +3790,26 @@
       "Choice": {
         "additionalProperties": false,
         "properties": {
+          "constraint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Detail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "criterion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Detail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "decision": {
             "enum": [
               "try",
@@ -16453,6 +16487,16 @@
             },
             "title": "Answers",
             "type": "array"
+          },
+          "blocked": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Blocked",
+            "type": "object"
           },
           "issue": {
             "title": "Issue",

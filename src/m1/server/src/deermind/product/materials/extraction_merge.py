@@ -45,6 +45,15 @@ def background(
     ids = list(dict.fromkeys(n for item in items for n in item.source_nodes + item.reuse_nodes))
     if solutions:
         parents = set(ids)
+        for key in ids.copy():
+            parent = state.nodes[key].parent_id
+            if (
+                parent
+                and parent not in parents
+                and state.nodes[parent].node_kind in {"example", "exercise"}
+            ):
+                ids.append(parent)
+                parents.add(parent)
         ids.extend(
             n.node_id
             for n in state.source.nodes
@@ -62,9 +71,38 @@ def background(
     )
 
 
+def merged_requirements(
+    a: ModelTask, b: ModelTask, decision: out.ApplicationComparison
+) -> list[CapabilityRequirement]:
+    if not decision.accepts_original or not decision.preserves_required:
+        return []
+    left = {r.id: r for r in a.capability_requirements}
+    right = {r.id: r for r in b.capability_requirements}
+    rows: list[CapabilityRequirement] = []
+    for item in decision.requirements:
+        sources: list[UUID] = []
+        for side, ids in ((left, item.a_ids), (right, item.b_ids)):
+            for key in ids:
+                original = side.pop(key, None)
+                if not original:
+                    return []
+                sources.extend(original.source_nodes)
+        if not sources or not item.result.strip():
+            return []
+        rows.append(
+            CapabilityRequirement(
+                id=f"R{len(rows) + 1}",
+                text=item.result.strip(),
+                source_nodes=list(dict.fromkeys(sources)),
+            )
+        )
+    return [] if left or right else rows
+
+
 def compare(
     state: Extraction, a: ModelTask | ModelKnowledge, b: ModelTask | ModelKnowledge
-) -> str | None:
+) -> tuple[str, list[CapabilityRequirement]] | None:
+    rows: list[CapabilityRequirement] = []
     ids, context = background(state, a, b)
     if isinstance(a, ModelKnowledge):
         payload = dict(
@@ -78,6 +116,10 @@ def compare(
         left, right = result.a_nodes, result.b_nodes
         relation = result.scope
         uncertain = "不确定" in (relation, result.core, result.extra)
+        if (relation in {"相同", "甲更窄", "乙更窄"}) != (result.core != "不适用") or (
+            relation in {"甲更窄", "乙更窄"} and result.core == "一致"
+        ) != (result.extra != "不适用"):
+            uncertain = True
         merge = result.core == "一致" and (
             relation == "相同" or (relation in {"甲更窄", "乙更窄"} and result.extra == "无")
         )
@@ -98,18 +140,29 @@ def compare(
         )
         merge = relation == "相同" or (
             relation in {"甲更窄", "乙更窄"}
-            and comparison.dedicated == "否"
-            and comparison.extension == "否"
+            and "否" in (comparison.dedicated, comparison.extension)
         )
         reason = comparison.issue + comparison.witness + comparison.special_reason
+        if relation in {"甲更窄", "乙更窄"}:
+            uncertain |= (
+                "不适用" in (comparison.dedicated, comparison.extension)
+                or not comparison.special_reason.strip()
+            )
+        else:
+            uncertain |= (comparison.dedicated, comparison.extension) != ("不适用", "不适用")
+        if merge:
+            rows = merged_requirements(a, b, comparison)
+            if not rows:
+                uncertain = True
+                reason += "合并要求未完整承接双方或双向检查未通过。"
         if merge and a.assessment_requirements != b.assessment_requirements:
             uncertain = True
             reason += "两项评估要求不一致。"
     if (
         not left
         or not right
-        or not set(left) <= {state.names[n] for n in a.source_nodes}
-        or not set(right) <= {state.names[n] for n in b.source_nodes}
+        or not state.valid_citations(left, a.source_nodes)
+        or not state.valid_citations(right, b.source_nodes)
     ):
         uncertain = True
         reason += "双方教材依据未能逐侧核实。"
@@ -126,7 +179,7 @@ def compare(
         return None
     if not merge:
         return None
-    return b.key if relation == "甲更窄" else a.key
+    return (b.key if relation == "甲更窄" else a.key), rows
 
 
 def merge_batch[T: ModelTask | ModelKnowledge](
@@ -134,14 +187,22 @@ def merge_batch[T: ModelTask | ModelKnowledge](
 ) -> list[T]:
     by_key = {item.key: item for item in items}
     proposed: dict[str, set[str]] = defaultdict(set)
+    plans: dict[tuple[str, str], list[CapabilityRequirement]] = {}
     for left, right in pairs(items, encode):
-        keep = compare(state, by_key[left], by_key[right])
-        if keep:
-            proposed[right if keep == left else left].add(keep)
+        plan = compare(state, by_key[left], by_key[right])
+        if plan:
+            keep, rows = plan
+            drop = right if keep == left else left
+            plans[drop, keep] = rows
+            proposed[drop].add(keep)
     targets = {v for choices in proposed.values() for v in choices}
     for dropped, choices in proposed.items():
         old = by_key[dropped]
-        if len(choices) != 1 or dropped in targets or any(k in proposed for k in choices):
+        if (
+            len(choices) != 1
+            or dropped in targets
+            or any(k in proposed or sum(k in c for c in proposed.values()) > 1 for k in choices)
+        ):
             state.flag(
                 "merge",
                 "归并方向待核对",
@@ -162,20 +223,14 @@ def merge_batch[T: ModelTask | ModelKnowledge](
             dict.fromkeys((keep.source_nodes if same else keep.reuse_nodes) + old.source_nodes)
         )
         if isinstance(keep, ModelTask) and isinstance(old, ModelTask):
-            rows: list[CapabilityRequirement] = []
-            for row in keep.capability_requirements:
-                extra = [
-                    node
-                    for r in old.capability_requirements
-                    if r.text.strip() == row.text.strip()
-                    for node in r.source_nodes
-                ]
-                rows.append(
-                    row.model_copy(
-                        update={"source_nodes": list(dict.fromkeys(row.source_nodes + extra))}
-                    )
+            update["capability_requirements"] = plans[dropped, key]
+            alternatives = list(
+                dict.fromkeys(
+                    state.alternatives[k] for k in (key, dropped) if k in state.alternatives
                 )
-            update["capability_requirements"] = rows
+            )
+            if alternatives:
+                state.alternatives[key] = "；".join(alternatives)
         by_key[key] = keep.model_copy(update=update)
         state.redirects[dropped] = key
         del by_key[dropped]

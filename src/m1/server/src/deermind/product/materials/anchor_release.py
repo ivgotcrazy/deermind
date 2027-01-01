@@ -9,6 +9,7 @@ from deermind.product.materials.anchors import (
     change_error,
     checks,
     decisions,
+    exclusion_valid,
     reconcile,
     scope_error,
 )
@@ -43,6 +44,30 @@ def verify(model: TeachingModel, rows: list[Anchor]) -> dict[str, bool]:
     result = decisions(rows, [t.key for t in model.tasks])
     tasks = {t.key: t for t in model.tasks}
     for row in rows:
+        if (
+            row.status == "excluded"
+            and row.replacement_revision is None
+            and not (row.reviewer and row.type_basis)
+        ):
+            task = tasks[row.task]
+            for choice in (row.initial, row.counter):
+                if (
+                    not choice
+                    or choice.role != row.role
+                    or not exclusion_valid(
+                        choice,
+                        {
+                            "goal": task.description,
+                            "requirements": [r.model_dump() for r in task.published_requirements()],
+                            "constraint": task.assessment_requirements.transfer_constraint
+                            if task.assessment_requirements
+                            else None,
+                        },
+                    )
+                ):
+                    raise RequestError(
+                        409, "incomplete_anchor", "迁移排除依据缺失或与当前任务不符。"
+                    )
         if row.status == "accepted" and row.card and row.audit:
             ref = next(x for x in rows if x.task == row.task and x.role == "independent")
             if (

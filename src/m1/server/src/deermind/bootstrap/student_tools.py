@@ -30,7 +30,7 @@ def configure_student_tools(
 
     def register(kind: ReadKind, description: str, parameters: type[ReadMaterial]) -> Tool:
         async def check(db: AsyncConnection, handle: CallHandle, args: BaseModel) -> bool:
-            return isinstance(args, ReadMaterial) and await read_scope(db, handle) is not None
+            return isinstance(args, ReadMaterial) and await read_scope(db, handle, kind) is not None
 
         async def invoke(handle: CallHandle, args: BaseModel, _work_key: str | None) -> ToolResult:
             assert isinstance(args, ReadMaterial)
@@ -41,7 +41,7 @@ def configure_student_tools(
             try:
                 async with engine.connect() as db:
                     await calls.guard(db, handle)
-                    selected = await read_scope(db, handle)
+                    selected = await read_scope(db, handle, kind)
                     if selected is None:
                         # 会话已无有效学习空间作用域。
                         return unavailable()
@@ -66,7 +66,9 @@ def configure_student_tools(
                             content = result({"material": read[0]}, read[1])
                     await calls.guard(db, handle)
                     # 收尾复核作用域未在读取期间被切换，否则返回不可用。
-                    return content if await read_scope(db, handle) == selected else unavailable()
+                    return (
+                        content if await read_scope(db, handle, kind) == selected else unavailable()
+                    )
             except RequestError as error:
                 if error.status == 413:
                     # 材料超限：返回省略提示，引导学生指明段落。
@@ -100,6 +102,10 @@ def configure_student_tools(
                 "补读已采用的教材段落、任务、题目或解法。按返回的 section 选段。",
                 ReadSection,
             ),
-            register("published", "补读固定任务的掌握状态或目标判断。", ReadMaterial),
+            register(
+                "published",
+                "按编号读取整场检测的逐题评价、固定任务掌握状态或目标判断。",
+                ReadMaterial,
+            ),
         ],
     )

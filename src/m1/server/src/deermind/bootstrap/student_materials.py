@@ -24,7 +24,8 @@ from deermind.product.public.material_editions import BookPage, ContentNode, Edi
 from deermind.spaces.domain.evaluation_references import read_fixed_reference
 from deermind.spaces.domain.public import SolutionRef, TaskInstance
 from deermind.spaces.evaluation.goal_results import GoalResults
-from deermind.spaces.evaluation.publication import MasteryPublication
+from deermind.spaces.evaluation.publication import MasteryPublication, answer_result
+from deermind.spaces.interaction import detection_reports
 from deermind.spaces.interaction.learning_materials import ReadableMaterial
 from deermind.spaces.interaction.public import PageReference
 from pydantic import JsonValue
@@ -185,7 +186,13 @@ class StudentMaterialSources:
         fixed = await self.publications.current_reference(db, scope)
         goal = await GoalResults.current_reference(db, scope, UUID(adopted.target_basis_ref.id))
         published: list[ReadableMaterial] = []
-        for item in snapshot.items:
+        chosen = {r.id for r in explicit if r.owner == "product" and r.type == "goal_item"}
+        matches = [
+            x for x in snapshot.items if (str(x.item_id) in chosen if chosen else x.title in query)
+        ]
+        if chosen and len(matches) != 1 or len(matches) > 1:
+            return items[:COURSE_LIMIT]
+        for item in matches or snapshot.items:
             if fixed:
                 # 有已发布掌握度时，为每个方面补一条掌握状态引用。
                 published.append(
@@ -290,6 +297,49 @@ class StudentMaterialSources:
     ) -> tuple[JsonValue, list[Ref]] | None:
         """在指定空间的采用快照内解析材料引用，超出可读范围时返回 None。"""
         adopted = await self.spaces.fixed_adoption(db, scope, adoption)
+        if reference.owner == "interaction" and reference.type == "detection_report":
+            rows = await detection_reports.questions(db, scope, adoption, UUID(reference.id))
+            if not rows:
+                return None
+            allowed = {
+                (item.claim_ref.claim_id, item.claim_ref.revision)
+                for item in adopted.snapshot.items
+            }
+            results: list[JsonValue] = []
+            refs = [reference]
+            for row in rows:
+                requirement = row.requirement
+                claims = {(UUID(r["id"]), r["revision"]) for r in requirement["claim_aspects"]}
+                if not claims or not claims <= allowed:
+                    return None
+                details: dict[str, JsonValue]
+                if not row.task_use_id:
+                    details = {"state": "未出题"}
+                elif row.reason == "skipped":
+                    details = {"state": "跳过"}
+                elif not row.submission_ref:
+                    details = {
+                        "state": "未答"
+                        if row.reason in {"unanswered", "help_requested"}
+                        else "无法核实"
+                    }
+                elif row.grade_state == "failed":
+                    details = {"state": "判题失败"}
+                elif not row.trigger:
+                    details = {"state": "无法核实"}
+                else:
+                    details, sources = await answer_result(
+                        db,
+                        scope,
+                        adoption,
+                        row.submission_ref,
+                        row.trigger,
+                        claims,
+                        requirement["aspects"],
+                    )
+                    refs.extend(sources)
+                results.append({"ordinal": row.n, "task": requirement.get("task_title"), **details})
+            return {"questions": results}, refs
         if reference.owner == "product" and reference.type in {
             "material_candidate",
             "material_content_node",

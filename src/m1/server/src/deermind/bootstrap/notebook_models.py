@@ -1,9 +1,18 @@
 """按现有管理分配固定错题识别与核验的图像模型。旧目录也按继承顺序解析新增用途。"""
 
-from deermind.abstractions.ai.contracts import Budget, ExecutionConfig, PurposeBinding
+from base64 import b64decode
+
+from deermind.abstractions.ai.contracts import (
+    Budget,
+    ExecutionConfig,
+    PromptCallInput,
+    PurposeBinding,
+)
+from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.model_catalog import Catalog, model_routes
 from deermind.foundation.system.public.errors import RequestError
 from deermind.infrastructure.ai.agent import Purpose
+from pydantic_ai.messages import BinaryContent, UserContent
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -31,7 +40,7 @@ async def notebook_config(db: AsyncConnection, purposes: tuple[Purpose, ...]) ->
             max_output_tokens=min(8192, route.output),
         )
     return ExecutionConfig(
-        revision="notebook-1",
+        revision="notebook-2",
         purpose_bindings=bindings,
         budget=Budget(
             max_model_requests=len(purposes),
@@ -45,3 +54,27 @@ async def notebook_config(db: AsyncConnection, purposes: tuple[Purpose, ...]) ->
             finalize_reserve_seconds=15,
         ),
     )
+
+
+def notebook_input(
+    run: RunInput, purpose: Purpose, material: list[str], parts: list[str]
+) -> tuple[PromptCallInput, list[UserContent]]:
+    """识别用一幅当前图，求解和核验在同一题面上复用净图次序。"""
+    prompt, *images = material
+    recognize = purpose.name == "notebook_recognize"
+    if recognize and len(images) != 1:
+        raise ValueError("一次识别必须提供一张原图")
+    request = PromptCallInput(
+        run=run,
+        step_key="recognize" if recognize else purpose.name,
+        call_key="photo" if recognize else "original",
+        purpose=purpose.name,
+        prompt_parts=parts,
+        prompt=prompt,
+        material_refs=[run.input_ref],
+        tool_grants=[],
+    )
+    return request, [
+        prompt,
+        *(BinaryContent(data=b64decode(x, validate=True), media_type="image/jpeg") for x in images),
+    ]

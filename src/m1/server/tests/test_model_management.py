@@ -11,7 +11,6 @@ import httpx2
 from deermind.abstractions.ai.contracts import ExecutionConfig
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import INLINE_LIMIT
-from deermind.bootstrap.domain_operation import analysis_config
 from deermind.bootstrap.evaluation_operation import evaluation_config
 from deermind.bootstrap.material_operation import material_config
 from deermind.bootstrap.model_catalog import (
@@ -82,7 +81,6 @@ class ModelManagementTests(unittest.TestCase):
             material_config(),
             student_config(),
             greeting_config(),
-            analysis_config(),
             supply_config(),
             evaluation_config(1)[0],
         ]
@@ -135,7 +133,6 @@ class ModelManagementTests(unittest.TestCase):
             greeting_config(),
             supply_config(),
             evaluation_config(1)[0],
-            analysis_config(),
         ):
             assert config
             for binding in assign(config, 1, model_routes(self.state)).purpose_bindings.values():

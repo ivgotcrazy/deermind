@@ -47,6 +47,8 @@ from deermind.spaces.domain.public import (
     TaskRef,
 )
 
+AUTO_INTAKE = "已发布教材原题自动收录，待管理员核验"
+
 
 def check_link(item: BankItemView, link: BankLink | BankTaskAssignment) -> None:
     if (
@@ -203,21 +205,48 @@ class CourseItemBank:
         item: BankItemView,
         actor: Ref,
         request: UUID,
-        content: BankItemContent,
+        content: BankItemContent | None,
+        note: str = "",
     ) -> None:
         """解析在锁外运行，保存前必须在课程写锁内复读权限及修订号。"""
         domain = await self.sources.domain(db, item.course_id, lock=True)
         current = await read_item(db, item.course_id, item.item_id)
         if not current.can_reparse or current.revision != item.revision:
             raise RequestError(409, "item_changed", "解析期间题目发生变更，未覆盖。")
-        await self.check_content(db, item.course_id, content, current)
+        if content is None:
+            if (
+                current.revision != 1
+                or current.version != 1
+                or current.selected_version
+                or not current.trace
+                or current.trace.note != AUTO_INTAKE
+            ):
+                raise RequestError(409, "item_changed", "只能移出未经处理的自动收录原题。")
+            command = BankCommand(
+                request_id=str(request),
+                action="retire",
+                item_id=item.item_id,
+                expected_revision=1,
+                retirement_reason="ordinary",
+                change_note=note,
+            )
+            change = plan_change(item.course_id, domain, item.item_id, actor, command, current)
+            await self.append(db, request, change.model_copy(update={"action": "lecture"}))
+            return
+        # 仅供讲解依据不足时原样保留占位正文，记录阻止核验的原因。
+        if not (
+            content.missing_materials
+            and content
+            == current.content.model_copy(update={"missing_materials": content.missing_materials})
+        ):
+            await self.check_content(db, item.course_id, content, current)
         cmd = BankCommand(
             request_id=str(request),
             action="revise",
             item_id=item.item_id,
             expected_revision=item.revision,
             content=content,
-            change_note="教材原题结构化解析与独立复核",
+            change_note="教材原题结构化解析与独立复核" + ("。重点核对：" + note if note else ""),
         )
         await self.append(
             db, request, plan_change(item.course_id, domain, item.item_id, actor, cmd, current)
@@ -242,7 +271,8 @@ class CourseItemBank:
                 SELECT e.item_id FROM domain.bank_entry e
                 JOIN domain.object_identity i ON i.object_id=e.item_id
                 JOIN domain.object_version v ON (v.object_id,v.version)=(i.object_id,i.head_version)
-                WHERE e.course_id=:course AND (CAST(:status AS text) IS NULL OR e.status=:status)
+                WHERE e.course_id=:course AND NOT e.lecture_only
+                  AND (CAST(:status AS text) IS NULL OR e.status=:status)
                   AND (CAST(:source AS text) IS NULL OR v.content #>> '{source,kind}'=:source)
                   AND (CAST(:question_type AS text) IS NULL
                        OR v.content->>'question_type'=:question_type)
@@ -532,7 +562,8 @@ class CourseItemBank:
             assert isinstance(origin, TextbookOrigin) and origin.question_node_id is not None
             root = origin.question_node_id
             if root in known:
-                ids.append(known[root])
+                if (existing := known[root]) is not None:
+                    ids.append(existing)
                 continue
             # 已收录的题按课程、树版和题根复用。清空后另批重建必须与旧题号隔离。
             identity = uuid5(request, f"textbook-item:{course}:{tree}:{root}")
@@ -540,7 +571,7 @@ class CourseItemBank:
                 request_id=str(request),
                 action="create",
                 content=content,
-                change_note="已发布教材原题自动收录，待管理员核验",
+                change_note=AUTO_INTAKE,
             )
             change = plan_change(course, domain, identity, actor, cmd, None)
             await self.append(db, request, change)
@@ -550,7 +581,7 @@ class CourseItemBank:
 
     async def textbook_entries(
         self, db: AsyncConnection, course: UUID, tree: UUID, candidates: list[BankItemContent]
-    ) -> dict[UUID, UUID]:
+    ) -> dict[UUID, UUID | None]:
         """旧题没有独立题根字段，仅在其原文节点唯一命中一题时复用。"""
         roots = {
             item.source.question_node_id
@@ -559,7 +590,7 @@ class CourseItemBank:
         }
         rows = await db.execute(
             text("""
-            SELECT e.item_id,v.content->'source' AS source
+            SELECT e.item_id,e.lecture_only,v.content->'source' AS source
             FROM domain.bank_entry e
             JOIN domain.object_version v ON (v.object_id,v.version)=(e.item_id,1)
             WHERE e.course_id=:course AND v.content #>> '{source,kind}'='textbook'
@@ -567,7 +598,7 @@ class CourseItemBank:
         """),
             {"course": course, "tree": str(tree)},
         )
-        known: dict[UUID, UUID] = {}
+        known: dict[UUID, UUID | None] = {}
         for row in rows:
             source = TextbookOrigin.model_validate(row.source)
             matches = (
@@ -576,7 +607,7 @@ class CourseItemBank:
                 else roots.intersection(source.node_ids)
             )
             if len(matches) == 1:
-                known.setdefault(next(iter(matches)), row.item_id)
+                known.setdefault(next(iter(matches)), None if row.lecture_only else row.item_id)
         return known
 
     async def generated_candidates(self, course: UUID) -> BankCandidates:
@@ -680,6 +711,11 @@ class CourseItemBank:
             if command.link is not None:
                 raise RequestError(
                     422, "runtime_task_selection", "课程题目的适用性在本次供题时核对。"
+                )
+            if command.content and command.content.initial_clips is not None:
+                # 手工修订后的配图不再是本次自动复核结果。
+                command = command.model_copy(
+                    update={"content": command.content.model_copy(update={"initial_clips": None})}
                 )
             change = plan_change(course, domain, identity, actor, command, previous)
             existing = None

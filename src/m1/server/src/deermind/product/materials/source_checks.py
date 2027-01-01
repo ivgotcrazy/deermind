@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID, uuid5
 
 from deermind.abstractions.events import FactModel
@@ -15,7 +15,7 @@ from deermind.product.public.material_editions import (
     ReviewDecision,
     SourceCheck,
 )
-from pydantic import Field
+from pydantic import Field, ValidationError, field_validator
 
 
 class SourceObservation(FactModel):
@@ -79,6 +79,24 @@ class ClipReading(FactModel):
 
 class CropReadings(FactModel):
     items: list[ClipReading] = Field(max_length=100)
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def isolate_invalid_readings(cls, items: object) -> object:
+        if not isinstance(items, list):
+            return items
+        parsed: list[ClipReading] = []
+        for item in cast(list[object], items):
+            try:
+                parsed.append(ClipReading.model_validate(item))
+            except ValidationError:
+                # 仍保留可定位的坏行，不能让同号另一行冒充唯一读数。
+                key = cast(dict[str, object], item).get("node") if isinstance(item, dict) else None
+                if isinstance(key, str):
+                    parsed.append(
+                        ClipReading(node=key, visible="无法辨认", cut_off="裁图读数不完整")
+                    )
+        return parsed
 
 
 def compact(text: str) -> str:
@@ -171,7 +189,14 @@ def compare_page(
 ) -> list[SourceCheck]:
     """按原页清单遍历，防止核对模型漏答、重复回答或引用别题冒充通过。"""
     indexed = {n.key: n for n in page.nodes}
-    clips = {r.node: r for r in readings.items} if readings else {}
+    grouped: dict[str, list[ClipReading]] = {}
+    for r in readings.items if readings else []:
+        grouped.setdefault(r.node, []).append(r)
+    clips = {
+        key: group[0]
+        for key, group in grouped.items()
+        if len(group) == 1 and group[0].visible.strip()
+    }
     checks: list[SourceCheck] = []
     for idx, observation in enumerate(inventory.items, 1):
         matches = [m for m in comparison.matches if m.item == idx]
@@ -452,6 +477,49 @@ def compare_page(
                 support_node_ids=support,
             )
         )
+    if readings is not None:
+        for item in page.nodes:
+            if not item.source_box:
+                continue
+            reading = clips.get(item.key)
+            if reading and not reading.cut_off.strip():
+                continue
+            identity = uuid5(edition, f"page{position}:{item.key}")
+            reason = (
+                reading.cut_off
+                if reading
+                else (
+                    "同一裁图有多个读数。"
+                    if len(grouped.get(item.key, [])) > 1
+                    else "缺少可用的裁图读数。"
+                )
+            )
+            if any(
+                c.node_id == identity and c.state == "unchecked" and c.evidence == reason
+                for c in checks
+            ):
+                continue
+            instruction = "请核对这张裁图，确认教学信息完整，或调整选区。"
+            existing = next((k for k, c in enumerate(checks) if c.node_id == identity), None)
+            if existing is None:
+                checks.append(
+                    SourceCheck(
+                        key=f"{position}-crop-{item.key}",
+                        page_id=page_id,
+                        subject=item.short_title or item.text[:80] or "教材配图",
+                        location=f"第 {position} 页",
+                        fact="核对配图完整性",
+                        state="unchecked",
+                        figure_box=item.source_box,
+                        node_id=identity,
+                        evidence=reason,
+                        instruction=instruction,
+                    )
+                )
+            elif checks[existing].state in {"text", "figure", "not_required"}:
+                checks[existing] = checks[existing].model_copy(
+                    update={"state": "unchecked", "evidence": reason, "instruction": instruction}
+                )
     return checks
 
 

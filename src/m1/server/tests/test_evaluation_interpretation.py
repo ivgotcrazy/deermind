@@ -268,7 +268,9 @@ class InterpretationTests(TestCase):
     def test_system_facts_allow_independent_with_external_unknown(self) -> None:
         independent, retention = assess(bundle(), candidate(1), candidate(2))
         self.assertEqual((independent.qualification, independent.verdict), ("eligible", "positive"))
-        self.assertEqual(independent.condition_facts[0].status, "unknown")
+        self.assertNotIn("external_help", [f.condition for f in independent.condition_facts])
+        self.assertEqual(independent.condition_facts[0].condition, "system_help_history_complete")
+        self.assertEqual(independent.condition_facts[0].status, "known")
         self.assertEqual((retention.qualification, retention.verdict), ("unknown", None))
 
     def test_missing_help_is_unknown(self) -> None:
@@ -371,16 +373,28 @@ class InterpretationTests(TestCase):
             with self.subTest(candidate=item), self.assertRaises(ValueError):
                 assess(bundle(), item)
 
-    def test_recheck_keeps_teaching_number_without_activity_title(self) -> None:
-        from deermind.bootstrap.evaluation_operation import teaching_recheck
-
-        payload = (
-            '{"materials":[{"role":"closure","content":"历史标题"},'
-            '{"role":"teaching","content":"原句"}]}'
+    def test_teaching_requires_original_number_and_text(self) -> None:
+        raw = (
+            bundle().source.materials[0].model_copy(update={"role": "teaching", "content": "原句"})
         )
-        prompt = teaching_recheck(payload)
-        self.assertNotIn("历史标题", prompt)
-        self.assertIn('[{"role":"closure"},{"content":"原句","role":"teaching"}]', prompt)
+        data = {
+            "choices": [{"choice": 1}],
+            "materials": [
+                {"role": "closure"},
+                {"material_number": 2, **raw.model_dump(mode="json")},
+            ],
+        }
+        for number, phrase in [(2, "原句"), (1, "原句"), (2, "改写")]:
+            quote = interpretation.QuotedSource(material=number, quote=phrase)
+            output = interpretation.TeachingInterpretation(
+                candidates=[],
+                unattributed=[interpretation.Unattributed(source_spans=[quote], reason="归属不明")],
+            )
+            if number == 2 and phrase == "原句":
+                interpretation.validate_teaching(data, output)
+            else:
+                with self.assertRaises(interpretation.InvalidCitation):
+                    interpretation.validate_teaching(data, output)
 
     def test_rewritten_quote_requires_new_interpretation(self) -> None:
         quote = interpretation.QuotedSource(material=1, quote="非原文的转述")
@@ -437,12 +451,18 @@ class InterpretationTests(TestCase):
             "claim_aspects": [claim.model_dump(mode="json")],
             "question": {"task_ref": target.task_ref.model_dump(mode="json"), "card": card},
             "review": {"anchor_role": "independent"},
+            "item_id": fixed.id,
+            "item_version": fixed.version,
+            "generated": False,
             "signed_anchor": True,
         }
         self.assertTrue(matches_review(payload, actual, fixed, target, task))
         bad_cases: tuple[dict[str, JsonValue], ...] = (
             {"review": {"anchor_role": "A"}},
             {"signed_anchor": False},
+            {"item_id": str(uuid4())},
+            {"item_version": 2},
+            {"generated": True},
             {"question": {"card": {"stem": "改题"}}},
             {"claim_aspects": []},
         )
@@ -502,8 +522,8 @@ class InterpretationTests(TestCase):
 
 
 class SubmissionRecoveryTests(IsolatedAsyncioTestCase):
-    async def test_outside_choice_and_bad_quote_share_one_recheck(self) -> None:
-        """首轮错用小问序号、重取证又错引原文时，不继续调用或发布概率。"""
+    async def test_save_rejection_does_not_open_a_new_call(self) -> None:
+        """接收时发现无效编号，不再开启另一轮取证。"""
         from deermind.bootstrap import evaluation_operation as operation
 
         def rejected(kind: str) -> ActivityError:
@@ -543,14 +563,9 @@ class SubmissionRecoveryTests(IsolatedAsyncioTestCase):
                 None,
                 material.model_dump_json(),
                 rejected("InvalidChoice"),
-                rejected("InvalidCitation"),
                 None,
             ]
             with self.assertRaises(ApplicationError):
                 await operation.EvaluationWorkflow().run(run.model_dump_json())
-            self.assertEqual(ai.await_count, 2)
-            initial, retry = [call.args[1] for call in ai.await_args_list]
-            self.assertNotEqual(initial.call_key, retry.call_key)
-            self.assertIn("choice 编号越界", retry.prompt)
-            self.assertTrue(retry.prompt.endswith(initial.prompt))
+            self.assertEqual(ai.await_count, 1)
             self.assertEqual(step.await_args_list[-1].args[0], "runtime.execution_failed")

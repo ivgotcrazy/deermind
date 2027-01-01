@@ -7,17 +7,23 @@ import os
 import sys
 from pathlib import Path
 
-from deermind.bootstrap.model_config import model_credential, model_profile
+from deermind.bootstrap.model_config import model_credential
 from deermind.product.materials.anchors import signature
 from pydantic import ValidationError
 
 from .anchors import samples
 from .runner import ROOT, Row, dump, execute, inputs, instructions, name, plan, purposes, records
+from .transport import material_settings
 
 
 def parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(description="DeerMind Prompt Lab · 本地独立实验")
     actions = cli.add_subparsers(dest="action", required=True)
+    assembly = actions.add_parser("verify-assembly", help="仅离线核对绑定、适配器请求和候选")
+    assembly.add_argument("--output", type=Path, required=True)
+    assembly.add_argument(
+        "--pages", type=Path, required=True, help="第一节原图目录，005.jpg 和 006.jpg"
+    )
     workbench = actions.add_parser("workbench", help="本地回放提炼并展示同版实验差异")
     workbench.add_argument("--source", type=Path, required=True)
     workbench.add_argument("--other", type=Path)
@@ -56,6 +62,9 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--context", choices=["current", "full"])
         p.add_argument("--provider", choices=["openai", "deepseek"])
         p.add_argument("--model")
+        p.add_argument(
+            "--thinking", choices=["disabled", "high"], help="Flash 思考档，默认关闭，重放沿用原档"
+        )
         p.add_argument("--repeat", type=int, default=1)
         p.add_argument("--jobs", type=int, choices=range(1, 5), default=1)
     check = actions.add_parser("recheck", help="离线重验已有探索结果")
@@ -83,6 +92,11 @@ def main() -> int:
     os.umask(0o077)
     os.environ["M1_MATERIAL_MODEL_ENABLED"] = "true"
     args = parser().parse_args()
+    if args.action == "verify-assembly":
+        from .verification import verify
+
+        os.environ["M1_STUDENT_MODEL_ENABLED"] = "true"
+        return asyncio.run(verify(args.pages, args.output))
     if args.action == "workbench":
         from .extraction import local_encode
         from .workbench import report as workbench
@@ -129,6 +143,7 @@ def main() -> int:
             args.prompt
             or args.provider
             or args.model
+            or args.thinking
             or args.parts
             or args.context
             or args.version
@@ -165,6 +180,7 @@ def main() -> int:
         args.provider = args.provider or row["settings"]["provider"]
         if args.provider == row["settings"]["provider"]:
             args.model = args.model or row["settings"]["model"]
+            args.thinking = args.thinking or row["settings"].get("thinking")
         data = [
             dict(
                 case=r["id"],
@@ -215,12 +231,13 @@ def main() -> int:
     preview = args.action == "preview"
     if preview:
         logging.getLogger("ai").setLevel(logging.ERROR)
-    profile = model_profile("material")
+    local = material_settings(purpose, args.thinking)
+    profile = local[0].profile
     if not preview and not model_credential(profile.credential_ref):
         raise ValueError("请配置凭据环境变量 " + profile.credential_ref)
     folder = ROOT / "experiments" / name(args.name)
-    print(folder, profile.model, len(planned), flush=True)
-    asyncio.run(execute(planned, purpose, folder, preview, args.jobs))
+    print(folder, profile.model, profile.thinking, len(planned), flush=True)
+    asyncio.run(execute(planned, purpose, folder, preview, args.jobs, local))
     return int(any(r["state"] in {"failed", "invalid"} for r in planned))
 
 

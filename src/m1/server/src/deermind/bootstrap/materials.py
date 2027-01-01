@@ -5,7 +5,6 @@ import os
 from collections.abc import Awaitable, Callable
 
 from deermind.abstractions.ai.contracts import FLASH_REQUEST_SECONDS, Budget
-from deermind.bootstrap.domain_operation import analysis_config
 from deermind.bootstrap.events import event_reader, event_store
 from deermind.bootstrap.material_operation import material_config
 from deermind.bootstrap.settings import Settings
@@ -141,11 +140,9 @@ def configure_domain_analysis(
     materials: MaterialReceiving,
     settings: Settings,
 ) -> DomainAnalysis:
-    """通过教材侧校验当前来源，为领域分析装配附件和队列。"""
+    """为已受理的领域分析装配历史读取及恢复依赖。"""
     return DomainAnalysis(
         intake,
         materials.attachments,
-        MaterialIntake(materials).require_current_source,
-        analysis_config(),
         settings.task_queue,
     )

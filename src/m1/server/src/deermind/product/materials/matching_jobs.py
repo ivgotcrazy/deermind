@@ -1,18 +1,15 @@
-"""把固定题版与本课程模型逐项比对，按版本去重，失败可单题重试。"""
+"""旧静态配题的历史状态和已受理作业恢复。"""
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from deermind.abstractions.ai.contracts import ExecutionConfig
-from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import Authorization, Execution, RunInput, State
 from deermind.abstractions.hashing import digest
-from deermind.foundation.ai import store as ai_store
 from deermind.foundation.system.executions import commands, store
-from deermind.foundation.system.executions.contracts import Caller, Entry, Registry
+from deermind.foundation.system.executions.contracts import Entry, Registry
 from deermind.foundation.system.public.errors import RequestError
 from deermind.product.materials.editions import MaterialEditions, read_edition
-from deermind.product.materials.item_matching import prepare_tasks, task_batches
+from deermind.product.materials.item_matching import prepare_tasks
 from deermind.product.materials.teaching_model import published_task_id
 from deermind.product.public.material_editions import Edition, ModelTask, TeachingModel
 from deermind.spaces.domain.item_bank.public import BankItemView, MatchingBank
@@ -84,13 +81,11 @@ class ItemMatching:
         self,
         editions: MaterialEditions,
         bank: MatchingBank[AsyncConnection],
-        config: ExecutionConfig | None,
         queue: str,
         workflow_name: str,
     ) -> None:
         self.editions = editions
         self.bank = bank
-        self.config = config
         self.registry = Registry(
             [
                 Entry(
@@ -153,101 +148,6 @@ class ItemMatching:
                 raise RequestError(422, "unknown_model", "所选模型不属于本课程或已不可用。")
             return None
         return await read_edition(db, row.textbook_id, row.edition_id)
-
-    async def enqueue(
-        self,
-        db: AsyncConnection,
-        course: UUID,
-        actor: Ref,
-        model_id: UUID | None,
-        item_id: UUID | None,
-    ) -> int:
-        edition = await self.model(db, course, model_id)
-        if not edition or not isinstance(edition.teaching, TeachingModel):
-            return 0
-        tasks = prepare_tasks(edition.teaching.tasks)
-        if not tasks:
-            return 0
-        task_signature = signature(tasks)
-        items = await self.bank.matching_items(db, course, item_id)
-        count = 0
-        for item in items:
-            fingerprint = task_signature + assessment_mode(item)
-            job = await db.scalar(
-                text("""
-                INSERT INTO product.item_match_job(job_id,course_id,model_id,item_id,item_version,
-                    task_digest,existing_links,state) VALUES(:new,:course,:model,:item,:v,:digest,
-                    CAST(:links AS jsonb),'pending')
-                ON CONFLICT (model_id,item_id,item_version,task_digest) DO UPDATE SET
-                    existing_links=excluded.existing_links,state='pending',error='',
-                    updated_at=clock_timestamp() WHERE product.item_match_job.state='failed'
-                RETURNING job_id
-            """),
-                {
-                    "new": uuid4(),
-                    "course": course,
-                    "model": edition.edition_id,
-                    "item": item.item_id,
-                    "v": item.version,
-                    "digest": fingerprint,
-                    "links": canonical_json(
-                        [a.model_dump(mode="json") for a in item_links(edition.teaching, item)]
-                    ),
-                },
-            )
-            if not job:
-                continue
-            if self.config is None:
-                await db.execute(
-                    text("""
-                    UPDATE product.item_match_job SET state='failed',error='教材模型服务未配置。'
-                    WHERE job_id=:job
-                """),
-                    {"job": job},
-                )
-                continue
-            request = uuid4()
-            ref = Ref(owner="product", type="item_match", id=str(job))
-            # 运行、预算和待派发命令随题目或模型的原事务提交。
-            cfg = self.config
-            # 一批至多 4 个设问，正例每三组复核一次，调用预算含一次结构修复。
-            batches = sum(
-                1 + (min(4, len(item.content.units) - start) * len(batch) + 2) // 3
-                for start in range(0, len(item.content.units), 4)
-                for batch in task_batches(tasks)
-            )
-            budget = cfg.budget.model_copy(
-                update={
-                    "max_model_requests": max(cfg.budget.max_model_requests, batches * 2),
-                    "max_total_tokens": max(
-                        cfg.budget.max_total_tokens,
-                        batches * 2 * (cfg.budget.max_input_tokens + cfg.budget.max_output_tokens),
-                    ),
-                }
-            )
-            work = await store.accept(
-                db,
-                self.registry,
-                Caller(
-                    actor, "product", frozenset({("course_item_match", job)}), frozenset({"accept"})
-                ),
-                entry_name=MATCH,
-                scope_kind="course_item_match",
-                scope_id=job,
-                acceptance_key=str(request),
-                input_ref=ref,
-                seconds=max(1200, batches * 180),
-                basis_refs=[
-                    Ref(
-                        owner="domain", type="bank_item", id=str(item.item_id), version=item.version
-                    ),
-                    Ref(owner="product", type="material_edition", id=str(edition.edition_id)),
-                ],
-                ai_config_ref=request,
-            )
-            await ai_store.pin(db, work, cfg.model_copy(update={"budget": budget}))
-            count += 1
-        return count
 
     async def status(self, course: UUID, model: UUID) -> MatchStatus:
         async with self.editions.engine.connect() as db:

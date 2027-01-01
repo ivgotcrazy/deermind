@@ -37,6 +37,19 @@ class QuestionReadingKeys(TestCase):
             ),
         )
 
+    def test_empty_parentheses_follow_the_order_of_blank_responses(self) -> None:
+        unit = blanks(
+            "填一填：(　)×5=1/2，(　)×2=5/9，4×(　)=1/4。", "1/10，5/18，1/16", "", "", ""
+        )
+        unit = unit.model_copy(update={"answer_key": {}})
+        card = assemble(self.old, read(unit), [])
+        self.assertEqual(card.units[0].prompt, "填一填：{{r1}}×5=1/2，{{r2}}×2=5/9，4×{{r3}}=1/4。")
+        self.assertEqual(card.units[0].answer, unit.answer)
+        self.assertEqual(card.units[0].answer_key, {})
+        for prompt in ("（ ）×5=1/2", "（）+（）+（）+{{r3}}", "（）+（）+（）+□"):
+            mixed = unit.model_copy(update={"prompt": prompt})
+            self.assertEqual(read(mixed).units[0].prompt, prompt)
+
     def test_redundant_keys_match_complete_local_answer(self) -> None:
         slots = "、".join("{{r" + str(n) + "}}" for n in range(1, 7))
         comparisons = blanks(

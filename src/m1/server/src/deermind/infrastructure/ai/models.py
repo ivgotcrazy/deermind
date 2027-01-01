@@ -17,6 +17,7 @@ from deermind.abstractions.ai.contracts import FLASH_REQUEST_SECONDS, CallHandle
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.hashing import digest
+from deermind.infrastructure.ai.execution import pin_content
 from openai import AsyncOpenAI
 from PIL import Image
 from pydantic import JsonValue, TypeAdapter
@@ -61,7 +62,9 @@ class OpenAIProxyTransport(httpx2.AsyncHTTPTransport):
         return await super().handle_async_request(request)
 
 
-def provider_model(profile: ModelProfile, key: str) -> Model[Any]:
+def provider_model(
+    profile: ModelProfile, key: str, *, transport: httpx2.AsyncBaseTransport | None = None
+) -> Model[Any]:
     """SDK 不自行重试。每次请求按该用途的超时和工作剩余时间覆盖默认值。"""
     proxy = os.environ.get("M1_OPENAI_PROXY_URL") if profile.base_url == OPENAI_ENDPOINT else None
     client = AsyncOpenAI(
@@ -70,7 +73,10 @@ def provider_model(profile: ModelProfile, key: str) -> Model[Any]:
         max_retries=0,
         timeout=httpx2.Timeout(90.0, connect=10.0),
         http_client=httpx2.AsyncClient(
-            transport=OpenAIProxyTransport(proxy=proxy) if proxy else None, follow_redirects=False
+            transport=transport
+            if transport is not None
+            else (OpenAIProxyTransport(proxy=proxy) if proxy else None),
+            follow_redirects=False,
         ),
     )
     provider = OpenAIProvider(openai_client=client)
@@ -124,6 +130,17 @@ class ControlledModel(Model[None]):
             raise AIRejected("model_io_requires_activity")
         handle = self.handle
         await self.calls.remaining(handle)
+        if handle.input.media:
+            parts = [
+                p.content
+                for msg in messages
+                if isinstance(msg, ModelRequest)
+                for p in msg.parts
+                if isinstance(p, UserPromptPart)
+            ]
+            if len(parts) != 1 or isinstance(parts[0], str):
+                raise AIRejected("missing_media")
+            pin_content(handle.input, parts[0])
         encoded_messages = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
         parameters = TypeAdapter(ModelRequestParameters).dump_python(
             model_request_parameters, mode="json"
@@ -162,7 +179,7 @@ class ControlledModel(Model[None]):
             body,
             actor=source,
             source=source,
-            artifact_key=f"ai-request:{handle.call_id}:{handle.attempt_id}:{ordinal}:{transport}:{digest(body)}",
+            artifact_key=f"ai-request:{handle.call_id}:{ordinal}:{digest(body)}",
             max_bytes=handle.budget.max_input_bytes,
         )
         saved = await self.calls.reserve(
@@ -294,20 +311,18 @@ class ControlledModel(Model[None]):
                     "error_code": code,
                 },
             )
+            # 仅上游明确拒绝服务时允许重发。即使回执后进程退出，也不能把超时当作拒绝。
+            status = getattr(error, "status_code", None)
+            permanent = response is not None or status not in {429, 503}
             await self.calls.settle(
                 handle,
                 saved,
                 response_ref=None,
                 actual_usage=None,
                 provider_id=None,
-                error_code=code,
+                error_code=code if permanent else "provider_rejected_temporarily",
             )
-            # SDK异常可能含响应正文和请求地址；Temporal只收固定分类。
-            status = getattr(error, "status_code", None)
-            # 业务拒绝/参数错误，或 4xx（除 429 限流）判定为永久失败，不可重试。
-            permanent = isinstance(error, (AIRejected, ValueError)) or (
-                isinstance(status, int) and status < 500 and status != 429
-            )
+            # SDK 异常可能含响应正文和请求地址；Temporal 只收固定分类。
             raise ApplicationError(
                 code,
                 type="AIRequestRejected" if permanent else "AITransportFailure",

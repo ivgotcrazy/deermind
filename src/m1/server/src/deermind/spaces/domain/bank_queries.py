@@ -72,7 +72,9 @@ async def read_item(
             coalesce(a.payload->>'task_name',ctx.payload#>>'{generation,task_text,name}',
                      task.content->>'name') AS task_name,
             a.payload#>>'{claim_aspects,0,path}' AS aspect,
-            a.payload#>>'{review,reason}' AS review
+            CASE WHEN v.content#>>'{source,kind}'='textbook'
+                AND v.change_note LIKE '教材原题结构化解析与独立复核。重点核对：%'
+                THEN v.change_note ELSE a.payload#>>'{review,reason}' END AS review
         FROM domain.bank_entry e JOIN domain.object_identity i ON i.object_id=e.item_id
         JOIN domain.object_version v ON v.object_id=i.object_id
             AND v.version=COALESCE(CAST(:version AS bigint),i.head_version)
@@ -87,7 +89,7 @@ async def read_item(
         LEFT JOIN domain.object_version task ON task.object_id=
             (a.payload#>>'{question,task_ref,object_id}')::uuid
             AND task.version=(a.payload#>>'{question,task_ref,version}')::bigint
-        WHERE e.course_id=:course AND e.item_id=:item
+        WHERE e.course_id=:course AND e.item_id=:item AND NOT e.lecture_only
     """),
             args,
         )

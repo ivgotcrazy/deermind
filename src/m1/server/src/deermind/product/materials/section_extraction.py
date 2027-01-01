@@ -70,6 +70,13 @@ class Extraction:
         self.position += 1
         return value
 
+    def valid_citations(self, ids: list[str], allowed: list[UUID]) -> bool:
+        try:
+            self.cite(ids, allowed)
+        except ValueError:
+            return False
+        return True
+
     def cite(self, ids: list[str], allowed: list[UUID]) -> list[UUID]:
         unique(ids, "教材节点")
         # 模型有时把同一原文同时标作 72 和 n72。只在本次冻结编号表内解析。
@@ -105,12 +112,17 @@ class Extraction:
         if review not in self.reviews:
             self.reviews.append(review)
 
-    def materials(self, ids: list[UUID]) -> list[dict[str, object]]:
+    def materials(self, ids: list[UUID], *, mark_images: bool = True) -> list[dict[str, object]]:
         return [
             dict(
                 id=self.names[x],
                 parent=self.names.get(n.parent_id) if n.parent_id else None,
                 kind=n.node_kind,
+                **(
+                    {"has_unseen_image": bool((n.content or {}).get("source_clip"))}
+                    if mark_images
+                    else {}
+                ),
                 pages=[self.pages[p] for p in n.covered_page_ids if p in self.pages],
                 **{
                     k: v
@@ -157,7 +169,7 @@ class Extraction:
         payload: dict[str, object] = {
             "unit": (parent.content or {}).get("text", "") if parent else "",
             "section": title,
-            "nodes": [dict(n, section=title) for n in self.materials(ids)],
+            "nodes": [dict(n, section=title) for n in self.materials(ids, mark_images=False)],
         }
         observed = self.call("book_section_intent", payload, outputs.SectionIntents)
         refs: dict[str, IntentRef] = {}

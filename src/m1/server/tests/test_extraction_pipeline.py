@@ -143,6 +143,14 @@ class PipelineTests(unittest.TestCase):
                         "covered": ["understanding.1"],
                         "uncovered": [],
                         "reason": "完全覆盖",
+                        "proofs": [
+                            {
+                                "requirement_id": "understanding.1",
+                                "candidate_requirement_id": "R1",
+                                "basis": "倒数作用",
+                                "contradicted": False,
+                            }
+                        ],
                     }
                 ]
             },
@@ -310,14 +318,76 @@ class PipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "原文出处"):
             advance(self.identity, self.source, self.answers, encode)
 
+    def test_merge_needs_complete_provenance_and_both_checks(self) -> None:
+        from deermind.product.materials.extraction_merge import compare
+
+        draft = advance(self.identity, self.source, self.answers, encode)
+        assert isinstance(draft, Draft)
+        a = draft.model.tasks[1]
+        b = a.model_copy(update={"key": "other"})
+        decision: dict[str, JsonValue] = dict(
+            a_nodes=["n2"],
+            b_nodes=["2"],
+            a_target="画图",
+            b_target="画图",
+            conflict="无",
+            issue="无",
+            witness="画图并说明",
+            relation="甲更窄",
+            special_reason="仅换数字",
+            accepts_original=True,
+            preserves_required=True,
+            requirements=[dict(a_ids=["R1"], b_ids=["R1"], result="表示每份")],
+        )
+        for first, second in [
+            ("是", "是"),
+            ("是", "否"),
+            ("否", "是"),
+            ("否", "否"),
+            ("否", "不确定"),
+        ]:
+            record: dict[str, JsonValue] = dict(decision, dedicated=first, extension=second)
+            state = Extraction(self.identity, self.source, [record])
+            result = compare(state, a, b)
+            if (first, second) in [("是", "是"), ("否", "不确定")]:
+                self.assertIsNone(result)
+            else:
+                assert result
+                self.assertEqual(result[0], b.key)
+                self.assertEqual(
+                    result[1][0].source_nodes, a.capability_requirements[0].source_nodes
+                )
+        invalid: list[tuple[str, JsonValue]] = [
+            ("requirements", []),
+            ("preserves_required", False),
+            ("accepts_original", False),
+            ("a_nodes", ["n20"]),
+        ]
+        for key, value in invalid:
+            record = dict(decision, dedicated="不适用", extension="不适用", relation="相同")
+            record[str(key)] = value
+            state = Extraction(self.identity, self.source, [record])
+            self.assertIsNone(compare(state, a, b))
+            self.assertTrue(state.reviews)
+
     def test_partial_or_unknown_overlap_keeps_understanding(self) -> None:
         variants: tuple[JsonValue, ...] = (
+            [
+                dict(
+                    candidate_id="understand.n1.kc.K1",
+                    covered=["understanding.1"],
+                    uncovered=[],
+                    reason="声称完全覆盖",
+                    proofs=[],
+                )
+            ],
             [],
             [
                 {
                     "candidate_id": "understand.n1.kc.K1",
                     "covered": [],
                     "uncovered": ["understanding.1"],
+                    "proofs": [],
                     "reason": "范围不同",
                 }
             ],
@@ -326,6 +396,7 @@ class PipelineTests(unittest.TestCase):
                     "candidate_id": "unrelated",
                     "covered": ["understanding.1"],
                     "uncovered": [],
+                    "proofs": [],
                     "reason": "无关",
                 }
             ],

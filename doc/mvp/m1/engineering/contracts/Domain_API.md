@@ -1,11 +1,11 @@
 # M1 Domain API
 
-> **版本**：v0.19<br>
+> **版本**：v0.21<br>
 > **状态**：设计合同；已实现范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-27<br>
-> **修订说明**：补充外部题入库、指定原题判据准备和同构供题的授权边界。
+> **更新日期**：2027-01-01<br>
+> **修订说明**：旧资料入库处理、旧题目实例写入、定义候选提取和归类核对均已停用。课程题库手工录题、教材原题收录、领域模型提炼及旧记录查询仍可使用。
 
 <a id="course-bank"></a>
 ## 课程题库
@@ -22,6 +22,8 @@
 | 教材收录 | 教材内容发布触发自动收录。POST `/textbook-intake?tree_id=…` 可按已发布树补收 | 教材原题首次登记为 draft。旧 GET `/textbook-candidates`、`/generated-candidates` 保留来源查询 |
 
 ### 整题与作答项
+
+自动解析中两轮确认只有交流、观察且原文和题根一致的首次占位，移出课程题库并保留同步身份。已有处理记录不自动移出。结构、客观答案、配图的关键差异通过 ItemTrace.review 提示。图变动时 BankItemContent.initial_clips 可回看初读定位，实际配图取 pictures。手工修订删除初读定位，学生题卡不带核对材料。
 
 教材原题、手工录题、系统生成题和外部题共用 [BankItemContent](../../../../../src/m1/server/src/deermind/spaces/domain/item_bank/public.py)。`title` 用于识别，`statement` 只放公共题干和必要材料。即使只有一问也写入 `units[]`。各问 `key` 在题内唯一，`prompt` 放设问，`responses[]` 按出示顺序定义作答项。小问不设题型、不建前置关系，不能分开供题。
 
@@ -321,7 +323,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d08"></a>
 ## D08 处理待入库项
 
-`POST /domains/{domain_id}/intake-items/{item_id}/actions` → `domain.process_intake`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#23-domainprocess_intake)。
+`POST /domains/{domain_id}/intake-items/{item_id}/actions` → `domain.process_intake`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#23-domainprocess_intake)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -376,7 +378,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d09"></a>
 ## D09 保存题目实例
 
-`POST /domains/{domain_id}/instances` → `domain.save_instance`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#51-domainsave_instance)。
+`POST /domains/{domain_id}/instances` → `domain.save_instance`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#51-domainsave_instance)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 同路径GET列出现行题目。`GET /domains/{domain_id}/instances/{item_id}?version=n`回读精确版本；省略版本读取当前未移除实例。题面与题内参考由同一题目版本承载。
 
@@ -479,7 +481,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d11"></a>
 ## D11 提取定义候选
 
-`POST /domains/{domain_id}/definition-candidates` → `domain.extract_template`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#32-domainextract_template)。
+`POST /domains/{domain_id}/definition-candidates` → `domain.extract_template`。权限：管理员。处理规则：[Domain处理规则](../modules/Domain_Space_Design.md#32-domainextract_template)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -521,7 +523,7 @@ E02-01 接入 D01、D02、D04 和 D13 的管理员领域根分支。各请求携
 <a id="d11a"></a>
 ## D11A 检查实例归类
 
-`POST /domains/{domain_id}/classification-checks` → `domain.classify_instance`。权限为管理员，返回202及`request_ref,operation_run_id`，按R04读取检查依据。
+`POST /domains/{domain_id}/classification-checks` → `domain.classify_instance`。权限为管理员，返回202及`request_ref,operation_run_id`，按R04读取检查依据。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 待入库分支接收`request_id,intake_item_ref,task_ref`，题内参考另给`solution_ref`。管理员确认补方法时给`confirm_add_method=true`。直接维护分支接收`request_id,instance,object_ref?`，固定拟保存正文。程序提供材料与定义的编号表，允许结果matched、mismatch、unresolved。正式保存仍复核来源、版本和内容。
 
@@ -648,3 +650,5 @@ ContentRef只允许所属view已授权的JSON Pointer；图文重排不升对象
 | v0.17 | 2026-12-26 | 按整题题型和逐问作答项更新课程题库查询、核验与修订后的供选规则。 |
 | v0.18 | 2026-12-27 | 同步阶段 1 的固定题面和收录。 |
 | v0.19 | 2026-12-27 | 补充外部题入库、指定原题判据准备和同构供题的授权边界。 |
+| v0.20 | 2027-01-01 | 说明自动题版的初读选区、复核变化与只供讲解的读写边界。 |
+| v0.21 | 2027-01-01 | 旧资料入库处理、旧题目实例写入、定义候选提取和归类核对均已停用。课程题库手工录题、教材原题收录、领域模型提炼及旧记录查询仍可使用。 |

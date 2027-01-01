@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID, uuid5
 
+from deermind.abstractions.ai.contracts import CallHandle
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
@@ -21,6 +22,7 @@ from deermind.product.materials import extraction_contracts as outputs
 from deermind.product.materials import knowledge_admission as admission
 from deermind.product.materials import task_admission as task_rules
 from deermind.product.materials import teaching_coverage as coverage
+from deermind.product.materials.anchors import validate_result
 from deermind.product.materials.assistant import MaterialAssistant
 from deermind.product.materials.edition_proposals import (
     InitialPageOutline,
@@ -38,7 +40,7 @@ from deermind.product.materials.item_match_check import TargetCheckBatch
 from deermind.product.materials.item_matching import ItemMatchBatch
 from deermind.product.materials.legacy_teaching import PairedTeachingBatch
 from deermind.product.materials.page_reading import PageProof, PageReading, reconcile_page_readings
-from deermind.product.materials.question_reading import QuestionReading
+from deermind.product.materials.question_reading import QuestionOutcome
 from deermind.product.materials.source_checks import (
     CropReadings,
     LegacyPageComparison,
@@ -90,6 +92,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity
 
 
+def check_anchor(handle: CallHandle, value: BaseModel) -> None:
+    if not isinstance(
+        value, (anchors.Assessment, anchors.Solve, anchors.AnchorAudit, anchors.Card)
+    ):
+        raise ValueError("基准题回执类型错误")
+    validate_result(handle.input.prompt, value)
+
+
 def purpose(
     name: str, output: type[BaseModel], prompt_version: int = 1, schema_version: int = 1
 ) -> Purpose:
@@ -100,6 +110,7 @@ def purpose(
         Ref(owner="product", type="prompt", id=name, version=prompt_version),
         Ref(owner="product", type="ai_schema", id=output.__name__, version=schema_version),
         output,
+        check_output=check_anchor if name.startswith("anchor_") else None,
     )
 
 
@@ -117,8 +128,8 @@ LEGACY_SOURCE_COMPARE = replace(
     purpose("book_source_compare", PageComparison, prompt_version=4, schema_version=2),
     output=LegacyPageComparison,
 )
-SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=6, schema_version=3)
-SOURCE_CROPS = purpose("book_source_crops", CropReadings, prompt_version=3)
+SOURCE_COMPARE = purpose("book_source_compare", PageComparison, prompt_version=7, schema_version=3)
+SOURCE_CROPS = purpose("book_source_crops", CropReadings, prompt_version=4)
 TEACHING = purpose("book_teaching", PairedTeachingBatch, prompt_version=14, schema_version=6)
 UNIT_EVIDENCE = purpose("book_unit_evidence", TeachingEvidence, prompt_version=2)
 UNIT_OUTLINE = purpose("book_unit_outline", UnitOutline, prompt_version=5)
@@ -139,18 +150,23 @@ KC_CATALOG = purpose(
 KC_JUDGE = purpose("book_kc_judge", admission.JudgmentBatch, prompt_version=7)
 TASK_JUDGE = purpose("book_task_judge", task_rules.TaskJudgments, prompt_version=11)
 UNIT_COVERAGE = purpose("book_unit_coverage", coverage.Audit, prompt_version=6)
-READ_QUESTION = purpose("book_question_read", QuestionReading, prompt_version=3, schema_version=2)
-CHECK_QUESTION = purpose("book_question_check", QuestionReading, prompt_version=3, schema_version=2)
+READ_QUESTION = purpose("book_question_read", QuestionOutcome, prompt_version=4, schema_version=3)
+CHECK_QUESTION = purpose("book_question_check", QuestionOutcome, prompt_version=4, schema_version=3)
+# 第一节候选的平均分适用条件未通过对照，上游三步沿用已确认的定义。
 EXTRACTION_PURPOSES = (
     purpose("book_section_intent", outputs.SectionIntents),
     purpose("book_section_kc", outputs.SectionKnowledge),
     purpose("book_section_application", outputs.SectionApplications),
-    purpose("book_kc_pair", outputs.KnowledgeComparison),
-    purpose("book_application_pair", outputs.ApplicationComparison),
-    purpose("book_kc_understanding", outputs.UnderstandingBatch),
-    purpose("book_teaching_use", outputs.TeachingUses),
-    purpose("book_prerequisite", outputs.Dependencies),
-    purpose("book_understanding_overlap", outputs.OverlapChecks),
+    purpose("book_kc_pair", outputs.KnowledgeComparison, prompt_version=2),
+    purpose(
+        "book_application_pair", outputs.ApplicationComparison, prompt_version=2, schema_version=2
+    ),
+    purpose("book_kc_understanding", outputs.UnderstandingBatch, prompt_version=2),
+    purpose("book_teaching_use", outputs.TeachingUses, prompt_version=2),
+    purpose("book_prerequisite", outputs.Dependencies, prompt_version=2),
+    purpose(
+        "book_understanding_overlap", outputs.OverlapChecks, prompt_version=2, schema_version=2
+    ),
 )
 EXTRACTION_LIMITS = {
     "book_kc_pair": 4096,
@@ -169,11 +185,11 @@ def anchor_parts(purpose: str, role: str, version: int | None = None) -> list[st
 
 
 ANCHORS = (
-    purpose("anchor_generate", anchors.Card, prompt_version=6, schema_version=3),
-    purpose("anchor_solve", anchors.Solve, prompt_version=3, schema_version=2),
-    purpose("anchor_review", anchors.AnchorAudit, prompt_version=7, schema_version=2),
-    purpose("anchor_types", anchors.Assessment, prompt_version=3),
-    purpose("anchor_counter", anchors.Assessment, prompt_version=2),
+    purpose("anchor_generate", anchors.Card, prompt_version=7, schema_version=3),
+    purpose("anchor_solve", anchors.Solve, prompt_version=4, schema_version=3),
+    purpose("anchor_review", anchors.AnchorAudit, prompt_version=8, schema_version=2),
+    purpose("anchor_types", anchors.Assessment, prompt_version=4, schema_version=2),
+    purpose("anchor_counter", anchors.Assessment, prompt_version=3, schema_version=2),
 )
 ITEM_MATCH = purpose("book_item_match", ItemMatchBatch, prompt_version=5)
 ITEM_MATCH_CHECK = purpose(
@@ -750,9 +766,23 @@ class EditionActivities:
             purpose=name, prompt=canonical_json(payload), next_offset=following
         ).model_dump_json()
 
+    async def extraction_values(self, run: RunInput, keys: list[str]) -> list[dict[str, JsonValue]]:
+        # 只有非必需的理解去重允许失败，空核对不会取消理解要求。
+        return [
+            await self.calls.candidate_content(run, UUID(k))
+            if k != str(UUID(int=0))
+            else {"checks": []}
+            for k in keys
+        ]
+
     @activity.defn(name="material.edition_input")
     async def prepare(
-        self, body: str, offset: int, prior: str | None, outline_path: dict[str, str] | None = None
+        self,
+        body: str,
+        offset: int,
+        prior: str | None,
+        outline_path: dict[str, str] | None = None,
+        corrected: str | None = None,
     ) -> str:
         """按已受理的来源分批取材，普通教材对话返回空串。"""
         run = RunInput.model_validate_json(body)
@@ -811,7 +841,7 @@ class EditionActivities:
                 keys = prior.split(",") if prior else []
                 if offset != len(keys):
                     raise ValueError("教材提炼的已存候选与步骤不一致。")
-                saved = [await self.calls.candidate_content(run, UUID(key)) for key in keys]
+                saved = await self.extraction_values(run, keys)
                 step = await asyncio.to_thread(
                     extraction.advance, turn.request_ref, source, saved, self.encode
                 )
@@ -890,13 +920,17 @@ class EditionActivities:
             + f"\n本批从全书第 {offset + 1} 页起，请使用全书页序编排同级顺序。"
         )
         path = dict(outline_path or {})
-        if prior:
+        prev: PageOutline | OutlineBatch | None = None
+        if corrected:
+            prev = PageOutline.model_validate_json(corrected)
+        elif prior:
             value = await self.calls.candidate_content(run, UUID(prior.split(",")[-1]))
             prev = (
                 PageReading.model_validate(value).outline(offset, prior_unit=path.get("unit"))
                 if turn.input.get("review_outline")
                 else OutlineBatch.model_validate(value)
             )
+        if prev is not None:
             for row in prev.nodes:
                 if row.kind in {"unit", "chapter", "section"}:
                     for level in ("section", "chapter", "unit"):
@@ -943,7 +977,11 @@ class EditionActivities:
             if "source" in context
             else None
         )
-        values = [await self.calls.candidate_content(run, UUID(key)) for key in keys]
+        values = (
+            await self.extraction_values(run, keys)
+            if job.action == "extract" and turn.input.get("section_extraction")
+            else [await self.calls.candidate_content(run, UUID(key)) for key in keys]
+        )
         if job.action == "assess":
             assert source is not None and job.model_name is not None
             model_name = job.model_name
@@ -1218,7 +1256,7 @@ class EditionActivities:
                                             await self.calls.candidate_content(run, UUID(crop[0]))
                                         )
                                         if crop
-                                        else None,
+                                        else CropReadings(items=[]),
                                     )
                                 )
                         unit = next(

@@ -217,3 +217,15 @@ def figure_contact_sheet(
             draw.text((x + 4, y + 2), f"{label}   ({a},{b})-({c},{d})", font=font, fill="black")
         sheet.save(output, "JPEG", quality=89)
         return output.getvalue()
+
+
+def numbered_sheets(image: bytes, selected: list[tuple[str, list[int]]]) -> list[bytes]:
+    """校对与最终复读共用分组上限，避免密集页被普通预览的 24 张上限截断。"""
+    result: list[bytes] = []
+    for start in range(0, len(selected), 18):
+        batch = selected[start : start + 18]
+        sheet = figure_contact_sheet(image, [box for _, box in batch], [key for key, _ in batch])
+        if not sheet:
+            raise ValueError("无法生成已选节点的编号裁图")
+        result.append(sheet)
+    return result

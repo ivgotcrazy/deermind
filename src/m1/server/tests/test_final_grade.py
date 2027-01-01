@@ -95,9 +95,9 @@ class FinalGradeTests(TestCase):
                 for result, help_status, expected in [
                     ("not_met", "none", "negative"),
                     ("met", "none", "positive"),
-                    ("met", "declared", None),
+                    ("met", "declared", "positive"),
                     ("unknown", "none", None),
-                    ("met", "unknown", None),
+                    ("met", "unknown", "positive"),
                 ]:
                     grade: dict[str, JsonValue] = {
                         "state": "ready",

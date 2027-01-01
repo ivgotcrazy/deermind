@@ -1,11 +1,11 @@
 # M1 评价质量优化专项工程设计与实施规划
 
-> **版本**：v0.2<br>
-> **状态**：v0.2 已评审通过并授权实施。[分批进度与实测范围](../../validation/Assessment_Quality_Progress.md)单独登记。<br>
+> **版本**：v0.4<br>
+> **状态**：v0.2 已评审通过并授权实施。[分批进度与实测范围](../../validation/Assessment_Quality_Progress.md)单独登记。[帮助依据决定](../../validation/M1_Prompt_Architecture.md#grading-help)已在[架构 4.1](Prompt_Architecture_Implementation.md#phase41)实施。<br>
 > **维护与评审**：Codex 负责设计、自查与证据登记，产品负责人评审取舍及实施授权。<br>
 > **写作规范**：[系统设计文档规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-31<br>
-> **修订说明**：落实四项决定、三项实施要求和两项简化，保留六个批次，补充 A15–A18。
+> **更新日期**：2027-01-01<br>
+> **修订说明** 核实判题帮助依据已在 Prompt 架构 4.1 实施，保留系统帮助事实与历史评价。
 
 **评审入口**　[影响](#impact) · [基准与供题](#supply) · [组卷](#plan) · [判题与评价](#grade) · [数据与切换](#cutover) · [验收](#tests) · [批次](#delivery) · [复审](#review)
 
@@ -110,14 +110,14 @@
 | 整问空白或只说不会 | 明确空白无需调用。保留不会、未答的区别，不把已有试答一并抹掉 | “不会”附带实际推导时仍检查作答。仅能确认学生放弃时返回放弃 |
 | 所有必答项均能确定 | 直接走现有 program_feedback，无判题模型调用 | 无 |
 
-**语义判题合同。** 更新 [student_conversation v42](../../../../../src/m1/server/src/deermind/spaces/interaction/prompts/student_conversation/v42/instructions.md) 的反馈分支与 [ReplyCandidate](../../../../../src/m1/server/src/deermind/spaces/interaction/reply_candidate.py#L37)。[构造输入](../../../../../src/m1/server/src/deermind/spaces/interaction/student_context.py#L99)传完整冻结题卡、分问判据、原答与对应图片、程序只读结论和待判项列表。一次提交合并为一次正常判题调用。模型无写权限、无外部工具，不输出能力达标或掌握概率。模型报告外部帮助只接受能定位到原答的明确声明；“我给妈妈算身高”不算受助。[既有帮助快照](../../../../../src/m1/server/src/deermind/spaces/interaction/help_facts.py#L192)的 `external_help=unknown` 表示未取得声明，不能推断学生受助或把全部客观题拦下。客观题仍读既有求助事实，不为找帮助额外调模型。
+**语义判题合同。** 更新 [student_conversation v42](../../../../../src/m1/server/src/deermind/spaces/interaction/prompts/student_conversation/v42/instructions.md) 的反馈分支与 [ReplyCandidate](../../../../../src/m1/server/src/deermind/spaces/interaction/reply_candidate.py#L37)。[构造输入](../../../../../src/m1/server/src/deermind/spaces/interaction/student_context.py#L99)传完整冻结题卡、分问判据、原答与对应图片、程序只读结论和待判项列表。一次提交合并为一次正常判题调用。模型无写权限、无外部工具，不输出能力达标或掌握概率。[系统帮助记录](../../../../../src/m1/server/src/deermind/spaces/interaction/help_facts.py#L192)由程序按提交时点核对。新语义判题不提取学生的外援声明，纯客观题也不为此调用模型。
 
 | 拟增内部字段 | 类型、必填性 | 校验与用途 |
 | --- | --- | --- |
 | `review_targets` | 有序对象数组，必填，空数组表示无需调用 | 每项为原 `unit_key`、`response_key` 字符串，仅含待判语义项。仅服务端产生 |
 | `response_results` | 反馈候选中的数组，有待判项时必填 | 每键唯一。语义项结果为 correct、wrong、omitted、abstain、unclear。附学生可读理由，缺步骤须定位题面必答要求。同项错且有漏时返回 wrong，理由另写遗漏 |
-| `external_help` | 可空的原答定位及原文 | 原问、原项、短引文，或可核对的原图位置。不可核实的疑点记资格未知。缺字段与明确无声明分别校验 |
-| `feedback.grading` | 新反馈必填的私有对象 | 版本、终态和成功时唯一的逐项合并事实、外援声明定位和判据引用。公开反馈只投影现有 `unit_results` 和经校验的说明，不下发私有依据 |
+| `external_help`（旧版） | 仅用于历史追溯 | 新判题不要求提交、不负责校验、不据此生成资格结论。原版本与记录保持可读 |
+| `feedback.grading` | 新反馈必填的私有对象 | 版本、终态和成功时唯一的逐项合并事实和判据引用。公开反馈只投影现有 `unit_results` 和经校验的说明，不下发私有依据 |
 
 **程序裁决。** 只接纳分配范围内的项，越权改判不生效也不展示。重复、缺项、无法归属的响应按合同失败处理，保留可重建的客观事实。模型超时、无视觉能力或附件读取失败与模型合法返回“看不清”分开。前者继续原执行恢复，后者可形成最终判题。结构纠正按底座既有限额，禁止业务层重复请求直到得到满意答案。
 
@@ -126,7 +126,7 @@
 ```json
 [
   {"review_targets":[{"unit_key":"q1","response_key":"why"}]},
-  {"response_results":[{"unit_key":"q1","response_key":"why","result":"correct","reason":"平均分的计算正确。"}],"external_help":null},
+  {"response_results":[{"unit_key":"q1","response_key":"why","result":"correct","reason":"平均分的计算正确。"}]},
   {"unit_key":"q1","status":"incorrect","incorrect_keys":["choice"],"missing_keys":[],"reason":"你算出了 2/5，计算正确。原式写的是 8/5，应选“错误”。"}
 ]
 ```
@@ -237,7 +237,7 @@
 | A06 | [五种题量场景](../../validation/M1_Assessment_Quality.md#allocation)，三个任务限两题且一项参照停用、指定该项、输入逆序、跨节重复、学情变化后恢复、索引不可用 | 同一请求键序与原等待一一对应，先剔除不可供项，普通请求选其余两项，指定失效项仅报缺口，限方面不扩大。缺口明确，搜索故障不触发补题 |
 | A07 | [混合八例](../../validation/M1_Assessment_Quality.md#mixed-grading)，另测 false、0、多选乱序和少选、模型越权改键、漏返和重复 | 逐项结论、逐问反馈和错项位置可核对。越权不改客观值，缺项不能冒充学生漏答。全客观零调用，初判不独立收错 |
 | A08 | [大米七例](../../validation/M1_Assessment_Quality.md#whole-verdict)及仅说不会、写错后说不会、同问单图覆盖多项、附件故障 | 已答错优先，问内仅漏项负证但不收错，整问空白无错则无修订。整题空白跳过无提交。4.5 得一次负证，32 得一次正证，程序复算一致 |
-| A09 | 同题作为练习、每日挑战、检测。声明受助与仅提到家人对照，重复曝光、无有效参照、理解未启用 | 讲练无作答观测。受助和资格未知不改掌握度。仅按已完成且题目有效的正式检测明确错误收录，受助不抹去错误，重复回调及移出后迟到不重复收录 |
+| A09 | 同题作为练习、每日挑战、检测。外援自述有无不改变资格，对照系统只收到求助与已经实际提供实质帮助，重复曝光、无有效参照、理解未启用 | 讲练无作答观测。系统已提供实质帮助和资格未知不改掌握度。仅按已完成且题目有效的正式检测明确错误收录，受助不抹去错误，重复回调及移出后迟到不重复收录 |
 | A10 | 独立、理解、迁移分别验证正、负和不足。到期后普通检测正负各一次，另测错方面、提前测和未出示迁移题 | 每次最多一个方面一条修订，保持无独立得分。只消除满足条件的原方面提醒，未出示不推进轮换 |
 | A11 | 第一题语义反馈迟到，第二题客观先完成，第三条教学机会，另一空间同时运行。再测反馈先到、缺首条提交通知、缺反馈通知、扫描单空间异常 | 同一空间按源序，另一空间可继续。分别补受理、读终态、隔离异常，不能跳号或重复受理。作答二次判读为零，教学处理未被误删 |
 | A12 | 同请求重放、两端交卷、交卷与中断竞争、落库后丢回包、解释后崩溃、终态恢复 | 唯一有效原答、一份判题终态、最多一条错题来源和一次掌握修订，游标不丢不跳，失败原因可查 |
@@ -318,3 +318,5 @@ GROUP BY u.purpose;
 | --- | --- | --- |
 | v0.1 | 2026-12-31 | 完成 U01、U02、U03、U06、U09 增量设计、验收、批次及反向评审，待产品负责人评审。 |
 | v0.2 | 2026-12-31 | 落实四项决定、三项实施要求和两项简化，保留六个批次，补充 A15–A18。 |
+| v0.3 | 2027-01-01 | 按 Prompt 架构专项更新判题帮助依据及 A09。变更尚未实施。 |
+| v0.4 | 2027-01-01 | 核实判题帮助依据已在 Prompt 架构 4.1 实施，保留系统帮助事实与历史评价。 |

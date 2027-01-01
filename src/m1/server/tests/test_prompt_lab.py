@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,9 +16,19 @@ from deermind.bootstrap.book_operation import KC_JUDGE
 from deermind.product.public.anchors import Card, Part, Solve
 from pydantic import ValidationError
 
+from quality.prompt_lab import __main__ as cli
 from quality.prompt_lab import report, runner
 from quality.prompt_lab.anchors import Draft, Sample, samples
-from quality.prompt_lab.runner import Row, dump, inputs, instructions, plan, prepare, run_one
+from quality.prompt_lab.runner import (
+    Row,
+    dump,
+    inputs,
+    instructions,
+    plan,
+    prepare,
+    purposes,
+    run_one,
+)
 from quality.prompt_lab.transport import Trace, handle_for
 
 
@@ -86,13 +97,40 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
         )
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(runner, "ROOT", self.root))
+        self.enterContext(patch.object(cli, "ROOT", self.root))
         self.enterContext(patch.object(report, "ROOT", self.root))
 
-    async def test_unit_review_uses_flash_and_a_real_output_limit(self) -> None:
-        handle = handle_for(KC_JUDGE, "核对知识", "合成材料")
+    def test_cli_replay_preserves_or_overrides_thinking(self) -> None:
+        source = self.root / "manual.json"
+        dump(source, {"prompt": "合成输入"})
+
+        def preview(name: str, *args: str) -> Row:
+            with patch.object(sys, "argv", ["lab", "preview", "--name", name, *args]):
+                self.assertEqual(cli.main(), 0)
+            return runner.records(name)[0]["attempts"][0]["request"]
+
+        with patch("httpx2.AsyncHTTPTransport.handle_async_request") as send:
+            high = preview("high", "--input", str(source), "--thinking", "high")
+            self.assertEqual(high["thinking"], {"type": "enabled"})
+            self.assertEqual(high["reasoning_effort"], "high")
+            self.assertEqual(preview("same", "--replay", "high"), high)
+            off = preview("off", "--replay", "high", "--thinking", "disabled")
+            self.assertNotIn("reasoning_effort", off)
+            self.assertEqual(off, preview("default", "--input", str(source)))
+            send.assert_not_called()
+
+    def test_retired_judge_is_not_selectable(self) -> None:
+        self.assertNotIn(KC_JUDGE.name, purposes())
+        with self.assertRaisesRegex(ValueError, "已退出"):
+            instructions(KC_JUDGE.name, "current", None, None)
+        with self.assertRaisesRegex(ValueError, "已退出"):
+            handle_for(KC_JUDGE, "核对知识", "合成材料")
+
+    async def test_section_kc_uses_flash_and_a_real_output_limit(self) -> None:
+        handle = handle_for(purposes()["book_section_kc"], "提炼知识", "合成材料")
         trace = Trace(preview=True)
         with patch("httpx2.AsyncHTTPTransport.handle_async_request") as send:
-            await trace.execute(KC_JUDGE, handle)
+            await trace.execute(purposes()["book_section_kc"], handle)
             send.assert_not_called()
         wire = trace.attempts[0]["request"]
         self.assertEqual(wire["model"], "deepseek-flash")
@@ -104,24 +142,26 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(await trace.remaining(handle), 360)
 
     async def test_output_ceiling_applies_to_both_reservation_and_wire(self) -> None:
-        base = handle_for(KC_JUDGE, "核对知识", "合成材料")
+        base = handle_for(purposes()["book_section_kc"], "提炼知识", "合成材料")
         for purpose_limit, run_limit in [(2048, 4096), (4096, 2048)]:
             binding = base.binding.model_copy(update={"max_output_tokens": purpose_limit})
             budget = base.budget.model_copy(update={"max_output_tokens": run_limit})
-            handle = handle_for(KC_JUDGE, "核对知识", "合成材料", (binding, budget))
+            handle = handle_for(
+                purposes()["book_section_kc"], "提炼知识", "合成材料", (binding, budget)
+            )
             trace = Trace(preview=True)
-            await trace.execute(KC_JUDGE, handle)
+            await trace.execute(purposes()["book_section_kc"], handle)
             self.assertEqual(trace.attempts[0]["reserved_output"], 2048)
             self.assertEqual(handle.output_limit, 2048)
             self.assertEqual(trace.attempts[0]["request"]["max_tokens"], 2048)
 
     async def test_non_flash_run_rejected_before_credential_lookup(self) -> None:
         with patch.dict(os.environ, M1_MODEL_PROVIDER="openai"):
-            handle = handle_for(KC_JUDGE, "核对知识", "合成材料")
+            handle = handle_for(purposes()["book_section_kc"], "提炼知识", "合成材料")
         trace = Trace(preview=False)
         with patch("quality.prompt_lab.transport.model_credential") as secret:
             with self.assertRaises(AIRejected):
-                await trace.execute(KC_JUDGE, handle)
+                await trace.execute(purposes()["book_section_kc"], handle)
             secret.assert_not_called()
         self.assertEqual(trace.attempts, [])
 
@@ -228,12 +268,16 @@ class PromptLabTests(unittest.IsolatedAsyncioTestCase):
             sample=s.model_dump(mode="json"),
             purpose="anchor_solve",
             state="review",
-            output=dict(answers=[], responses={}, issue="资料不足"),
+            output=dict(answers=["两组"], responses={"1": {"r1": "两组"}}, issue="单位有疑问"),
         )
         dump(folder / "a.json", row)
         dump(folder / "b.json", {**row, "state": "failed", "id": "B"})
-        ok, failed = inputs(None, "blind", None)
-        self.assertEqual(ok["sample"]["blind"]["issue"], "资料不足")
+        blocked = dict(answers=[], responses={}, issue="缺少底图", blocked={"1": ["r1"]})
+        dump(folder / "c.json", {**row, "id": "C", "output": blocked})
+        self.assertEqual(s.check(blocked, False)[0], "blocked")
+        ok, failed, stopped = inputs(None, "blind", None)
+        self.assertTrue(stopped["skip"])
+        self.assertEqual(ok["sample"]["blind"]["issue"], "单位有疑问")
         self.assertTrue(failed["skip"])
 
     def test_rejects_different_editions_and_unsafe_requests(self) -> None:

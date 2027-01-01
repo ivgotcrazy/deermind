@@ -144,7 +144,11 @@ async def material(engine: AsyncEngine, registry: Registry, run: RunInput) -> st
         """),
             {"scope": work.scope_id, "batch": UUID(run.input_ref.id)},
         )
-        return "事实为" + FACTS[kind][0] + "。可用表达为" + "、".join(FACTS[kind]) if kind else ""
+        return fact_prompt(kind)
+
+
+def fact_prompt(kind: str | None) -> str:
+    return "事实为" + FACTS[kind][0] + "。可用表达为" + "、".join(FACTS[kind]) if kind else ""
 
 
 async def save(engine: AsyncEngine, registry: Registry, run: RunInput, wording: str) -> None:

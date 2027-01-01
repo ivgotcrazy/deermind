@@ -43,7 +43,16 @@ async def prepare_help(
         ).one()
         accepted = StudentInput.model_validate_json(canonical_json(source.input))
         # 引文必须能在已受理原话中检索到。
-        if quote not in (accepted.text or ""):
+        original = (accepted.text or "").strip()
+        if quote not in original or original.strip("。？！!? ") in {
+            "再看题面",
+            "再看一遍题面",
+            "重看题面",
+            "再看题目",
+            "重看题目",
+            "请再读一遍题目",
+            "再读一遍题目",
+        }:
             return False
         # 轮次状态须为开放或已关闭，其余状态不受理。
         if opened.state not in {"open", "closed"}:

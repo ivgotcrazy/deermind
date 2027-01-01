@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 from uuid import UUID, uuid4
 
+from deermind.abstractions.ai.contracts import RETIRED_PURPOSES
 from deermind.abstractions.hashing import digest
 from deermind.bootstrap.model_catalog import (
     SCENES,
@@ -19,9 +20,21 @@ from deermind.bootstrap.model_catalog import (
 from deermind.bootstrap.model_config import key_file, model_credential
 from deermind.bootstrap.model_probe import ENDPOINTS, probe, validate_connection
 from deermind.foundation.system.public.errors import RequestError
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+_REMOVED_SCOPES = {
+    "student.verify",
+    "student.follow",
+    "materials",
+    "materials.extract",
+    "materials.intake",
+    "materials.match",
+    "materials.check",
+    "materials.assessment",
+    "materials.unit",
+}
 
 
 class StepView(BaseModel):
@@ -39,6 +52,14 @@ class Change(BaseModel):
     created_at: datetime
     details: str
     previous: dict[str, str] | None
+
+    @field_validator("previous")
+    @classmethod
+    def restorable(cls, previous: dict[str, str] | None) -> dict[str, str] | None:
+        """恢复入口只提供仍有效的分配，审计原文及原路由不改。"""
+        if previous is None:
+            return None
+        return {k: v for k, v in previous.items() if k not in _REMOVED_SCOPES}
 
 
 class ModelView(Catalog):
@@ -63,15 +84,51 @@ async def initialize_models(engine: AsyncEngine) -> None:
     """只初始化一次，重启和多副本启动不会覆盖管理员设置。"""
     async with engine.begin() as db:
         current_settings = (
-            await db.execute(text("SELECT settings,routes FROM ai.model_settings FOR UPDATE"))
+            await db.execute(
+                text("SELECT revision,settings,routes FROM ai.model_settings FOR UPDATE")
+            )
         ).first()
         if current_settings:
-            if "growth_greeting" not in current_settings.routes:
-                routes = compile_routes(Catalog.model_validate(current_settings.settings))
-                await db.execute(
-                    text("UPDATE ai.model_settings SET routes=CAST(:routes AS jsonb)"),
-                    {"routes": routes},
+            state = Stored.model_validate(current_settings.settings)
+            for key in _REMOVED_SCOPES:
+                identity = state.assignments.pop(key, None)
+                if identity is not None:
+                    model = state.models.get(identity)
+                    provider = state.providers.get(model.provider) if model else None
+                    if not model or not model.enabled or not provider or not provider.enabled:
+                        raise RequestError(409, "route_conflict", "旧步骤分配的模型或连接已失效。")
+            routes = compile_routes(state)
+            retained = dict(current_settings.routes)
+            for key in (
+                *RETIRED_PURPOSES,
+                "student_conversation@verify_teaching",
+                "student_conversation@answer_mastery",
+            ):
+                retained.pop(key, None)
+            if json.loads(routes) != retained:
+                raise RequestError(409, "route_conflict", "保留的模型步骤与当前配置不一致。")
+            if (
+                retained != current_settings.routes
+                or state.assignments != current_settings.settings["assignments"]
+            ):
+                saved = await db.execute(
+                    text("""WITH upgraded AS (
+                        UPDATE ai.model_settings SET routes=CAST(:routes AS jsonb),
+                        settings=CAST(:settings AS jsonb), revision=revision+1
+                        WHERE revision=:revision RETURNING revision,routes
+                    ) INSERT INTO ai.model_changes(revision,request_id,actor,summary,details,routes)
+                    SELECT revision,:id,:actor,'更新模型步骤','清理已退出的模型步骤及分配',routes
+                    FROM upgraded RETURNING revision"""),
+                    {
+                        "routes": routes,
+                        "settings": state.model_dump_json(),
+                        "revision": current_settings.revision,
+                        "id": uuid4(),
+                        "actor": UUID(int=0),
+                    },
                 )
+                if saved.scalar_one_or_none() is None:
+                    raise RequestError(409, "route_conflict", "模型分配已变化，未切换步骤。")
             return
         initial, ref = initial_catalog()
         state = Stored(**initial.model_dump(), refs={"default": ref})

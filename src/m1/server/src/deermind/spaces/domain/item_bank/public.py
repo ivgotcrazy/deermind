@@ -143,6 +143,8 @@ class BankUnit(FactModel):
 
 
 class BankItemContent(FactModel):
+    # 仅非一致的双轮读图留存第一轮定位，不能投递给学生。
+    initial_clips: list[TextbookClip] | None = Field(default=None, exclude_if=lambda v: v is None)
     question_type: QuestionType | None = None
     title: NonBlank
     statement: str
@@ -443,7 +445,13 @@ class ParsingBank[Tx](Protocol):
     async def read_for_parse(self, db: Tx, course: UUID, item: UUID) -> BankItemView: ...
 
     async def save_parsed(
-        self, db: Tx, item: BankItemView, actor: Ref, request: UUID, content: BankItemContent
+        self,
+        db: Tx,
+        item: BankItemView,
+        actor: Ref,
+        request: UUID,
+        content: BankItemContent | None,
+        note: str = "",
     ) -> None: ...
 
 
@@ -471,6 +479,14 @@ class ProofUnit(FactModel):
     answers: list[ProofValue]
     solution: NonBlank
     basis: NonBlank
+
+
+def blocked_reason(basis: str) -> str:
+    """空答案必须明确说明受阻类别与具体缺口，不能把空数组当业务结论。"""
+    reason, _, detail = basis.partition("：")
+    if reason not in ("缺少必要条件", "配图缺失或不清", "题目条件矛盾") or not detail.strip():
+        raise ValueError("受阻时请在判据中注明受阻类别和具体原因")
+    return reason
 
 
 class ProofAnswers(FactModel):

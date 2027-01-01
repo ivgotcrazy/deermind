@@ -1,7 +1,7 @@
 """生成学习助手的上下文，并记录本次执行实际使用的教学材料。"""
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -14,11 +14,16 @@ from deermind.foundation.system.executions.contracts import Registry
 from deermind.product.public.courses import CourseSnapshot
 from deermind.spaces.domain.public import PresentedQuestion
 from deermind.spaces.interaction import conversation_facts as facts
-from deermind.spaces.interaction import history, memory_facts
-from deermind.spaces.interaction.answer_feedback import read_answer_context
+from deermind.spaces.interaction import detection_reports, history, memory_facts
+from deermind.spaces.interaction.answer_feedback import AnswerContext, read_answer_context
 from deermind.spaces.interaction.blueprints import effective_binding, entry_node
 from deermind.spaces.interaction.conversation import Conversation, draft, ref
-from deermind.spaces.interaction.learning_materials import TOOL_REFS, CourseIndex, activity_index
+from deermind.spaces.interaction.learning_materials import (
+    TOOL_REFS,
+    CourseIndex,
+    ReadableMaterial,
+    activity_index,
+)
 from deermind.spaces.interaction.mistake_matching import teaching_hints
 from deermind.spaces.interaction.practice_requests import next_request
 from deermind.spaces.interaction.public import (
@@ -53,6 +58,37 @@ def planning_topic(activity: ActivityView | None, message: str, *, has_history: 
     if change[1] == "主题":
         return message[change.end() :].strip(" ：:，,。") or None
     return activity.lesson.purpose if activity.lesson else activity.topic
+
+
+def feedback_context(submission: AnswerContext, detection_guide: Mapping[str, str]) -> str:
+    """按原始判题快照构造学生反馈上下文。"""
+    # 用本次任务快照判题。纯客观问由服务端核对，不准备模型材料。
+    requirements = submission.conditions
+    if not submission.answer.get("review_keys"):
+        return canonical_json({"mode": "program_feedback"})
+    return (
+        canonical_json(
+            {
+                "mode": "answer_feedback",
+                "question": {
+                    "card": requirements.get("question_card"),
+                    "unit_bases": requirements.get("unit_bases"),
+                    "answer_key": requirements.get("answer_key"),
+                },
+                "review_targets": submission.answer.get("review_targets", []),
+                "review_keys": submission.answer["review_keys"],
+                "activity_guides": detection_guide if submission.round_id else {},
+            }
+        )
+        + "\n本轮输入（JSON）\n"
+        + canonical_json(
+            {
+                key: value
+                for key, value in submission.answer.items()
+                if key not in {"review_keys", "review_targets"}
+            }
+        )
+    )
 
 
 class StudentContext:
@@ -98,27 +134,7 @@ class StudentContext:
         async with self.engine.begin() as db:
             submission = await read_answer_context(db, UUID(work.input_ref.id))
             if submission is not None:
-                # 用本次任务快照判题。纯客观问由服务端核对，不准备模型材料。
-                requirements = submission.conditions
-                if not submission.answer.get("review_keys"):
-                    return canonical_json({"mode": "program_feedback"})
-                return (
-                    canonical_json(
-                        {
-                            "mode": "answer_feedback",
-                            "question": {
-                                "card": requirements.get("question_card"),
-                                "unit_bases": requirements.get("unit_bases"),
-                                "answer_key": requirements.get("answer_key"),
-                            },
-                            "review_targets": submission.answer.get("review_targets", []),
-                            "review_keys": submission.answer["review_keys"],
-                            "activity_guides": detection_guide if submission.round_id else {},
-                        }
-                    )
-                    + "\n本轮输入（JSON）\n"
-                    + canonical_json(submission.answer)
-                )
+                return feedback_context(submission, detection_guide)
             raw = await db.scalar(
                 text("SELECT input FROM interaction.inputs WHERE input_id=:id"),
                 {"id": UUID(work.input_ref.id)},
@@ -254,6 +270,29 @@ class StudentContext:
                 if allow_reads
                 else []  # 不允许取材时不登记可读材料
             )
+            if allow_reads and not assessment and not (leaf and leaf.type == "detection"):
+                current_id = leaf.activity_ref.activity_id if leaf else None
+                chosen_message = next(
+                    (
+                        UUID(r.id)
+                        for r in selected_input.materials
+                        if detection_reports.is_report(r)
+                    ),
+                    None,
+                )
+                if not chosen_message and current_id:
+                    chosen_message = await detection_reports.discussed(
+                        db, work.scope_id, current_id
+                    )
+                reports = await detection_reports.completed(
+                    db, work.scope_id, adoption_id, chosen_message
+                )
+                for label, reference in detection_reports.references(
+                    reports, current_id, bool(chosen_message)
+                ):
+                    readable.append(
+                        ReadableMaterial(kind="published", label=label, reference=reference)
+                    )
         source = selected_input
         # 只向教师提供已授权的内容及学生选择。输入事实保留定位和版本。
         raw.pop("reference", None)
@@ -293,6 +332,8 @@ class StudentContext:
                 }
             )
         for reference in source.materials:
+            if detection_reports.is_report(reference):
+                continue
             parts = await self.read_chapter(work.scope_id, adoption_id, reference)
             if len(canonical_json(parts).encode()) <= 16 * 1024:
                 # 章节在取材预算内，整段引用。
@@ -334,7 +375,13 @@ class StudentContext:
             async with self.engine.connect() as db:
                 readable.extend(
                     await self.course_index(
-                        db, work.scope_id, adoption, source.materials, source.text or ""
+                        db,
+                        work.scope_id,
+                        adoption,
+                        [Ref(owner="product", type="goal_item", id=str(selection.item_id))]
+                        if isinstance(selection, AbilityReference)
+                        else [r for r in source.materials if not detection_reports.is_report(r)],
+                        source.text or "",
                     )
                 )
         lifecycle["enabled"] = any(

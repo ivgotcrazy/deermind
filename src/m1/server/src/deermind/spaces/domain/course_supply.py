@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
-from deermind.abstractions.task_supply import NotebookTarget, SuppliedTask, TaskSupplyRequested
+from deermind.abstractions.task_supply import (
+    NotebookTarget,
+    SuppliedTask,
+    TaskSupplyRequested,
+    review_digest,
+)
 from deermind.spaces.domain.analysis_facts import AnalysisArtifact
 from deermind.spaces.domain.item_bank.notebook import notebook_items
 from deermind.spaces.domain.item_bank.proof_answers import FixedQuestion, fixed_question
@@ -166,6 +171,8 @@ def freeze_question(
     if can_assess and requested.claim_aspects and review is not None:
         payload["assessment_rule"] = 2
         payload["trigger"] = str(trigger)
+        if reviewed_by:
+            payload["review_digest"] = review_digest(check, payload)
     artifact = AnalysisArtifact(
         artifact_id=identity,
         domain_id=requested.domain_id,

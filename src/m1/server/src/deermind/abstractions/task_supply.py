@@ -3,14 +3,36 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from deermind.abstractions.events import EventPayload, FactModel, Ref
+from deermind.abstractions.hashing import digest
 from deermind.abstractions.question import QuestionType
 
 REQUESTED = "TaskSupplyRequested"
 COMPLETED = "DomainTaskSupplyCompleted"
 type SupplyPurpose = Literal["example", "practice", "assessment"]
+
+
+def review_digest(check: Ref, payload: dict[str, JsonValue]) -> str:
+    """把本次复核与发题凭据、题版、任务和评价方面固定在同一份快照中。"""
+    return digest(
+        [
+            check.model_dump(mode="json"),
+            *[
+                payload.get(k)
+                for k in (
+                    "item_id",
+                    "item_version",
+                    "generated",
+                    "claim_aspects",
+                    "question",
+                    "review_candidate_ref",
+                    "review",
+                )
+            ],
+        ]
+    )
 
 
 class NotebookTarget(FactModel):
@@ -22,6 +44,14 @@ class NotebookTarget(FactModel):
     item_id: UUID
     version: int = Field(ge=1)
     strict_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class PracticeStep(FactModel):
+    """只练指定一步时，保留学生原话和原题设问依据。"""
+
+    action: Literal["calculation", "setup", "other"]
+    quote: str = Field(min_length=1, max_length=160, pattern=r"\S")
+    source: str = Field(min_length=1, max_length=240, pattern=r"\S")
 
 
 class TaskSupplyRequested(EventPayload):
@@ -49,12 +79,19 @@ class TaskSupplyRequested(EventPayload):
     question_type: QuestionType | None = None
     practice_request: Ref | None = None
     repeat_ref: Ref | None = None
+    practice_step: PracticeStep | None = Field(default=None, exclude_if=lambda v: v is None)
     notebook: NotebookTarget | None = Field(default=None, exclude_if=lambda v: v is None)
     part_count: int | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     count: Annotated[int, Field(gt=0)]
 
     @model_validator(mode="after")
     def check_topic(self) -> Self:
+        if self.practice_step and (
+            not self.notebook
+            or self.notebook.action != "similar"
+            or self.practice_step.quote not in (self.assessment_constraints or "")
+        ):
+            raise ValueError("指定步骤必须来自本次同构练习的学生原话")
         if self.notebook and (
             self.course_id is None
             or self.purpose != "practice"

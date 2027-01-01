@@ -16,6 +16,7 @@ from deermind.spaces.domain.item_bank.proof_answers import (
     FixedQuestion,
     VerifiedAnswers,
     fixed_question,
+    solve_blocker,
     verified_content,
 )
 from deermind.spaces.domain.item_bank.public import (
@@ -89,7 +90,8 @@ class NotebookProofs:
         if state != "completed":
             await db.execute(
                 text("""
-                UPDATE domain.item_proof SET state='rejected'
+                UPDATE domain.item_proof SET state='rejected',
+                    blocked_reason='本次核对未完成，请稍后再试。'
                 WHERE proof_ref=:id AND state='running'
             """),
                 {"id": work.execution_id},
@@ -114,13 +116,19 @@ class NotebookProofs:
         }
         prior = await db.scalar(
             text("""
-            SELECT state FROM domain.item_proof
+            SELECT COALESCE(blocked_reason,state) FROM domain.item_proof
             WHERE item_id=:item AND version=:version AND strict_key=:key AND :request=ANY(requests)
         """),
             params,
         )
         if prior:
-            return PENDING if prior == "running" else BLOCKED
+            if prior == "running":
+                return PENDING
+            return (
+                BLOCKED
+                if prior == "rejected"
+                else MistakePreparation(status="blocked", message=prior)
+            )
         if await db.scalar(
             text("""
             UPDATE domain.item_proof SET requests=array_append(requests,:request)
@@ -176,18 +184,23 @@ class NotebookProofs:
             raise PermissionError("原题不可用。")
         return fixed
 
-    async def question(self, run: RunInput) -> QuestionCard:
+    async def question(
+        self, run: RunInput, solved: ProofAnswers | None = None
+    ) -> QuestionCard | None:
         async with self.engine.begin() as db:
             work = await store.active(db, self.registry, run, "step")
-            return (await self._fixed(db, work)).content.card()
+            fixed = await self._fixed(db, work)
+            if solved is not None and solve_blocker(fixed, solved):
+                return None
+            return fixed.content.card()
 
     async def save(
         self,
         run: RunInput,
         solved: ProofAnswers,
-        reviewed: ProofReview,
+        reviewed: ProofReview | None,
         solve_candidate: UUID,
-        review_candidate: UUID,
+        review_candidate: UUID | None,
     ) -> None:
         async with self.engine.begin() as db:
             work = await store.lock_owned(db, self.registry, run.execution_id)
@@ -195,12 +208,19 @@ class NotebookProofs:
                 return
             await store.active(db, self.registry, run, "finish")
             fixed = await self._fixed(db, work)
-            try:
-                verified_content(fixed.content, solved, reviewed, fixed.approved)
-            except ValueError:
-                body = None
-            else:
-                body = VerifiedAnswers(solved=solved, reviewed=reviewed).model_dump_json()
+            if (reviewed is None) != (review_candidate is None):
+                raise ValueError("核验记录不完整")
+            reason = solve_blocker(fixed, solved)
+            body = None
+            if not reason:
+                if reviewed is None:
+                    raise ValueError("可作答的原题缺少核验回执")
+                try:
+                    verified_content(fixed.content, solved, reviewed, fixed.approved)
+                except ValueError:
+                    reason = "答案、解法或判据未能通过核验，暂时不能重做，可以先查看原题或提问。"
+                else:
+                    body = VerifiedAnswers(solved=solved, reviewed=reviewed).model_dump_json()
             await commands.complete(
                 db,
                 self.registry,
@@ -210,7 +230,7 @@ class NotebookProofs:
             await db.execute(
                 text("""
                 UPDATE domain.item_proof SET solve_candidate=:solve,review_candidate=:review,
-                    answers=CAST(:answers AS jsonb),state=:state,
+                    answers=CAST(:answers AS jsonb),state=:state,blocked_reason=:reason,
                     verified_at=CASE WHEN :ok THEN clock_timestamp() END
                 WHERE proof_ref=:id AND state='running'
             """),
@@ -220,6 +240,7 @@ class NotebookProofs:
                     "review": review_candidate,
                     "state": "verified" if body else "rejected",
                     "answers": body,
+                    "reason": reason,
                     "ok": bool(body),
                 },
             )

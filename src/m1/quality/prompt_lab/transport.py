@@ -1,6 +1,6 @@
 """复用正式 Agent 与供应商适配器，仅以进程内记录代替工作流的账本和附件。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import uuid4
@@ -16,15 +16,51 @@ from deermind.abstractions.ai.contracts import (
     PurposeBinding,
 )
 from deermind.abstractions.ai.requests import ModelRequestFact
-from deermind.abstractions.ai.tools import ToolService
+from deermind.abstractions.ai.tools import ToolDescription, ToolService
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import material_config
 from deermind.bootstrap.model_config import FLASH_MODELS, model_credential
 from deermind.infrastructure.ai.agent import Purpose, build_agent
+from deermind.infrastructure.ai.execution import run_model
 from deermind.infrastructure.ai.models import provider_model
+from pydantic_ai.messages import UserContent
 from pydantic_ai.models import Model
-from pydantic_ai.usage import UsageLimits
+
+
+def lab_profile(profile: ModelProfile, thinking: str | None) -> ModelProfile:
+    """只调整实验副本，沿用正式模型、凭据、地址与预算。"""
+    if thinking is None or thinking == profile.thinking:
+        return profile
+    if (
+        profile.connection_ref.id != "deepseek"
+        or profile.model not in FLASH_MODELS
+        or thinking not in {"disabled", "high"}
+    ):
+        raise ValueError("仅允许 DeepSeek Flash 选择 disabled 或 high 思考档")
+    return profile.model_copy(update={"thinking": thinking})
+
+
+def material_settings(
+    purpose: Purpose, thinking: str | None = None
+) -> tuple[PurposeBinding, Budget]:
+    config = material_config()
+    if config is None:
+        raise ValueError("需要启用教材模型配置")
+    binding = config.purpose_bindings.get(purpose.name)
+    if binding is None:
+        raise ValueError("该用途已退出或未登记，不能创建新实验。")
+    binding = binding.model_copy(
+        update={
+            "prompt_ref": purpose.prompt_ref,
+            "schema_ref": purpose.schema_ref,
+            "profile": lab_profile(binding.profile, thinking),
+        }
+    )
+    budget = config.budget
+    if binding.max_output_tokens:
+        budget = budget.model_copy(update={"max_output_tokens": binding.max_output_tokens})
+    return binding, budget
 
 
 def handle_for(
@@ -33,18 +69,7 @@ def handle_for(
     prompt: str,
     local: tuple[PurposeBinding, Budget] | None = None,
 ) -> CallHandle:
-    if local:
-        binding, budget = local
-    else:
-        config = material_config()
-        if config is None:
-            raise ValueError("需要启用教材模型配置")
-        binding = config.purpose_bindings[purpose.name].model_copy(
-            update={"prompt_ref": purpose.prompt_ref, "schema_ref": purpose.schema_ref}
-        )
-        budget = config.budget
-        if binding.max_output_tokens:
-            budget = budget.model_copy(update={"max_output_tokens": binding.max_output_tokens})
+    binding, budget = local or material_settings(purpose)
     run = RunInput(
         execution_id=uuid4(),
         attempt_id=uuid4(),
@@ -56,7 +81,7 @@ def handle_for(
     return CallHandle(
         input=CallInput(
             run=run,
-            step_key="explore" if local else "anchor",
+            step_key="explore" if purpose.name == "lab_explore" else "anchor",
             call_key="lab",
             purpose=purpose.name,
             prompt=prompt,
@@ -82,7 +107,7 @@ class Trace:
         self.before_send = before_send
         self.attempts: list[dict[str, Any]] = []
 
-    def descriptions(self) -> tuple[()]:
+    def descriptions(self) -> tuple[ToolDescription, ...]:
         return ()
 
     async def remaining(self, handle: CallHandle) -> float:
@@ -109,11 +134,20 @@ class Trace:
     async def reserve(
         self, h: CallHandle, ordinal: int, transport: int, ref: Ref, estimate: int, *, repair: bool
     ) -> ModelRequestFact:
+        spent = sum(
+            sum(a["usage"])
+            if self.preview and a.get("usage")
+            else a.get("estimate", 0) + h.output_limit
+            for a in self.attempts[:-1]
+        )
         if (
-            len(self.attempts) > 1 + h.budget.max_repairs
+            len(self.attempts) > h.budget.max_model_requests
+            or (not self.preview and len(self.attempts) > 1 + h.budget.max_repairs)
+            or (
+                repair and sum(bool(a.get("repair")) for a in self.attempts) >= h.budget.max_repairs
+            )
             or estimate > h.budget.max_input_tokens
-            or sum(a.get("estimate", 0) + h.output_limit for a in self.attempts) + estimate
-            > h.budget.max_total_tokens
+            or spent + h.output_limit + estimate > h.budget.max_total_tokens
         ):
             raise AIRejected("budget_exhausted")
         self.attempts[-1].update(estimate=estimate, repair=repair, reserved_output=h.output_limit)
@@ -167,13 +201,15 @@ class Trace:
         client._client.event_hooks["request"].append(self.capture)
         return model
 
-    async def execute(self, purpose: Purpose, handle: CallHandle) -> dict[str, Any] | None:
+    async def execute(
+        self, purpose: Purpose, handle: CallHandle, content: Sequence[UserContent] | None = None
+    ) -> dict[str, Any] | None:
         # 仅实现 ControlledModel 在无工具、无缓存时访问的端口。未提供的操作一律无法执行。
         profile = handle.binding.profile
         if not self.preview and (
             profile.connection_ref.id != "deepseek"
             or profile.model not in FLASH_MODELS
-            or profile.thinking != "disabled"
+            or profile.thinking not in {"disabled", "high"}
         ):
             raise AIRejected("configuration_unavailable")
         agent = build_agent(
@@ -185,16 +221,9 @@ class Trace:
             request_timeout=FLASH_REQUEST_SECONDS,
         )
         try:
-            result = await agent.run(
-                handle.input.prompt,
-                deps=handle,
-                usage_limits=UsageLimits(
-                    request_limit=handle.budget.max_model_requests,
-                    output_tokens_limit=handle.budget.max_total_tokens,
-                ),
-            )
+            output = await run_model(agent, handle, content)
         except Exception:
             if self.preview and self.attempts and "request" in self.attempts[-1]:
                 return None
             raise
-        return result.output.model_dump(mode="json")
+        return output.model_dump(mode="json")

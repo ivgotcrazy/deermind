@@ -82,16 +82,7 @@ class Calls:
         if any(ref not in binding.tool_refs for ref in incoming.tool_grants):
             raise AIRejected("forbidden")
         if isinstance(incoming, PromptCallInput):
-            incoming = CallInput(
-                run=incoming.run,
-                step_key=incoming.step_key,
-                call_key=incoming.call_key,
-                purpose=incoming.purpose,
-                prompt=incoming.prompt,
-                material_refs=incoming.material_refs,
-                tool_grants=incoming.tool_grants,
-                instructions=self._instructions(binding, incoming.prompt_parts),
-            )
+            incoming = incoming.assemble(self._instructions(binding, incoming.prompt_parts))
         # 尝试号和新恢复时限不属于固定输入；其他字段变化必须使用新的调用键。
         body = incoming.model_dump(mode="json", exclude={"run"})
         # 固定输入摘要 = 输入正文 + 用途绑定；守卫时按同一口径复算比对，识别输入被改动。
@@ -332,8 +323,6 @@ class Calls:
                 return saved
             if call.state != "running":
                 raise AIRejected("call_not_running")
-            # 新一次传输前，先封存上次结果未确认的请求，避免悬空预约占用账本。
-            await self.abandon_pending(connection, execution, call.call_id)
             # FOR UPDATE 串行锁住账本行，防止并发预约同一执行导致超发超支。
             usage = (
                 (
@@ -345,6 +334,43 @@ class Calls:
                 .mappings()
                 .one()
             )
+            # 同一调用的全部执行尝试共享传输额度。上一份结果未确认时不能重发。
+            prior = (
+                await connection.execute(
+                    text("""
+                       SELECT attempt_id,request_ordinal,transport_attempt,outcome,request_ref
+                       FROM ai.model_requests WHERE call_id=:id ORDER BY started_at DESC"""),
+                    {"id": handle.call_id},
+                )
+            ).all()
+            if any(row.outcome in {"pending", "unknown"} for row in prior):
+                raise AIRejected("request_outcome_unknown")
+            same = next((r for r in prior if r.request_ordinal == ordinal), None)
+            if same is not None:
+                if Ref.model_validate(same.request_ref) != request_ref:
+                    raise AIRejected("input_conflict")
+                if same.outcome == "success":
+                    cached = await store.load(
+                        connection,
+                        "ai.model_requests",
+                        ModelRequestFact,
+                        {
+                            **key,
+                            "attempt_id": same.attempt_id,
+                            "transport_attempt": same.transport_attempt,
+                        },
+                    )
+                    if cached is None:
+                        raise AIRejected("request_unavailable")
+                    return cached
+                if (
+                    transport != 2
+                    or same.attempt_id != handle.attempt_id
+                    or any(r.transport_attempt > 1 for r in prior)
+                ):
+                    raise AIRejected("request_already_failed")
+            elif transport != 1:
+                raise AIRejected("request_outcome_unknown")
             # 已占用令牌 = 已结算已知用量 + 已预约未结算的预留用量，两类合计。
             consumed = sum(
                 usage[name]
@@ -486,11 +512,14 @@ class Calls:
             # 已结算过的请求幂等返回，不重复记账。
             if saved.outcome != "pending":
                 return
-            # 结算口径：有错误码记 failed，否则 success；带回完整用量记 known，否则 unknown。
+            # 只有供应商明确临时拒绝才允许重发，取消或无法确认消费的请求保留预占。
+            outcome = "success"
+            if error_code:
+                outcome = "failed" if error_code == "provider_rejected_temporarily" else "unknown"
             updated = ModelRequestFact.model_validate(
                 {
                     **saved.model_dump(),
-                    "outcome": "failed" if error_code else "success",
+                    "outcome": outcome,
                     "usage_state": "known" if actual_usage is not None else "unknown",
                     "actual_input_tokens": actual_usage[0] if actual_usage else None,
                     "actual_output_tokens": actual_usage[1] if actual_usage else None,

@@ -498,6 +498,8 @@
               esc(version) +
               ' · ' +
               esc(r.settings?.model || '—') +
+              (r.settings?.thinking === 'high' ? ' · 思考 High' : '') +
+              (r.settings?.thinking === 'disabled' ? ' · 思考关闭' : '') +
               '</small></div><div class="metrics">' +
               (exploring
                 ? exploration

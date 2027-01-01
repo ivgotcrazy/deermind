@@ -145,7 +145,12 @@ def business_files() -> list[Path]:
     root = Path("/data/files")
     if root.resolve(strict=True) != root or not root.is_mount() or not os.access(root, os.W_OK):
         raise RuntimeError("业务附件卷未正确挂载或不可写")
-    files = list(root.iterdir())
+    # 只保留同卷的模型凭据目录，不跟随链接或接受其他非业务对象。
+    files = [
+        f
+        for f in root.iterdir()
+        if not (f.name == ".model-credentials" and not f.is_symlink() and f.is_dir())
+    ]
     if any(
         f.is_symlink() or not f.is_file() or not re.fullmatch(r"[0-9a-f]{32}\.blob", f.name)
         for f in files

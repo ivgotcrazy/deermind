@@ -17,6 +17,7 @@ class PromptSource:
     default: Ref
     parts: tuple[str, ...] = ("instructions",)
     paragraphs_from: int | None = None
+    historical_parts: tuple[str, ...] = ()
 
 
 class PromptLibrary:
@@ -43,7 +44,13 @@ class PromptLibrary:
             or version is None
             or reference.model_copy(update={"version": source.default.version}) != source.default
             or not parts
-            or any(part not in source.parts for part in parts)
+            or any(
+                part not in source.parts
+                and not (
+                    version < (source.default.version or 0) and part in source.historical_parts
+                )
+                for part in parts
+            )
         ):
             raise AIRejected("configuration_unavailable")
         directory = files(source.package).joinpath("prompts", source.default.id, f"v{version}")

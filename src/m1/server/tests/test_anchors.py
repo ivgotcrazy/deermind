@@ -102,9 +102,47 @@ class AnchorTests(TestCase):
 
     def exclude(self) -> list[Choice]:
         return [
-            Choice(role=k, decision="exclude", reason="只能换数字，不能引入新的必要判断")
+            Choice(
+                role=k,
+                decision="exclude",
+                constraint="列式并计算",
+                criterion=k + "1",
+                reason="只能换数字，不能引入新的必要判断",
+            )
             for k in ("A", "B", "C")
         ]
+
+    def test_exclusion_evidence_must_belong_to_current_role_and_task(self) -> None:
+        for patch in (
+            {"constraint": None},
+            {"constraint": "题卡中的数字"},
+            {"criterion": "B1"},
+            {"criterion": "G6"},
+            {"criterion": "A4"},
+        ):
+            choices = self.exclude()
+            choices[0] = choices[0].model_copy(update=patch)
+            with self.assertRaises(ValueError):
+                self.advance(choices)
+        self.advance(self.exclude())
+        choices = self.exclude()
+        choices[0] = choices[0].model_copy(update={"criterion": "G2"})
+        self.advance(choices)
+        self.assertEqual(self.rows[1].status, "excluded")
+
+    def test_blocked_answer_even_with_matching_number_stops_review(self) -> None:
+        self.rows[0] = self.rows[0].model_copy(update={"status": "waiting", "blind": None})
+        step = next_step(self.model, [], self.rows)
+        assert step
+        payload = self.blind.model_dump()
+        payload.update(blocked={"1": ["r1"]}, issue="需在给定底图涂色，底图缺失")
+        rows = apply_step(self.model, self.rows, step, json.dumps(payload))
+        self.assertEqual(rows[0].status, "review")
+        self.assertIn("底图", rows[0].reason)
+        self.assertIsNone(next_step(self.model, [], rows))
+        payload["blocked"] = {"2": ["r1"]}
+        with self.assertRaises(ValueError):
+            apply_step(self.model, self.rows, step, json.dumps(payload))
 
     def test_requires_two_exclusions_and_every_role(self) -> None:
         self.advance(self.exclude())

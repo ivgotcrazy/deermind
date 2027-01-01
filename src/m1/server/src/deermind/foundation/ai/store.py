@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from deermind.abstractions.ai.contracts import ExecutionConfig
+from deermind.abstractions.ai.contracts import RETIRED_PURPOSES, ExecutionConfig
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import (
     INLINE_LIMIT,
@@ -136,6 +136,8 @@ async def pin(
     # 已有固定配置：重复受理复用旧快照，配置变化只作用于新工作。
     if saved is not None:
         return saved
+    if any(key.partition("@")[0] in RETIRED_PURPOSES for key in config.purpose_bindings):
+        raise ValueError("retired_purpose")
     revision = (await configuration(connection, parent)).model_revision if parent else None
     config = await assigned_config(connection, config, revision)
     # 同一配置会登记多种用途。省去可恢复的默认值，避免重复空字段耗尽内联上限。

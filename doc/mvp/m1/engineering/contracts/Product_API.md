@@ -1,11 +1,11 @@
 # M1 Product API
 
-> **版本**：v0.22<br>
+> **版本**：v0.23<br>
 > **状态**：设计合同；已实施范围和进度见实施计划<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-27<br>
-> **修订说明**：登记错题识别、逐题确认与课程归属审核合同。
+> **更新日期**：2027-01-01<br>
+> **修订说明**：旧资料候选审核及送入领域库已停用。教材消息保留明确的建树与按节提炼作业。
 
 本册沿用 P 编号定位合同。现行课程在 `/api/m1/course-catalog` 管理，按领域创建课程，在课下导入一本教材。[教材版本](#material-editions)处理内容树、领域模型及核对。P14—P16 的独立待入库和章节方法关联适用于早期数据，当前目标采用 P17 的整项任务。
 
@@ -353,7 +353,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p09"></a>
 ## P09 教材助手输入
 
-`POST /material-imports/{id}/messages` → `product.converse_material_assistant`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)。
+`POST /material-imports/{id}/messages` → `product.converse_material_assistant`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#34-productconverse_material_assistant持续对话解析与纠错)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 现行规则。** 先核对历史请求。同号不同输入返回 409 `request_conflict`。新请求未指定作业返回 409 `retired_operation`，assess 返回 409 `derived_assessment`。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -361,9 +361,9 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 | --- | --- | --- | --- |
 | `request_id` | RequestId | 是 | 同一次操作重试沿用；不随重新连接改变 |
 | `message` | string | 是 | 非空请求原文 |
-| `selection` | MaterialSelection | 否 | Product§1.1的明确选区；无选区不等于当前浏览页 |
-| `previous_batch_ref` | Ref | 否 | 继续核对指定候选 |
-| `supplementary_file_refs` | ID[] | 否；[] | 当前导入内已完成补充文件 |
+| `selection` | MaterialSelection | 仅历史 | Product§1.1的明确选区；无选区不等于当前浏览页 |
+| `previous_batch_ref` | Ref | 仅历史 | 继续核对指定候选 |
+| `edition_job` | EditionJob | 新请求必填 | tree 建树或 extract 提炼，后者指定 edition_id。不得同时提交 selection、previous_batch_ref 或 focus_candidate，否则返回 422 invalid_reference |
 
 受理：202 `AcceptedReceipt`；最终结果从原收据查询，`result`为下表。
 
@@ -483,7 +483,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p13"></a>
 ## P13 采用或不采用候选
 
-`POST /material-imports/{id}/candidate-batches/{batch_id}/decision` → `product.decide_material_candidate`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。
+`POST /material-imports/{id}/candidate-batches/{batch_id}/decision` → `product.decide_material_candidate`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#35-productdecide_material_candidate采用或不采用候选)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -526,7 +526,7 @@ ImportView包含textbook、revision、source_revision、content_revision、sourc
 <a id="p14"></a>
 ## P14 提交待入库
 
-`POST /material-imports/{id}/intake-submissions` → `product.submit_domain_intake`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。
+`POST /material-imports/{id}/intake-submissions` → `product.submit_domain_intake`。权限：管理员。处理规则：[Product处理规则](../modules/Product_Application_Design.md#36-productsubmit_domain_intake提交已采用内容到领域)。 **[架构 4.5](../implementation/Prompt_Architecture_Implementation.md#phase45) 起仅供历史追溯。** 下述成功流程限历史合同。已受理请求按原收据核对，新请求返回 409 `retired_operation`，不启动作业。
 
 请求字段（路径字段不重复放入正文）：
 
@@ -1200,3 +1200,4 @@ E03 由 Product 调用 Evaluation 的只读查询，只返回匹配当前目标�
 | v0.20 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
 | v0.21 | 2026-12-27 | 同步阶段 1 的题库管理权限。 |
 | v0.22 | 2026-12-27 | 增加 P29 错题识别、逐题确认、进度与课程归属审核。 |
+| v0.23 | 2027-01-01 | 旧资料候选审核及送入领域库已停用。教材消息保留明确的建树与按节提炼作业。 |

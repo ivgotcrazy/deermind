@@ -1,30 +1,24 @@
-"""固定题目、现有定义和依据，保存模型建议供普通入库流程核对。"""
+"""旧资料分析回执、历史产物及已受理执行恢复。"""
 
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from pydantic import JsonValue
 from sqlalchemy import text
-from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from deermind.abstractions.ai.contracts import ExecutionConfig
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, FactRecord, InlineContent, ProducerAccess, Ref
 from deermind.abstractions.executions import Authorization, Execution, RunInput, State
 from deermind.abstractions.hashing import digest
-from deermind.abstractions.material_intake import IntakeSource
-from deermind.foundation.ai import store as ai_store
 from deermind.foundation.system.events.attachments import FactAttachments
 from deermind.foundation.system.events.store import lock_scope_sequence
 from deermind.foundation.system.executions import commands, store
-from deermind.foundation.system.executions.contracts import Caller, Entry, Registry
+from deermind.foundation.system.executions.contracts import Entry, Registry
 from deermind.foundation.system.public.errors import ErrorDetail, RequestError
 from deermind.foundation.system.public.receipts import ReceiptQuery, ReceiptView
 from deermind.spaces.domain import analysis_facts as facts
-from deermind.spaces.domain.instances import load_instance
-from deermind.spaces.domain.intake import DomainIntake, IntakeItem
+from deermind.spaces.domain.intake import DomainIntake
 from deermind.spaces.domain.public import (
     CLASSIFY,
     EXTRACT,
@@ -37,14 +31,10 @@ from deermind.spaces.domain.public import (
     DraftDefinition,
     ExtractDefinition,
     SolutionDefinition,
-    SolutionRef,
     TaskDefinition,
-    TaskInstance,
-    TaskRef,
 )
 
 WORKFLOW = "domain.ContentAnalysis"
-type GuardSource = Callable[[AsyncConnection, UUID, IntakeSource], Awaitable[None]]
 type Command = ExtractDefinition | CheckClassification | CheckManualInstance
 
 
@@ -166,22 +156,18 @@ def accepted_output(
 
 
 class DomainAnalysis:
-    """按固定题目和版本生成定义或归类建议，提供可供入库流程核对的产物。"""
+    """读取已受理的分析及其凭据。"""
 
     def __init__(
         self,
         intake: DomainIntake,
         attachments: FactAttachments,
-        guard_source: GuardSource,
-        config: ExecutionConfig | None,
         queue: str,
     ) -> None:
         self.intake = intake
         self.engine = intake.engine
         self.event_store = intake.store
         self.attachments = attachments
-        self.guard_source = guard_source
-        self.config = config
         self.registry = Registry(
             [
                 Entry(
@@ -288,248 +274,6 @@ class DomainAnalysis:
             raise RequestError(404, "not_found", "找不到可查看的检查产物。")
         return AnalysisArtifactView(artifact=value.model_dump(mode="json"))
 
-    async def require_match(
-        self,
-        connection: AsyncConnection,
-        domain_id: UUID,
-        item: IntakeItem,
-        check: Ref | None,
-        definitions: list[Ref],
-        *,
-        adding_method: bool = False,
-        parent_statement: dict[str, JsonValue] | None = None,
-    ) -> None:
-        """确认领域分析产物已核对所选待办和定义，拒绝其他输入的检查结论。"""
-        if check is None or check.owner != "domain" or check.type != "artifact":
-            # 必须先有领域内的分类检查产物。
-            raise RequestError(409, "classification_required", "请先核对分类结果。")
-        checked = await self._artifact(connection, domain_id, UUID(check.id))
-        if checked.kind != "classification_check" or checked.definition_refs != definitions:
-            # 检查所依据的定义集合已变，归类结果失效。
-            raise RequestError(409, "classification_stale", "归类使用的定义已有变化，请重新检查。")
-        fixed = await self._artifact(connection, domain_id, UUID(checked.input_ref.id))
-        if (
-            fixed.input_ref != item.reference()
-            or bool(fixed.payload.get("adding_method")) != adding_method
-        ):
-            # 检查对应的待办或加方法场景已变，归类结果失效。
-            raise RequestError(409, "classification_stale", "归类使用的待办已有变化，请重新检查。")
-        if parent_statement is not None:
-            parent = fixed.payload.get("parent")
-            body = parent.get("body") if isinstance(parent, dict) else None
-            if not isinstance(body, dict) or body.get("content") != parent_statement:
-                # 父题题面在检查后发生变化，需重新核对。
-                raise RequestError(
-                    409, "classification_stale", "归类使用的父题题面已变化，请重新检查。"
-                )
-        result = AnalysisReceipt.model_validate_json(canonical_json(checked.payload))
-        outcomes = {entry.result for entry in result.output.results}
-        if not outcomes or outcomes != {"matched"}:
-            code = (
-                "classification_failed" if "mismatch" in outcomes else "classification_unresolved"
-            )
-            raise RequestError(409, code, "本次归类没有确认符合，请核对依据并重新选择。")
-
-    async def require_instance_match(
-        self,
-        connection: AsyncConnection,
-        domain_id: UUID,
-        instance: TaskInstance,
-        check: Ref | None,
-    ) -> None:
-        """核对手工题目的内容及其固定定义确实对应所引分类产物。"""
-        if check is None or check.owner != "domain" or check.type != "artifact":
-            raise RequestError(409, "classification_required", "请先检查此题目版本。")
-        checked = await self._artifact(connection, domain_id, UUID(check.id))
-        if checked.kind != "classification_check":
-            raise RequestError(409, "classification_required", "请选择题目归类检查结果。")
-        fixed = await self._artifact(connection, domain_id, UUID(checked.input_ref.id))
-        if fixed.payload.get("manual_instance") != instance.model_dump(mode="json"):
-            # 手工实例题面或参考与检查时不一致，结果失效。
-            raise RequestError(409, "classification_stale", "题面或参考已变化，请重新检查。")
-        result = AnalysisReceipt.model_validate_json(canonical_json(checked.payload))
-        if {entry.result for entry in result.output.results} != {"matched"}:
-            raise RequestError(409, "classification_failed", "分类检查尚未确认符合。")
-
-    async def _definitions(
-        self,
-        connection: AsyncConnection,
-        domain_id: UUID,
-        kind: str,
-        command: Command,
-    ) -> tuple[dict[str, JsonValue], list[Ref]]:
-        selected: list[TaskRef | SolutionRef]
-        if isinstance(command, CheckClassification):
-            # 分类检查：固定任务，可选带方法。
-            selected = [command.task_ref, *([command.solution_ref] if command.solution_ref else [])]
-        elif isinstance(command, CheckManualInstance):
-            # 手工实例：取任务及其全部参考方法，去重。
-            selected = [command.instance.task_ref]
-            for entry in command.instance.reference_solutions:
-                if entry.solution_ref not in selected:
-                    selected.append(entry.solution_ref)
-        else:
-            selected = []
-        rows: list[Row[tuple[UUID, str, int, dict[str, JsonValue]]]] = []
-        if selected:
-            # 有固定候选：逐条按身份与版本校验可用性。
-            for ref in selected:
-                row = (
-                    await connection.execute(
-                        text(
-                            "SELECT i.object_id,i.kind,v.version,v.content "
-                            "FROM domain.object_identity i "
-                            "JOIN domain.object_version v USING(object_id) "
-                            "JOIN domain.object_version h "
-                            "ON (h.object_id,h.version)=(i.object_id,i.head_version) "
-                            "WHERE i.domain_id=:domain AND i.kind=:kind AND v.object_id=:id "
-                            "AND v.version=:version AND NOT h.is_deleted AND NOT v.is_deleted"
-                        ),
-                        {
-                            "domain": domain_id,
-                            "id": ref.object_id,
-                            "kind": ref.kind,
-                            "version": ref.version,
-                        },
-                    )
-                ).one_or_none()
-                if row is None:
-                    # 定义版本已删或不属于本领域，不可作为候选。
-                    raise RequestError(409, "invalid_reference", "所选定义已经不可用。")
-                rows.append(row)
-        else:
-            # 只提供少量确定的候选；空结果不代表整个领域找不到定义。
-            rows = list(
-                (
-                    await connection.execute(
-                        text(
-                            "SELECT i.object_id,i.kind,v.version,v.content "
-                            "FROM domain.object_identity i JOIN domain.object_version v "
-                            "ON (v.object_id,v.version)=(i.object_id,i.head_version) "
-                            "WHERE i.domain_id=:domain AND i.kind=:kind AND NOT v.is_deleted "
-                            "ORDER BY v.created_at DESC,i.object_id LIMIT 5"
-                        ),
-                        {"domain": domain_id, "kind": kind},
-                    )
-                ).all()
-            )
-        contents: dict[str, JsonValue] = {}
-        refs: list[Ref] = []
-        for row in rows:
-            key = row.kind if selected else f"definition-{len(refs) + 1}"
-            if isinstance(command, CheckManualInstance) and row.kind == "solution":
-                # 手工实例场景下方法以 method-N 编号暴露给模型。
-                key = f"method-{len(refs)}"
-            ref = Ref(owner="domain", type=row.kind, id=str(row.object_id), version=row.version)
-            contents[key] = row.content
-            refs.append(ref)
-        return contents, refs
-
-    async def _snapshot(
-        self,
-        domain_id: UUID,
-        command: Command,
-    ) -> tuple[IntakeItem | None, dict[str, JsonValue], list[Ref]]:
-        if isinstance(command, CheckManualInstance):
-            # 手工实例检查：无待办条目，直接用提交的实例构造快照。
-            instance = command.instance
-            async with self.engine.connect() as connection:
-                definitions, refs = await self._definitions(connection, domain_id, "task", command)
-            return (
-                None,
-                {
-                    "action": CLASSIFY,
-                    "subject_kind": "task",
-                    "manual_instance": instance.model_dump(mode="json"),
-                    "candidate": {
-                        "body": {
-                            "content": instance.statement.model_dump(mode="json"),
-                            "references": [
-                                entry.model_dump(mode="json")
-                                for entry in instance.reference_solutions
-                            ],
-                        }
-                    },
-                    "parent": None,
-                    "definitions": definitions,
-                },
-                refs,
-            )
-        ref = command.intake_item_ref
-        if ref.owner != "domain" or ref.type != "intake_item" or ref.revision is None:
-            raise RequestError(400, "invalid_reference", "请选择固定修订的待入库内容。")
-        async with self.engine.connect() as connection:
-            item = await self.intake.item(connection, domain_id, UUID(ref.id))
-            if item.reference() != ref or item.state != "pending":
-                # 修订号不符或已被处理，乐观锁拒绝。
-                raise RequestError(409, "source_changed", "待入库内容已变化，请刷新。")
-            if item.kind not in ("task_instance", "reference"):
-                raise RequestError(400, "invalid_reference", "此操作只适用于题目和题内参考。")
-            kind = "task" if item.kind == "task_instance" else "solution"
-            if isinstance(command, ExtractDefinition) and command.template_kind != kind:
-                raise RequestError(400, "invalid_reference", "定义类型与待入库内容不一致。")
-            if isinstance(command, CheckClassification) and (command.solution_ref is not None) != (
-                kind == "solution"
-            ):
-                # 解法类检查必须带方法引用，题目类不得带。
-                raise RequestError(400, "invalid_reference", "检查题内参考时必须选择对应方法。")
-            definitions, refs = await self._definitions(connection, domain_id, kind, command)
-            if isinstance(command, CheckClassification) and command.confirm_add_method:
-                # 确认加方法：在任务草稿上预挂待加入的方法供模型核对。
-                definition = definitions["task"]
-                if not isinstance(definition, dict) or command.solution_ref is None:
-                    raise RequestError(400, "invalid_reference", "请明确要加入任务的方法。")
-                task = TaskDefinition.model_validate(definition)
-                if command.solution_ref in task.method_refs:
-                    raise RequestError(400, "invalid_reference", "此任务版本已经采用该方法。")
-                proposed = task.model_copy(
-                    update={
-                        "method_refs": [*task.method_refs, command.solution_ref],
-                    }
-                )
-                definitions["task"] = proposed.model_dump(mode="json")
-            previous = None
-            if isinstance(command, ExtractDefinition) and command.prior_candidate_ref:
-                # 带前序候选：读取既有草稿作为对照输入。
-                candidate = await self._artifact(
-                    connection, domain_id, UUID(command.prior_candidate_ref.id)
-                )
-                if candidate.kind != "definition_candidate":
-                    raise RequestError(400, "invalid_reference", "请选择已有的定义候选。")
-                previous = candidate.payload
-            parent: dict[str, JsonValue] | None = None
-            reference = item.parent_instance_ref
-            if item.parent_item_id is not None:
-                parent_item = await self.intake.item(connection, domain_id, item.parent_item_id)
-                reference = parent_item.result_ref if parent_item.state == "completed" else None
-                if reference is None:
-                    # 父待办尚未完成，回退用其候选素材作为父题内容。
-                    parent = await self.intake.candidate(parent_item)
-            if reference is not None:
-                instance = await load_instance(connection, domain_id, UUID(reference.id))
-                if instance.is_deleted:
-                    raise RequestError(409, "parent_not_linked", "父题已移除。")
-                content: dict[str, JsonValue] = instance.content.statement.model_dump(mode="json")
-                parent = {"body": {"content": content}}
-        candidate = await self.intake.candidate(item)
-        return (
-            item,
-            {
-                "action": EXTRACT if isinstance(command, ExtractDefinition) else CLASSIFY,
-                "subject_kind": kind,
-                "candidate": candidate,
-                "parent": parent,
-                "definitions": definitions,
-                "adding_method": isinstance(command, CheckClassification)
-                and command.confirm_add_method,
-                "prior_candidate": previous,
-                "instruction": command.extraction_instruction
-                if isinstance(command, ExtractDefinition)
-                else None,
-            },
-            refs,
-        )
-
     def _prepare(
         self,
         value: facts.AnalysisArtifact,
@@ -573,16 +317,11 @@ class DomainAnalysis:
         principal: UUID,
         command: Command,
     ) -> AnalysisAcceptance:
-        """固定本次提取或归类所依据的题目和定义，重试时沿用原请求的执行身份。"""
-        config = self.config
-        if config is None:
-            raise RequestError(503, "temporarily_unavailable", "领域分析模型尚未配置。")
+        """旧请求重放原执行身份，不再受理提取定义或实例归类。"""
         action = EXTRACT if isinstance(command, ExtractDefinition) else CLASSIFY
         body = command.model_dump(mode="json")
         identity = uuid5(domain_id, f"{action}:{principal}:{command.request_id}")
         run_id = uuid5(identity, "execution")
-        input_id = uuid5(identity, "analysis-input")
-        actor = Ref(owner="product", type="account", id=str(principal))
         async with self.engine.connect() as connection:
             saved = await connection.scalar(
                 text("SELECT input_hash FROM domain.command_receipt WHERE receipt_id=:id"),
@@ -593,94 +332,7 @@ class DomainAnalysis:
                 # 同编号对应不同命令内容，幂等冲突。
                 raise RequestError(409, "request_conflict", "请求编号已用于另一项分析。")
             return AnalysisAcceptance(request_ref=identity, operation_run_id=run_id)
-        item, source, refs = await self._snapshot(domain_id, command)
-        subject = (
-            item.reference()
-            if item is not None
-            else Ref(owner="domain", type="proposed_instance", id=str(input_id))
-        )
-        fixed = facts.AnalysisArtifact(
-            artifact_id=input_id,
-            domain_id=domain_id,
-            kind="input",
-            input_ref=subject,
-            definition_refs=refs,
-            payload=source,
-            rule_ref=None,
-            model_call_ref=None,
-            command_ref=Ref(owner="domain", type="request", id=str(identity)),
-            created_at=datetime.now(UTC),
-        )
-        access, draft = self._prepare(fixed, facts.INPUT, subject, actor, identity)
-        prepared = await self.attachments.prepare(self.event_store, access, (draft,))
-        async with self.engine.begin() as connection:
-            claimed = await connection.scalar(
-                text(
-                    "INSERT INTO domain.command_receipt "
-                    "(receipt_id,principal_id,action,scope_id,request_id,normalized_input,input_hash,"
-                    "state,runtime_ref,created_at,updated_at) VALUES "
-                    "(:id,:principal,:action,:scope,:request,CAST(:body AS jsonb),:hash,"
-                    "'accepted',:runtime,clock_timestamp(),clock_timestamp()) "
-                    "ON CONFLICT (principal_id,action,scope_id,request_id) "
-                    "DO NOTHING RETURNING receipt_id"
-                ),
-                {
-                    "id": identity,
-                    "principal": str(principal),
-                    "action": action,
-                    "scope": str(domain_id),
-                    "request": command.request_id,
-                    "body": canonical_json(body),
-                    "hash": digest(body),
-                    "runtime": run_id,
-                },
-            )
-            if claimed is None:
-                # 并发下回执已被插入，核对输入指纹后重放。
-                saved = await connection.scalar(
-                    text("SELECT input_hash FROM domain.command_receipt WHERE receipt_id=:id"),
-                    {"id": identity},
-                )
-                if saved != digest(body):
-                    raise RequestError(409, "request_conflict", "请求编号已用于另一项分析。")
-            else:
-                if item is not None:
-                    # 有待办条目时先校验来源素材仍有效。
-                    await self.guard_source(
-                        connection, UUID(item.candidate_key.partition(":")[0]), item.source_ref
-                    )
-                await self.lock(connection, "domain", domain_id)
-                if item is not None:
-                    current = await self.intake.item(connection, domain_id, item.item_id)
-                    if current.state != "pending" or current.reference() != item.reference():
-                        # 锁内重查待办已被并发改动，拒绝发起执行。
-                        raise RequestError(409, "source_changed", "待入库内容已变化，请刷新。")
-                scope = ("domain", domain_id)
-                sequence = await lock_scope_sequence(connection, *scope)
-                (event,) = await self.event_store.append(
-                    connection,
-                    access,
-                    prepared,
-                    commit_id=uuid4(),
-                    correlation_id=identity,
-                    expected_seq={scope: sequence},
-                )
-                await facts.project(connection, event, fixed)
-                accepted = await store.accept(
-                    connection,
-                    self.registry,
-                    Caller(actor, "domain", frozenset({scope}), frozenset({"accept"})),
-                    entry_name=action,
-                    scope_kind=scope[0],
-                    scope_id=domain_id,
-                    acceptance_key=str(identity),
-                    input_ref=artifact_ref(input_id),
-                    seconds=300,
-                    basis_refs=[subject, *refs],
-                    ai_config_ref=run_id,
-                )
-                await ai_store.pin(connection, accepted, config)
-        return AnalysisAcceptance(request_ref=identity, operation_run_id=run_id)
+        raise RequestError(409, "retired_operation", "资料分析已停用，请使用领域模型提炼。")
 
     async def input(self, run: RunInput) -> facts.AnalysisArtifact:
         """按本次执行和尝试读取已经固定的分析输入。"""

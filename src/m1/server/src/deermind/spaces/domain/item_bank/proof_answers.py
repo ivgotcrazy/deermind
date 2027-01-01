@@ -17,6 +17,7 @@ from deermind.spaces.domain.item_bank.public import (
     ProofAnswers,
     ProofReview,
     WorkedSolution,
+    blocked_reason,
 )
 
 
@@ -45,13 +46,19 @@ def verified_content(
     review: ProofReview,
     approved: BankItemContent | None = None,
 ) -> BankItemContent:
-    keys = [u.key for u in content.units]
-    if (
-        sorted(u.key for u in answers.units) != sorted(keys)
-        or sorted(u.key for u in review.units) != sorted(keys)
-        or not all(u.accepted for u in review.units)
+    if sorted(u.key for u in review.units) != sorted(u.key for u in content.units) or not all(
+        u.accepted for u in review.units
     ):
         raise ValueError("原题每问均需独立解答并通过复核。")
+    return solved_content(content, answers, approved)
+
+
+def solved_content(
+    content: BankItemContent, answers: ProofAnswers, approved: BankItemContent | None
+) -> BankItemContent:
+    """先核对可由程序确定的答案条件；核验同意不能越过本检查。"""
+    if sorted(u.key for u in answers.units) != sorted(u.key for u in content.units):
+        raise ValueError("原题小问不一致。")
     solved = {a.key: a for a in answers.units}
     units: list[BankUnit] = []
     for unit in content.units:
@@ -93,6 +100,23 @@ def verified_content(
 def restored(content: BankItemContent, saved: object) -> BankItemContent:
     answers = VerifiedAnswers.model_validate_json(canonical_json(saved))
     return verified_content(content, answers.solved, answers.reviewed)
+
+
+def solve_blocker(fixed: "FixedQuestion", answers: ProofAnswers) -> str | None:
+    """只向学生返回问号和补救提示，不泄露候选答案或判据。"""
+    by_key = {a.key: a for a in answers.units}
+    if len(by_key) != len(answers.units) or set(by_key) != {u.key for u in fixed.content.units}:
+        raise ValueError("求解小问编号不符")
+    for number, unit in enumerate(fixed.content.units, 1):
+        result = by_key[unit.key]
+        if not result.answers:
+            reason = blocked_reason(result.basis)
+            return f"第{number}问{reason}，暂时不能重做，请重新框选或补拍完整清晰的原题。"
+    try:
+        solved_content(fixed.content, answers, fixed.approved)
+    except ValueError:
+        return "原题答案与作答位置或已核验答案不一致，暂时不能重做，可以先查看原题或提问。"
+    return None
 
 
 @dataclass(frozen=True)

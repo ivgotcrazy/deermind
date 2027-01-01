@@ -108,7 +108,7 @@ def _pictures(card: QuestionCard) -> list[list[CardPicture]]:
 def _retain_pictures(
     card: QuestionCard, descriptions: list[str], previous: RecognitionCandidate
 ) -> list[str]:
-    """补图时保留其他位置已确认的必要图片。位置无法对应时拒绝猜测。"""
+    """仅在同一位置有唯一对应图时替换，多图还需逐张匹配已有说明。"""
     if not previous.card:
         return descriptions
     before = _pictures(previous.card)
@@ -122,12 +122,39 @@ def _retain_pictures(
     result: list[str] = []
     for old, new in zip(before, after, strict=True):
         labels = [next(saved) for _ in old]
-        if not new:
-            new.extend(old)
-            result.extend(labels)
-        else:
+        if not old:
             result.extend(next(incoming) for _ in new)
+            continue
+        merged = list(old)
+        used: set[int] = set()
+        for photo in new:
+            label = next(incoming)
+            slots = [
+                k
+                for k, prior in enumerate(old)
+                if prior.usage == photo.usage and (len(old) == 1 or labels[k] == label)
+            ]
+            if len(slots) != 1 or slots[0] in used:
+                raise ValueError("无法确定要替换的原图。")
+            key = slots[0]
+            used.add(key)
+            labels[key] = label
+            merged[key] = photo
+        new[:] = merged
+        result.extend(labels)
     return result
+
+
+def _keep(old: Position) -> Position:
+    """保留学生核对过的原稿，但不允许把本次未解决的缺口确认为净题。"""
+    reason = "无法确定小问或图片位置，已保留原稿，请重新框选或补拍完整题目。"
+    return old.model_copy(
+        update={
+            "view": old.view.model_copy(
+                update={"state": "ready", "gaps": list(dict.fromkeys([*old.view.gaps, reason]))}
+            )
+        }
+    )
 
 
 def assemble(
@@ -144,6 +171,8 @@ def assemble(
         raise ValueError("补图或更正需明确对应一道题。")
     positions: list[Position] = []
     for index, original in enumerate(output.candidates):
+        if original is None:
+            continue
         old = previous if index == 0 else None
         gaps = list(original.gaps)
         changes: list[str] = []
@@ -156,9 +185,35 @@ def assemble(
             original = original.model_copy(update={"stem": ""})
         draft = Draft(original=original)
         if old and not replacing:
-            locked = [*old.draft.edits, *command.edits]
-            draft = draft.corrected(locked)
-            if draft.original != original:
+            expected = old.draft.corrected(command.edits)
+            # 改字以本地修订为准，模型只提供完整性及归属意见。其他局部操作不得错套旧图。
+            changed = expected.original.units != original.units
+            if command.edits:
+                draft = expected.model_copy(
+                    update={
+                        "original": expected.original.model_copy(
+                            update={
+                                "gaps": gaps,
+                                "scope_decision": original.scope_decision,
+                                "reason": original.reason,
+                            }
+                        )
+                    }
+                )
+            elif changed and (
+                old.view.picture_descriptions
+                or old.draft.edits
+                or old.view.image_id != command.image_id
+            ):
+                positions.append(_keep(old))
+                continue
+            else:
+                try:
+                    draft = draft.corrected(old.draft.edits)
+                except ValueError:
+                    positions.append(_keep(old))
+                    continue
+            if draft.original.stem != original.stem or draft.original.units != original.units:
                 changes.append("识别文字与更正不一致，已保留你的更正，请再次核对。")
                 draft = draft.model_copy(
                     update={
@@ -170,26 +225,34 @@ def assemble(
                         )
                     }
                 )
-            expected = old.draft.corrected(command.edits).original
-            if expected.stem != draft.original.stem:
+            if expected.original.stem != draft.original.stem:
                 changes.append("公共题干有变化。")
-            if expected.units != draft.original.units:
+            if expected.original.units != draft.original.units:
                 changes.append("小问或选项有变化。")
         item = draft.original
         labels = [p.description for p in sorted(item.pictures, key=lambda p: p.unit)]
         try:
-            card = item.model_copy(update={"gaps": []}).to_card(crop)
+            render = item.model_copy(update={"gaps": []})
+            if item.pictures:
+                render.model_copy(update={"pictures": []}).to_card(crop)
+            if command.edits:
+                render = render.model_copy(update={"pictures": []})
+                labels = []
+            card = render.to_card(crop)
             if old and not replacing:
                 labels = _retain_pictures(card, labels, old.view)
                 card = QuestionCard.model_validate_json(card.model_dump_json())
         except ValueError:
+            if old and not replacing:
+                positions.append(_keep(old))
+                continue
             card, labels = None, []
             gaps.append("小问、选项或配图不完整，请重新框选。")
         view = RecognitionCandidate(
             candidate_id=old.view.candidate_id if old else uuid5(work, str(index)),
             revision=old.view.revision if old else 1,
             image_id=command.image_id,
-            box=page_box(item.box, region),
+            box=old.view.box if old and command.edits else page_box(item.box, region),
             title=item.title,
             card=card,
             picture_descriptions=labels,

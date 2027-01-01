@@ -1,6 +1,7 @@
 """按教材任务生成四个角色的基准题。只接收本步骤允许的材料和完整的逐项结论。"""
 
 import hashlib
+import json
 import re
 from fractions import Fraction
 from typing import Literal
@@ -15,12 +16,14 @@ from deermind.product.public.anchors import (
     AnchorAudit,
     Assessment,
     Card,
+    Choice,
     Role,
     Solve,
 )
 from deermind.product.public.material_editions import ContentNode, ModelTask, TeachingModel
 from deermind.spaces.domain.public import CardQuestion, QuestionCard
 from deermind.spaces.domain.question_matching.public import answers_match, duplicate_keys
+from pydantic import JsonValue
 
 
 class Step(FactModel):
@@ -69,7 +72,9 @@ def confirmed(a: Anchor) -> bool:
     )
 
 
-def context(model: TeachingModel, task: ModelTask, nodes: list[ContentNode]) -> dict[str, object]:
+def context(
+    model: TeachingModel, task: ModelTask, nodes: list[ContentNode], *, prompt: bool = False
+) -> dict[str, object]:
     from deermind.product.materials.retrieval import passage
 
     keys = {task.knowledge_key, *(k.knowledge_key for k in task.related_knowledge)}
@@ -79,12 +84,20 @@ def context(model: TeachingModel, task: ModelTask, nodes: list[ContentNode]) -> 
         (n for n in nodes if n.node_id in refs),
         key=lambda n: (n.parent_id.int if n.parent_id else -1, n.sibling_order, n.node_id),
     )
+    excerpts = [(str(n.node_id), passage(n)) for n in linked]
     return dict(
         goal=task.description,
         requirements=[r.model_dump() for r in task.published_requirements()],
         scope=[(k.meaning, k.applicability) for k in model.knowledge if k.key in keys],
-        sources=[(str(n.node_id), passage(n)[:600]) for n in linked],
-        rule=RULES,
+        sources=(
+            [
+                {"node": key, "text": body[:600], "truncated": len(body) > 600}
+                for key, body in excerpts
+            ]
+            if prompt
+            else [(key, body[:600]) for key, body in excerpts]
+        ),
+        **({} if prompt else {"rule": RULES}),
     )
 
 
@@ -181,6 +194,8 @@ def visible(card: Card) -> dict[str, object]:
 
 
 def blind_error(card: Card, blind: Solve) -> str:
+    if blind.blocked:
+        return "盲解受阻：" + blind.issue
     expected = {str(i): part.answer_key for i, part in enumerate(card.parts, 1)}
     if answers_match(public_card(card), expected, blind.responses):
         return ""
@@ -216,7 +231,7 @@ def next_step(
             continue
         group = {r.role: r for r in rows if r.task == t.key}
         ref = group["independent"]
-        ctx = context(model, t, nodes)
+        ctx = context(model, t, nodes, prompt=True)
         for k in ROLES:
             a = group[k]
             if a.status != "waiting" or (role and role != k):
@@ -256,14 +271,9 @@ def next_step(
                     )
             if not a.card:
                 if k != "independent":
-                    ctx.update(
-                        change=choice.reason if (choice := a.counter or a.initial) else "",
-                        instruction={
-                            "A": "以新表征取代直接给出的关系",
-                            "B": "加入同类干扰条件，需要辨别",
-                            "C": "改变输入类别，使原本有效的简化处理失效",
-                        }[k],
-                    )
+                    choice = a.counter or a.initial
+                    if choice and choice.decision == "try":
+                        ctx["change"] = choice.reason
                 return Step(
                     task=t.key,
                     role=k,
@@ -332,6 +342,8 @@ def wrong_arithmetic(value: str) -> bool:
 
 def card_blocker(card: Card) -> str:
     """文本基准卡没有附件通道，只拦确定错误和明确引用的缺失底图。"""
+    if any(p.prompt.strip() in card.stem for p in card.parts):
+        return "公共题干含重复设问"
     if any(wrong_arithmetic(v) for p in card.parts for v in (p.answer, p.solution)):
         return "参考算式不成立"
     for i, part in enumerate(card.parts, 1):
@@ -398,22 +410,75 @@ def change_error(a: Anchor, ref: Anchor, audit: AnchorAudit) -> str:
     return ""
 
 
+def exclusion_valid(choice: Choice, task: dict[str, JsonValue]) -> bool:
+    """排除必须能定位到任务原文，不能拿参照题或其他类型的规则作证。"""
+    limit = {"A": 3, "B": 4, "C": 5}[choice.role]
+    if not choice.constraint or not re.fullmatch(
+        rf"G[1-5]|{choice.role}[1-{limit}]", choice.criterion or ""
+    ):
+        return False
+    fields = [task.get("goal"), task.get("constraint")]
+    requirements = task.get("requirements")
+    if isinstance(requirements, list):
+        fields.extend(r.get("text") for r in requirements if isinstance(r, dict))
+    return any(isinstance(text, str) and choice.constraint.strip() in text for text in fields)
+
+
+def validate_result(prompt: str, result: Assessment | Solve | AnchorAudit | Card) -> None:
+    """在第一次解析和业务提交两处共用，错误内容留给审核，结构错误才允许纠正。"""
+    data = json.loads(prompt)
+    if isinstance(result, Assessment):
+        if sorted(c.role for c in result.choices) != sorted(data["roles"]):
+            raise ValueError("迁移类型缺项或重复")
+        for c in result.choices:
+            if c.decision == "exclude" and not exclusion_valid(c, data):
+                raise ValueError("排除须引用任务原文和同类型有效条款")
+    elif isinstance(result, Solve):
+        expected = {q["key"]: {r["key"] for r in q["responses"]} for q in data["questions"]}
+        if result.blocked and (not result.issue.strip() or result.blocked.keys() - expected.keys()):
+            raise ValueError("受阻须指明原问键和原因")
+        if result.responses.keys() - expected.keys() or (
+            not result.blocked and len(result.answers) != len(expected)
+        ):
+            raise ValueError("盲解须按问作答")
+        for key, items in expected.items():
+            blocked = result.blocked.get(key, [])
+            if key in result.blocked and (not blocked or len(set(blocked)) != len(blocked)):
+                raise ValueError("受阻项为空或重复")
+            if set(result.responses.get(key, {})) | set(blocked) != items:
+                raise ValueError("作答项遗漏或错配")
+    elif isinstance(result, AnchorAudit):
+        if sorted(f.code for f in result.findings) != sorted(data["codes"]):
+            raise ValueError("审核编号应严格等于" + canonical_json(data["codes"]))
+        if (
+            data["role"] != "independent"
+            and not result.change
+            and not result.issue.strip()
+            and all(f.verdict == "pass" for f in result.findings)
+        ):
+            raise ValueError("迁移通过必须有变化证据")
+
+
 def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -> list[Anchor]:
     """无效响应抛错交给格式修复机制，不把请求失败或输出缺项记作排除。"""
-    import json
-
     group = {r.role: r for r in rows if r.task == step.task}
     t = next(t for t in model.tasks if t.key == step.task)
     a = group[step.role]
     if step.purpose in {"anchor_types", "anchor_counter"}:
-        choices = Assessment.model_validate_json(raw).choices
-        if sorted(c.role for c in choices) != sorted(json.loads(step.prompt)["roles"]):
-            raise ValueError("迁移类型缺项或重复")
-        for c in choices:
+        assessment = Assessment.model_validate_json(raw)
+        validate_result(step.prompt, assessment)
+        for c in assessment.choices:
             row = group[c.role]
             reverse = step.purpose == "anchor_counter"
             row = row.model_copy(update={"counter" if reverse else "initial": c})
             if reverse and c.decision == "exclude":
+                if (
+                    not row.initial
+                    or row.initial.role != c.role
+                    or row.initial.decision != "exclude"
+                    or not exclusion_valid(row.initial, json.loads(step.prompt))
+                ):
+                    raise ValueError("缺少同类型有效初判")
                 row = row.model_copy(
                     update={
                         "status": "excluded",
@@ -426,13 +491,16 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
             group[c.role] = row
     elif step.purpose == "anchor_generate":
         card = Card.model_validate_json(raw)
-        if any(p.prompt.strip() in card.stem for p in card.parts):
-            raise ValueError("公共题干含重复设问")
-        group[a.role] = a.model_copy(update={"card": card})
+        blocker = card_blocker(card) or scope_error(model, t, card)
+        group[a.role] = a.model_copy(
+            update={"card": card, "status": "review", "reason": blocker}
+            if blocker
+            else {"card": card}
+        )
     elif step.purpose == "anchor_solve":
         solved = Solve.model_validate_json(raw)
-        if not a.card or (not solved.issue.strip() and len(solved.answers) != len(a.card.parts)):
-            raise ValueError("盲解严格按 questions 的长度逐问作答，每问只返回一个字符串。")
+        assert a.card
+        validate_result(step.prompt, solved)
         mismatch = blind_error(a.card, solved)
         group[a.role] = a.model_copy(
             update={"blind": solved, "status": "review", "reason": mismatch}
@@ -442,8 +510,7 @@ def apply_step(model: TeachingModel, rows: list[Anchor], step: Step, raw: str) -
     else:
         assert a.card and a.blind
         audit = AnchorAudit.model_validate_json(raw)
-        if sorted(f.code for f in audit.findings) != sorted(checks(t, a.role, a.card)):
-            raise ValueError("审核编号应严格等于" + canonical_json(checks(t, a.role, a.card)))
+        validate_result(step.prompt, audit)
         failed = [f for f in audit.findings if f.verdict == "fail"]
         uncertain = [f for f in audit.findings if f.verdict == "uncertain"]
         blocker = (

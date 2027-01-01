@@ -22,6 +22,7 @@ from deermind.spaces.domain.generated_tasks import (
     IndependentSolutions,
     QualityChecks,
     QuestionCheck,
+    RequirementCheck,
     SolvedResponse,
     SolvedUnit,
     accepted_numbers,
@@ -256,8 +257,20 @@ class TaskSupplyTests(TestCase):
     def test_generated_question_requires_complete_independent_check(self) -> None:
         checks = QualityChecks(
             checks=[
-                QuestionCheck(question_number=1, judgment="pass", reason="列式成立"),
-                QuestionCheck(question_number=2, judgment="unknown", reason="条件不足"),
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=1,
+                    judgment="pass",
+                    reason="列式成立",
+                ),
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=2,
+                    judgment="unknown",
+                    reason="条件不足",
+                ),
             ]
         )
         self.assertEqual(accepted_numbers(checks, 2), [1])
@@ -293,13 +306,23 @@ class TaskSupplyTests(TestCase):
             bank_units=[unit],
         )
         first, second = question_lines(unit.question_text())
+
+        def findings(quotes: dict[str, list[str]]) -> list[RequirementCheck]:
+            return [
+                RequirementCheck(id=key, mandatory=True, bypassable=False, lines=lines)
+                for key, lines in quotes.items()
+            ]
+
         result = QuestionCheck(
+            extra_required=False,
             question_number=1,
             judgment="pass",
             reason="题面要求两项产出",
-            coverage={"r1": [second], "r2": [first, second]},
+            requirements=findings({"r1": [second], "r2": [first, second]}),
         )
-        short = result.model_copy(update={"coverage": {"r1": ["L2"], "r2": ["L1", "L2"]}})
+        short = result.model_copy(
+            update={"requirements": findings({"r1": ["L2"], "r2": ["L1", "L2"]})}
+        )
         checked = bind_review_lines(basis, QualityChecks(checks=[short]), [unit.question_text()])
         practice = basis.model_copy(
             update={
@@ -316,7 +339,7 @@ class TaskSupplyTests(TestCase):
         self.assertTrue(reviewed_bank(practice, unscored))
         self.assertIsNone(practice.question_context()["active_aspect"])
         self.assertEqual(practice.question_context()["required_coverage_keys"], [])
-        self.assertEqual(practice.question_context()["task_text"], basis.task_text)
+        self.assertEqual(practice.question_context()["task_text"], {})
         self.assertFalse(reviewed_bank(basis, unscored))
         lookup = basis.model_copy(update={"bank_units": [unit] * 6, "allow_generation": False})
         batch = QualityChecks(
@@ -349,7 +372,9 @@ class TaskSupplyTests(TestCase):
         ):
             self.assertFalse(
                 coverage_passes(
-                    basis, result.model_copy(update={"coverage": quotes}), unit.question_text()
+                    basis,
+                    result.model_copy(update={"requirements": findings(quotes)}),
+                    unit.question_text(),
                 )
             )
         for aspect in ("transfer", "understanding"):
@@ -382,7 +407,9 @@ class TaskSupplyTests(TestCase):
             )
             self.assertTrue(
                 coverage_passes(
-                    fixed, result.model_copy(update={"coverage": quotes}), unit.question_text()
+                    fixed,
+                    result.model_copy(update={"requirements": findings(quotes)}),
+                    unit.question_text(),
                 )
             )
 
@@ -411,7 +438,13 @@ class TaskSupplyTests(TestCase):
         batch = GeneratedQuestions(questions=[old, next_one, extra])
         checks = QualityChecks(
             checks=[
-                QuestionCheck(question_number=i, judgment="pass", reason="已核对")
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=i,
+                    judgment="pass",
+                    reason="已核对",
+                )
                 for i in (1, 2, 3)
             ]
         )
@@ -553,7 +586,15 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
         work = Mock(scope_id=SCOPE, input_ref=ref("supply_input", SCOPE), state="running")
         proposed = GeneratedQuestions(questions=[proposal])
         checks = QualityChecks(
-            checks=[QuestionCheck(question_number=1, judgment="pass", reason="已核对")]
+            checks=[
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=1,
+                    judgment="pass",
+                    reason="已核对",
+                )
+            ]
         )
         module = "deermind.spaces.domain.supply_generation"
         for case in ("removed", "retired", "allowed"):
@@ -706,7 +747,15 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
             seen_statements=[],
         )
         checks = QualityChecks(
-            checks=[QuestionCheck(question_number=1, judgment="pass", reason="符合主题")]
+            checks=[
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=1,
+                    judgment="pass",
+                    reason="符合主题",
+                )
+            ]
         )
         for key, n in [("1", 1), ("2", 2)]:
             bank = BankSupplyUnit(
@@ -844,7 +893,15 @@ class GeneratedIntakeTests(IsolatedAsyncioTestCase):
         work = Mock(scope_id=SCOPE, input_ref=ref("supply_input", SCOPE), state="running")
         questions = GeneratedQuestions(questions=[proposal])
         checks = QualityChecks(
-            checks=[QuestionCheck(question_number=1, judgment="pass", reason="已核对")]
+            checks=[
+                QuestionCheck(
+                    requirements=[],
+                    extra_required=False,
+                    question_number=1,
+                    judgment="pass",
+                    reason="已核对",
+                )
+            ]
         )
         module = "deermind.spaces.domain.supply_generation"
         with (

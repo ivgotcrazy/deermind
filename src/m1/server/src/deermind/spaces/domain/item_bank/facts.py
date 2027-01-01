@@ -41,7 +41,7 @@ class BankChange(FactModel):
     version: int
     selected_version: int | None
     status: BankStatus
-    action: BankAction | Literal["lock_face"]
+    action: BankAction | Literal["lock_face", "lecture"]
     change_note: str
     actor: Ref
     content: BankItemContent | None
@@ -83,6 +83,15 @@ def validate(draft: EventDraft, payload: EventPayload) -> None:
         != Ref(owner="domain", type="bank_item", id=record.record_id, revision=value.revision)
         or (value.link is not None) != (value.action in {"link", "unlink"})
         or (value.content is not None) != (value.action in {"create", "revise"})
+        or (
+            value.action == "lecture"
+            and (
+                value.revision != 2
+                or value.version != 1
+                or value.status != "retired"
+                or value.retirement_reason != "ordinary"
+            )
+        )
         or (value.action == "lock_face" and value.status != "draft")
         or (value.selected_version is not None) != (value.status == "approved")
     ):
@@ -164,7 +173,7 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                 text("""
                 UPDATE domain.bank_entry SET revision=:revision,status=:status,
                     selected_version=:selected_version,source_event_id=:event,
-                    retirement_reason=:retirement_reason,
+                    retirement_reason=:retirement_reason,lecture_only=:lecture,
                     strict_key=coalesce(:strict_key,strict_key),
                     face_locked=face_locked OR :lock_face
                 WHERE item_id=:item_id AND course_id=:course_id AND revision=:previous
@@ -175,6 +184,7 @@ async def project(db: AsyncConnection, event: StoredEvent) -> None:
                     **args,
                     "previous": value.revision - 1,
                     "lock_face": value.action == "lock_face",
+                    "lecture": value.action == "lecture",
                 },
             )
             if updated is None:

@@ -14,6 +14,27 @@ NonNegative = Annotated[int, Field(ge=0)]
 HIGH_OUTPUT_TOKENS = 65_536
 FLASH_REQUEST_SECONDS = 160
 
+# 旧快照仍按受理版本读取。任何新受理都不得通过默认模型启用这些用途。
+RETIRED_PURPOSES = frozenset(
+    {
+        "material_extraction",
+        "domain_intake_analysis",
+        "book_item_match",
+        "book_item_match_check",
+        "book_assessment",
+        "book_teaching",
+        "book_unit_evidence",
+        "book_unit_outline",
+        "book_unit_draft",
+        "book_unit_review",
+        "book_unit_amend",
+        "book_kc_catalog",
+        "book_kc_judge",
+        "book_task_judge",
+        "book_unit_coverage",
+    }
+)
+
 
 class Budget(FactModel):
     """所有数值显式给出；真实外发、工具失败和修正均消耗原工作的额度。"""
@@ -92,6 +113,14 @@ class ExecutionConfig(FactModel):
 
     def binding(self, purpose: str, step: str) -> PurposeBinding | None:
         """同一用途允许指定业务步骤覆盖默认模型，不改变原有用途和工具权限。"""
+        if purpose == "interpret_submission":
+            return None
+        if purpose == "student_conversation" and step not in {
+            "reply",
+            "post_detection_help",
+            "activity_summary",
+        }:
+            return None
         return self.purpose_bindings.get(f"{purpose}@{step}") or self.purpose_bindings.get(purpose)
 
     @model_validator(mode="after")
@@ -112,6 +141,7 @@ class CallParameters(FactModel):
     prompt: NonEmpty
     material_refs: list[Ref]
     tool_grants: list[Ref]
+    media: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class CallInput(CallParameters):
@@ -124,6 +154,20 @@ class PromptCallInput(CallParameters):
     """Operation 按顺序指定指令文件，由受理时固定的版本提供正文。"""
 
     prompt_parts: Annotated[list[NonEmpty], Field(min_length=1)]
+
+    def assemble(self, instructions: str) -> CallInput:
+        """片段展开后保留调用者的原始引用、顺序与授权。"""
+        return CallInput(
+            run=self.run,
+            step_key=self.step_key,
+            call_key=self.call_key,
+            purpose=self.purpose,
+            prompt=self.prompt,
+            material_refs=self.material_refs,
+            tool_grants=self.tool_grants,
+            media=self.media,
+            instructions=instructions,
+        )
 
 
 class CallHandle(FactModel):

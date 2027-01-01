@@ -1,9 +1,7 @@
 """学生端只接收程序登记的候选结构。"""
 
-import json
 from unittest import TestCase
 
-from deermind.bootstrap.student_operation import rule_review_context
 from deermind.spaces.domain.generated_tasks import paragraph
 from deermind.spaces.interaction.public import QuestionPart
 from deermind.spaces.interaction.reply_candidate import ActivitySignal, ReplyCandidate
@@ -34,52 +32,6 @@ class StudentReplyTests(TestCase):
         self.assertIsNone(
             QuestionPart.model_validate({**data, "worked_solution": None}).worked_solution
         )
-
-    def test_wrong_parent_rule_is_reviewed_using_only_child_configuration(self) -> None:
-        candidate = ReplyCandidate.model_validate(
-            {
-                "intent": "explanation",
-                "wording": "先说单位一。",
-                "topic": "单位一",
-                "teaching": {
-                    "action": "reply",
-                    "placement": "child",
-                    "placement_quote": "先讲单位一",
-                    "conditions": [],
-                    "rules": [
-                        {
-                            "rule_id": "parent-rule",
-                            "status": "satisfied",
-                            "input_quote": None,
-                        }
-                    ],
-                },
-            }
-        )
-        selected = {
-            "activity_type": "explanation",
-            "position": "entry",
-            "rules": [{"ref": {"id": "child-rule"}}],
-        }
-        delimiter = "\n本轮输入（JSON）\n"
-        context = (
-            json.dumps(
-                {
-                    "activity": {"type": "question_answer"},
-                    "recent": ["旧请求"],
-                    "teaching_contexts": [
-                        {"activity_type": "question_answer", "position": "current", "rules": []},
-                        selected,
-                    ],
-                }
-            )
-            + delimiter
-            + '{"text":"先讲单位一"}'
-        )
-        review, _, original = rule_review_context(context, candidate).partition(delimiter)
-        self.assertEqual(json.loads(review)["teaching_contexts"], [selected])
-        self.assertNotIn("旧请求", review)
-        self.assertEqual(json.loads(original)["text"], "先讲单位一")
 
     def test_returning_to_parent_needs_no_paused_activity(self) -> None:
         quote = "结束这个讲解，回到刚才的检测。"

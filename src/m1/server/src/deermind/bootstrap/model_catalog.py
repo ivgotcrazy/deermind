@@ -31,7 +31,6 @@ SCENES = {
     "supply": "选题与补题",
     "student": "学生交互",
     "evaluation": "学习评价",
-    "materials": "资料与辅助分析",
 }
 STEPS = (
     Step("pages", "outline", "原页初读", ("book_outline",), True),
@@ -65,34 +64,10 @@ STEPS = (
     Step("supply", "solve", "临时题独立解题", ("solve_supply",)),
     Step("supply", "check", "临时题复核", ("check_supply@check_candidates",)),
     Step("student", "reply", "学生消息与作答反馈", ("student_conversation",), True),
-    Step("student", "verify", "教学检查", ("student_conversation@verify_teaching",)),
     Step("student", "help", "检测求助后回复", ("student_conversation@post_detection_help",), True),
-    Step("student", "follow", "评价后跟进", ("student_conversation@answer_mastery",)),
     Step("student", "greeting", "成长寄语", ("growth_greeting",)),
     Step("student", "summary", "活动摘要", ("student_conversation@activity_summary",)),
     Step("evaluation", "teaching", "教学证据判读", ("interpret_teaching",), True),
-    Step("materials", "extract", "资料内容提取", ("material_extraction",), True),
-    Step("materials", "intake", "领域资料分析", ("domain_intake_analysis",)),
-    Step("materials", "match", "材料配题", ("book_item_match",)),
-    Step("materials", "check", "配题核验", ("book_item_match_check",)),
-    Step("materials", "assessment", "评价草稿分析", ("book_assessment",)),
-    Step(
-        "materials",
-        "unit",
-        "整单元教学分析",
-        (
-            "book_teaching",
-            "book_unit_evidence",
-            "book_unit_outline",
-            "book_unit_draft",
-            "book_unit_review",
-            "book_unit_amend",
-            "book_kc_catalog",
-            "book_kc_judge",
-            "book_task_judge",
-            "book_unit_coverage",
-        ),
-    ),
 )
 
 
@@ -102,11 +77,6 @@ def step_limit(step: Step) -> int | None:
         return EXTRACTION_LIMITS.get(step.calls[0], 65_536)
     if step.scene == "student":
         return 128 if step.key == "greeting" else 2048
-    if step.scene == "materials":
-        if step.key == "unit":
-            return None  # 旧单元分析按作业决定预算。
-        if step.key == "intake":
-            return 3072
     return 8192
 
 

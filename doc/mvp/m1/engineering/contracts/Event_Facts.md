@@ -1,11 +1,11 @@
 # M1 事件正文与业务投影合同
 
-> **版本**：v0.27<br>
+> **版本**：v0.28<br>
 > **状态**：设计合同；实际接线范围和进度见实施计划，不表示本册全部已实现<br>
 > **维护与评审**：Codex编写及自检，用户审阅<br>
 > **写作规范**：[系统设计规范](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-27<br>
-> **修订说明**：同步上传错题的个人事实。
+> **更新日期**：2027-01-01<br>
+> **修订说明**：补充仅供讲解事件的投影。
 
 本册定义事件如何保存完整事实、生成业务查询数据，以及怎样安全重建。事件信封和通知载荷见[事件消息](Event_Messages.md)；表字段仍只在[数据库分册](../Database_Design.md)维护。新增的正文DTO和投影接线是本轮详细设计，待审阅；不增加页面或AI Operation。
 
@@ -175,7 +175,7 @@ product.material_intake_submission的接收状态由Domain接收事件驱动：P
 | --- | --- | --- |
 | 当前版本索引 | Domain对象身份/头、Claim身份/头、活动/配置/记忆头、目标/掌握当前索引 | 从对应已记录版本的正式选用顺序生成；不能简单取最大ID |
 | 关系与覆盖索引 | object_reference、material_content_current、application_head | 从版本正文、采用/同意/完成事实确定性计算；保存索引与投影收据同事务 |
-| 题库目录与兼容关系 | domain.bank_entry、domain.item_task_link | 由 domain.bank_change 的决定顺序恢复。供题检查、学生出示与作答沿原引用读取 |
+| 题库目录与兼容关系 | domain.bank_entry、domain.item_task_link | lecture 动作保留题根及旧正文，置 lecture_only 并退出可选目录。由 domain.bank_change 的决定顺序恢复。供题检查、学生出示与作答沿原引用读取 |
 | 历史配题工作 | product.item_match_job | 控制数据。复原题库不重发匹配工作 |
 | 业务中包含的当前引用 | learning_space.current_adoption_ref等 | 由实际采用事件的完整快照恢复。课程版本从前一发布派生；空间application_ref取实际采用，last_entered_at取最后真实进入；重建不评价 |
 | 控制与秘密 | 命令收据、登录会话/凭据、space_runtime、resume_actions、evaluation_progress、AI预算预约、执行/等待/交接表 | 不在业务投影重建中重启或替换。按运行恢复/整套备份恢复；其重要状态变化另有事件，不能用控制行替代历史事实 |
@@ -385,3 +385,4 @@ M1只提供受控维护重建，不新增管理页面。业务生成器先按§3
 | v0.25 | 2026-12-20 | 同步 M1 目录调整后的文档引用。 |
 | v0.26 | 2026-12-27 | 同步阶段 1 的个人错题事件。 |
 | v0.27 | 2026-12-27 | 同步上传错题的个人事实。 |
+| v0.28 | 2027-01-01 | 补充仅供讲解事件的投影。 |

@@ -4,7 +4,7 @@ from typing import Literal
 
 from deermind.abstractions.events import FactModel
 from deermind.product.public.materials import Name
-from pydantic import Field
+from pydantic import Field, StrictBool
 
 
 class Intention(FactModel):
@@ -86,7 +86,16 @@ class KnowledgeComparison(FactModel):
     results: list[KnowledgeMatch] = Field(min_length=1, max_length=1)
 
 
+class MergedRequirement(FactModel):
+    a_ids: list[str]
+    b_ids: list[str]
+    result: str
+
+
 class ApplicationComparison(FactModel):
+    accepts_original: StrictBool
+    preserves_required: StrictBool
+    requirements: list[MergedRequirement]
     a_target: str
     b_target: str
     a_nodes: list[str]
@@ -151,7 +160,15 @@ class Dependencies(FactModel):
     checks: list[Check]
 
 
+class CoverageProof(FactModel):
+    requirement_id: str
+    candidate_requirement_id: str
+    basis: str
+    contradicted: StrictBool
+
+
 class Overlap(FactModel):
+    proofs: list[CoverageProof]
     candidate_id: str
     covered: list[str]
     uncovered: list[str]

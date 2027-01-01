@@ -152,11 +152,18 @@ class ProofCases(TestCase):
             ],
         )
         target = TARGET.model_copy(update={"action": "similar"})
-        for spec in ["照这道题练一练", "不要只练计算", "只练计算"]:
-            request = REQUEST.model_copy(
-                update={"notebook": target, "assessment_constraints": spec}
+        from deermind.abstractions.task_supply import PracticeStep
+
+        for spec in ["照这道题练一练", "不要只练计算", "只练计算", "仅做运算"]:
+            step = (
+                PracticeStep(action="calculation", quote=spec, source="4 ÷ 2")
+                if spec in ("只练计算", "仅做运算")
+                else None
             )
-            self.assertEqual(matches_format(request, calculation, CARD), spec == "只练计算")
+            request = REQUEST.model_copy(
+                update={"notebook": target, "assessment_constraints": spec, "practice_step": step}
+            )
+            self.assertEqual(matches_format(request, calculation, CARD), step is not None)
             self.assertFalse(matches_format(request, CARD, CARD))
         changed = REQUEST.model_copy(
             update={"notebook": target, "assessment_constraints": "改填空", "question_type": "fill"}

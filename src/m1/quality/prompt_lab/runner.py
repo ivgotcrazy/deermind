@@ -83,7 +83,9 @@ def purposes() -> dict[str, Purpose]:
 def instructions(
     key: str, version: str, file: Path | None, parts: list[str] | None
 ) -> tuple[Purpose, str]:
-    purpose = purposes()[key]
+    purpose = purposes().get(key)
+    if purpose is None:
+        raise ValueError("该用途已退出或未登记，不能创建新实验。")
     if version == "draft":
         if key != "anchor_generate":
             raise ValueError("draft 只用于独立题，其他用途可用 --instructions 指定正文")
@@ -93,6 +95,8 @@ def instructions(
             schema_ref=purpose.schema_ref.model_copy(update={"id": "LabDraft", "version": 1}),
         )
         file = file or Path(__file__).with_name("independent.md")
+    elif key == book_operation.LEGACY_SOURCE_COMPARE.name and version == "v4":
+        purpose = book_operation.LEGACY_SOURCE_COMPARE
     elif version != "current":
         if not re.fullmatch(r"v[1-9]\d*", version):
             raise ValueError("无效版本")
@@ -132,7 +136,11 @@ def inputs(dataset: str | None, previous: str | None, manual: Path | None) -> li
             elif record["purpose"] == "anchor_generate":
                 source["card"] = plain_card(record["output"]).model_dump(mode="json")
             elif record["purpose"] == "anchor_solve":
-                source["blind"] = Solve.model_validate(record["output"]).model_dump()
+                blind = Solve.model_validate(record["output"])
+                if blind.blocked:
+                    why = "盲解受阻 · " + blind.issue
+                else:
+                    source["blind"] = blind.model_dump()
             else:
                 raise ValueError("只能接续生成或盲解实验")
             rows.append(
@@ -231,14 +239,19 @@ async def run_one(
 
 
 async def execute(
-    rows: list[Row], purpose: Purpose, folder: Path, preview: bool, jobs: int
+    rows: list[Row],
+    purpose: Purpose,
+    folder: Path,
+    preview: bool,
+    jobs: int,
+    local: tuple[PurposeBinding, Budget] | None = None,
 ) -> None:
     folder.mkdir(parents=True, exist_ok=False)
     limit = asyncio.Semaphore(jobs)
 
     async def single(row: Row) -> None:
         async with limit:
-            await run_one(row, purpose, preview)
+            await run_one(row, purpose, preview, local)
             dump(folder / (name(row["id"]) + ".json"), row)
             print(row["id"], row["state"], row.get("seconds", 0), flush=True)
 

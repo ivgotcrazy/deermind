@@ -13,7 +13,6 @@ from deermind.abstractions.ai.contracts import Budget, ExecutionConfig, ModelPro
 from deermind.abstractions.ai.requests import ModelRequestFact
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import EventDraft, FactRecord, InlineContent, Ref
-from deermind.bootstrap.domain_operation import analysis_config
 from deermind.bootstrap.evaluation_operation import evaluation_config
 from deermind.bootstrap.material_operation import material_config
 from deermind.bootstrap.model_config import model_credential
@@ -88,7 +87,6 @@ class AIContractTests(unittest.TestCase):
                 material_config(),
                 student_config(),
                 supply_config(),
-                analysis_config(),
                 evaluation_config(1)[0],
             ):
                 assert config
@@ -115,7 +113,6 @@ class AIContractTests(unittest.TestCase):
                 material_config(),
                 student_config(),
                 supply_config(),
-                analysis_config(),
                 evaluation_config(1)[0],
             ):
                 assert config

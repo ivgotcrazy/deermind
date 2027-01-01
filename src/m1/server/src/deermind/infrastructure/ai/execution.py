@@ -3,14 +3,17 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
+from hashlib import sha256
+from typing import Any
 from uuid import UUID
 
 from deermind.abstractions.ai.calls import AIRejected, CallService
 from deermind.abstractions.ai.contracts import CallHandle, CallInput, PromptCallInput
 from deermind.abstractions.encoding import canonical_json
+from deermind.abstractions.hashing import digest
 from pydantic import BaseModel, JsonValue, TypeAdapter
 from pydantic_ai import Agent
-from pydantic_ai.messages import UserContent
+from pydantic_ai.messages import BinaryContent, UserContent
 from pydantic_ai.usage import UsageLimits
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
@@ -61,6 +64,56 @@ class Activities:
         await self.calls.fail(CallHandle.model_validate_json(handle_json), code)
 
 
+def manifest(content: Sequence[UserContent] | None) -> list[dict[str, Any]]:
+    """按发送位置记录正文、标签和图片。不能把缺图、未知清单当成无图。"""
+    items: list[dict[str, Any]] = []
+    for index, item in enumerate(content or ()):
+        if isinstance(item, str):
+            items.append(dict(index=index, text=digest(item)))
+        elif isinstance(item, BinaryContent) and item.data:
+            items.append(
+                dict(index=index, mime=item.media_type, sha256=sha256(item.data).hexdigest())
+            )
+        else:
+            raise ValueError("图片缺失或输入类型不支持")
+    return items
+
+
+def pin_content[T: CallInput | PromptCallInput](
+    request: T, content: Sequence[UserContent] | None
+) -> T:
+    """固定实际外发的有序文本、图片摘要及类型，先于候选命中。"""
+    if content is None:
+        if request.media:
+            raise AIRejected("missing_media")
+        return request
+    if not content or content[0] != request.prompt:
+        raise AIRejected("input_conflict")
+    actual = digest(manifest(content))
+    if request.media and request.media != actual:
+        raise AIRejected("input_conflict")
+    return request.model_copy(update={"media": actual})
+
+
+async def run_model(
+    agent: Agent[CallHandle, BaseModel],
+    handle: CallHandle,
+    user_content: Sequence[UserContent] | None = None,
+) -> BaseModel:
+    """在持久化边界内外共用同一请求、预算及首次解析，保留字段存在性。"""
+    if pin_content(handle.input, user_content) != handle.input:
+        raise AIRejected("input_conflict")
+    result = await agent.run(
+        handle.input.prompt if user_content is None else user_content,
+        deps=handle,
+        usage_limits=UsageLimits(
+            request_limit=handle.budget.max_model_requests,
+            output_tokens_limit=handle.budget.max_total_tokens,
+        ),
+    )
+    return result.output
+
+
 async def execute_ai_task(
     agent: Agent[CallHandle, BaseModel],
     incoming: CallInput | PromptCallInput,
@@ -72,6 +125,10 @@ async def execute_ai_task(
     if not workflow.in_workflow():
         # 持久化 AI 步骤必须运行在 Workflow 内，保证候选与失败可回放。
         raise ValueError("Durable AI execution requires a Workflow")
+    try:
+        incoming = pin_content(incoming, user_content)
+    except (ValueError, AIRejected):
+        raise ApplicationError("invalid_media", non_retryable=True) from None
     handle_json = await workflow.execute_activity(
         "ai.prepare_call",
         incoming.model_dump_json(),
@@ -94,17 +151,8 @@ async def execute_ai_task(
             # 扣除收尾预留后已无可用时间预算，拒绝发起模型请求。
             raise AIRejected("budget_exhausted")
         async with asyncio.timeout(seconds):
-            result = await agent.run(
-                handle.input.prompt if user_content is None else user_content,
-                deps=handle,
-                usage_limits=UsageLimits(
-                    request_limit=handle.budget.max_model_requests,
-                    output_tokens_limit=handle.budget.max_total_tokens,
-                ),
-            )
-            body = TypeAdapter(dict[str, JsonValue]).validate_python(
-                result.output.model_dump(mode="json")
-            )
+            output = await run_model(agent, handle, user_content)
+            body = TypeAdapter(dict[str, JsonValue]).validate_python(output.model_dump(mode="json"))
             identity = await workflow.execute_activity(
                 "ai.save_candidate",
                 args=[handle_json, canonical_json(body)],

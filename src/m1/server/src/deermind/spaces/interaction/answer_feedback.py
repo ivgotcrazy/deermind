@@ -115,6 +115,17 @@ async def record_mistake(
     )
 
 
+def check_feedback(required: bool, candidate: ReplyCandidate | None) -> None:
+    """首次解析检查字段是否实际提供，提交时再核对保存的题面。"""
+    if required and (
+        not candidate
+        or candidate.intent != "feedback"
+        or "response_results" not in candidate.model_fields_set
+        or not candidate.response_results
+    ):
+        raise ValueError("缺少有效的逐项判题回执。")
+
+
 async def save_answer_feedback(
     conversation: Conversation,
     db: AsyncConnection,
@@ -148,12 +159,7 @@ async def save_answer_feedback(
         assert isinstance(original, list)
         parts = [AnswerPart.model_validate_json(canonical_json(v)) for v in original]
         expected = practice.answer["review_targets"]
-        if expected and (
-            not candidate
-            or candidate.intent != "feedback"
-            or "external_help" not in candidate.model_fields_set
-        ):
-            raise ValueError("缺少有效的逐项判题回执。")
+        check_feedback(bool(expected), candidate)
         card = QuestionCard.model_validate_json(
             canonical_json(practice.conditions["question_card"])
         )
@@ -170,24 +176,11 @@ async def save_answer_feedback(
         )
         if checked.targets != expected:
             raise ValueError("待判项与已保存的题面不符。")
-        help_ref = candidate.external_help if candidate else None
-        declared = bool(
-            help_ref
-            and any(
-                p.unit_key == help_ref.unit_key
-                and any(
-                    r.key == help_ref.response_key and help_ref.quote in r.text for r in p.responses
-                )
-                for p in parts
-            )
-        )
         grading = {
             "version": 2,
             "state": "ready",
             "judgement": checked.judgement,
             "items": [dict(v) for v in checked.items],
-            "external_help": help_ref.model_dump(mode="json") if help_ref else None,
-            "help_status": "declared" if declared else "unknown" if help_ref else "none",
             "basis": practice.instance_ref.model_dump(mode="json"),
         }
     else:

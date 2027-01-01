@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from . import runner
 from .runner import Row, dump, name, read, records, safe
 from .structure import Reference, Strict, check_paths, contract, validate, validate_refs
+from .transport import lab_profile
 
 
 class Model(Strict):
@@ -110,9 +111,11 @@ def build(frozen: Frozen) -> tuple[Purpose, tuple[PurposeBinding, Budget], list[
         output_model,
     )
     # 只复用已登记连接及模型组合。实验文件不能提供 URL 或凭据。
-    profile = model_profile("material", provider=exp.model.provider)
-    if (profile.model, profile.thinking) != (exp.model.name, exp.model.thinking):
-        raise ValueError("模型与推理档不符合当前受控配置")
+    profile = lab_profile(
+        model_profile("material", provider=exp.model.provider), exp.model.thinking
+    )
+    if profile.model != exp.model.name:
+        raise ValueError("模型不符合当前受控配置")
     binding = PurposeBinding(
         contract_ref=purpose.contract_ref,
         prompt_ref=purpose.prompt_ref,

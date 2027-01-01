@@ -1,5 +1,7 @@
 """把 Domain 的新题生成和独立检查接到现有模型底座。"""
 
+import json
+import re
 from base64 import b64decode
 from typing import ClassVar
 from uuid import UUID
@@ -13,8 +15,7 @@ from deermind.abstractions.ai.contracts import (
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import RunInput
-from deermind.bootstrap.material_operation import PURPOSE as MATERIAL_PURPOSE
-from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config
+from deermind.bootstrap.material_operation import STEP_OPTIONS, material_defaults
 from deermind.bootstrap.model_config import model_credential
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
@@ -25,6 +26,7 @@ from deermind.spaces.domain.generated_tasks import (
     GeneratedQuestions,
     IndependentSolutions,
     QualityChecks,
+    QuestionCheck,
 )
 from deermind.spaces.domain.supply_generation import (
     BANK_WINDOW,
@@ -44,38 +46,88 @@ from pydantic_ai.messages import BinaryContent, UserContent
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
 
+
+def check_result(handle: CallHandle, value: BaseModel) -> None:
+    """只纠正结构及编号。明确不合格是有效结论，不能让模型重出。"""
+    data = json.loads(handle.input.prompt)
+    if isinstance(value, GeneratedQuestions):
+        if len(value.questions) != data["remaining"]:
+            raise ValueError("生成数量与缺额不符")
+        return
+    questions = {row["question_number"]: row for row in data["questions"]}
+    if isinstance(value, IndependentSolutions):
+        if sorted(r.question_number for r in value.results) != sorted(questions):
+            raise ValueError("缺少盲解题号或重复")
+        for answer in value.results:
+            card = questions[answer.question_number]["card"]
+            units = {u["key"]: [r["key"] for r in u["responses"]] for u in card["questions"]}
+            if (answer.solvable and len(answer.units) != len(units)) or len(
+                {u.unit_key for u in answer.units}
+            ) != len(answer.units):
+                raise ValueError("盲解小问缺失或重复")
+            for unit in answer.units:
+                keys = [r.response_key for r in unit.responses]
+                if (
+                    unit.unit_key not in units
+                    or len(set(keys)) != len(keys)
+                    or set(keys) - set(units[unit.unit_key])
+                    or (answer.solvable and sorted(keys) != sorted(units[unit.unit_key]))
+                ):
+                    raise ValueError("盲解作答项编号错误")
+        return
+    if not isinstance(value, QualityChecks) or sorted(
+        c.question_number for c in value.checks
+    ) != sorted(questions):
+        raise ValueError("复核遗漏或重复题号")
+    required = sorted(data["basis"]["required_coverage_keys"])
+    for check in value.checks:
+        if sorted(r.id for r in check.requirements) != required:
+            raise ValueError("复核要求缺失或重复")
+        lines = questions[check.question_number]["source_lines"]
+        for r in check.requirements:
+            if (
+                len(set(r.lines)) != len(r.lines)
+                or any(line not in lines for line in r.lines)
+                or (r.mandatory and not r.lines)
+            ):
+                raise ValueError("请只引用本题可见行号")
+
+
 GENERATE = Purpose(
     "generate_supply",
     Ref(owner="domain", type="ai_purpose", id="generate_supply", version=1),
-    Ref(owner="domain", type="prompt", id="generate_supply", version=20),
+    Ref(owner="domain", type="prompt", id="generate_supply", version=21),
     Ref(owner="domain", type="ai_schema", id="GeneratedQuestions", version=5),
     GeneratedQuestions,
+    check_result,
 )
 SOLVE = Purpose(
     "solve_supply",
     Ref(owner="domain", type="ai_purpose", id="solve_supply", version=1),
-    Ref(owner="domain", type="prompt", id="solve_supply", version=5),
+    Ref(owner="domain", type="prompt", id="solve_supply", version=6),
     Ref(owner="domain", type="ai_schema", id="IndependentSolutions", version=3),
     IndependentSolutions,
+    check_result,
 )
 CHECK = Purpose(
     "check_supply",
     Ref(owner="domain", type="ai_purpose", id="check_supply", version=1),
-    Ref(owner="domain", type="prompt", id="check_supply", version=23),
-    Ref(owner="domain", type="ai_schema", id="QualityChecks", version=4),
+    Ref(owner="domain", type="prompt", id="check_supply", version=24),
+    Ref(owner="domain", type="ai_schema", id="QualityChecks", version=5),
     QualityChecks,
+    check_result,
 )
 
 
 def supply_config() -> ExecutionConfig | None:
     """复用教材模型连接，分别固定新题生成和独立核验的用途。"""
-    base = material_config()
+    base = material_defaults()
     if base is None:
         # 未配置模型/预算，供题生成与检查暂不可用。
         return None
-    profile = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
+    profile, budget = base
     return ExecutionConfig(
-        revision="domain-supply-23",
+        revision="domain-supply-24",
         purpose_bindings={
             item.name: PurposeBinding(
                 contract_ref=item.contract_ref,
@@ -87,8 +139,166 @@ def supply_config() -> ExecutionConfig | None:
             for item in (GENERATE, SOLVE, CHECK)
         },
         # 至多两次题库核验、生成、独立解题、最终复核各留一次结构修正，总令牌上限不变。
-        budget=base.budget.model_copy(update={"max_model_requests": 14}),
+        budget=budget.model_copy(update={"max_model_requests": 14}),
     )
+
+
+def supply_parts(purpose: str, step: str, prompt: str) -> list[str]:
+    if purpose == SOLVE.name:
+        if step != "solve_candidates":
+            raise ValueError("盲解步骤错误")
+        return ["instructions"]
+    data = json.loads(prompt)
+    parts = ["instructions"]
+    if purpose == CHECK.name:
+        bank = bool(re.fullmatch(r"check_bank_\d+_0", step))
+        if (not bank and step != "check_candidates") or bank == ("independent" in data):
+            raise ValueError("复核来源不符")
+        parts.append("bank" if bank else "generated")
+        data = data["basis"]
+    elif purpose != GENERATE.name or step != "generate_candidates":
+        raise ValueError("供题步骤不符")
+    aspect = data.get("active_aspect")
+    if aspect:
+        if aspect not in ("independent", "transfer", "understanding"):
+            raise ValueError("评价方面无效")
+        parts.extend(["assessment", aspect])
+        if aspect == "transfer":
+            roles = [role for role in "ABC" if role in data["anchor_refs"]]
+            if len(roles) != 1:
+                raise ValueError("未唯一指定迁移类型")
+            parts.extend(roles)
+    elif "similar_source" in data:
+        parts.append("similar")
+    else:
+        parts.append("practice")
+    if "method_text" in data:
+        parts.append("method")
+    return parts
+
+
+def supply_input(
+    run: RunInput, purpose: Purpose, step: str, key: str, prompt: str, refs: list[Ref]
+) -> PromptCallInput:
+    return PromptCallInput(
+        run=run,
+        step_key=step,
+        call_key=key,
+        purpose=purpose.name,
+        prompt_parts=supply_parts(purpose.name, step, prompt),
+        prompt=prompt,
+        material_refs=refs,
+        tool_grants=[],
+    )
+
+
+def bank_prompt(source: Basis, offset: int) -> tuple[str, list[UserContent]]:
+    window = source.bank_units[offset : offset + BANK_WINDOW]
+    prompt = canonical_json(
+        {
+            "basis": source.question_context(),
+            "required_question_numbers": list(range(1, len(window) + 1)),
+            "questions": [
+                {
+                    "question_number": number,
+                    "statement": unit.question_text(),
+                    "card": unit.card.model_dump(
+                        mode="json",
+                        exclude={
+                            "pictures": True,
+                            "questions": {"__all__": {"pictures"}},
+                        },
+                    )
+                    if unit.card
+                    else None,
+                    "answer_key": unit.answer_key,
+                    "unit_bases": unit.unit_bases,
+                    "source_lines": question_lines(unit.question_text(), unit.card, display=True),
+                    "answer_basis": unit.answer_basis,
+                    "reference_solution": unit.solution,
+                }
+                for number, unit in enumerate(window, 1)
+            ],
+        }
+    )
+    inputs: list[UserContent] = [prompt]
+    for n, u in enumerate(window, 1):
+        if u.card:
+            for k, pics in enumerate([u.card.pictures, *(q.pictures for q in u.card.questions)]):
+                for j, pic in enumerate(pics, 1):
+                    label = f"第{k}问" if k else "公共"
+                    inputs.extend(
+                        [
+                            f"候选{n} P{k}.{j} {label}配图{j}",
+                            BinaryContent(data=b64decode(pic.jpeg), media_type="image/jpeg"),
+                        ]
+                    )
+    return prompt, inputs
+
+
+def blind_prompt(proposed: GeneratedQuestions) -> str:
+    return canonical_json(
+        {
+            "questions": [
+                {"question_number": n, "card": q.card().model_dump(mode="json")}
+                for n, q in enumerate(proposed.questions, 1)
+            ]
+        }
+    )
+
+
+def review_prompt(basis: Basis, proposed: GeneratedQuestions, answers: IndependentSolutions) -> str:
+    """留下原批次题号，只送独立作答通过的题目。"""
+    rows = [
+        {
+            **q.model_dump(mode="json"),
+            "question_number": n,
+            "statement": q.statement,
+            "card": q.card().model_dump(mode="json"),
+            "source_lines": question_lines(q.statement, q.card(), display=True),
+        }
+        for n, q in enumerate(proposed.questions, 1)
+        if answers.accepts(n, q)
+    ]
+    if not rows:
+        return ""
+    numbers = [r["question_number"] for r in rows]
+    return canonical_json(
+        {
+            "basis": basis.question_context(),
+            "required_question_numbers": numbers,
+            "independent": [
+                a.model_dump(mode="json") for a in answers.results if a.question_number in numbers
+            ],
+            "questions": rows,
+        }
+    )
+
+
+def complete_checks(
+    proposed: GeneratedQuestions, answers: IndependentSolutions, checked: QualityChecks
+) -> QualityChecks:
+    """只有实际失败的盲解可免复核，其他回执必须齐全。"""
+    if sorted(r.question_number for r in answers.results) != list(
+        range(1, len(proposed.questions) + 1)
+    ):
+        raise ValueError("盲解题号不完整")
+    eligible = {n for n, q in enumerate(proposed.questions, 1) if answers.accepts(n, q)}
+    if sorted(c.question_number for c in checked.checks) != sorted(eligible):
+        raise ValueError("复核题号与盲解通过名单不一致")
+    checks = list(checked.checks)
+    for n in range(1, len(proposed.questions) + 1):
+        if n not in eligible:
+            checks.append(
+                QuestionCheck(
+                    question_number=n,
+                    judgment="fail",
+                    reason="独立解题未通过",
+                    requirements=[],
+                    extra_required=False,
+                )
+            )
+    return QualityChecks(checks=sorted(checks, key=lambda c: c.question_number))
 
 
 @workflow.defn(name=WORKFLOW, sandboxed=False)
@@ -117,78 +327,23 @@ class SupplyWorkflow(PydanticAIWorkflow):
             reviews: list[str] = []
             for offset in range(0, len(source.bank_units), BANK_WINDOW):
                 window = source.bank_units[offset : offset + BANK_WINDOW]
-                prompt = canonical_json(
-                    {
-                        "basis": source.question_context(),
-                        "required_question_numbers": list(range(1, len(window) + 1)),
-                        "questions": [
-                            {
-                                "question_number": number,
-                                "statement": unit.question_text(),
-                                "card": unit.card.model_dump(
-                                    mode="json",
-                                    exclude={
-                                        "pictures": True,
-                                        "questions": {"__all__": {"pictures"}},
-                                    },
-                                )
-                                if unit.card
-                                else None,
-                                "answer_key": unit.answer_key,
-                                "source_lines": question_lines(
-                                    unit.question_text(), unit.card, display=True
-                                ),
-                                "answer_basis": unit.answer_basis,
-                                "reference_solution": unit.solution,
-                            }
-                            for number, unit in enumerate(window, 1)
-                        ],
-                    }
+                prompt, inputs = bank_prompt(source, offset)
+                bank_review = await execute_ai_task(
+                    self.check,
+                    supply_input(
+                        run,
+                        CHECK,
+                        f"check_bank_{offset}_0",
+                        f"bank_{offset}_0",
+                        prompt,
+                        material_refs,
+                    ),
+                    user_content=inputs if len(inputs) > 1 else None,
                 )
-                inputs: list[UserContent] = [prompt]
-                for n, u in enumerate(window, 1):
-                    if u.card:
-                        for k, pics in enumerate(
-                            [u.card.pictures, *(q.pictures for q in u.card.questions)]
-                        ):
-                            for j, pic in enumerate(pics, 1):
-                                label = f"第{k}问" if k else "公共"
-                                inputs.extend(
-                                    [
-                                        f"候选{n} P{k}.{j} {label}配图{j}",
-                                        BinaryContent(
-                                            data=b64decode(pic.jpeg), media_type="image/jpeg"
-                                        ),
-                                    ]
-                                )
-                for attempt in range(2):
-                    if attempt:
-                        reviews.pop()
-                        prompt = "上次序号有误。按给定编号提交全部核验结果。\n" + prompt
-                        inputs[0] = prompt
-                    bank_review = await execute_ai_task(
-                        self.check,
-                        PromptCallInput(
-                            run=run,
-                            step_key=f"check_bank_{offset}_{attempt}",
-                            call_key=f"bank_{offset}_{attempt}",
-                            purpose=CHECK.name,
-                            prompt_parts=["instructions"],
-                            prompt=prompt,
-                            material_refs=material_refs,
-                            tool_grants=[],
-                        ),
-                        user_content=inputs if len(inputs) > 1 else None,
-                    )
-                    reviews.append(str(bank_review))
-                    packed = await workflow.execute_activity(
-                        "domain.supply_after_bank",
-                        args=[raw, reviews],
-                        result_type=str,
-                        **STEP_OPTIONS,
-                    )
-                    if packed:
-                        break
+                reviews.append(str(bank_review))
+                packed = await workflow.execute_activity(
+                    "domain.supply_after_bank", args=[raw, reviews], result_type=str, **STEP_OPTIONS
+                )
                 if (
                     not packed
                     or Basis.model_validate_json(packed).remaining == 0
@@ -205,15 +360,13 @@ class SupplyWorkflow(PydanticAIWorkflow):
                     return reviews[-1]
             candidate = await execute_ai_task(
                 self.generate,
-                PromptCallInput(
-                    run=run,
-                    step_key="generate_candidates",
-                    call_key="generate",
-                    purpose=GENERATE.name,
-                    prompt_parts=["instructions"],
-                    prompt=canonical_json(Basis.model_validate_json(packed).question_context()),
-                    material_refs=material_refs,
-                    tool_grants=[],
+                supply_input(
+                    run,
+                    GENERATE,
+                    "generate_candidates",
+                    "generate",
+                    canonical_json(Basis.model_validate_json(packed).question_context()),
+                    material_refs,
                 ),
             )
             # 独立解题只看到公开题面，避免参考解影响判断。
@@ -225,48 +378,36 @@ class SupplyWorkflow(PydanticAIWorkflow):
             )
             solved = await execute_ai_task(
                 self.solve,
-                PromptCallInput(
-                    run=run,
-                    step_key="solve_candidates",
-                    call_key="solve",
-                    purpose=SOLVE.name,
-                    prompt_parts=["instructions"],
-                    prompt=visible,
-                    material_refs=material_refs,
-                    tool_grants=[],
-                ),
+                supply_input(run, SOLVE, "solve_candidates", "solve", visible, material_refs),
             )
             check_input = await workflow.execute_activity(
                 "domain.supply_review_context",
-                args=[raw, str(candidate), str(solved)],
+                args=[raw, str(candidate), str(solved), reviews],
                 result_type=str,
                 **STEP_OPTIONS,
             )
-            decision = await execute_ai_task(
-                self.check,
-                PromptCallInput(
-                    run=run,
-                    step_key="check_candidates",
-                    call_key="check",
-                    purpose=CHECK.name,
-                    prompt_parts=["instructions"],
-                    prompt=check_input,
-                    material_refs=material_refs,
-                    tool_grants=[],
-                ),
+            decision = (
+                await execute_ai_task(
+                    self.check,
+                    supply_input(
+                        run, CHECK, "check_candidates", "check", check_input, material_refs
+                    ),
+                )
+                if check_input
+                else None
             )
             await workflow.execute_activity(
                 "domain.supply_commit",
                 args=[
                     raw,
                     str(candidate),
-                    str(decision),
+                    str(decision) if decision else None,
                     reviews,
                     str(solved),
                 ],
                 **STEP_OPTIONS,
             )
-            return str(decision)
+            return str(decision or solved)
         except (ActivityError, ApplicationError):
             # 业务活动失败：落失败回执后转不可重试应用错误。
             await workflow.execute_activity(
@@ -312,58 +453,37 @@ class SupplyActivities:
     @activity.defn(name="domain.supply_after_bank")
     async def after_bank(self, raw: str, decisions: list[str]) -> str:
         run = RunInput.model_validate_json(raw)
-        try:
-            basis, checks = await self.bank_checks(run, await self.service.basis(run), decisions)
-        except IncompleteReview:
-            return ""
+        basis, checks = await self.bank_checks(run, await self.service.basis(run), decisions)
         approved = reviewed_bank(basis, checks)
         # 只为题库未补足的名额生成，避免重复使用已入选的题目。
         return basis.model_copy(
             update={
                 "remaining": max(0, basis.remaining - len(approved)),
                 "bank_units": [],
-                "seen_statements": [
-                    *basis.seen_statements,
-                    *(u.question_text() for u, _ in approved),
-                ],
+                "selected": [u.question_text() for u, _ in approved],
             }
         ).model_dump_json()
 
     @activity.defn(name="domain.supply_review_context")
-    async def review(self, raw: str, candidate: str, solved: str | None = None) -> str:
+    async def review(
+        self, raw: str, candidate: str, solved: str | None = None, reviews: list[str] | None = None
+    ) -> str:
         """以已保存的新题候选及供题依据准备独立核验材料。"""
         run = RunInput.model_validate_json(raw)
-        basis = await self.service.basis(run)
-        content = await self.calls.candidate_content(run, UUID(candidate))
-        questions = GeneratedQuestions.model_validate(content).questions
-        if not solved:
-            return canonical_json(
-                {
-                    "questions": [
-                        {
-                            "question_number": n,
-                            "card": q.card().model_dump(mode="json"),
-                        }
-                        for n, q in enumerate(questions, 1)
-                    ]
-                }
-            )
-        independent = await self.calls.candidate_content(run, UUID(solved))
-        return canonical_json(
-            {
-                "basis": basis.question_context(),
-                "independent": independent,
-                "questions": [
-                    {
-                        **q.model_dump(mode="json"),
-                        "statement": q.statement,
-                        "card": q.card().model_dump(mode="json"),
-                        "source_lines": question_lines(q.statement, q.card(), display=True),
-                    }
-                    for q in questions
-                ],
-            }
+        proposed = GeneratedQuestions.model_validate(
+            await self.calls.candidate_content(run, UUID(candidate))
         )
+        if not solved:
+            return blind_prompt(proposed)
+        basis = (
+            Basis.model_validate_json(await self.after_bank(raw, reviews))
+            if reviews
+            else await self.service.basis(run)
+        )
+        answers = IndependentSolutions.model_validate(
+            await self.calls.candidate_content(run, UUID(solved))
+        )
+        return review_prompt(basis, proposed, answers)
 
     @activity.defn(name="domain.supply_commit")
     async def commit(
@@ -381,7 +501,7 @@ class SupplyActivities:
         if execution.state == "completed":
             # 执行已完成，重复提交不覆盖选定结果。
             return
-        assert selected or bank_review
+        assert selected or bank_review or solved
         body: dict[str, JsonValue] = (
             await self.calls.candidate_content(run, UUID(candidate))
             if candidate
@@ -413,24 +533,12 @@ class SupplyActivities:
                 if solved
                 else IndependentSolutions(results=[])
             )
-            checks = QualityChecks(
-                checks=[
-                    check
-                    if (
-                        1 <= check.question_number <= len(generated.questions)
-                        and answers.accepts(
-                            check.question_number, generated.questions[check.question_number - 1]
-                        )
-                    )
-                    else check.model_copy(update={"judgment": "fail", "reason": "独立解题未通过"})
-                    for check in checks.checks
-                ]
-            )
+            checks = complete_checks(generated, answers, checks)
         await self.service.save(
             run,
             generated,
             checks,
-            UUID(selected or bank_review[-1]),
+            UUID(selected or solved or bank_review[-1]),
             bank_checks,
             [UUID(key) for key in bank_review],
             UUID(candidate) if candidate else None,

@@ -1,14 +1,16 @@
 # M1 Prompt Lab 专项
 
-> **版本** v0.9<br>
-> **状态** E1、E2 已离线验证，E3 已用于第一单元。阶段二开始接入正式配置，批次 1–3 待验收。<br>
+> **版本** v0.21<br>
+> **状态** E1、E2 已离线验证，E3 已用于第一单元。Lab 自身规划的批次 1–3 仍按工具验收范围单列。架构专项已通过阶段 5，[阶段 6 交接](../implementation/Prompt_Architecture_Implementation.md#phase6)已通过。<br>
 > **维护与评审** Codex 维护设计、实施与验证记录，产品负责人评审关键取舍和交付结果。<br>
 > **写作规范** [系统设计文档规范 v1.0](../../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期** 2026-12-22<br>
-> **修订说明**：登记 Flash 请求、预算与离线预览的实施边界，共享回放仍待验收。<br>
+> **更新日期** 2027-01-01<br>
+> **修订说明**：Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。<br>
 > **查阅路径**：[系统总册](../System_Design.md) · [工程目录](../README.md)。本册说明离线工具和实验边界。 [Prompt 规范](../standards/Prompt_Standard.md) · [AI 底座](../foundations/AI_Foundation_Design.md) · [出题对照](../../validation/Unit1_Prompt_Comparison.md)。
 
 **先看[已有证据与差距](#lab-progress)。** [使用说明](../../../../../src/m1/quality/prompt_lab/README.md)维护命令。[通用工具](#e12-results)验证能否执行实验，业务样例验证具体方案，正式回放还须证明同输入、同响应得到相同裁决。
+
+**本轮对照前先读**　[组装专项的验证边界](#assembly-validation)。Lab 自身的批次与架构专项的阶段分别编号。
 
 **旧流程诊断案例**　第一单元的第 3 页要求学生在方格图上表示分数等分，再用算式表示结果。模型在教学取证时读到了这项要求，教学提纲没有保留这项表现，独立修订也没有补回。我们能从哪一份记录看出它第一次消失在哪里？能否只重跑提纲，区分输入、模型和归纳规则的影响？
 
@@ -420,7 +422,61 @@ lab compare --baseline intent-a --candidate intent-b
 
 **优先复现的差异。** 六份判读中四份原始响应尾随多余闭括号，[通用实验入口](../../../../../src/m1/quality/prompt_lab/transport.py)报错。按[正式评价配置](../../../../../src/m1/server/src/deermind/bootstrap/evaluation_operation.py#L289)离线重放同一响应后可解析，未修改响应或追加模型调用。正式回放应复用各用途自己的解析及格式补答策略，记录每次尝试，不向所有用途开放同一种容错。
 
+<a id="assembly-validation"></a>
+### 9.3 Prompt 组装专项对照边界 · 2027-01-01
+
+以下是[架构专项阶段 0 反例](../../validation/M1_Prompt_Architecture.md#lab-cases)揭示的原有限制。[阶段 3 基线](../implementation/Prompt_Architecture_Implementation.md#baseline)再次复现角色和旧版合同错配。3B 已增加独立的离线对照入口。下表区分原有探索限制和本次[对照能力](../implementation/Prompt_Architecture_Implementation.md#offline-results)，正式业务修复另验。
+
+| 入口 | 已核实的限制 | 正式对照前必须核对 |
+|---|---|---|
+| 指定旧指令版本 | 已登记的 book_source_compare v4 还原 v2 结构。其余探索入口仅换正文时可仍带当前输出合同。重放实验记录另有结构签名检查 | 是旧版完整复现还是在当前合同下只改变正文。前者须比对历史绑定与输出结构 |
+| 基准题默认选片 | 不显式选片时默认独立角色 | 独立、A、B、C 的实际业务角色与展开正文逐一匹配 |
+| 自定义指令文件 | 直接读文本，可能留下共享标记或缺少角色片段 | 比对展开后的完整指令和顺序。探索用简化输入须明确标注 |
+
+按[指令、请求、业务结果三层](../../validation/M1_Prompt_Architecture.md#trust)分别给出可核实的范围。普通文本导入无法直接接收带工具授权、外部材料引用或消息序列的导出请求，见[输入检查](../../../../../src/m1/quality/prompt_lab/runner.py#L116)。优先复用正式构造器与受控请求证据。无法验证的部分记录差异和 K3s 对应用例，不能据简化实验认定业务通过。
+
+#### 本轮对照与限制
+
+按[第一节新样本](../implementation/Prompt_Architecture_Implementation.md#section-reset)重新建组。旧输入、旧响应不加载为本轮样本或对照。B02–B04 复用故障模式，改用本节的新题、原图、构造响应及受理版本。3B 仅用 [verify-assembly](../../../../../src/m1/quality/prompt_lab/README.md) 和[离线用例](../../../../../src/m1/server/tests/test_prompt_assembly.py)验证，不导入旧库、不恢复旧索引、不向供应商发请求。
+
+| 任务 | 可复现的检查 | 停止边界 |
+|---|---|---|
+| T1 | 冻结业务角色与合同。省略手选参数应自动取正确角色，缺角色依据、乱序、旧版合同错配或未展开标记阻止正式比较。探索入口保留 | 历史资源无法还原就标不可比，不用现行默认补造 |
+| T2 | 比内部输入、适配器请求及转换清单。跟踪实际字节、顺序、文本插入位置、授权、图片归属和思考档。故意换图及撤权验 M1–M3 | 预览不证明真实外发。工具调用与冻结操作、授权或入参不符时终止回放 |
+| T3 | 同一原始返回走共用首次解析及程序校验，记录拟写入、下一步及尝试次数，覆盖 R1–R4 和合法跳过 | 不写业务库，不模拟真实并发、授权变动与恢复。标明交 K1–K5 补验的证据 |
+
+[用例对应](../../validation/M1_Prompt_Inventory.md#test-map)按分支记录材料来源、实际请求数、未覆盖原因和[裁决](../implementation/Prompt_Architecture_Implementation.md#verdict)。对照改变行为前先单验等价搬移。真实请求只在[计费清单](../implementation/Prompt_Architecture_Implementation.md#workload)获准后按批执行，先用本节最小正反例。不要求为该专项实现完整工作流模拟。
+
 本文维护需求、设计决定、计划与交付事实。命令用法留在工具 README，实验原始材料留在受控目录。
+
+### 基准题与供题离线复验
+
+在第一节范围执行原 verify 入口，输入两张教材原页，输出指定未占用的文件名。4.2 累计 42 组，新增迁移初判和反查 2 组、供题 12 组。对照正式装配、请求与首次解析，固定响应仅证明程序处理。模型比较必须另列原始输入、使用配置、实际请求及修正次数，禁止把同一旧输出当作两侧实测。见[本轮记录](../implementation/Prompt_Architecture_Implementation.md#phase42)。
+
+### 错题本离线复验
+
+沿用 verify-assembly，对照原页摘要及真实 Agent 请求。4.3 累计 49 组，新增初识或重框、重读、改字、补拍、独立求解、缺图受阻、逐问核验。求解和核验检查同问图序，只有核验带 proposed。离线回放用缩略图验证顺序，不判断真实识别质量。实测固定各步输入，并另用正式裁图函数核对实际输出，见[原图实验与判读](../implementation/Prompt_Architecture_Implementation.md#phase43)。
+
+### 第一节教材与提炼回放
+
+verify-originals 接受按登记顺序校验的原件目录。旧记录显式选择 previous_checks，避免把不同裁图读数与复核版本混在一起。原页、原题和提炼的 17 个用途接入公共调用对照。固定输入的模型试验、替换响应后的程序回归和逐步传递模型结果的联跑分别记账。节级提炼 v2 仅保留在探索目录，详见[第一节实测](../implementation/Prompt_Architecture_Implementation.md#phase44)。
+
+**阶段 4.5 退出边界。** 正式用途枚举和单独查看指令均排除历史资料场景 15 项。保留历史实验材料，不从归档名称回落到默认模型。教材现行用途使用 book_section_kc 等按节步骤。复验记录见[4.5 交付](../implementation/Prompt_Architecture_Implementation.md#phase45)。
+
+<a id="architecture-handoff"></a>
+### 9.4 架构专项交接 · 2027-01-01
+
+[阶段 0 的三个实验反例](../../validation/M1_Prompt_Architecture.md#lab-cases)按[3B 基线](../implementation/Prompt_Architecture_Implementation.md#offline-results)复验。以下结论限正式对照入口，探索性读取仍可故意改变单一条件。
+
+| 原反例 | 正式对照的结果 | 仍需拒绝或标为探索的输入 |
+|---|---|---|
+| 旧正文搭配新输出 | book_source_compare v4 对应 LegacyPageComparison v2，已登记组合可还原 | 搭配当前 PageComparison v3，或缺少旧合同 |
+| 迁移题回落独立角色 | 独立及 A、B、C 分别核对生成、盲解、复核，12 组通过 | 缺少角色事实、角色不符、错序或缺少必需片段 |
+| 自定义正文遗漏公共规则 | 正式路径比展开后的全文，再查实际 SDK 请求。未展开标记不能作正式等价证据 | 只导入主文件或手工补角色，缺少业务选片与材料依据 |
+
+[反例 A](../../validation/M1_Prompt_Architecture.md#review-input)对应的教学规则补报已退出，检查零调用和教学动作约束。[反例 B](../../validation/M1_Prompt_Architecture.md#review-output)的旧外援字段不进入新判题。继续用有业务含义的字段验漏填和显式空值。[旧版选片](../../validation/M1_Prompt_Architecture.md#history-case)以受理快照为准。无法还原就停止正式对照。
+
+[现场交接](../implementation/Prompt_Architecture_Implementation.md#phase6)保留真实权限、工具、图片、并发与恢复边界。76 组为已有离线记录复核，本阶段未追加实验。D02、D04 复验须重新绑定采用版本，不能把 v43 的动作复核当成 v45 的现行步骤。
 
 ## 修订记录
 
@@ -435,3 +491,15 @@ lab compare --baseline intent-a --candidate intent-b
 | v0.7 | 2026-12-20 | 连接 P3 共享业务决策、正式快照和回放验证方案。 |
 | v0.8 | 2026-12-22 | 将五批工具交付排入总规划，明确本地工作台、图文回放与三条完整流程的验收证据。 |
 | v0.9 | 2026-12-22 | 登记 Flash 请求、预算与离线预览的实施边界，共享回放仍待验收。 |
+| v0.10 | 2027-01-01 | 记录旧版、选片与自定义指令的实验限制，衔接架构专项阶段 3。 |
+| v0.11 | 2027-01-01 | 同步架构专项复现结果、工具缺口与验收入口，工具实现未改。 |
+| v0.12 | 2027-01-01 | 补充架构评审的离线边界、图片与角色对照、第一节新样本和付费前置条件。 |
+| v0.13 | 2027-01-01 | 补齐 3B 绑定选片、请求对照、候选回放，登记第一节实测边界、反例和原环境补验项。 |
+| v0.14 | 2027-01-01 | 3B 已通过。登记 4.1 公共路径、第一节重建、学生实测、预算与验收边界。 |
+| v0.15 | 2027-01-01 | 4.1 评审通过。登记 4.2 基准题与供题改造、第一节对照、预算及剩余验收。 |
+| v0.16 | 2027-01-01 | 4.2 评审通过。登记 4.3 错题本改造、第一节对照、成本及原 K3s 验证。 |
+| v0.17 | 2027-01-01 | 4.3 评审通过。登记 4.4 教材与领域模型改造、第一节对照、保留项及原 K3s 结果。 |
+| v0.18 | 2027-01-01 | 4.4 评审通过。登记 4.5 历史用途退出、配置切换和第一节零外发验证。 |
+| v0.19 | 2027-01-01 | 4.5 评审通过。登记阶段 5 第一节联合验收、两项修复、成本和未验证范围。 |
+| v0.20 | 2027-01-01 | 阶段 5 评审通过。阶段 6 核对第一节采用版本、验证边界和教学反馈交接，待评审。 |
+| v0.21 | 2027-01-01 | Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。 |

@@ -386,6 +386,64 @@ class SourceChecksTest(unittest.TestCase):
         obs.literals.append("5.2 km")
         self.assertEqual(check([adjustment]), pending)
 
+    def test_isolate_one_bad_reading_even_if_comparison_passes(self) -> None:
+        nodes = [self.node.model_copy(update={"key": f"n{i}", "order": i}) for i in range(1, 6)]
+        page = PageOutline(nodes=nodes)
+        obs = self.original.model_copy(
+            update={"form": "figure", "figure_box": self.node.source_box}
+        )
+        inventory = PageInventory(items=[obs] * 5)
+        report = PageComparison(
+            matches=[
+                Match(item=i, state="figure", node=n.key, evidence="完整")
+                for i, n in enumerate(nodes, 1)
+            ]
+        )
+        good = [dict(node=n.key, visible="净重42克", cut_off="") for n in nodes]
+        for bad in [
+            [],
+            [good[2], good[2]],
+            [good[2], dict(good[2], visible="99")],
+            [{"node": "n3"}],
+            [dict(good[2], cut_off="标注不全")],
+            [dict(good[2], visible=" ")],
+        ]:
+            readings = CropReadings.model_validate(
+                dict(items=list(reversed(good[:2] + bad + good[3:])))
+            )
+            checks = compare_page(uuid4(), 1, self.page_id, page, inventory, report, readings)
+            self.assertEqual(
+                [c.state for c in checks], ["figure", "figure", "unchecked", "figure", "figure"]
+            )
+            with self.assertRaises(RequestError):
+                require_source_review(checks)
+
+    def test_crop_tolerance_does_not_override_truncation(self) -> None:
+        obs = self.original.model_copy(
+            update={"form": "figure", "figure_box": self.node.source_box}
+        )
+        report = PageComparison(matches=[Match(item=1, state="figure", node="n1", evidence="完整")])
+        for delta, cut, state in [
+            (11, "", "figure"),
+            (12, "", "figure"),
+            (13, "", "unchecked"),
+            (1, "标注", "unchecked"),
+        ]:
+            node = self.node.model_copy(update={"source_box": [10 + delta, 20, 400, 300]})
+            readings = CropReadings.model_validate(
+                dict(items=[dict(node="n1", visible="净重42克", cut_off=cut)])
+            )
+            checks = compare_page(
+                uuid4(),
+                1,
+                self.page_id,
+                PageOutline(nodes=[node]),
+                PageInventory(items=[obs]),
+                report,
+                readings,
+            )
+            self.assertEqual(checks[0].state, state)
+
     def test_right_hand_fragment_cannot_confirm_a_whole_series(self) -> None:
         inventory = PageInventory(
             items=[

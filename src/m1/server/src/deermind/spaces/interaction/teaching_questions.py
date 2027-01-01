@@ -13,6 +13,7 @@ from deermind.abstractions.task_supply import (
     COMPLETED,
     REQUESTED,
     NotebookTarget,
+    PracticeStep,
     TaskSupplyRequested,
 )
 from deermind.abstractions.waits import Condition, Wait, WaitCall
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
 
 # 候选提出题目用途及任务，供题范围还须与本空间的选课依据核对。
 class TeachingQuestion(FactModel):
+    practice_step: PracticeStep | None = Field(default=None, exclude_if=lambda v: v is None)
     requests: list[PracticeRequest] = Field(default_factory=list[PracticeRequest])
     redo: bool = False
     format_request: str | None = Field(default=None, max_length=120, exclude_if=lambda v: not v)
@@ -157,7 +159,16 @@ async def wait_for_question(
         if target.action == "similar":
             instruction = str(saved_input.get("text") or "")
             preferred_type = notebook_type(instruction)
+        step = question.practice_step
+        if step and (
+            not instruction
+            or step.quote not in instruction
+            or not any(step.source in q.prompt for q in item.card.questions)
+        ):
+            return None
         question = TeachingQuestion(
+            practice_step=step,
+            part_count=question.part_count,
             purpose="practice",
             task=None,
             format_request="重做指定原题"
@@ -256,6 +267,7 @@ async def wait_for_question(
             practice_request=pending[0] if pending else None,
             repeat_ref=repeat,
             notebook=target,
+            practice_step=question.practice_step if target else None,
             part_count=question.part_count,
             count=1,
             records=[],

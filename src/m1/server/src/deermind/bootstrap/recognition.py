@@ -1,18 +1,19 @@
 """学生错题每张图只受理一次结构识别，模型工作流不持有写题库或评价的端口。"""
 
 import asyncio
-from base64 import b64decode, b64encode
+import json
+from base64 import b64encode
 from io import BytesIO
 from typing import ClassVar
 from uuid import UUID
 
-from deermind.abstractions.ai.contracts import CallHandle, ExecutionConfig, PromptCallInput
+from deermind.abstractions.ai.contracts import CallHandle, ExecutionConfig
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import Ref
 from deermind.abstractions.executions import RunInput
 from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_credential
-from deermind.bootstrap.notebook_models import notebook_config
+from deermind.bootstrap.notebook_models import notebook_config, notebook_input
 from deermind.bootstrap.settings import Settings
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
@@ -25,8 +26,9 @@ from deermind.infrastructure.files.local import LocalFiles
 from deermind.infrastructure.files.originals import question_crop
 from deermind.product.learning.course_spaces import CourseSpaces
 from deermind.product.materials import anchor_jobs
-from deermind.product.notebook.candidates import assemble, reframe
+from deermind.product.notebook.candidates import Position, assemble, reframe
 from deermind.product.notebook.operation import WORKFLOW, RecognitionOperation, Source
+from deermind.product.notebook.public import RecognizeImage
 from deermind.product.notebook.recognition import OriginalRecognition
 from deermind.product.notebook.service import Recognition
 from deermind.product.public.authentication import AccountView
@@ -37,7 +39,6 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
-from pydantic_ai.messages import BinaryContent
 from sqlalchemy.ext.asyncio import AsyncConnection
 from temporalio import activity, workflow
 from temporalio.exceptions import ActivityError, ApplicationError
@@ -45,10 +46,52 @@ from temporalio.exceptions import ActivityError, ApplicationError
 PURPOSE = Purpose(
     "notebook_recognize",
     Ref(owner="product", type="ai_purpose", id="notebook_recognize", version=1),
-    Ref(owner="product", type="prompt", id="notebook_recognize", version=1),
-    Ref(owner="product", type="ai_schema", id="OriginalRecognition", version=1),
+    Ref(owner="product", type="prompt", id="notebook_recognize", version=2),
+    Ref(owner="product", type="ai_schema", id="OriginalRecognition", version=2),
     OriginalRecognition,
 )
+
+
+def recognition_prompt(
+    course: dict[str, list[str]], command: RecognizeImage, previous: Position | None
+) -> str:
+    """坐标只对当前图片有效。旧图片只给出所属位置、用途与可见说明。"""
+    if reframe(command, previous):
+        previous = None
+    mode = "split"
+    prior = None
+    edits = []
+    if previous:
+        mode = (
+            "edit"
+            if command.edits
+            else "supplement"
+            if previous.view.image_id != command.image_id
+            else "reread"
+        )
+        revised = previous.draft.corrected(command.edits)
+        edits = [e.model_dump(mode="json") for e in revised.edits]
+        prior = revised.original.model_dump(
+            mode="json", exclude={"scope_decision", "reason", "box", "pictures"}
+        )
+        prior["gaps"] = previous.view.gaps
+        prior["pictures"] = []
+        card = previous.view.card
+        if card:
+            labels = iter(previous.view.picture_descriptions)
+            prior["pictures"] = [
+                {"unit": i, "description": next(labels), "usage": pic.usage}
+                for i, group in enumerate([card.pictures, *(q.pictures for q in card.questions)])
+                for pic in group
+            ]
+    return canonical_json({"mode": mode, "course": course, "previous": prior, "edits": edits})
+
+
+def recognition_parts(prompt: str) -> list[str]:
+    mode = json.loads(prompt)["mode"]
+    if mode not in ("split", "edit", "supplement", "reread"):
+        raise ValueError("不支持的识别操作")
+    return ["instructions", mode]
 
 
 def configure_recognition(
@@ -87,23 +130,10 @@ class RecognitionWorkflow(PydanticAIWorkflow):
                 result_type=list[str],
                 **STEP_OPTIONS,
             )
-            candidate = await execute_ai_task(
-                self.agent,
-                PromptCallInput(
-                    run=run,
-                    step_key="recognize",
-                    call_key="photo",
-                    purpose=PURPOSE.name,
-                    prompt_parts=["instructions"],
-                    prompt=prompt,
-                    material_refs=[run.input_ref],
-                    tool_grants=[],
-                ),
-                user_content=[
-                    prompt,
-                    BinaryContent(data=b64decode(image), media_type="image/jpeg"),
-                ],
+            request, content = notebook_input(
+                run, PURPOSE, [prompt, image], recognition_parts(prompt)
             )
+            candidate = await execute_ai_task(self.agent, request, user_content=content)
             await workflow.execute_activity(
                 "notebook.original_finish", args=[body, str(candidate)], **STEP_OPTIONS
             )
@@ -165,19 +195,7 @@ class RecognitionActivities:
             "知识": [k.name for k in model.knowledge],
             "任务": [t.name for t in model.tasks],
         }
-        previous = None if reframe(source.command, source.previous) else source.previous
-        edits = previous.draft.corrected(source.command.edits).edits if previous else []
-        prompt = canonical_json(
-            {
-                "course": course,
-                "previous": previous.draft.original.model_dump(
-                    mode="json", exclude={"scope_decision", "reason", "box"}
-                )
-                if previous
-                else None,
-                "edits": [edit.model_dump(mode="json") for edit in edits],
-            }
-        )
+        prompt = recognition_prompt(course, source.command, source.previous)
         photo = await asyncio.to_thread(self.image, source)
         return [prompt, b64encode(photo).decode("ascii")]
 

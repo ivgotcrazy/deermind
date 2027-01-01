@@ -1,4 +1,4 @@
-"""装配 Domain 的定义提取、实例归类和模型调用。"""
+"""仅恢复已受理的旧定义提取与归类执行，不再提供新受理配置。"""
 
 from typing import ClassVar
 from uuid import UUID
@@ -6,14 +6,11 @@ from uuid import UUID
 from deermind.abstractions.ai.contracts import (
     CallHandle,
     CallInput,
-    ExecutionConfig,
-    PurposeBinding,
 )
 from deermind.abstractions.encoding import canonical_json
 from deermind.abstractions.events import FactModel, Ref
 from deermind.abstractions.executions import RunInput
-from deermind.bootstrap.material_operation import PURPOSE as MATERIAL_PURPOSE
-from deermind.bootstrap.material_operation import STEP_OPTIONS, material_config
+from deermind.bootstrap.material_operation import STEP_OPTIONS
 from deermind.bootstrap.model_config import model_credential
 from deermind.foundation.ai.execution import Calls
 from deermind.foundation.ai.tools import Tools
@@ -35,35 +32,6 @@ PURPOSE = Purpose(
     Ref(owner="domain", type="ai_schema", id="AnalysisOutput", version=1),
     AnalysisOutput,
 )
-
-
-def analysis_config() -> ExecutionConfig | None:
-    """复用已启用教材模型的连接配置，为领域分析固定独立的用途与预算。"""
-    base = material_config()
-    if base is None:
-        # 未配置模型/预算，领域分析暂不可用。
-        return None
-    model = base.purpose_bindings[MATERIAL_PURPOSE.name].profile
-    return ExecutionConfig(
-        revision="domain-intake-analysis-6",
-        purpose_bindings={
-            PURPOSE.name: PurposeBinding(
-                contract_ref=PURPOSE.contract_ref,
-                prompt_ref=PURPOSE.prompt_ref,
-                schema_ref=PURPOSE.schema_ref,
-                tool_refs=[],
-                profile=model,
-            )
-        },
-        budget=base.budget.model_copy(
-            update={
-                "max_model_requests": 3,
-                "max_input_tokens": 32_000,
-                "max_output_tokens": 3072,
-                "max_total_tokens": 96_000,
-            }
-        ),
-    )
 
 
 # 包含可追溯材料引用的领域分析输入，供后续步骤按固定用途送模。

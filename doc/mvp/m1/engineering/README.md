@@ -1,15 +1,15 @@
 # M1 工程设计
 
-> **版本** v0.148<br>
-> **状态**：UI 已部署第 418 版，阶段 8 未签收。产品与技术质量专项尚未进入实施。<br>
+> **版本** v0.159<br>
+> **状态** Prompt 架构阶段 0–6 已评审通过，专项已收尾，验收限第一单元第一节。评价质量阶段收尾，教学反馈接续 D02。UI 阶段 8 与整单元联合验收仍未签收。<br>
 > **维护与评审**：Codex 编写及自检，用户审阅<br>
 > **写作规范**：[系统设计文档规范 v1.0](../../../top/DeerMind_System_Design_Writing_Standard.md)<br>
-> **更新日期**：2026-12-31<br>
-> **修订说明**：更新评价质量工程修订和验收入口。<br>
+> **更新日期**：2027-01-01<br>
+> **修订说明**：Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。<br>
 
 从[系统总体设计](System_Design.md)了解两端、业务模块与共用底座怎样协作。从[实施与交付计划 §1.13](Delivery_Plan.md#m1-roadmap)查本轮进度、验证证据和下一项验收。业务规则见[产品设计](../design/README.md)。
 
-**工程交接**　[UI 工程规划 v0.9](implementation/UI_Interaction_Implementation.md#checkpoint)登记标签 `m1-ui-checkpoint-1`、原环境 418 及 F58–F63 分项结果。按[批次](implementation/UI_Interaction_Implementation.md#batches)和[验收条件](implementation/UI_Interaction_Implementation.md#acceptance)补验。[质量专项](../validation/M1_Quality_Review.md#delta)单独确认优化范围，尚无实施排期。
+**工程交接**　[UI 工程规划 v0.9](implementation/UI_Interaction_Implementation.md#checkpoint)登记标签 `m1-ui-checkpoint-1`、原环境 418 及 F58–F63 分项结果。按[批次](implementation/UI_Interaction_Implementation.md#batches)和[验收条件](implementation/UI_Interaction_Implementation.md#acceptance)补验。[质量专项](../validation/M1_Quality_Review.md#delta)按子专项推进。已通过 [Prompt 架构阶段 6 工程交接 v0.16](implementation/Prompt_Architecture_Implementation.md#phase6)、[12 项处理](../validation/M1_Prompt_Architecture.md#review-trace)、[重建边界](implementation/Prompt_Architecture_Implementation.md#section-reset)和[按批试算](implementation/Prompt_Architecture_Implementation.md#workload)。
 
 ## 1. 文档分工
 
@@ -17,6 +17,7 @@
 
 | 要解决的问题 | 维护位置 |
 | --- | --- |
+| 如何确保 Prompt 实验能复现正式调用 | [工程设计](implementation/Prompt_Architecture_Implementation.md) · [基线](implementation/Prompt_Architecture_Implementation.md#baseline) · [分批交付](implementation/Prompt_Architecture_Implementation.md#delivery) · [验收标准](implementation/Prompt_Architecture_Implementation.md#gate) |
 | 正式检测如何供题、判题和更新掌握度 | [评价质量专项工程设计](implementation/Assessment_Quality_Implementation.md)落实[五项业务决定](../validation/M1_Assessment_Quality.md#decisions)，含[交付批次](implementation/Assessment_Quality_Implementation.md#delivery)和[验收用例](implementation/Assessment_Quality_Implementation.md#tests)。[v0.2 复审对应表](implementation/Assessment_Quality_Implementation.md#review)已确认，见[实施记录](../validation/Assessment_Quality_Progress.md) |
 | 怎样确认四个专项全部完成 | [八阶段与专项签收](Delivery_Plan.md#m1-closeout)列交付条件，[联合交接](implementation/Joint_Implementation_Design.md#104-专项交接与结项)列失败处置，[验证计划](../validation/Validation_Plan.md#joint-evidence)列留证方式 |
 | 怎样从教材生成可核对的模型草稿 | [提炼实施设计](implementation/Domain_Model_Extraction_Implementation.md)落实[裁决分工](../design/model/Domain_Model_Extraction.md#q6)，覆盖正式执行、人工复验、检索与 Lab 回放 |
@@ -403,3 +404,14 @@ API和消息承载两类请求：普通入口直接调用相应处理器；AI入
 | v0.146 | 2026-12-31 | 同步质量专项入口，按原编号追踪。 |
 | v0.147 | 2026-12-31 | 增加评价质量专项实施设计入口，关联业务依据与分批验收。 |
 | v0.148 | 2026-12-31 | 更新评价质量工程修订和验收入口。 |
+| v0.149 | 2027-01-01 | Prompt 架构阶段 2 评审通过，阶段 3 工程设计与验证准备待评审。 |
+| v0.150 | 2027-01-01 | Prompt 架构 3A 原 12 项意见已修订，备份后仅按第一节重建，待复审。 |
+| v0.151 | 2027-01-01 | Prompt 架构 3A 已通过，3B 完成第一节离线对照，待评审。未重置环境、未付费。 |
+| v0.152 | 2027-01-01 | 3B 已通过。登记 4.1 公共路径、第一节重建、学生实测、预算与验收边界。 |
+| v0.153 | 2027-01-01 | 4.1 评审通过。登记 4.2 基准题与供题改造、第一节对照、预算及剩余验收。 |
+| v0.154 | 2027-01-01 | 4.2 评审通过。登记 4.3 错题本改造、第一节对照、成本及原 K3s 验证。 |
+| v0.155 | 2027-01-01 | 4.3 评审通过。登记 4.4 教材与领域模型改造、第一节对照、保留项及原 K3s 结果。 |
+| v0.156 | 2027-01-01 | 4.4 评审通过。登记 4.5 历史用途退出、配置切换和第一节零外发验证。 |
+| v0.157 | 2027-01-01 | 4.5 评审通过。登记阶段 5 第一节联合验收、两项修复、成本和未验证范围。 |
+| v0.158 | 2027-01-01 | 阶段 5 评审通过。阶段 6 核对第一节采用版本、验证边界和教学反馈交接，待评审。 |
+| v0.159 | 2027-01-01 | Prompt 架构阶段 6 评审通过，按第一节范围收尾，教学反馈专项接续 D02。 |

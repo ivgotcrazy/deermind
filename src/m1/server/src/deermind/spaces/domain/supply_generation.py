@@ -89,6 +89,7 @@ class Basis(FactModel):
     task_text: dict[str, JsonValue]
     method_text: list[dict[str, JsonValue]]
     seen_statements: list[str]
+    selected: list[str] = Field(default_factory=list[str])
 
     bank_units: list[BankSupplyUnit] = Field(default_factory=list[BankSupplyUnit])
     similar_source: QuestionCard | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -114,30 +115,55 @@ class Basis(FactModel):
         return ids
 
     def question_context(self) -> dict[str, JsonValue]:
-        """生成与复核只受当次方面约束；保留完整 Task 定义供事后核对。"""
-        context = self.model_dump(
-            mode="json",
-            exclude={
-                "bank_units": True,
-                "task_text": True,
-                "requested": {"notebook"},
-                "similar_source": {
-                    "pictures": {"__all__": {"jpeg"}},
-                    "questions": {"__all__": {"pictures": {"__all__": {"jpeg"}}}},
-                },
-            },
-        )
-        aspect = next((a.path for a in self.requested.claim_aspects), None)
-        task = dict(self.task_text)
-        specific = task.pop("assessment_requirements", None)
-        if aspect and isinstance(specific, dict):
+        """只投影本次出题和复核共同需要的事实。完整依据仍由服务端保存。"""
+        req = self.requested
+        aspect = next((a.path for a in req.claim_aspects), None)
+        task = {
+            k: self.task_text[k]
+            for k in ("name", "responsibility", "applicability", "boundaries")
+            if k in self.task_text
+        }
+        if aspect in ("transfer", "independent"):
+            task["capability_requirements"] = self.task_text.get("capability_requirements")
+        specific = self.task_text.get("assessment_requirements")
+        if aspect in ("transfer", "understanding") and isinstance(specific, dict):
             task["assessment_requirements"] = {aspect: specific.get(aspect)}
-        if aspect == "understanding":
-            task.pop("capability_requirements", None)
-        context["task_text"] = task
-        context["active_aspect"] = aspect
-        context["required_coverage_keys"] = sorted(self.coverage_ids())
-        return context
+        anchors: dict[str, JsonValue] = {}
+        for key, value in self.anchor_refs.items():
+            if isinstance(value, dict) and key in {"independent", "A", "B", "C"}:
+                anchors[key] = {k: value[k] for k in ("stem", "questions") if k in value}
+        data: dict[str, JsonValue] = {
+            "requested": req.model_dump(
+                mode="json",
+                include={
+                    "purpose",
+                    "assessment_constraints",
+                    "part_count",
+                    "question_type",
+                    "practice_step",
+                },
+            ),
+            "task_text": task,
+            "remaining": self.remaining,
+            "active_aspect": aspect,
+            "required_coverage_keys": list[JsonValue](sorted(self.coverage_ids())),
+            "already_selected": list(self.selected),
+            "seen_statements": [
+                x for x in self.seen_statements if not re.fullmatch(r"[0-9a-f]{64}", x)
+            ],
+        }
+        if self.similar_source:
+            data["similar_source"] = self.similar_source.model_dump(
+                mode="json", exclude={"pictures": True, "questions": {"__all__": {"pictures"}}}
+            )
+            data["source_diagrams"] = list(self.source_diagrams)
+        if anchors:
+            data["anchor_refs"] = anchors
+        if aspect:
+            data["claim_rule"] = self.claim_rule
+        if not req.course_id:
+            data["method_text"] = list(self.method_text)
+        return data
 
 
 def understanding_rows(task: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
@@ -173,7 +199,9 @@ def bind_review_lines(
     """模型只选本题短行号；程序从复核时固定的题面生成不可跨题面复用的引用。"""
     # 无评价目的时不采纳多报的覆盖引用，保留质量裁决。正式评价仍须逐项校验。
     if not basis.requested.claim_aspects:
-        return QualityChecks(checks=[c.model_copy(update={"coverage": {}}) for c in checks.checks])
+        return QualityChecks(
+            checks=[c.model_copy(update={"requirements": []}) for c in checks.checks]
+        )
     bound: list[QuestionCheck] = []
     for check in checks.checks:
         ids: dict[str, str] = {}
@@ -187,10 +215,11 @@ def bind_review_lines(
                     else (cards[check.question_number - 1] if cards else None),
                 )
             }
-        coverage = {
-            key: [ids.get(line, line) for line in lines] for key, lines in check.coverage.items()
-        }
-        bound.append(check.model_copy(update={"coverage": coverage}))
+        requirements = [
+            r.model_copy(update={"lines": [ids.get(line, line) for line in r.lines]})
+            for r in check.requirements
+        ]
+        bound.append(check.model_copy(update={"requirements": requirements}))
     return QualityChecks(checks=bound)
 
 
@@ -230,17 +259,13 @@ def coverage_passes(
     required = basis.coverage_ids()
     if basis.requested.course_id and basis.requested.claim_aspects and not required:
         return False
-    if required and card and basis.requested.course_id:
-        keys = {q.key for q in card.questions}
-        if (
-            check.unrelated_required
-            or check.bypass
-            or set(check.rubric_keys) != required
-            or any(not v or len(v) != len(set(v)) for v in check.rubric_keys.values())
-            or {k for group in check.rubric_keys.values() for k in group} != keys
-        ):
-            return False
-    if set(check.coverage) != required:
+    if (
+        check.judgment != "pass"
+        or check.extra_required
+        or len(check.requirements) != len(required)
+        or set(check.coverage) != required
+        or any(not r.mandatory or r.bypassable for r in check.requirements)
+    ):
         return False
     lines = question_lines(statement, card)
     return all(
@@ -293,14 +318,16 @@ def matches_format(
             return False
         if duplicate_keys(original) & duplicate_keys(card):
             return False
-        calculation = re.search(r"(?:^|[，。！,、\s]|我|想|请|这次)只想?练习?计算", spec)
-        if calculation and not requested.question_type:
+        step = requested.practice_step
+        if step and not any(step.source in q.prompt for q in original.questions):
+            return False
+        if step and step.action in ("calculation", "setup") and not requested.question_type:
             if card.question_type not in ("fill", "solution") or any(
                 q.draw or any(r.kind not in ("free", "blank") for r in q.responses)
                 for q in card.questions
             ):
                 return False
-        elif not requested.question_type:
+        elif not step and not requested.question_type:
             if original.question_type != card.question_type:
                 return False
             expected = [(q.draw, [r.kind for r in q.responses]) for q in original.questions]
